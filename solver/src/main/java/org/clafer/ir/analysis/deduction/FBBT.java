@@ -1,8 +1,14 @@
 package org.clafer.ir.analysis.deduction;
 
+import gnu.trove.iterator.TIntIterator;
+import gnu.trove.list.array.TIntArrayList;
+import gnu.trove.map.hash.TIntObjectHashMap;
+import gnu.trove.set.hash.TIntHashSet;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.clafer.collection.Pair;
@@ -22,6 +28,7 @@ import org.clafer.ir.IrBoolExpr;
 import org.clafer.ir.IrBoolVar;
 import org.clafer.ir.IrCard;
 import org.clafer.ir.IrCompare;
+import org.clafer.ir.IrConnected;
 import org.clafer.ir.IrCount;
 import org.clafer.ir.IrElement;
 import org.clafer.ir.IrIfOnlyIf;
@@ -36,6 +43,7 @@ import org.clafer.ir.IrMul;
 import org.clafer.ir.IrNot;
 import org.clafer.ir.IrNotMember;
 import org.clafer.ir.IrOffset;
+import org.clafer.ir.IrRegister;
 import org.clafer.ir.IrSelectN;
 import org.clafer.ir.IrSetDifference;
 import org.clafer.ir.IrSetElement;
@@ -52,7 +60,9 @@ import org.clafer.ir.IrStringCompare;
 import org.clafer.ir.IrStringVar;
 import org.clafer.ir.IrSubsetEq;
 import org.clafer.ir.IrTernary;
+import org.clafer.ir.IrTraverser;
 import org.clafer.ir.IrVar;
+import org.clafer.ir.Irs;
 
 /**
  * Feasibility-based bounds tightening.
@@ -63,6 +73,9 @@ import org.clafer.ir.IrVar;
  * @author jimmy
  */
 public class FBBT {
+
+    private static final int HYP_ID = -1;
+    private static final IrBoolExpr SATISFIED = Irs.True;
 
     private final Map<Class<?>, BoolDeducer<?>> boolDeducers;
     private final Map<Class<?>, IntDeducer<?>> intDeducers;
@@ -111,181 +124,970 @@ public class FBBT {
     }
 
     public Pair<Coalesce, IrModule> propagate(IrModule module) {
-        try {
-            Set<IrBoolExpr> changed = new HashSet<>();
-            changed.addAll(module.getConstraints());
-            State state = new State(module);
-
-            Coalesce coalesce = propagateImpl(state, changed);
-            Coalesce cur = coalesce;
-            while (!cur.isEmpty()) {
-                cur = propagateImpl(state, changed);
-                coalesce = coalesce.compose(cur);
-            }
-            return new Pair<>(coalesce, state.toModule());
-        } catch (IllegalIntException | IllegalSetException | IllegalStringException e) {
-            throw new UnsatisfiableException(e);
-        }
+        IndexedState state = new IndexedState(module);
+        CoalesceBuilder total = new CoalesceBuilder();
+        propagateAll(state, total);
+        return new Pair<>(total.toCoalesce(), state.toModule());
     }
 
-    private Coalesce propagate(Deduction deduction, State state) {
-        try {
-            Coalesce coalesce = deduction.apply(state.setVars, state.stringVars);
+    public Pair<Coalesce, IrModule> propagateAndConstructiveDisjunction(IrModule module) {
+        IndexedState state = new IndexedState(module);
+        CoalesceBuilder total = new CoalesceBuilder();
+        propagateAll(state, total);
 
-            if (coalesce.isEmpty()) {
-                return coalesce;
+        List<IrBoolVar> registeredBools = new ArrayList<>();
+        for (int i = 0; i < state.constraints.length; i++) {
+            IrBoolExpr expr = state.constraints[i];
+            if (expr instanceof IrRegister) {
+                IrVar var = ((IrRegister) expr).getVariable();
+                if (var instanceof IrBoolVar) {
+                    registeredBools.add((IrBoolVar) var);
+                }
             }
-
-            Set<IrBoolExpr> changed = new HashSet<>();
-            state.apply(coalesce, changed);
-
-            Coalesce cur = coalesce;
-            while (!cur.isEmpty()) {
-                cur = propagateImpl(state, changed);
-                coalesce = coalesce.compose(cur);
-            }
-            return coalesce;
-        } catch (IllegalIntException | IllegalSetException | IllegalStringException e) {
-            throw new UnsatisfiableException(e);
-        }
-    }
-
-    private Coalesce propagateImpl(State state, Set<IrBoolExpr> changed) {
-        Deduction deduction = new Deduction(boolDeducers, intDeducers, setDeducers);
-
-        changed.forEach(deduction::tautology);
-
-        assert deduction.checkInvariants();
-
-        Coalesce coalesce = deduction.apply(state.setVars, state.stringVars);
-
-        if (coalesce.isEmpty()) {
-            return coalesce;
         }
 
-        changed.clear();
-        state.apply(coalesce, changed);
+        Set<IrVar> processed = new HashSet<>();
+        for (int i = 0, n = registeredBools.size(); i < n; i++) {
+            IrBoolVar bool = total.get(registeredBools.get(i));
+            if (!bool.isConstant() && processed.add(bool)) {
+                constructiveDisjunctionAtFixpoint(bool, bool.negate(), state, total);
+            }
+        }
 
-        return coalesce;
+        return new Pair<>(total.toCoalesce(), state.toModule());
     }
 
     public Pair<Coalesce, IrModule> constructiveDisjunction(IrBoolExpr case1, IrBoolExpr case2, IrModule module) {
+        IndexedState state = new IndexedState(module);
         Deduction deduction = new Deduction(boolDeducers, intDeducers, setDeducers);
 
-        module.getConstraints().forEach(deduction::tautology);
-
+        for (int i = 0; i < state.constraints.length; i++) {
+            IrBoolExpr expr = state.constraints[i];
+            if (expr != null) {
+                deduction.tautology(expr);
+            }
+        }
         assert deduction.checkInvariants();
 
         try {
-            Deduction case1Deduction = new Deduction(deduction);
-            case1Deduction.tautology(case1);
-            Coalesce coalesce1 = propagate(case1Deduction, new State(module, case1));
+            Coalesce coalesce1 = propagateSpeculative(state, deduction, case1);
             try {
-                Deduction case2Deduction = new Deduction(deduction);
-                case2Deduction.tautology(case2);
-                Coalesce coalesce2 = propagate(case2Deduction, new State(module, case2));
-
-                coalesce1.forEachIntVar((key, value1) -> {
-                    IrIntVar value2 = coalesce2.get(key);
-                    if (value2 != key) {
-                        Domain combine = value1.getDomain().union(value2.getDomain());
-                        deduction.within(key, combine);
-                    }
-                });
-
-                coalesce1.forEachSetVar((key, value1) -> {
-                    IrSetVar value2 = coalesce2.get(key);
-                    if (value2 != key) {
-                        Domain combineKer = value1.getKer().intersection(value2.getKer());
-                        Domain combineEnv = value1.getEnv().union(value2.getEnv());
-                        Domain combineCard = value1.getCard().union(value2.getCard());
-                        deduction.kerContains(key, combineKer);
-                        deduction.envSubsetOf(key, combineEnv);
-                        deduction.cardWithin(key, combineCard);
-                    }
-                });
+                Coalesce coalesce2 = propagateSpeculative(state, deduction, case2);
+                combineCoalesces(coalesce1, coalesce2, deduction);
             } catch (UnsatisfiableException e) {
                 deduction.contradiction(case2);
             }
         } catch (UnsatisfiableException e) {
             deduction.contradiction(case1);
         }
-        State state = new State(module);
-        Coalesce coalesce = propagate(deduction, state);
-        return new Pair<>(coalesce, state.toModule());
+
+        CoalesceBuilder total = new CoalesceBuilder();
+        propagateDeductionPermanent(deduction, state, total);
+        return new Pair<>(total.toCoalesce(), state.toModule());
     }
 
-    private static class State {
+    private void constructiveDisjunctionAtFixpoint(
+            IrBoolExpr case1,
+            IrBoolExpr case2,
+            IndexedState state,
+            CoalesceBuilder total) {
+        Deduction deduction = new Deduction(boolDeducers, intDeducers, setDeducers);
+        try {
+            Coalesce coalesce1 = propagateSpeculative(state, null, case1);
+            try {
+                Coalesce coalesce2 = propagateSpeculative(state, null, case2);
+                combineCoalesces(coalesce1, coalesce2, deduction);
+            } catch (UnsatisfiableException e) {
+                deduction.contradiction(case2);
+            }
+        } catch (UnsatisfiableException e) {
+            deduction.contradiction(case1);
+        }
+
+        if (!deduction.isEmpty()) {
+            propagateDeductionPermanent(deduction, state, total);
+        }
+    }
+
+    private static void combineCoalesces(Coalesce coalesce1, Coalesce coalesce2, Deduction deduction) {
+        Map<IrIntVar, IrIntVar> ints1 = coalesce1.intMap();
+        Map<IrIntVar, IrIntVar> ints2 = coalesce2.intMap();
+        if (!ints1.isEmpty() && !ints2.isEmpty()) {
+            Map<IrIntVar, IrIntVar> smaller = ints1.size() <= ints2.size() ? ints1 : ints2;
+            Map<IrIntVar, IrIntVar> larger = smaller == ints1 ? ints2 : ints1;
+            for (Map.Entry<IrIntVar, IrIntVar> entry : smaller.entrySet()) {
+                IrIntVar key = entry.getKey();
+                IrIntVar value2 = larger.get(key);
+                if (value2 != null) {
+                    Domain combine = entry.getValue().getDomain().union(value2.getDomain());
+                    deduction.within(key, combine);
+                }
+            }
+        }
+
+        Map<IrSetVar, IrSetVar> sets1 = coalesce1.setMap();
+        Map<IrSetVar, IrSetVar> sets2 = coalesce2.setMap();
+        if (!sets1.isEmpty() && !sets2.isEmpty()) {
+            Map<IrSetVar, IrSetVar> smaller = sets1.size() <= sets2.size() ? sets1 : sets2;
+            Map<IrSetVar, IrSetVar> larger = smaller == sets1 ? sets2 : sets1;
+            for (Map.Entry<IrSetVar, IrSetVar> entry : smaller.entrySet()) {
+                IrSetVar key = entry.getKey();
+                IrSetVar value2 = larger.get(key);
+                if (value2 != null) {
+                    IrSetVar value1 = entry.getValue();
+                    Domain combineKer = value1.getKer().intersection(value2.getKer());
+                    Domain combineEnv = value1.getEnv().union(value2.getEnv());
+                    Domain combineCard = value1.getCard().union(value2.getCard());
+                    deduction.kerContains(key, combineKer);
+                    deduction.envSubsetOf(key, combineEnv);
+                    deduction.cardWithin(key, combineCard);
+                }
+            }
+        }
+    }
+
+    private void propagateAll(IndexedState state, CoalesceBuilder total) {
+        try {
+            Deduction deduction = new Deduction(boolDeducers, intDeducers, setDeducers);
+            for (int i = 0; i < state.constraints.length; i++) {
+                IrBoolExpr expr = state.constraints[i];
+                if (expr != null) {
+                    deduction.tautology(expr);
+                }
+            }
+            assert deduction.checkInvariants();
+            propagateDeductionPermanent(deduction, state, total);
+        } catch (IllegalIntException | IllegalSetException | IllegalStringException e) {
+            throw new UnsatisfiableException(e);
+        }
+    }
+
+    private void propagateDeductionPermanent(
+            Deduction initialDeduction,
+            IndexedState state,
+            CoalesceBuilder total) {
+        try {
+            Coalesce cur = initialDeduction.applyIndexed(
+                    state::setsForCard,
+                    state::stringsForLength,
+                    state.hasStrings);
+            if (cur.isEmpty()) {
+                return;
+            }
+            total.compose(cur);
+
+            List<IrBoolExpr> changed = new ArrayList<>();
+            TIntHashSet affectedIds = new TIntHashSet();
+            while (!cur.isEmpty()) {
+                changed.clear();
+                affectedIds.clear();
+                state.apply(cur, affectedIds, changed);
+                if (changed.isEmpty()) {
+                    break;
+                }
+                Deduction next = new Deduction(boolDeducers, intDeducers, setDeducers);
+                for (int i = 0, n = changed.size(); i < n; i++) {
+                    next.tautology(changed.get(i));
+                }
+                assert next.checkInvariants();
+                cur = next.applyIndexed(
+                        state::setsForCard,
+                        state::stringsForLength,
+                        state.hasStrings);
+                if (!cur.isEmpty()) {
+                    total.compose(cur);
+                }
+            }
+        } catch (IllegalIntException | IllegalSetException | IllegalStringException e) {
+            throw new UnsatisfiableException(e);
+        }
+    }
+
+    private Coalesce propagateSpeculative(
+            IndexedState base,
+            Deduction baseDeduction,
+            IrBoolExpr hypothesis) {
+        try {
+            Deduction deduction = baseDeduction == null
+                    ? new Deduction(boolDeducers, intDeducers, setDeducers)
+                    : new Deduction(baseDeduction);
+            deduction.tautology(hypothesis);
+            assert deduction.checkInvariants();
+
+            if (deduction.isEmpty()) {
+                return new Coalesce();
+            }
+
+            SpeculativeOverlay overlay = new SpeculativeOverlay(base, hypothesis);
+            Coalesce cur = deduction.applyIndexed(
+                    overlay::activeSetsForCard,
+                    overlay::activeStringsForLength,
+                    base.hasStrings);
+            if (cur.isEmpty()) {
+                return cur;
+            }
+
+            CoalesceBuilder acc = new CoalesceBuilder();
+            acc.compose(cur);
+
+            List<IrBoolExpr> changed = new ArrayList<>();
+            TIntHashSet affectedIds = new TIntHashSet();
+            while (!cur.isEmpty()) {
+                changed.clear();
+                affectedIds.clear();
+                overlay.apply(cur, affectedIds, changed);
+                if (changed.isEmpty()) {
+                    break;
+                }
+                Deduction next = new Deduction(boolDeducers, intDeducers, setDeducers);
+                for (int i = 0, n = changed.size(); i < n; i++) {
+                    next.tautology(changed.get(i));
+                }
+                assert next.checkInvariants();
+                cur = next.applyIndexed(
+                        overlay::activeSetsForCard,
+                        overlay::activeStringsForLength,
+                        base.hasStrings);
+                if (!cur.isEmpty()) {
+                    acc.compose(cur);
+                }
+            }
+            return acc.toCoalesce();
+        } catch (IllegalIntException | IllegalSetException | IllegalStringException e) {
+            throw new UnsatisfiableException(e);
+        }
+    }
+
+    private static void addOccurrence(Map<IrIntVar, TIntArrayList> map, IrIntVar var, int id) {
+        TIntArrayList list = map.get(var);
+        if (list == null) {
+            list = new TIntArrayList(4);
+            map.put(var, list);
+            list.add(id);
+        } else if (list.isEmpty() || list.getQuick(list.size() - 1) != id) {
+            list.add(id);
+        }
+    }
+
+    private static void addOccurrence(Map<IrSetVar, TIntArrayList> map, IrSetVar var, int id) {
+        TIntArrayList list = map.get(var);
+        if (list == null) {
+            list = new TIntArrayList(4);
+            map.put(var, list);
+            list.add(id);
+        } else if (list.isEmpty() || list.getQuick(list.size() - 1) != id) {
+            list.add(id);
+        }
+    }
+
+    private static Set<IrIntVar> collectNonConstantIntValues(Map<IrIntVar, IrIntVar> map) {
+        Set<IrIntVar> result = null;
+        for (IrIntVar v : map.values()) {
+            if (!v.isConstant()) {
+                if (result == null) {
+                    result = new HashSet<>();
+                }
+                result.add(v);
+            }
+        }
+        return result;
+    }
+
+    private static Set<IrSetVar> collectNonConstantSetValues(Map<IrSetVar, IrSetVar> map) {
+        Set<IrSetVar> result = null;
+        for (IrSetVar v : map.values()) {
+            if (!v.isConstant()) {
+                if (result == null) {
+                    result = new HashSet<>();
+                }
+                result.add(v);
+            }
+        }
+        return result;
+    }
+
+    private static final class CoalesceBuilder {
+
+        private final Map<IrIntVar, IrIntVar> forwardInts = new HashMap<>();
+        private final Map<IrIntVar, List<IrIntVar>> reverseInts = new HashMap<>();
+        private final Map<IrSetVar, IrSetVar> forwardSets = new HashMap<>();
+        private final Map<IrSetVar, List<IrSetVar>> reverseSets = new HashMap<>();
+
+        void compose(Coalesce delta) {
+            if (delta.isEmpty()) {
+                return;
+            }
+            composeMap(forwardInts, reverseInts, delta.intMap());
+            composeMap(forwardSets, reverseSets, delta.setMap());
+        }
+
+        private static <T extends IrVar> void composeMap(
+                Map<T, T> forward,
+                Map<T, List<T>> reverse,
+                Map<T, T> delta) {
+            if (delta.isEmpty()) {
+                return;
+            }
+            for (Map.Entry<T, T> entry : delta.entrySet()) {
+                T oldRep = entry.getKey();
+                T newRep = entry.getValue();
+                List<T> sources = reverse.remove(oldRep);
+                if (sources != null) {
+                    for (int i = 0, n = sources.size(); i < n; i++) {
+                        forward.put(sources.get(i), newRep);
+                    }
+                }
+                forward.put(oldRep, newRep);
+                if (!newRep.isConstant()) {
+                    List<T> targetList = reverse.get(newRep);
+                    if (targetList == null) {
+                        if (sources != null) {
+                            sources.add(oldRep);
+                            reverse.put(newRep, sources);
+                        } else {
+                            List<T> list = new ArrayList<>(2);
+                            list.add(oldRep);
+                            reverse.put(newRep, list);
+                        }
+                    } else {
+                        if (sources != null) {
+                            targetList.addAll(sources);
+                        }
+                        targetList.add(oldRep);
+                    }
+                }
+            }
+        }
+
+        IrBoolVar get(IrBoolVar var) {
+            return (IrBoolVar) forwardInts.getOrDefault(var, var);
+        }
+
+        Coalesce toCoalesce() {
+            if (forwardInts.isEmpty() && forwardSets.isEmpty()) {
+                return new Coalesce();
+            }
+            return new Coalesce(forwardInts, forwardSets);
+        }
+    }
+
+    /**
+     * Traverser covering every expression child visited by {@link org.clafer.ir.IrRewriter},
+     * including {@link IrNot}, {@link IrSortSets#getBounds()}, and {@link IrConnected#getNodes()}.
+     */
+    private abstract static class CompleteIrTraverser<T> extends IrTraverser<T> {
+
+        @Override
+        public Void visit(IrNot ir, T a) {
+            traverse(ir.getExpr(), a);
+            return null;
+        }
+
+        @Override
+        public Void visit(IrSortSets ir, T a) {
+            traverse(ir.getSets(), a);
+            traverse(ir.getBounds(), a);
+            return null;
+        }
+
+        @Override
+        public Void visit(IrConnected ir, T a) {
+            traverse(ir.getNodes(), a);
+            traverse(ir.getRelation(), a);
+            return null;
+        }
+    }
+
+    private static final class IndexedState {
 
         final IrBoolExpr[] constraints;
-        int size;
-        Set<IrSetVar> setVars = new HashSet<>();
-        Set<IrStringVar> stringVars = new HashSet<>();
-        Set<IrSetVar> reuseSetVars = new HashSet<>();
-        Set<IrStringVar> reuseStringVars = new HashSet<>();
+        final Map<IrIntVar, TIntArrayList> intOccurrences = new HashMap<>();
+        final Map<IrSetVar, TIntArrayList> setOccurrences = new HashMap<>();
+        final Map<IrIntVar, Set<IrSetVar>> cardVarToSets = new HashMap<>();
+        final Map<IrIntVar, Set<IrStringVar>> lengthVarToStrings = new HashMap<>();
+        final Map<IrIntVar, Set<IrStringVar>> intVarToStrings = new HashMap<>();
+        boolean hasStrings = false;
 
-        State(IrModule module, IrBoolExpr tautology) {
+        private final CompleteIrTraverser<Integer> initialIndexer = new CompleteIrTraverser<Integer>() {
+
+            @Override
+            public Void visit(IrBoolVar ir, Integer id) {
+                if (!ir.isConstant()) {
+                    addOccurrence(intOccurrences, ir, id);
+                }
+                return null;
+            }
+
+            @Override
+            public Void visit(IrIntVar ir, Integer id) {
+                if (!ir.isConstant()) {
+                    addOccurrence(intOccurrences, ir, id);
+                }
+                return null;
+            }
+
+            @Override
+            public Void visit(IrSetVar ir, Integer id) {
+                if (!ir.isConstant()) {
+                    addOccurrence(setOccurrences, ir, id);
+                    IrIntVar cardVar = ir.getCardVar();
+                    if (!cardVar.isConstant()) {
+                        cardVarToSets.computeIfAbsent(cardVar, k -> new HashSet<>()).add(ir);
+                    }
+                }
+                return null;
+            }
+
+            @Override
+            public Void visit(IrStringVar ir, Integer id) {
+                if (!ir.isConstant()) {
+                    registerStringVar(ir);
+                    for (IrIntVar c : ir.getCharVars()) {
+                        if (!c.isConstant()) {
+                            addOccurrence(intOccurrences, c, id);
+                        }
+                    }
+                    IrIntVar len = ir.getLengthVar();
+                    if (!len.isConstant()) {
+                        addOccurrence(intOccurrences, len, id);
+                    }
+                }
+                return null;
+            }
+        };
+
+        IndexedState(IrModule module) {
             Collection<IrBoolExpr> c = module.getConstraints();
-            if (tautology == null) {
-                this.constraints = c.toArray(new IrBoolExpr[c.size()]);
-            } else {
-                this.constraints = c.toArray(new IrBoolExpr[c.size() + 1]);
-                this.constraints[c.size()] = tautology;
+            this.constraints = c.toArray(new IrBoolExpr[c.size()]);
+            for (int i = 0; i < constraints.length; i++) {
+                IrBoolExpr expr = constraints[i];
+                if (expr != null) {
+                    initialIndexer.traverse(expr, i);
+                }
             }
-            this.size = constraints.length;
-            Set<IrVar> vars = module.getVariables();
-            for (IrVar var : vars) {
-                if (!var.isConstant()) {
-                    if (var instanceof IrSetVar) {
-                        setVars.add((IrSetVar) var);
-                    } else if (var instanceof IrStringVar) {
-                        stringVars.add((IrStringVar) var);
+        }
+
+        private void registerStringVar(IrStringVar ir) {
+            hasStrings = true;
+            IrIntVar len = ir.getLengthVar();
+            if (!len.isConstant()) {
+                lengthVarToStrings.computeIfAbsent(len, k -> new HashSet<>()).add(ir);
+                intVarToStrings.computeIfAbsent(len, k -> new HashSet<>()).add(ir);
+            }
+            for (IrIntVar ch : ir.getCharVars()) {
+                if (!ch.isConstant()) {
+                    intVarToStrings.computeIfAbsent(ch, k -> new HashSet<>()).add(ir);
+                }
+            }
+        }
+
+        private void unregisterStringVar(IrStringVar ir) {
+            Set<IrStringVar> lenSet = lengthVarToStrings.get(ir.getLengthVar());
+            if (lenSet != null) {
+                lenSet.remove(ir);
+                if (lenSet.isEmpty()) {
+                    lengthVarToStrings.remove(ir.getLengthVar());
+                }
+            }
+            Set<IrStringVar> intLenSet = intVarToStrings.get(ir.getLengthVar());
+            if (intLenSet != null) {
+                intLenSet.remove(ir);
+                if (intLenSet.isEmpty()) {
+                    intVarToStrings.remove(ir.getLengthVar());
+                }
+            }
+            for (IrIntVar ch : ir.getCharVars()) {
+                Set<IrStringVar> chSet = intVarToStrings.get(ch);
+                if (chSet != null) {
+                    chSet.remove(ir);
+                    if (chSet.isEmpty()) {
+                        intVarToStrings.remove(ch);
                     }
                 }
             }
         }
 
-        State(IrModule module) {
-            this(module, null);
+        Iterable<IrSetVar> setsForCard(IrIntVar cardVar) {
+            return cardVarToSets.get(cardVar);
         }
 
-        void apply(Coalesce coalesce, Set<IrBoolExpr> changed) {
-            for (int i = 0; i < size;) {
-                IrBoolExpr newConstraint = coalesce.rewrite(constraints[i], null);
-                if (newConstraint.getDomain().isFalse()) {
+        Iterable<IrStringVar> stringsForLength(IrIntVar lengthVar) {
+            return lengthVarToStrings.get(lengthVar);
+        }
+
+        void apply(Coalesce coalesce, TIntHashSet affectedIds, List<IrBoolExpr> changed) {
+            Map<IrIntVar, IrIntVar> intMap = coalesce.intMap();
+            Map<IrSetVar, IrSetVar> setMap = coalesce.setMap();
+
+            for (IrIntVar oldVar : intMap.keySet()) {
+                TIntArrayList ids = intOccurrences.remove(oldVar);
+                if (ids != null) {
+                    for (int i = 0, n = ids.size(); i < n; i++) {
+                        affectedIds.add(ids.getQuick(i));
+                    }
+                }
+            }
+            for (IrSetVar oldVar : setMap.keySet()) {
+                TIntArrayList ids = setOccurrences.remove(oldVar);
+                if (ids != null) {
+                    for (int i = 0, n = ids.size(); i < n; i++) {
+                        affectedIds.add(ids.getQuick(i));
+                    }
+                }
+            }
+
+            if (!setMap.isEmpty()) {
+                for (Map.Entry<IrSetVar, IrSetVar> entry : setMap.entrySet()) {
+                    IrSetVar oldSet = entry.getKey();
+                    IrSetVar newSet = entry.getValue();
+                    Set<IrSetVar> oldCardSets = cardVarToSets.get(oldSet.getCardVar());
+                    if (oldCardSets != null) {
+                        oldCardSets.remove(oldSet);
+                        if (oldCardSets.isEmpty()) {
+                            cardVarToSets.remove(oldSet.getCardVar());
+                        }
+                    }
+                    if (!newSet.isConstant() && !newSet.getCardVar().isConstant()) {
+                        cardVarToSets.computeIfAbsent(newSet.getCardVar(), k -> new HashSet<>()).add(newSet);
+                    }
+                }
+            }
+
+            if (hasStrings && !intMap.isEmpty()) {
+                Set<IrStringVar> affectedStrings = null;
+                for (IrIntVar oldVar : intMap.keySet()) {
+                    Set<IrStringVar> strs = intVarToStrings.get(oldVar);
+                    if (strs != null) {
+                        if (affectedStrings == null) {
+                            affectedStrings = new HashSet<>();
+                        }
+                        affectedStrings.addAll(strs);
+                    }
+                }
+                if (affectedStrings != null) {
+                    for (IrStringVar oldStr : affectedStrings) {
+                        unregisterStringVar(oldStr);
+                        IrStringVar newStr = (IrStringVar) coalesce.rewrite(oldStr, null);
+                        if (!newStr.isConstant()) {
+                            registerStringVar(newStr);
+                        }
+                    }
+                }
+            }
+
+            Set<IrIntVar> newInts = collectNonConstantIntValues(intMap);
+            Set<IrSetVar> newSets = collectNonConstantSetValues(setMap);
+            CompleteIrTraverser<Integer> newVarIndexer = (newInts != null || newSets != null)
+                    ? createFilteredIndexer(intOccurrences, setOccurrences, newInts, newSets)
+                    : null;
+
+            TIntIterator iter = affectedIds.iterator();
+            while (iter.hasNext()) {
+                int id = iter.next();
+                IrBoolExpr oldExpr = constraints[id];
+                if (oldExpr == null) {
+                    continue;
+                }
+                IrBoolExpr newExpr = coalesce.rewrite(oldExpr, null);
+                if (newExpr.getDomain().isFalse()) {
                     throw new UnsatisfiableException();
-                } else if (newConstraint.getDomain().isTrue()) {
-                    size--;
-                    constraints[i] = constraints[size];
-                    constraints[size] = null;
-                } else {
-                    if (constraints[i] != newConstraint) {
-                        changed.add(newConstraint);
-                        constraints[i] = newConstraint;
+                } else if (newExpr.getDomain().isTrue()) {
+                    constraints[id] = null;
+                } else if (newExpr != oldExpr) {
+                    constraints[id] = newExpr;
+                    changed.add(newExpr);
+                    if (newVarIndexer != null) {
+                        newVarIndexer.traverse(newExpr, id);
                     }
-                    i++;
                 }
             }
-
-            setVars.forEach(x -> reuseSetVars.add((IrSetVar) coalesce.rewrite(x, null)));
-            Set<IrSetVar> tempSetVars = setVars;
-            setVars = reuseSetVars;
-            reuseSetVars = tempSetVars;
-            reuseSetVars.clear();
-
-            stringVars.forEach(x -> reuseStringVars.add((IrStringVar) coalesce.rewrite(x, null)));
-            Set<IrStringVar> tempStringVars = stringVars;
-            stringVars = reuseStringVars;
-            reuseStringVars = tempStringVars;
-            reuseStringVars.clear();
         }
 
         IrModule toModule() {
             IrModule module = new IrModule();
-            for (int i = 0; i < size; i++) {
-                module.addConstraints(constraints[i]);
+            for (int i = 0; i < constraints.length; i++) {
+                if (constraints[i] != null) {
+                    module.addConstraint(constraints[i]);
+                }
             }
             return module;
+        }
+    }
+
+    private static CompleteIrTraverser<Integer> createFilteredIndexer(
+            Map<IrIntVar, TIntArrayList> intOcc,
+            Map<IrSetVar, TIntArrayList> setOcc,
+            Set<IrIntVar> targetInts,
+            Set<IrSetVar> targetSets) {
+        return new CompleteIrTraverser<Integer>() {
+
+            @Override
+            public Void visit(IrBoolVar ir, Integer id) {
+                if (targetInts != null && targetInts.contains(ir)) {
+                    addOccurrence(intOcc, ir, id);
+                }
+                return null;
+            }
+
+            @Override
+            public Void visit(IrIntVar ir, Integer id) {
+                if (targetInts != null && targetInts.contains(ir)) {
+                    addOccurrence(intOcc, ir, id);
+                }
+                return null;
+            }
+
+            @Override
+            public Void visit(IrSetVar ir, Integer id) {
+                if (targetSets != null && targetSets.contains(ir)) {
+                    addOccurrence(setOcc, ir, id);
+                }
+                return null;
+            }
+
+            @Override
+            public Void visit(IrStringVar ir, Integer id) {
+                if (targetInts != null) {
+                    for (IrIntVar c : ir.getCharVars()) {
+                        if (targetInts.contains(c)) {
+                            addOccurrence(intOcc, c, id);
+                        }
+                    }
+                    if (targetInts.contains(ir.getLengthVar())) {
+                        addOccurrence(intOcc, ir.getLengthVar(), id);
+                    }
+                }
+                return null;
+            }
+        };
+    }
+
+    private static final class SpeculativeOverlay {
+
+        private final IndexedState base;
+        private IrBoolExpr hypExpr;
+        private boolean hypInitialized = false;
+        private final TIntObjectHashMap<IrBoolExpr> overrides = new TIntObjectHashMap<>();
+        private Map<IrIntVar, TIntArrayList> extraIntOcc;
+        private Map<IrSetVar, TIntArrayList> extraSetOcc;
+        private Set<IrSetVar> replacedSets;
+        private Map<IrIntVar, Set<IrSetVar>> extraCardToSets;
+        private Set<IrStringVar> replacedStrings;
+        private Map<IrIntVar, Set<IrStringVar>> extraLenToStrings;
+        private Map<IrIntVar, Set<IrStringVar>> extraIntToStrings;
+
+        SpeculativeOverlay(IndexedState base, IrBoolExpr hypothesis) {
+            this.base = base;
+            this.hypExpr = hypothesis;
+        }
+
+        Iterable<IrSetVar> activeSetsForCard(IrIntVar cardVar) {
+            Set<IrSetVar> baseSets = base.cardVarToSets.get(cardVar);
+            Set<IrSetVar> extraSets = extraCardToSets == null ? null : extraCardToSets.get(cardVar);
+            if (replacedSets == null && extraSets == null) {
+                return baseSets;
+            }
+            if (baseSets == null && extraSets == null) {
+                return null;
+            }
+            List<IrSetVar> result = null;
+            if (baseSets != null) {
+                for (IrSetVar s : baseSets) {
+                    if (replacedSets == null || !replacedSets.contains(s)) {
+                        if (result == null) {
+                            result = new ArrayList<>();
+                        }
+                        result.add(s);
+                    }
+                }
+            }
+            if (extraSets != null) {
+                for (IrSetVar s : extraSets) {
+                    if (replacedSets == null || !replacedSets.contains(s)) {
+                        if (result == null) {
+                            result = new ArrayList<>();
+                        }
+                        result.add(s);
+                    }
+                }
+            }
+            return result;
+        }
+
+        Iterable<IrStringVar> activeStringsForLength(IrIntVar lenVar) {
+            Set<IrStringVar> baseStrs = base.lengthVarToStrings.get(lenVar);
+            Set<IrStringVar> extraStrs = extraLenToStrings == null ? null : extraLenToStrings.get(lenVar);
+            if (replacedStrings == null && extraStrs == null) {
+                return baseStrs;
+            }
+            if (baseStrs == null && extraStrs == null) {
+                return null;
+            }
+            List<IrStringVar> result = null;
+            if (baseStrs != null) {
+                for (IrStringVar s : baseStrs) {
+                    if (replacedStrings == null || !replacedStrings.contains(s)) {
+                        if (result == null) {
+                            result = new ArrayList<>();
+                        }
+                        result.add(s);
+                    }
+                }
+            }
+            if (extraStrs != null) {
+                for (IrStringVar s : extraStrs) {
+                    if (replacedStrings == null || !replacedStrings.contains(s)) {
+                        if (result == null) {
+                            result = new ArrayList<>();
+                        }
+                        result.add(s);
+                    }
+                }
+            }
+            return result;
+        }
+
+        private void indexAllIntoExtra(IrBoolExpr expr, int id) {
+            if (extraIntOcc == null) {
+                extraIntOcc = new HashMap<>();
+            }
+            if (extraSetOcc == null) {
+                extraSetOcc = new HashMap<>();
+            }
+            CompleteIrTraverser<Integer> traverser = new CompleteIrTraverser<Integer>() {
+
+                @Override
+                public Void visit(IrBoolVar ir, Integer cid) {
+                    if (!ir.isConstant()) {
+                        addOccurrence(extraIntOcc, ir, cid);
+                    }
+                    return null;
+                }
+
+                @Override
+                public Void visit(IrIntVar ir, Integer cid) {
+                    if (!ir.isConstant()) {
+                        addOccurrence(extraIntOcc, ir, cid);
+                    }
+                    return null;
+                }
+
+                @Override
+                public Void visit(IrSetVar ir, Integer cid) {
+                    if (!ir.isConstant()) {
+                        addOccurrence(extraSetOcc, ir, cid);
+                    }
+                    return null;
+                }
+
+                @Override
+                public Void visit(IrStringVar ir, Integer cid) {
+                    if (!ir.isConstant()) {
+                        for (IrIntVar c : ir.getCharVars()) {
+                            if (!c.isConstant()) {
+                                addOccurrence(extraIntOcc, c, cid);
+                            }
+                        }
+                        IrIntVar len = ir.getLengthVar();
+                        if (!len.isConstant()) {
+                            addOccurrence(extraIntOcc, len, cid);
+                        }
+                    }
+                    return null;
+                }
+            };
+            traverser.traverse(expr, id);
+        }
+
+        void apply(Coalesce coalesce, TIntHashSet affectedIds, List<IrBoolExpr> changed) {
+            Map<IrIntVar, IrIntVar> intMap = coalesce.intMap();
+            Map<IrSetVar, IrSetVar> setMap = coalesce.setMap();
+
+            for (IrIntVar oldVar : intMap.keySet()) {
+                TIntArrayList baseIds = base.intOccurrences.get(oldVar);
+                if (baseIds != null) {
+                    for (int i = 0, n = baseIds.size(); i < n; i++) {
+                        affectedIds.add(baseIds.getQuick(i));
+                    }
+                }
+                if (extraIntOcc != null) {
+                    TIntArrayList extraIds = extraIntOcc.remove(oldVar);
+                    if (extraIds != null) {
+                        for (int i = 0, n = extraIds.size(); i < n; i++) {
+                            affectedIds.add(extraIds.getQuick(i));
+                        }
+                    }
+                }
+            }
+            for (IrSetVar oldVar : setMap.keySet()) {
+                TIntArrayList baseIds = base.setOccurrences.get(oldVar);
+                if (baseIds != null) {
+                    for (int i = 0, n = baseIds.size(); i < n; i++) {
+                        affectedIds.add(baseIds.getQuick(i));
+                    }
+                }
+                if (extraSetOcc != null) {
+                    TIntArrayList extraIds = extraSetOcc.remove(oldVar);
+                    if (extraIds != null) {
+                        for (int i = 0, n = extraIds.size(); i < n; i++) {
+                            affectedIds.add(extraIds.getQuick(i));
+                        }
+                    }
+                }
+            }
+
+            if (!setMap.isEmpty()) {
+                if (replacedSets == null) {
+                    replacedSets = new HashSet<>();
+                }
+                for (Map.Entry<IrSetVar, IrSetVar> entry : setMap.entrySet()) {
+                    replacedSets.add(entry.getKey());
+                    IrSetVar newSet = entry.getValue();
+                    if (!newSet.isConstant() && !newSet.getCardVar().isConstant()) {
+                        if (extraCardToSets == null) {
+                            extraCardToSets = new HashMap<>();
+                        }
+                        extraCardToSets.computeIfAbsent(newSet.getCardVar(), k -> new HashSet<>()).add(newSet);
+                    }
+                }
+            }
+
+            if (base.hasStrings && !intMap.isEmpty()) {
+                Set<IrStringVar> affectedStrings = null;
+                for (IrIntVar oldVar : intMap.keySet()) {
+                    Set<IrStringVar> baseStrs = base.intVarToStrings.get(oldVar);
+                    if (baseStrs != null) {
+                        for (IrStringVar s : baseStrs) {
+                            if (replacedStrings == null || !replacedStrings.contains(s)) {
+                                if (affectedStrings == null) {
+                                    affectedStrings = new HashSet<>();
+                                }
+                                affectedStrings.add(s);
+                            }
+                        }
+                    }
+                    if (extraIntToStrings != null) {
+                        Set<IrStringVar> exStrs = extraIntToStrings.get(oldVar);
+                        if (exStrs != null) {
+                            for (IrStringVar s : exStrs) {
+                                if (replacedStrings == null || !replacedStrings.contains(s)) {
+                                    if (affectedStrings == null) {
+                                        affectedStrings = new HashSet<>();
+                                    }
+                                    affectedStrings.add(s);
+                                }
+                            }
+                        }
+                    }
+                }
+                if (affectedStrings != null) {
+                    if (replacedStrings == null) {
+                        replacedStrings = new HashSet<>();
+                    }
+                    for (IrStringVar oldStr : affectedStrings) {
+                        replacedStrings.add(oldStr);
+                        IrStringVar newStr = (IrStringVar) coalesce.rewrite(oldStr, null);
+                        if (!newStr.isConstant()) {
+                            IrIntVar len = newStr.getLengthVar();
+                            if (!len.isConstant()) {
+                                if (extraLenToStrings == null) {
+                                    extraLenToStrings = new HashMap<>();
+                                }
+                                extraLenToStrings.computeIfAbsent(len, k -> new HashSet<>()).add(newStr);
+                                if (extraIntToStrings == null) {
+                                    extraIntToStrings = new HashMap<>();
+                                }
+                                extraIntToStrings.computeIfAbsent(len, k -> new HashSet<>()).add(newStr);
+                            }
+                            for (IrIntVar ch : newStr.getCharVars()) {
+                                if (!ch.isConstant()) {
+                                    if (extraIntToStrings == null) {
+                                        extraIntToStrings = new HashMap<>();
+                                    }
+                                    extraIntToStrings.computeIfAbsent(ch, k -> new HashSet<>()).add(newStr);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Set<IrIntVar> newInts = collectNonConstantIntValues(intMap);
+            Set<IrSetVar> newSets = collectNonConstantSetValues(setMap);
+            CompleteIrTraverser<Integer> newVarIndexer = null;
+            if (newInts != null || newSets != null) {
+                if (newInts != null && extraIntOcc == null) {
+                    extraIntOcc = new HashMap<>();
+                }
+                if (newSets != null && extraSetOcc == null) {
+                    extraSetOcc = new HashMap<>();
+                }
+                newVarIndexer = createFilteredIndexer(extraIntOcc, extraSetOcc, newInts, newSets);
+            }
+
+            if (!hypInitialized) {
+                hypInitialized = true;
+                if (hypExpr != null) {
+                    IrBoolExpr newHyp = coalesce.rewrite(hypExpr, null);
+                    if (newHyp.getDomain().isFalse()) {
+                        throw new UnsatisfiableException();
+                    } else if (newHyp.getDomain().isTrue()) {
+                        hypExpr = null;
+                    } else {
+                        boolean hypChanged = newHyp != hypExpr;
+                        hypExpr = newHyp;
+                        if (hypChanged) {
+                            changed.add(newHyp);
+                        }
+                        indexAllIntoExtra(newHyp, HYP_ID);
+                    }
+                }
+            }
+
+            TIntIterator iter = affectedIds.iterator();
+            while (iter.hasNext()) {
+                int id = iter.next();
+                if (id == HYP_ID) {
+                    if (hypExpr == null) {
+                        continue;
+                    }
+                    IrBoolExpr newHyp = coalesce.rewrite(hypExpr, null);
+                    if (newHyp.getDomain().isFalse()) {
+                        throw new UnsatisfiableException();
+                    } else if (newHyp.getDomain().isTrue()) {
+                        hypExpr = null;
+                    } else if (newHyp != hypExpr) {
+                        hypExpr = newHyp;
+                        changed.add(newHyp);
+                        if (newVarIndexer != null) {
+                            newVarIndexer.traverse(newHyp, HYP_ID);
+                        }
+                    }
+                    continue;
+                }
+                IrBoolExpr oldExpr = overrides.get(id);
+                if (oldExpr == SATISFIED) {
+                    continue;
+                }
+                if (oldExpr == null) {
+                    oldExpr = base.constraints[id];
+                    if (oldExpr == null) {
+                        continue;
+                    }
+                }
+                IrBoolExpr newExpr = coalesce.rewrite(oldExpr, null);
+                if (newExpr.getDomain().isFalse()) {
+                    throw new UnsatisfiableException();
+                } else if (newExpr.getDomain().isTrue()) {
+                    overrides.put(id, SATISFIED);
+                } else if (newExpr != oldExpr) {
+                    overrides.put(id, newExpr);
+                    changed.add(newExpr);
+                    if (newVarIndexer != null) {
+                        newVarIndexer.traverse(newExpr, id);
+                    }
+                }
+            }
         }
     }
 }

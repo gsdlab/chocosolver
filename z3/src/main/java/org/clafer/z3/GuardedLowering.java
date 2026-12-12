@@ -23,7 +23,7 @@ final class GuardedLowering {
             return new Position(p.path(), p.line(), span.column());
         };
         Model core = temporal ? ToCore.temporalCore(marked, position, Set.of()) : ToCore.toCore(marked, position, Set.of());
-        collectGuards(core);
+        if (!markers.isEmpty()) collectGuards(core);
         return core;
     }
 

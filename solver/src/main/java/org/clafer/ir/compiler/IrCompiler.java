@@ -141,25 +141,9 @@ public class IrCompiler {
         IrModule optModule = Optimizer.optimize(module);
         Coalesce coalesce = new Coalesce();
         if (coalesceVariables) {
-            Pair<Coalesce, IrModule> coalescePair = new FBBT().propagate(optModule);
+            Pair<Coalesce, IrModule> coalescePair = new FBBT().propagateAndConstructiveDisjunction(optModule);
             coalesce = coalescePair.getFst();
             optModule = coalescePair.getSnd();
-
-            Set<IrVar> processed = new HashSet<>();
-            for (IrExpr expr : optModule.getConstraints()) {
-                if (expr instanceof IrRegister) {
-                    IrVar var = ((IrRegister) expr).getVariable();
-                    if (var instanceof IrBoolVar) {
-                        IrBoolVar bool = (IrBoolVar) var;
-                        bool = coalesce.get(bool);
-                        if (!bool.isConstant() && processed.add(bool)) {
-                            coalescePair = new FBBT().constructiveDisjunction(bool, bool.negate(), optModule);
-                            coalesce = coalesce.compose(coalescePair.getFst());
-                            optModule = coalescePair.getSnd();
-                        }
-                    }
-                }
-            }
 
             optModule = DuplicateConstraints.removeDuplicates(optModule);
         }

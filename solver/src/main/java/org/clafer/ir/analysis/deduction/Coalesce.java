@@ -24,7 +24,7 @@ public class Coalesce extends IrRewriter<Void> {
 
     private final Map<IrIntVar, IrIntVar> coalescedInts;
     private final Map<IrSetVar, IrSetVar> coalescedSets;
-    private final Map<List<IrIntVar>, IrStringVar> stringVarCache = new HashMap<>();
+    private Map<List<IrIntVar>, IrStringVar> stringVarCache;
 
     public Coalesce() {
         this.coalescedInts = Collections.emptyMap();
@@ -56,6 +56,14 @@ public class Coalesce extends IrRewriter<Void> {
 
     public void forEachSetVar(BiConsumer<? super IrSetVar, ? super IrSetVar> action) {
         coalescedSets.forEach(action);
+    }
+
+    Map<IrIntVar, IrIntVar> intMap() {
+        return coalescedInts;
+    }
+
+    Map<IrSetVar, IrSetVar> setMap() {
+        return coalescedSets;
     }
 
     public boolean isEmpty() {
@@ -125,8 +133,11 @@ public class Coalesce extends IrRewriter<Void> {
             List<IrIntVar> key = new ArrayList<>();
             key.addAll(Arrays.asList(chars));
             key.add(length);
-            IrStringVar string = stringVarCache.get(key);
+            IrStringVar string = stringVarCache == null ? null : stringVarCache.get(key);
             if (string == null) {
+                if (stringVarCache == null) {
+                    stringVarCache = new HashMap<>();
+                }
                 string = string(ir.getName(), chars, length);
                 stringVarCache.put(key, string);
             }

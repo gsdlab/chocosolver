@@ -464,13 +464,17 @@ final class Resolver {
     // the clafers of the model, without the primitive ones, whose names a clafer may have
     private final Map<String, C> modelClafers = new HashMap<>();
     private final List<C> topLevel = new ArrayList<>();
-    private final List<Node> aClafers;
-    private final List<Node> cClafers;
+    private final Map<String, List<Node>> aClafersIndex;
+    private final Map<String, List<Node>> cClafersIndex;
     private final C root;
     private final boolean dynamic;
     private final boolean captureLets;
     private final long decimalScale;
     private final Map<C, Env> elementEnvs = new IdentityHashMap<>();
+    private final Map<C, List<C>> superHierarchies = new IdentityHashMap<>();
+    private final Map<C, Map<String, Node>> subIndexes = new IdentityHashMap<>();
+    private final Map<C, Map<String, List<Node>>> ancLayers = new IdentityHashMap<>();
+    private Map<String, ParentKind> parentKinds;
     final List<Diagnostic> diagnostics = new ArrayList<>();
     /**
      * The constraints, assertions and transitions after {@code ResolverRoot},
@@ -521,8 +525,8 @@ final class Resolver {
             }
         }
         root.children.addAll(topLevel);
-        aClafers = bfs(topLevel.stream().filter(c -> c.isAbstract).map(c -> new Node(c, List.of(c))).toList());
-        cClafers = bfs(topLevel.stream().filter(c -> !c.isAbstract).map(c -> new Node(c, List.of(c))).toList());
+        aClafersIndex = indexByIdent(bfs(topLevel.stream().filter(c -> c.isAbstract).map(c -> new Node(c, List.of(c))).toList()));
+        cClafersIndex = indexByIdent(bfs(topLevel.stream().filter(c -> !c.isAbstract).map(c -> new Node(c, List.of(c))).toList()));
         dynamic = isDynamic(symbols, model);
         decimalScale = decimalDigits.map(Integer::longValue).orElseGet(() -> maxFractionalDigits(model));
     }
@@ -619,6 +623,10 @@ final class Resolver {
         }
     }
 
+    private List<C> superHierarchy(C c) {
+        return superHierarchies.computeIfAbsent(c, x -> x.superUid == null ? List.of(x) : findHierarchy(this::getSuper, x));
+    }
+
     /**
      * The UIDs of the hierarchy of a clafer ({@code hierarchyMap _uid}); a
      * missing clafer fails the alternative.
@@ -628,7 +636,11 @@ final class Resolver {
         if (c == null) {
             throw Drop.It;
         }
-        return findHierarchy(this::getSuper, c).stream().map(x -> x.uid).toList();
+        List<C> h = superHierarchy(c);
+        if (h.size() == 1) {
+            return List.of(h.get(0).uid);
+        }
+        return h.stream().map(x -> x.uid).toList();
     }
 
     // ======================================================================
@@ -1049,22 +1061,25 @@ final class Resolver {
     private record Binding(List<String> names, List<C> path, Type type, Bind kind) {
     }
 
-    private record Env(C context, List<Node> sub, List<Node> anc, List<Binding> bindings, List<C> resPath,
+    private record AncChain(C clafer, List<C> resPath, AncChain parent) {
+    }
+
+    private record Env(C context, C subOwner, AncChain anc, List<Binding> bindings, List<C> resPath,
             Env parentEnv) {
 
         Env withPath(C context, List<C> resPath) {
-            return new Env(context, sub, anc, bindings, resPath, parentEnv);
+            return new Env(context, subOwner, anc, bindings, resPath, parentEnv);
         }
 
         Env bind(List<String> names, List<C> path, Type type, Bind kind) {
             List<Binding> b = new ArrayList<>();
             b.add(new Binding(names, path, type, kind));
             b.addAll(bindings);
-            return new Env(context, sub, anc, b, resPath, parentEnv);
+            return new Env(context, subOwner, anc, b, resPath, parentEnv);
         }
     }
 
-    private static final Env DefaultEnv = new Env(null, List.of(), List.of(), List.of(), List.of(), null);
+    private static final Env DefaultEnv = new Env(null, null, null, List.of(), List.of(), null);
 
     private enum How {
         Special, TypeSpecial, Binding, CapturedBinding, Subclafers, Reference, TargetChild, Ancestor, AbsClafer, TopClafer
@@ -1089,21 +1104,67 @@ final class Resolver {
         }
         Env env = c.isTopLevel() ? DefaultEnv : elementEnv(find(c.parentUid));
         List<C> resPath = cons(c, env.resPath());
-        List<Node> all = bfs(List.of(new Node(c, List.of(c))));
-        List<Node> sub = all.subList(1, all.size());
-        List<Node> anc = new ArrayList<>();
-        List<C> rp = env.resPath();
-        for (int i = 0; i < rp.size(); i++) {
-            List<C> tail = rp.subList(i, rp.size());
-            anc.addAll(bfs(List.of(new Node(tail.get(0), tail))));
-        }
-        Env result = new Env(c, List.copyOf(sub), List.copyOf(anc), List.of(), resPath, env);
+        AncChain anc = env.resPath().isEmpty() ? null : new AncChain(env.resPath().get(0), env.resPath(), env.anc());
+        Env result = new Env(c, c, anc, List.of(), resPath, env);
         elementEnvs.put(c, result);
         return result;
     }
 
+    private Map<String, Node> subIndex(C c) {
+        if (c == null) {
+            return Map.of();
+        }
+        return subIndexes.computeIfAbsent(c, owner -> {
+            if (allInhChildren(owner).isEmpty()) {
+                return Map.of();
+            }
+            List<Node> all = bfs(List.of(new Node(owner, List.of(owner))));
+            Map<String, Node> first = new HashMap<>(all.size());
+            for (int i = 1; i < all.size(); i++) {
+                Node n = all.get(i);
+                first.putIfAbsent(n.clafer().ident, n);
+            }
+            return first;
+        });
+    }
+
+    private Map<String, List<Node>> ancLayer(C c, List<C> resPath) {
+        return ancLayers.computeIfAbsent(c, owner -> indexByIdent(bfs(List.of(new Node(owner, resPath)))));
+    }
+
+    private static Map<String, List<Node>> indexByIdent(List<Node> nodes) {
+        if (nodes.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, List<Node>> index = new HashMap<>(nodes.size());
+        Map<String, Set<Node>> seen = null;
+        for (Node n : nodes) {
+            String key = n.clafer().ident;
+            List<Node> bucket = index.get(key);
+            if (bucket == null) {
+                bucket = new ArrayList<>(1);
+                bucket.add(n);
+                index.put(key, bucket);
+            } else if (bucket.size() < 8) {
+                if (!bucket.contains(n)) {
+                    bucket.add(n);
+                }
+            } else {
+                if (seen == null) {
+                    seen = new HashMap<>();
+                }
+                List<Node> existing = bucket;
+                Set<Node> set = seen.computeIfAbsent(key, k -> new java.util.HashSet<>(existing));
+                if (set.add(n)) {
+                    bucket.add(n);
+                }
+            }
+        }
+        return index;
+    }
+
     private static <T> List<T> cons(T x, List<T> xs) {
-        List<T> l = new ArrayList<>();
+        List<T> l = new ArrayList<>(xs.size() + 1);
         l.add(x);
         l.addAll(xs);
         return List.copyOf(l);
@@ -1116,7 +1177,12 @@ final class Resolver {
             List<Node> next = new ArrayList<>();
             for (Node n : level) {
                 out.add(n);
-                long repeats = n.path().stream().filter(x -> x == n.clafer()).count();
+                int repeats = 0;
+                for (C x : n.path()) {
+                    if (x == n.clafer() && ++repeats > 1) {
+                        break;
+                    }
+                }
                 if (repeats > 1) {
                     continue;
                 }
@@ -1130,8 +1196,11 @@ final class Resolver {
     }
 
     private List<C> allInhChildren(C c) {
+        if (c.superUid == null) {
+            return c.children;
+        }
         List<C> out = new ArrayList<>();
-        for (C x : findHierarchy(this::getSuper, c)) {
+        for (C x : superHierarchy(c)) {
             out.addAll(x.children);
         }
         return out;
@@ -1435,7 +1504,7 @@ final class Resolver {
             r = resolveBind(env, id);
         }
         if (r == null && env.context() != null) {
-            r = findFirst(id, env.sub()).map(u -> new Resolution(How.Subclafers, u.uid, u.path)).orElse(null);
+            r = findFirst(id, subIndex(env.subOwner())).map(u -> new Resolution(How.Subclafers, u.uid, u.path)).orElse(null);
         }
         if (r == null && env.context() != null) {
             r = findUnique(pos, id, env.anc()).map(u -> new Resolution(How.Ancestor, u.uid, u.path)).orElse(null);
@@ -1448,10 +1517,10 @@ final class Resolver {
             r = resolveChildren(pos, env, id, targetChildren, How.TargetChild);
         }
         if (r == null) {
-            r = findUnique(pos, id, aClafers).map(u -> new Resolution(How.AbsClafer, u.uid, u.path)).orElse(null);
+            r = findUnique(pos, id, aClafersIndex).map(u -> new Resolution(How.AbsClafer, u.uid, u.path)).orElse(null);
         }
         if (r == null) {
-            r = findUnique(pos, id, cClafers).map(u -> new Resolution(How.TopClafer, u.uid, u.path)).orElse(null);
+            r = findUnique(pos, id, cClafersIndex).map(u -> new Resolution(How.TopClafer, u.uid, u.path)).orElse(null);
         }
         if (r == null) {
             throw resolveNone(pos, env, id);
@@ -1515,6 +1584,56 @@ final class Resolver {
 
     private static Optional<Found> findUnique(SourceSpan pos, String x, List<Node> xs) {
         List<Node> found = nub(xs).stream().filter(n -> n.clafer().ident.equals(x)).toList();
+        return checkUnique(pos, x, found);
+    }
+
+    private static Optional<Found> findUnique(SourceSpan pos, String x, Map<String, List<Node>> index) {
+        List<Node> found = index.get(x);
+        return found == null ? Optional.empty() : checkUnique(pos, x, found);
+    }
+
+    private Optional<Found> findUnique(SourceSpan pos, String x, AncChain anc) {
+        if (anc == null) {
+            return Optional.empty();
+        }
+        List<Node> found = null;
+        List<Node> merged = null;
+        Set<Node> seen = null;
+        for (AncChain cur = anc; cur != null; cur = cur.parent()) {
+            List<Node> hit = ancLayer(cur.clafer(), cur.resPath()).get(x);
+            if (hit == null) {
+                continue;
+            }
+            if (found == null) {
+                found = hit;
+            } else if (merged == null && found.size() == 1 && hit.size() == 1 && found.get(0).equals(hit.get(0))) {
+                continue;
+            } else {
+                if (merged == null) {
+                    merged = new ArrayList<>(found.size() + hit.size());
+                    merged.addAll(found);
+                }
+                for (Node n : hit) {
+                    if (merged.size() < 8) {
+                        if (!merged.contains(n)) {
+                            merged.add(n);
+                        }
+                    } else {
+                        if (seen == null) {
+                            seen = new java.util.HashSet<>(merged);
+                        }
+                        if (seen.add(n)) {
+                            merged.add(n);
+                        }
+                    }
+                }
+                found = merged;
+            }
+        }
+        return found == null ? Optional.empty() : checkUnique(pos, x, found);
+    }
+
+    private static Optional<Found> checkUnique(SourceSpan pos, String x, List<Node> found) {
         if (found.isEmpty()) {
             return Optional.empty();
         }
@@ -1531,9 +1650,9 @@ final class Resolver {
         throw new Abort(pos, msg.toString());
     }
 
-    private static Optional<Found> findFirst(String x, List<Node> xs) {
-        return nub(xs).stream().filter(n -> n.clafer().ident.equals(x)).findFirst()
-                .map(n -> new Found(n.clafer().uid, n.path()));
+    private static Optional<Found> findFirst(String x, Map<String, Node> index) {
+        Node n = index.get(x);
+        return n == null ? Optional.empty() : Optional.of(new Found(n.clafer().uid, n.path()));
     }
 
     private static String showPath(List<String> xs) {
@@ -1586,7 +1705,8 @@ final class Resolver {
         if (c.uid.equals(BaseClafer)) {
             return ClaferT;
         }
-        return new TClafer(findHierarchy(this::getSuper, c).stream().map(x -> x.uid).toList());
+        List<C> h = superHierarchy(c);
+        return new TClafer(h.size() == 1 ? List.of(h.get(0).uid) : h.stream().map(x -> x.uid).toList());
     }
 
     private Type getTClaferByUid(String uid) {
@@ -2199,7 +2319,7 @@ final class Resolver {
             } else {
                 target = desugarExp(ref.target());
             }
-            Env env = new Env(c, List.of(), List.of(), List.of(), List.of(), null);
+            Env env = new Env(c, null, null, List.of(), List.of(), null);
             P named = resolvePExp(env, target);
             result = resolveTPExp(new Ctx(c, null, List.of()), named).get(0);
         } catch (Abort a) {
@@ -2687,25 +2807,50 @@ final class Resolver {
     private record ParentKind(boolean real, boolean root, List<C> tops, List<C> nested) {
     }
 
-    private ParentKind parentKind(String uid) {
-        List<C> subs = new ArrayList<>();
-        uidMap.values().stream().sorted(java.util.Comparator.comparing((C c) -> c.uid)).forEach(c -> {
+    private static final ParentKind RealParentKind = new ParentKind(true, false, List.of(), List.of());
+
+    private Map<String, ParentKind> parentKinds() {
+        if (parentKinds != null) {
+            return parentKinds;
+        }
+        Map<String, List<C>> subsByUid = new HashMap<>();
+        List<C> sorted = new ArrayList<>(uidMap.values());
+        sorted.sort(java.util.Comparator.comparing(c -> c.uid));
+        for (C c : sorted) {
             if (!c.isAbstract && !c.uid.equals(RootIdent)) {
-                List<C> h = findHierarchy(this::getSuper, c);
-                if (h.subList(1, h.size()).stream().anyMatch(x -> x.uid.equals(uid))) {
-                    subs.add(c);
+                List<C> h = superHierarchy(c);
+                if (h.size() > 1) {
+                    Set<String> seen = h.size() > 2 ? new java.util.HashSet<>() : null;
+                    for (int i = 1; i < h.size(); i++) {
+                        String supUid = h.get(i).uid;
+                        if (seen == null || seen.add(supUid)) {
+                            subsByUid.computeIfAbsent(supUid, k -> new ArrayList<>()).add(c);
+                        }
+                    }
                 }
             }
-        });
-        List<C> tops = subs.stream().filter(C::isRootChild).toList();
-        List<C> nested = subs.stream().filter(c -> !c.isRootChild()).toList();
-        if (tops.isEmpty()) {
-            return new ParentKind(true, false, tops, nested);
         }
-        if (nested.isEmpty()) {
-            return new ParentKind(false, true, tops, nested);
+        Map<String, ParentKind> out = new HashMap<>(subsByUid.size() * 2);
+        for (Map.Entry<String, List<C>> entry : subsByUid.entrySet()) {
+            List<C> subs = entry.getValue();
+            List<C> tops = subs.stream().filter(C::isRootChild).toList();
+            List<C> nested = subs.stream().filter(c -> !c.isRootChild()).toList();
+            ParentKind kind;
+            if (tops.isEmpty()) {
+                kind = new ParentKind(true, false, tops, nested);
+            } else if (nested.isEmpty()) {
+                kind = new ParentKind(false, true, tops, nested);
+            } else {
+                kind = new ParentKind(false, false, tops, nested);
+            }
+            out.put(entry.getKey(), kind);
         }
-        return new ParentKind(false, false, tops, nested);
+        parentKinds = out;
+        return out;
+    }
+
+    private ParentKind parentKind(String uid) {
+        return parentKinds().getOrDefault(uid, RealParentKind);
     }
 
     private static boolean isMixed(ParentKind k) {

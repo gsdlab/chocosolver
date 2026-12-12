@@ -69,8 +69,55 @@ final class ExpressionEncoder {
         if (value.kind() != BOOLEAN) throw new IllegalArgumentException("Expected a Boolean expression");
         return (BoolExpr) value.terms().getFirst().value();
     }
-    BoolExpr all(List<BoolExpr> clauses) { return ctx.mkAnd(clauses.toArray(BoolExpr[]::new)); }
-    BoolExpr any(List<BoolExpr> clauses) { return ctx.mkOr(clauses.toArray(BoolExpr[]::new)); }
+    BoolExpr and2(BoolExpr a, BoolExpr b) {
+        if (a.isFalse() || b.isFalse()) return ctx.mkFalse();
+        if (a.isTrue()) return b;
+        if (b.isTrue()) return a;
+        if (a.equals(b)) return a;
+        return ctx.mkAnd(a, b);
+    }
+    BoolExpr or2(BoolExpr a, BoolExpr b) {
+        if (a.isTrue() || b.isTrue()) return ctx.mkTrue();
+        if (a.isFalse()) return b;
+        if (b.isFalse()) return a;
+        if (a.equals(b)) return a;
+        return ctx.mkOr(a, b);
+    }
+    BoolExpr not1(BoolExpr a) {
+        if (a.isTrue()) return ctx.mkFalse();
+        if (a.isFalse()) return ctx.mkTrue();
+        return ctx.mkNot(a);
+    }
+    BoolExpr all(List<BoolExpr> clauses) {
+        List<BoolExpr> filtered = null;
+        BoolExpr single = null;
+        for (BoolExpr c : clauses) {
+            if (c.isFalse()) return ctx.mkFalse();
+            if (c.isTrue()) continue;
+            if (single == null) single = c;
+            else {
+                if (filtered == null) { filtered = new ArrayList<>(clauses.size()); filtered.add(single); }
+                filtered.add(c);
+            }
+        }
+        if (filtered != null) return ctx.mkAnd(filtered.toArray(BoolExpr[]::new));
+        return single == null ? ctx.mkTrue() : single;
+    }
+    BoolExpr any(List<BoolExpr> clauses) {
+        List<BoolExpr> filtered = null;
+        BoolExpr single = null;
+        for (BoolExpr c : clauses) {
+            if (c.isTrue()) return ctx.mkTrue();
+            if (c.isFalse()) continue;
+            if (single == null) single = c;
+            else {
+                if (filtered == null) { filtered = new ArrayList<>(clauses.size()); filtered.add(single); }
+                filtered.add(c);
+            }
+        }
+        if (filtered != null) return ctx.mkOr(filtered.toArray(BoolExpr[]::new));
+        return single == null ? ctx.mkFalse() : single;
+    }
     private Type objectType(String uid) { return new Type(OBJECT, uid); }
     private Value empty(Type type) { return new Value(List.of(type), List.of(), ctx.mkTrue()); }
 
@@ -79,11 +126,21 @@ final class ExpressionEncoder {
     }
     private List<Slot> buildPool(Type type) {
         if (type.kind() != OBJECT) throw new IllegalArgumentException("Expected an object type");
-        Set<String> names = type.objectType() == null ? Set.of() : new HashSet<>(List.of(type.objectType().split("\\|")));
+        if (type.objectType() == null || type.objectType().isEmpty()) return slots.slots;
+        if (type.objectType().indexOf('|') < 0) {
+            if (type.objectType().equals("root")) return List.of(slots.root);
+            ClaferDecl d = slots.declarations.get(type.objectType());
+            return d == null ? List.of() : slots.extent(d);
+        }
+        Set<String> names = new HashSet<>(List.of(type.objectType().split("\\|")));
         List<Slot> out = new ArrayList<>();
-        if (names.contains("root")) out.add(slots.root);
-        for (Slot s : slots.slots) if (names.isEmpty() || slots.hierarchy(s.declaration()).stream()
-                .anyMatch(d -> names.contains(d.name().text()))) out.add(s);
+        Set<Integer> seen = new HashSet<>();
+        if (names.contains("root") && seen.add(0)) out.add(slots.root);
+        for (String name : names) {
+            ClaferDecl d = slots.declarations.get(name);
+            if (d != null) for (Slot s : slots.extent(d)) if (seen.add(s.id())) out.add(s);
+        }
+        out.sort(Comparator.comparingInt(Slot::id));
         return out;
     }
     private Type common(Type a, Type b) {
@@ -151,7 +208,7 @@ final class ExpressionEncoder {
             case Quantified e -> quantified(e, env);
             case QuantifiedSet e -> {
                 Value set = evaluate(e.set(), env);
-                yield bool(countTest(e.quantifier(), cardinality(set)), set.defined());
+                yield bool(setQuantifierTest(e.quantifier(), set), set.defined());
             }
             case Call e -> e.isLet() ? let(e, env, bound -> evaluate(e.args().get(2), bound, relation))
                     : lowering.markers.contains(e.function()) ? evaluate(e.args().getFirst(), env) : call(e, env);
@@ -246,46 +303,94 @@ final class ExpressionEncoder {
         types.addAll(bt.subList(1, bt.size()));
         if (types.isEmpty()) throw new IllegalArgumentException("Join produces a zero-arity relation");
         List<Term> out = new ArrayList<>();
-        for (Term x : a.terms()) for (Term y : b.terms()) {
-            Expr<?> last = x.tuple().getLast(), first = y.tuple().getFirst();
-            if (last instanceof IntNum && first instanceof IntNum && !last.equals(first)) continue;
-            if (x.active().isFalse() || y.active().isFalse()) continue;
-            List<Expr<?>> tuple = new ArrayList<>(x.tuple().subList(0, x.tuple().size() - 1));
-            tuple.addAll(y.tuple().subList(1, y.tuple().size()));
-            out.add(new Term(ctx.mkAnd(x.active(), y.active(), last.equals(first) ? ctx.mkTrue() : ctx.mkEq(last, first)), tuple));
+        for (Term x : a.terms()) {
+            if (x.active().isFalse()) continue;
+            Expr<?> last = x.tuple().getLast();
+            for (Term y : b.terms()) {
+                if (y.active().isFalse()) continue;
+                Expr<?> first = y.tuple().getFirst();
+                if (last instanceof IntNum && first instanceof IntNum && !last.equals(first)) continue;
+                List<Expr<?>> tuple = new ArrayList<>(x.tuple().size() + y.tuple().size() - 2);
+                tuple.addAll(x.tuple().subList(0, x.tuple().size() - 1));
+                tuple.addAll(y.tuple().subList(1, y.tuple().size()));
+                BoolExpr active = and2(x.active(), y.active());
+                if (!last.equals(first)) active = and2(active, ctx.mkEq(last, first));
+                if (!active.isFalse()) out.add(new Term(active, tuple));
+            }
         }
-        return compact(new Value(types, out, ctx.mkAnd(a.defined(), b.defined())));
+        return compact(new Value(types, out, and2(a.defined(), b.defined())));
     }
 
     /** Coalescing identical symbolic tuples limits growth during repeated navigation. */
     private Value compact(Value value) {
+        if (value.terms().isEmpty()) return value;
+        if (value.terms().size() == 1)
+            return value.terms().getFirst().active().isFalse()
+                    ? new Value(value.types(), List.of(), value.defined()) : value;
         Map<List<Expr<?>>, List<BoolExpr>> terms = new LinkedHashMap<>();
         for (Term t : value.terms()) {
             BoolExpr active = t.active();
-            if (!active.isFalse()) terms.computeIfAbsent(t.tuple(), key -> new ArrayList<>()).add(active);
+            if (!active.isFalse()) terms.computeIfAbsent(t.tuple(), key -> new ArrayList<>(1)).add(active);
         }
         return new Value(value.types(), terms.entrySet().stream()
                 .map(e -> new Term(any(e.getValue()), e.getKey())).toList(), value.defined());
     }
     private BoolExpr same(Term a, Term b, boolean ieee) {
-        List<BoolExpr> equal = new ArrayList<>();
-        for (int i = 0; i < a.tuple().size(); i++) equal.add(ieee
-                ? numbers.equal(a.tuple().get(i), b.tuple().get(i)) : ctx.mkEq(a.tuple().get(i), b.tuple().get(i)));
+        List<BoolExpr> equal = new ArrayList<>(a.tuple().size());
+        for (int i = 0; i < a.tuple().size(); i++) {
+            Expr<?> x = a.tuple().get(i), y = b.tuple().get(i);
+            if (!ieee && x instanceof IntNum && y instanceof IntNum) {
+                if (!x.equals(y)) return ctx.mkFalse();
+                continue;
+            }
+            equal.add(ieee ? numbers.equal(x, y) : ctx.mkEq(x, y));
+        }
         return all(equal);
     }
     List<Term> distinct(Value value) {
-        List<Term> out = new ArrayList<>();
-        for (Term t : compact(value).terms()) {
+        Value compacted = compact(value);
+        if (compacted.terms().size() <= 1) return compacted.terms();
+        List<Term> out = new ArrayList<>(compacted.terms().size());
+        for (Term t : compacted.terms()) {
             List<BoolExpr> active = new ArrayList<>(List.of(t.active()));
-            for (Term prior : out) active.add(ctx.mkNot(ctx.mkAnd(prior.active(), same(prior, t, false))));
+            for (Term prior : out) {
+                BoolExpr eq = same(prior, t, false);
+                if (!eq.isFalse()) active.add(not1(and2(prior.active(), eq)));
+            }
             out.add(new Term(all(active), t.tuple()));
         }
         return out;
     }
     IntExpr cardinality(Value value) {
-        ArithExpr result = ctx.mkInt(0);
-        for (Term t : distinct(value)) result = ctx.mkAdd(result, (IntExpr) ctx.mkITE(t.active(), ctx.mkInt(1), ctx.mkInt(0)));
-        return (IntExpr) result;
+        List<Term> terms = distinct(value);
+        if (terms.isEmpty()) return ctx.mkInt(0);
+        IntExpr one = ctx.mkInt(1), zero = ctx.mkInt(0);
+        if (terms.size() == 1) return (IntExpr) ctx.mkITE(terms.getFirst().active(), one, zero);
+        IntExpr[] addends = new IntExpr[terms.size()];
+        for (int i = 0; i < terms.size(); i++)
+            addends[i] = (IntExpr) ctx.mkITE(terms.get(i).active(), one, zero);
+        return (IntExpr) ctx.mkAdd(addends);
+    }
+    private BoolExpr setQuantifierTest(Quantifier q, Value set) {
+        return switch (q) {
+            case SOME -> any(set.terms().stream().map(Term::active).toList());
+            case NO -> not1(any(set.terms().stream().map(Term::active).toList()));
+            case ONE -> {
+                List<Term> terms = distinct(set);
+                if (terms.isEmpty()) yield ctx.mkFalse();
+                if (terms.size() == 1) yield terms.getFirst().active();
+                BoolExpr[] alives = terms.stream().map(Term::active).toArray(BoolExpr[]::new);
+                yield ctx.mkAnd(ctx.mkOr(alives), ctx.mkAtMost(alives, 1));
+            }
+            case LONE -> {
+                List<Term> terms = distinct(set);
+                if (terms.size() <= 1) yield ctx.mkTrue();
+                if (terms.size() == 2) yield not1(and2(terms.get(0).active(), terms.get(1).active()));
+                BoolExpr[] alives = terms.stream().map(Term::active).toArray(BoolExpr[]::new);
+                yield ctx.mkAtMost(alives, 1);
+            }
+            case ALL -> throw new IllegalArgumentException("all requires a body");
+        };
     }
     Scalar scalar(Value value) {
         if (value.types().size() != 1 || value.kind() == OBJECT || value.kind() == BOOLEAN)
@@ -308,7 +413,7 @@ final class ExpressionEncoder {
         if (e.op() == UnaryOp.SUM || e.op() == UnaryOp.PRODUCT) return fold(e.arg(), env, e.op() == UnaryOp.PRODUCT, e);
         Value a = evaluate(e.arg(), env, relation);
         return switch (e.op()) {
-            case NOT -> bool(ctx.mkNot(truth(a)), a.defined());
+            case NOT -> bool(not1(truth(a)), a.defined());
             case CARD -> single(INTEGER, cardinality(a), a.defined());
             case MINUS -> { Scalar s = scalar(a); yield single(s.kind(), numbers.negate(s.value()), s.defined()); }
             case LENGTH -> { Scalar s = scalar(a); yield single(INTEGER, ctx.mkLength(string(s.value())), s.defined()); }
@@ -436,12 +541,16 @@ final class ExpressionEncoder {
         return all(a.terms().stream().map(x -> ctx.mkImplies(x.active(), member(x, b, ieee))).toList());
     }
     private Value binary(BinaryOp op, Value a, Value b, Node source) {
-        BoolExpr domain = ctx.mkAnd(a.defined(), b.defined());
+        BoolExpr domain = and2(a.defined(), b.defined());
         switch (op) {
-            case AND: return bool(ctx.mkAnd(truth(a), truth(b)), domain);
-            case OR: return bool(ctx.mkOr(truth(a), truth(b)), domain);
-            case IMPLIES: return bool(ctx.mkImplies(truth(a), truth(b)), lowering.guards.contains(source)
-                    ? ctx.mkAnd(a.defined(), ctx.mkImplies(truth(a), b.defined())) : domain);
+            case AND: return bool(and2(truth(a), truth(b)), domain);
+            case OR: return bool(or2(truth(a), truth(b)), domain);
+            case IMPLIES: {
+                BoolExpr lhs = truth(a), rhs = truth(b);
+                BoolExpr impl = lhs.isTrue() ? rhs : lhs.isFalse() || rhs.isTrue() ? ctx.mkTrue() : ctx.mkImplies(lhs, rhs);
+                return bool(impl, lowering.guards.contains(source)
+                        ? and2(a.defined(), b.defined().isTrue() ? ctx.mkTrue() : ctx.mkImplies(lhs, b.defined())) : domain);
+            }
             case IFF: return bool(ctx.mkIff(truth(a), truth(b)), domain);
             case XOR: return bool(ctx.mkXor(truth(a), truth(b)), domain);
             case EQ, NE, IN, NOT_IN, UNION, DIFF, INTER: {
