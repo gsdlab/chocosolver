@@ -344,7 +344,7 @@ public final class ToAst {
             AstClafer target = clafers.get(targetName.text());
             if (target == null) {
                 diagnostics.add(new Diagnostic(targetName.span(), Unsolved.contains(targetName.text())
-                        ? "Chocosolver does not solve " + targetName.text() + ", nor does any backend"
+                        ? "Chocosolver does not solve " + targetName.text()
                         : "No clafer named " + targetName.text()));
             } else if (ref.isSet()) {
                 clafer.refToUnique(target);
@@ -409,7 +409,7 @@ public final class ToAst {
                 yield Asts.constant((int) e.value());
             }
             case Ir.DecimalLit e -> new AstDecimalConstant(new BigDecimal(e.text()));
-            case Ir.DoubleLit e -> throw error(e, "Chocosolver does not solve double, nor does any backend");
+            case Ir.DoubleLit e -> throw error(e, "Chocosolver does not solve double");
             // As from Clafer's JavaScript: the literal, with its quotes.
             case Ir.StringLit e -> new AstStringConstant(e.text());
             case Ir.NoClafer e -> noClafer(null);
@@ -593,7 +593,7 @@ public final class ToAst {
         AstClafer clafer = clafers.get(name);
         if (clafer == null) {
             throw new BuildError(span, Unsolved.contains(name)
-                    ? "Chocosolver does not solve " + name + ", nor does any backend"
+                    ? "Chocosolver does not solve " + name
                     : "No clafer named " + name);
         }
         return clafer;

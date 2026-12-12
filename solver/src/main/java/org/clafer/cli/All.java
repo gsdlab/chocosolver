@@ -96,7 +96,7 @@ final class All {
     /**
      * Writes the n-th solution to its file, as claferIG's {@code saveAll}.
      */
-    private static final class Saver {
+    static final class Saver {
 
         private final String modelFileName;
         private final String saveDir;

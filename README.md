@@ -7,6 +7,11 @@
 An instance generator and multi-objective optimizer backend for [Clafer](http://clafer.org) using the Choco 6.0.2 constraint programming library. There are two ways to use the project:
 programmatically via the Java API or via the command-line interface (CLI).
 
+The CLI also includes Alloy for temporal models and an opt-in [Z3 backend](z3/README.md)
+for static models and Pareto optimization over integer, decimal and real objectives.
+Z3 supports unbounded integers, exact reals, binary64 doubles and native strings;
+its native libraries are bundled with the Maven dependency.
+
 The API documentation (javadoc) of all the Java tools of Clafer 0.6.0, `org.clafer` (clafersg, claferc and clafer-ls), is at [gsdlab.github.io/chocosolver](https://gsdlab.github.io/chocosolver/).
 
 The CLI is used by
@@ -119,6 +124,7 @@ Option                                  Description
                                           given global scope (default: 1).
 --addtypes                              Add the super clafer of each clafer to the prettified
                                           output (the default output always has them).
+--backend <auto|choco|alloy|z3>          Solver selection (default: auto).
 --decimal-digits <Integer>              Specify the number of fractional digits of decimals
                                           (overrides the model's).
 --diff                                  In the REPL, show each next instance, or state of a trace,
@@ -166,6 +172,8 @@ Option                                  Description
                                           file (by default, from the model's .cfr-scope file,
                                           e.g., model.cfr-scope, if it exists).
 --search <ClaferSearchStrategy>         PreferSmallerInstances/PreferLargerInstances/Random.
+--timeout <Integer>                    Z3 timeout per check in milliseconds.
+--z3-improvement-limit <Integer>       Maximum guided Pareto improvements per vector (default: 256).
 -u, --useuids                           Name the instances by the UIDs of their clafers and their
                                           numbers (e.g., Car__name$1), as claferIG's --useuids.
 -v                                      Run in validation mode; checks all assertions.
@@ -191,7 +199,27 @@ The Clafer compiler (`clafer -k -m choco model.cfr`, which writes `model.js`) co
 Choco does not solve temporal models: `clafersg` solves them with Alloy 6.2.0, in the same JVM, as claferIG does (the module `alloy/`). It prints the traces, up to `-n`, and `clafersg --repl` on a temporal model is claferIG's REPL, with its traces, unsat cores, near-misses and `check`, `fork`, `config` and `tl`. On a static model, the REPL also has claferIG's `d`, `e`, `f`, `dot`, `scope` and `check`, which checks each assertion on its own within the scopes and shows a counterexample of each one that fails. `--diff` starts the REPL in the diff view, and a temporal model takes `--scope`, `--maxint` and `--minint` as a static one does.
 
 clafersg takes claferIG's `--useuids`, `--json`, `--all`, `--savedir` and `--dot`, for static and temporal models, with claferIG's names of the instances (`Car$1`, by the UID with `--useuids`: `Car__name$1`), its JSON (`ident`, `uid`, `super`, `reference`, `cardMin`, `cardMax`, `value` and `elements`; a trace's `states` and `loop`) and its files (`model.cfr.1.data`, ...). A trace is claferIG's, byte for byte, since Alloy finds it for both; the instances of a static model are Choco's, so their order and the order of the children may differ from claferIG's, which finds them with Alloy.
-clafersg does not solve `real` and `double`; the Java frontend reports each at its position.
+Select `--backend z3` to solve static models containing `real` and `double`.
+The default `--backend auto` preserves the existing Choco/Alloy routing and gives
+a Z3 hint when a static model fails only because Choco cannot solve these types.
+`--backend choco` explicitly selects static Choco solving; `--backend alloy`
+selects the existing temporal Alloy backend for rich `.cfr` input. Z3 temporal
+solving is a later milestone and currently reports an unsupported-model error.
+
+```sh
+clafersg --backend z3 --file model.cfr --json -n 5
+clafersg --backend z3 --file model.cfr --moo --all --savedir solutions -n 5
+clafersg --backend z3 --file model.cfr --repl
+clafersg --backend z3 --file model.cfr -v
+```
+
+With Z3, objectives automatically select Pareto optimization. Only solutions with
+a proof that no feasible dominator exists are emitted. Open or unbounded real
+objectives, timeouts and incomplete searches can report **inconclusive**, which
+never means that no solution exists or an assertion holds. `--timeout` bounds
+each Z3 check in milliseconds; `--z3-improvement-limit` bounds guided improvements
+per Pareto vector. See the [Z3 guide](z3/README.md) for the batch API, scope precedence,
+limits, strict definedness and deliberate differences from Alloy arithmetic.
 
 An explicit model is read directly, without the Clafer compiler (chocosolver 0.5.7), by the frontend module (`frontend/`, see [Clafer's rich and core explicit models](https://github.com/gsdlab/clafer/blob/master/doc/rich-and-core-explicit.md)): chocosolver solves the static explicit models, the rich one, `clafer -m clafer --meta-data model.cfr`, and the core, `clafer -m clafer --core --meta-data model.cfr`. It lowers the rich model to the core as the compiler does (`ToCore`).
 It is a Clafer model with nothing left implicit, as `clafer -m clafer --meta-data model.cfr` writes it to `model.des.cfr`, with every scope in `model.des.cfr-scope`: every name is a UID, every card and group card, `this`, `parent` and `dref` are written out, and nesting is in braces.

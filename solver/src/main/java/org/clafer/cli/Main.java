@@ -25,6 +25,8 @@ public class Main
                 accepts( "all", "Save the instances, or the traces of a temporal model, to <model>.1.data, <model>.2.data, ... (at most -n of them), as claferIG's --all: with the scopes of the model's .cfr-scope file, if it exists, otherwise with the given global scope (default 1)." )
                     .withOptionalArg().ofType( Integer.class ).defaultsTo( 1 ).describedAs( "global scope" );
                 accepts( "addtypes", "Add the super clafer of each clafer to the prettified output (the default output always has them)." );
+                accepts("backend", "Solver: auto (Choco for static, Alloy for temporal), choco, alloy, or z3.")
+                    .withRequiredArg().defaultsTo("auto").describedAs("auto|choco|alloy|z3");
                 accepts( "dataFile", "Text file to store time (in seconds) to find each instance.").withRequiredArg()
                         .ofType( File.class ).describedAs("text file");
                 accepts( "decimal-digits", "Specify the number of fractional digits of decimals (overrides the model's)." )
@@ -58,6 +60,10 @@ public class Main
                     .withRequiredArg().describedAs( "DIR" );
                 accepts( "search", "PreferSmallerInstances/PreferLargerInstances/Random" ).withRequiredArg().ofType( ClaferSearchStrategy.class );
                 accepts( "time", "Time how long it takes to find all instances (and print if it is turned on");
+                accepts("timeout", "Z3 timeout per solver check, in milliseconds (optimization defaults to 10000).")
+                    .withRequiredArg().ofType(Integer.class);
+                accepts("z3-improvement-limit", "Maximum guided Pareto improvements before reporting inconclusive (default 256).")
+                    .withRequiredArg().ofType(Integer.class);
                 acceptsAll( java.util.List.of( "useuids", "u" ), "Name the instances by the UIDs of their clafers and their numbers (e.g., Car__name$1), as claferIG's --useuids." );
                 accepts( "v", "Run in validation mode; checks all assertions." );
                 accepts( "version", "Display the tool version" );
@@ -116,12 +122,38 @@ public class Main
             return;
         }
 
+        String backend = (String) options.valueOf("backend");
+        if (!java.util.Set.of("auto", "choco", "alloy", "z3").contains(backend)) {
+            usageError("unknown backend " + backend + "; choose auto, choco, alloy, or z3");
+            return;
+        }
+        if (!backend.equals("z3") && (options.has("timeout") || options.has("z3-improvement-limit"))) {
+            usageError("--timeout and --z3-improvement-limit require --backend z3");
+            return;
+        }
+        if (backend.equals("z3") || backend.equals("alloy")) {
+            try (PrintStream output = options.has("output") ? new PrintStream((File) options.valueOf("output")) : null) {
+                PrintStream destination = output == null ? System.out : output;
+                if (backend.equals("z3")) Z3Cli.run(inputFile, options, destination);
+                else Temporal.runSelected(inputFile, options, destination);
+            } catch (Exception e) {
+                System.err.println("clafersg: " + e.getMessage());
+                System.exit(1);
+            }
+            return;
+        }
+        if (backend.equals("choco") && Temporal.read(inputFile, options).isPresent()) {
+            usageError("Choco does not solve temporal models; use --backend alloy or --backend auto");
+            return;
+        }
+
         String fileName = inputFile.toString();
         // a .cfr file that is not an explicit model is compiled first, by the Java frontend
         // or, as its fallback, by the Haskell compiler (see Frontend)
         boolean explicit = Utils.isExplicitModel(inputFile, options);
         // a temporal model's solutions are traces, which Alloy finds
-        Optional<ToIr.Result> temporal = options.has("v") ? Optional.empty() : Temporal.read(inputFile, options);
+        Optional<ToIr.Result> temporal = options.has("v") || backend.equals("choco")
+                ? Optional.empty() : Temporal.read(inputFile, options);
         // the REPL of a temporal model says it, as claferIG's
         if (fileName.endsWith(".cfr") && !explicit && !(temporal.isPresent() && options.has("repl")))
             System.out.println("Compiling the Clafer model...");
@@ -159,6 +191,8 @@ public class Main
         catch(Frontend.ModelException e) {
             // the errors of a .cfr model, with their positions
             System.out.println(e.getMessage());
+            if (backend.equals("auto") && Z3Cli.numericHint(inputFile, options))
+                System.out.println("For static models with real or double values, use --backend z3.");
             System.exit(1);
             return;
         }
@@ -167,6 +201,8 @@ public class Main
                 throw e;
             // the errors of an explicit model, with their positions
             System.out.println(e.getMessage());
+            if (backend.equals("auto") && Z3Cli.numericHint(inputFile, options))
+                System.out.println("For static models with real or double values, use --backend z3.");
             System.exit(1);
             return;
         }
