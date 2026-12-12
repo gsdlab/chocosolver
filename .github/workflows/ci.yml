@@ -1,0 +1,59 @@
+name: Java 21 backends
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: chocosolver
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: chocosolver
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: gsdlab/clafer
+          ref: 6ca00eae77186514f344f2317b45441d37b5b069
+          path: clafer
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: chocosolver/**/pom.xml
+      - name: Require the conformance corpus
+        run: |
+          python - <<'PYTHON'
+          from pathlib import Path
+          corpus = Path('../clafer/test')
+          for name in ('decimals.cfr', 'reals.cfr', 'string_equality.cfr'):
+              if not (corpus / 'positive' / name).is_file():
+                  raise SystemExit('Missing conformance fixture: ' + name)
+          if not list((corpus / 'regression').glob('*.des.cfr.reg')):
+              raise SystemExit('Missing explicit frontend regressions')
+          PYTHON
+      - name: Test and package
+        run: mvn -B -ntp -Dtest.forks=2 verify
+      - name: Save test reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports-${{ matrix.os }}
+          path: chocosolver/**/target/surefire-reports/
+          if-no-files-found: warn
