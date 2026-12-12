@@ -36,7 +36,7 @@ final class Z3Cli {
             long digits = files.options().decimalDigits().orElse(decimalDigits(parsed.model()));
             input = new ToIr.Result(parsed.model(), parsed.diagnostics(), List.of(),
                     Optional.of(new Scopes(scopes, -128, 127, 16, digits)), files, Names.None);
-        } else input = ToIr.toIr(files);
+        } else input = ToIr.toIr(files, ToIr.LetMode.CAPTURE);
         if (!input.messages().isEmpty()) throw new IllegalArgumentException(String.join("\n", input.messages()));
 
         File scopePath = Utils.scopeFile(file, options);

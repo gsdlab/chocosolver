@@ -192,7 +192,9 @@ public final class ToCore {
             case Quantified x -> new Quantified(x.span(), x.quantifier(), x.decls().stream()
                     .map(d -> new Decl(d.span(), d.disjoint(), d.locals(), t.apply(d.set()))).toList(), t.apply(x.body()));
             case QuantifiedSet x -> new QuantifiedSet(x.span(), x.quantifier(), t.apply(x.set()));
-            case Call x -> new Call(x.span(), x.function(), x.args().stream().map(t).toList());
+            case Call x -> new Call(x.span(), x.function(), x.isLet()
+                    ? List.of(x.args().getFirst(), t.apply(x.args().get(1)), t.apply(x.args().get(2)))
+                    : x.args().stream().map(t).toList());
             case Cast x -> new Cast(x.span(), x.up(), t.apply(x.base()), x.type());
             case Connected x -> new Connected(x.span(), t.apply(x.nodes()), t.apply(x.relation()), x.directed());
             case Temporal x -> new Temporal(x.span(), x.op(), x.args().stream().map(t).toList());
@@ -244,6 +246,7 @@ public final class ToCore {
                 e.literals().forEach(l -> taken.add(l.text()));
             }
             case Decl d -> d.locals().forEach(l -> taken.add(l.text()));
+            case Call c when c.isLet() -> taken.add(((NameExp) c.args().getFirst()).name());
             default -> {
             }
         }
@@ -492,7 +495,9 @@ public final class ToCore {
             case Quantified x -> new Quantified(x.span(), x.quantifier(), x.decls().stream()
                     .map(d -> new Decl(d.span(), d.disjoint(), d.locals(), t.apply(d.set()))).toList(), t.apply(x.body()));
             case QuantifiedSet x -> new QuantifiedSet(x.span(), x.quantifier(), t.apply(x.set()));
-            case Call x -> new Call(x.span(), x.function(), x.args().stream().map(t).toList());
+            case Call x -> new Call(x.span(), x.function(), x.isLet()
+                    ? List.of(x.args().getFirst(), t.apply(x.args().get(1)), t.apply(x.args().get(2)))
+                    : x.args().stream().map(t).toList());
             case Cast x -> new Cast(x.span(), x.up(), t.apply(x.base()), x.type());
             case Connected x -> new Connected(x.span(), t.apply(x.nodes()), t.apply(x.relation()), x.directed());
             case Temporal x -> new Temporal(x.span(), x.op(), x.args().stream().map(t).toList());
@@ -859,6 +864,10 @@ public final class ToCore {
      */
     private static Exp signed(Exp e, boolean positive, boolean topLevel) {
         switch (e) {
+            case Call c when c.isLet() -> {
+                return new Call(c.span(), c.function(), List.of(c.args().getFirst(),
+                        signed(c.args().get(1), true, topLevel), signed(c.args().get(2), positive, topLevel)));
+            }
             case Anchor a -> {
                 Exp guard = a.initially() ? birth(a.span(), topLevel) : death(a.span(), topLevel);
                 return bin(a.span(), positive ? BinaryOp.IMPLIES : BinaryOp.AND, guard, signed(a.body(), positive, topLevel));

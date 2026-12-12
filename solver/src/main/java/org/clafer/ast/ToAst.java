@@ -447,6 +447,7 @@ public final class ToAst {
                 };
             }
             case Ir.Call e -> {
+                if (e.isLet()) throw error(e, "Choco does not support evaluated let bindings; use the default substitution frontend or --backend z3");
                 AstSetExpr first = set(e, convert(e.args().get(0), false));
                 AstSetExpr second = set(e, convert(e.args().get(1), false));
                 yield switch (e.function()) {

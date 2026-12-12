@@ -558,12 +558,20 @@ public final class Ir {
 
     /**
      * A function of strings, {@code concat(a, b)}, {@code prefix(a, b)} or
-     * {@code suffix(a, b)}.
+     * {@code suffix(a, b)}, or the opt-in evaluated binding {@code let(name, value, body)}.
+     * A let's first argument is a {@link NameExp} binder, scoped only over the third
+     * argument; its value is evaluated once, strictly, in the surrounding environment.
+     * This uses the existing extensible call representation without adding a sealed
+     * expression variant. The default source frontend still substitutes source lets.
      */
     public record Call(SourceSpan span, String function, List<Exp> args) implements Exp {
 
+        public boolean isLet() { return function.equals("let"); }
+
         public Call {
             args = List.copyOf(args);
+            if (function.equals("let") && (args.size() != 3 || !(args.getFirst() instanceof NameExp)))
+                throw new IllegalArgumentException("let requires a name, value and body");
         }
     }
 

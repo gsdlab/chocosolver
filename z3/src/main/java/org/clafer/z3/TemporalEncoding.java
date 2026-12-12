@@ -103,10 +103,10 @@ final class TemporalEncoding {
         if (assertion.exp() instanceof Ir.Quantified q && q.quantifier() == Ir.Quantifier.ALL
                 && q.span().equals(assertion.span()) && q.decls().size() == 1) {
             Ir.Decl d = q.decls().getFirst();
-            if (!d.disjoint() && d.locals().size() == 1 && d.locals().getFirst().text().equals("this_")
+            if (!d.disjoint() && d.locals().size() == 1 && d.locals().getFirst().text().matches("this_+")
                     && d.span().equals(assertion.span())) {
                 String name = lastName(d.set());
-                if (name != null) return new Attached(name, restoreThis(q.body()));
+                if (name != null) return new Attached(name, restoreThis(q.body(), d.locals().getFirst().text()));
             }
         }
         return new Attached(null, assertion.exp());
@@ -118,9 +118,12 @@ final class TemporalEncoding {
             default -> null;
         };
     }
-    private static Ir.Exp restoreThis(Ir.Exp expression) {
-        if (expression instanceof Ir.NameExp n && n.name().equals("this_")) return new Ir.This(n.span());
-        return ToCore.mapChildren(expression, TemporalEncoding::restoreThis);
+    private static Ir.Exp restoreThis(Ir.Exp expression, String local) {
+        if (expression instanceof Ir.NameExp n && n.name().equals(local)) return new Ir.This(n.span());
+        if (expression instanceof Ir.Call c && c.isLet() && ((Ir.NameExp) c.args().getFirst()).name().equals(local))
+            return new Ir.Call(c.span(), c.function(), List.of(c.args().getFirst(),
+                    restoreThis(c.args().get(1), local), c.args().get(2)));
+        return ToCore.mapChildren(expression, e -> restoreThis(e, local));
     }
 
     Solution.Trace decode(Model model, Sugarer.Naming naming) {

@@ -11,7 +11,7 @@ for temporal models. Temporal objectives are rejected until a time-aggregation
 policy is specified; they are never silently evaluated only in the initial state.
 
 ```java
-try (var backend = new Z3Backend(ToIr.toIr("x -> real\n[ x * x = 2 ]\n"))) {
+try (var backend = new Z3Backend(ToIr.toIr("x -> real\n[ x * x = 2 ]\n", ToIr.LetMode.CAPTURE))) {
     var instance = backend.nextInstance(); // null means conclusive exhaustion
     System.out.println(instance);
 }
@@ -90,7 +90,7 @@ without needing `--moo`; the existing `--moo` flag is accepted.
 To skip ties, or to work with one vector at a time, use the batch API:
 
 ```java
-try (var backend = new Z3Backend(ToIr.toIr(source))) {
+try (var backend = new Z3Backend(ToIr.toIr(source, ToIr.LetMode.CAPTURE))) {
     Z3Backend.ParetoBatch batch;
     while ((batch = backend.nextParetoBatch()) != null) {
         System.out.println(batch.values()); // immutable, exact objective values
@@ -308,15 +308,25 @@ Differential comparison must use the shared defined fragment, matching bounds
 and sufficient ranges for every intermediate arithmetic result. Agreement on
 that fragment does not establish agreement outside it.
 
-The shared frontend expands source `let` by capture-avoiding textual
-substitution before producing IR. Z3 inherits that frontend behavior: it cannot
-recover an erased unused RHS or freeze a time-varying RHS after substitution.
-This is a known difference from Lean's evaluated-set capture and strict let-RHS
-domain, documented in the formalization's
+The Z3 CLI retains source `let` bindings using Lean's
+[evaluated-set capture contract](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-formulas.md#let-capture-and-substitution).
+`let old = v.dref in X (old = 1)` captures the current target value before moving
+to the next state. `let head = v in X (head.dref = 2)` instead captures the head
+identities and reads their references at the later state. Bindings capture whole
+sets, including empty sets, and remain defined only when the RHS is defined,
+even if the body never uses it. The body retains the original attachment and
+source sign.
+
+Existing `ToIr` entry points, Choco, and Alloy retain substitution. Java callers
+select capture explicitly with `ToIr.toIr(source, ToIr.LetMode.CAPTURE)` or the
+corresponding `read`/`ModelFiles` overload. Passing an already substituted IR to
+`Z3Backend` retains that IR's meaning. The additive explicit form
+`let(name, value, body)` uses `Ir.Call`; its name binds only in the body. It
+round-trips through the explicit parser/printer and core lowering. Choco and
+Alloy reject retained bindings rather than silently changing their meaning.
+Temporal substitution and erased unused undefined bindings remain intentional
+differences from Alloy, as documented in the formalization's
 [temporal-let comparison disposition](https://github.com/kbak/clafer-semantics/blob/main/docs/sources.md#temporal-let-substitution).
-The definedness/capture guarantees above concern the resolved IR. A frontend
-extension that retains set bindings is required for full source-level Lean let
-semantics; use explicit quantifier bindings for singleton captures meanwhile.
 
 The Lean behavioral qualification does not cover decimal, real, binary64 or
 string computation. Those encodings have executable regression tests here;

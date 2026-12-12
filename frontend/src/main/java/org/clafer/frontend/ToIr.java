@@ -75,6 +75,18 @@ public final class ToIr {
                 Optional.empty(), files, Names.None);
     }
 
+    /** Source-let elaboration. Existing entry points retain textual substitution. */
+    public enum LetMode { SUBSTITUTE, CAPTURE }
+
+    /** Preserve evaluated set bindings for backends that implement {@code let(name, value, body)}. */
+    public static Result toIr(String source, LetMode mode) {
+        return toIr(ModelFiles.of("", source), mode);
+    }
+
+    public static Result read(String path, LetMode mode) {
+        return toIr(ModelFiles.read(path, List.of()), mode);
+    }
+
     /**
      * Parses a model in one file, without reading its imports, finds its
      * symbols, and builds its explicit IR.
@@ -100,6 +112,11 @@ public final class ToIr {
      * with their options combined.
      */
     public static Result toIr(ModelFiles files) {
+        return toIr(files, LetMode.SUBSTITUTE);
+    }
+
+    public static Result toIr(ModelFiles files, LetMode mode) {
+        java.util.Objects.requireNonNull(mode);
         if (!files.errors().isEmpty()) {
             return new Result(empty(), files.errors().stream().map(e -> new Diagnostic(SourceSpan.at(1, 1), e))
                     .toList(), files.errors(), Optional.empty(), files, Names.None);
@@ -136,7 +153,7 @@ public final class ToIr {
         if (!symbols.diagnostics().isEmpty()) {
             return failed(symbols.diagnostics(), files);
         }
-        return toIr(model, symbols, o, files);
+        return toIr(model, symbols, o, files, mode);
     }
 
     private static Ir.Model empty() {
@@ -171,11 +188,11 @@ public final class ToIr {
             Optional<Integer> decimalDigits) {
         ModelOptions o = new ModelOptions(options.core(), options.traceLength(), java.util.OptionalLong.empty(),
                 java.util.OptionalLong.empty(), decimalDigits, true, List.of(), Set.of());
-        return toIr(model, symbols, o, ModelFiles.of("", ""));
+        return toIr(model, symbols, o, ModelFiles.of("", ""), LetMode.SUBSTITUTE);
     }
 
-    private static Result toIr(Syntax.Model model, Symbols.Result symbols, ModelOptions o, ModelFiles files) {
-        Resolver resolver = new Resolver(symbols, model, o.decimalDigits());
+    private static Result toIr(Syntax.Model model, Symbols.Result symbols, ModelOptions o, ModelFiles files, LetMode mode) {
+        Resolver resolver = new Resolver(symbols, model, o.decimalDigits(), mode == LetMode.CAPTURE);
         // a temporal model has a trace length, 10 unless given, as in the compiler; a static one has none
         Ir.Options options = new Ir.Options(o.core(), resolver.isDynamic()
                 ? OptionalInt.of(o.traceLength().orElse(10)) : OptionalInt.empty());
@@ -319,9 +336,28 @@ public final class ToIr {
          * {@code all this_ : A.b | ...}, with {@code this} as {@code this_}.
          */
         private Ir.Exp quantified(ClaferSymbol clafer, Ir.Exp body, SourceSpan span) {
-            Ir.Name local = new Ir.Name(span, "this_");
+            String name = "this_";
+            if (containsLet(body)) while (containsName(body, name)) name += "_";
+            Ir.Name local = new Ir.Name(span, name);
             Ir.Decl decl = new Ir.Decl(span, false, List.of(local), instancesOf(clafer, span));
-            return new Ir.Quantified(span, Ir.Quantifier.ALL, List.of(decl), thisToLocal(body));
+            Ir.Exp rewritten = name.equals("this_") ? thisToLocal(body)
+                    : thisToLocal(body, local.text());
+            return new Ir.Quantified(span, Ir.Quantifier.ALL, List.of(decl), rewritten);
+        }
+
+        private static boolean containsLet(Ir.Node node) {
+            return node instanceof Ir.Call c && c.isLet() || Core.children(node).stream().anyMatch(Builder::containsLet);
+        }
+
+        private static boolean containsName(Ir.Node node, String name) {
+            return node instanceof Ir.NameExp n && n.name().equals(name)
+                    || node instanceof Ir.Name declared && declared.text().equals(name)
+                    || Core.children(node).stream().anyMatch(n -> containsName(n, name));
+        }
+
+        private static Ir.Exp thisToLocal(Ir.Exp expression, String local) {
+            if (expression instanceof Ir.This t) return new Ir.NameExp(t.span(), local);
+            return ToCore.mapChildren(expression, e -> thisToLocal(e, local));
         }
 
         private static Ir.Exp instancesOf(ClaferSymbol c, SourceSpan span) {
@@ -346,6 +382,7 @@ public final class ToIr {
                 case Ir.Quantified q -> new Ir.Quantified(q.span(), q.quantifier(), q.decls().stream()
                         .map(d -> new Ir.Decl(d.span(), d.disjoint(), d.locals(), thisToLocal(d.set()))).toList(),
                         thisToLocal(q.body()));
+                case Ir.Call c -> new Ir.Call(c.span(), c.function(), c.args().stream().map(Builder::thisToLocal).toList());
                 case Ir.QuantifiedSet q -> new Ir.QuantifiedSet(q.span(), q.quantifier(), thisToLocal(q.set()));
                 case Ir.Temporal t -> new Ir.Temporal(t.span(), t.op(), t.args().stream().map(Builder::thisToLocal).toList());
                 case Ir.Anchor a -> new Ir.Anchor(a.span(), a.initially(), thisToLocal(a.body()));

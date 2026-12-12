@@ -152,7 +152,8 @@ final class ExpressionEncoder {
                 Value set = evaluate(e.set(), env);
                 yield bool(countTest(e.quantifier(), cardinality(set)), set.defined());
             }
-            case Call e -> lowering.markers.contains(e.function()) ? evaluate(e.args().getFirst(), env) : call(e, env);
+            case Call e -> e.isLet() ? let(e, env, bound -> evaluate(e.args().get(2), bound, relation))
+                    : lowering.markers.contains(e.function()) ? evaluate(e.args().getFirst(), env) : call(e, env);
             case Cast e -> cast(e, env);
             case RelationOf e -> e.isDref() ? refRelation(objectType(e.clafer().text()), e)
                     : parentRelation(objectType(e.clafer().text()));
@@ -437,7 +438,8 @@ final class ExpressionEncoder {
         Value condition = evaluate(e.condition(), env), a = evaluate(e.then(), env, relation), b = evaluate(e.otherwise(), env, relation);
         List<Type> types = common(a, b); a = converted(a, types); b = converted(b, types);
         BoolExpr domain = ctx.mkAnd(condition.defined(), a.defined(), b.defined());
-        if (a.kind() == BOOLEAN) return bool((BoolExpr) ctx.mkITE(truth(condition), truth(a), truth(b)), domain);
+        if (a.kind() == BOOLEAN) return temporal != null ? temporal.evaluate(e, env)
+                : bool((BoolExpr) ctx.mkITE(truth(condition), truth(a), truth(b)), domain);
         List<Term> out = new ArrayList<>();
         for (Term t : a.terms()) out.add(new Term(ctx.mkAnd(truth(condition), t.active()), t.tuple()));
         for (Term t : b.terms()) out.add(new Term(ctx.mkAnd(ctx.mkNot(truth(condition)), t.active()), t.tuple()));
@@ -551,6 +553,14 @@ final class ExpressionEncoder {
             out.add(new Term(ctx.mkTrue(), tuple));
         }
         return new Value(types, out, ctx.mkTrue());
+    }
+
+    Value let(Call e, Environment env, Function<Environment, Value> body) {
+        Value captured = evaluate(e.args().get(1), env);
+        Map<String, Value> locals = new HashMap<>(env.locals());
+        locals.put(((NameExp) e.args().getFirst()).name(), new Value(captured.types(), captured.terms(), ctx.mkTrue()));
+        Value result = body.apply(new Environment(env.self(), locals));
+        return new Value(result.types(), result.terms(), ctx.mkAnd(captured.defined(), result.defined()));
     }
 
     private Value call(Call e, Environment env) {

@@ -225,4 +225,26 @@ public class Z3MainTest {
         assertNotEquals(objective.output(), 0, objective.status()); objective.contains("temporal objectives");
     }
 
+    @Test public void z3CapturesLetsWhileDefaultAndAlloyKeepSubstitution() throws Exception {
+        Path file = model("//# OPTIONS --tl=2\nv -> integer\n[ initially (v = 1 && X (v = 2)) ]\n"
+                + "[ initially (let old = v.dref in X (old = 1)) ]\n");
+        z3(file, "-n", "1").success().contains("Generated 1 trace(s)");
+        run("", "--file", file.toString(), "-n", "1").success().contains("Generated 0 trace(s)");
+        run("", "--backend", "alloy", "--file", file.toString(), "-n", "1")
+                .success().contains("Generated 0 trace(s)");
+        run("n\nr\nn\nq\n", "--backend", "z3", "--file", file.toString(), "--repl")
+                .success().contains("Loop back to state").contains("Reloaded.");
+        file = model("[ let bad = 1 / 0 in 1 = 1 ]\n");
+        z3(file, "-n", "1").success().contains("Generated 0 instance(s)");
+        run("", "--file", file.toString(), "-n", "1").success().contains("Generated 1 instance(s)");
+    }
+
+    @Test public void explicitLetUsesZ3AndIsRejectedByChoco() throws Exception {
+        Path file = model("//# OPTIONS --explicit\n[let(old, 2, old = 2)]\n");
+        z3(file, "-n", "1").success().contains("Generated 1 instance(s)");
+        Run rejected = run("", "--backend", "choco", "--file", file.toString(), "-n", "1");
+        assertNotEquals(rejected.output(), 0, rejected.status());
+        rejected.contains("Choco does not support evaluated let bindings");
+    }
+
 }

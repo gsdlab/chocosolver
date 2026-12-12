@@ -67,7 +67,7 @@ public final class ExplicitParser {
             "never", PatternKind.NEVER, "sometime", PatternKind.SOMETIME,
             "lonce", PatternKind.LONCE, "always", PatternKind.ALWAYS);
     private static final Set<String> Calls = Set.of(
-            "concat", "prefix", "suffix", "upcast", "downcast", "connected", "dref", "parent");
+            "concat", "prefix", "suffix", "let", "upcast", "downcast", "connected", "dref", "parent");
 
     static {
         for (BinaryOp op : BinaryOp.values()) {
@@ -1029,6 +1029,15 @@ public final class ExplicitParser {
         expect(end, "(");
         Exp result;
         switch (name.text()) {
+            case "let" -> {
+                Name local = typeName(take(end));
+                expect(end, ",");
+                Exp value = parseExpr(end);
+                expect(end, ",");
+                Exp body = parseExpr(end);
+                expect(end, ")");
+                return new Call(from(name), "let", List.of(new NameExp(local.span(), local.text()), value, body));
+            }
             case "dref", "parent" -> {
                 Name clafer = typeName(take(end));
                 expect(end, ")");

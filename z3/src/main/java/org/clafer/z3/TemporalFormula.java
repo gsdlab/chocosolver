@@ -48,7 +48,7 @@ final class TemporalFormula {
             case Quantified q -> true;
             case QuantifiedSet q -> true;
             case Connected c -> true;
-            case Call c -> c.function().equals("prefix") || c.function().equals("suffix");
+            case Call c -> c.isLet() ? formula(c.args().get(2)) : c.function().equals("prefix") || c.function().equals("suffix");
             case Unary u -> u.op() == UnaryOp.NOT;
             case Binary b -> switch (b.op()) {
                 case AND, OR, IMPLIES, IFF, XOR, EQ, NE, LT, LE, GT, GE, IN, NOT_IN -> true;
@@ -100,6 +100,9 @@ final class TemporalFormula {
 
     private Value encode(Exp exp, Environment env, int t, boolean positive) {
         switch (exp) {
+            case Call c when c.isLet() -> {
+                return evaluators[t].let(c, at(env, t), bound -> evaluate(c.args().get(2), bound, t, positive));
+            }
             case Unary u when u.op() == UnaryOp.NOT -> { return evaluate(u.arg(), env, t, !positive); }
             case Binary b when Set.of(BinaryOp.AND, BinaryOp.OR, BinaryOp.IMPLIES, BinaryOp.IFF, BinaryOp.XOR).contains(b.op()) -> {
                 if (b.operands().size() != 2) {
@@ -125,7 +128,7 @@ final class TemporalFormula {
                 return iff ? combine(combine(na, c, false), combine(nc, a, false), true)
                         : combine(combine(a, nc, true), combine(na, c, true), false);
             }
-            case IfThenElse i when formula(i) -> {
+            case IfThenElse i -> {
                 Value c = evaluate(i.condition(), env, t, true), nc = evaluate(i.condition(), env, t, false);
                 Value a = evaluate(i.then(), env, t, positive), b = evaluate(i.otherwise(), env, t, positive);
                 return positive ? combine(combine(nc, a, false), combine(c, b, false), true)
