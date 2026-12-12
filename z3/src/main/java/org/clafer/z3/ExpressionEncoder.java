@@ -3,36 +3,50 @@ package org.clafer.z3;
 import com.microsoft.z3.*;
 import java.math.BigDecimal;
 import java.util.*;
-import org.clafer.frontend.Ir;
-import org.clafer.frontend.Ir.Quantifier;
-import org.clafer.frontend.Ir.Pattern;
 import org.clafer.frontend.Lexer;
 import static org.clafer.frontend.Ir.*;
+import org.clafer.frontend.Ir.Quantifier;
+import org.clafer.frontend.Ir.Pattern;
 import static org.clafer.z3.SlotAllocator.Kind.*;
 import org.clafer.z3.SlotAllocator.Kind;
 import org.clafer.z3.SlotAllocator.Slot;
 import org.clafer.z3.NumericEncoding.Scalar;
 
-/** Finite guarded collections; all binders are expanded, never SMT quantifiers. */
+/** Finite guarded tuples. All binders and closure steps expand to quantifier-free formulas. */
 @SuppressWarnings({"rawtypes", "unchecked"})
 final class ExpressionEncoder {
-    record Term(BoolExpr active, Expr<?> value) {}
-    record Value(Kind kind, List<Term> terms, BoolExpr defined, String objectType) {}
+    record Type(Kind kind, String objectType) {}
+    record Term(BoolExpr active, List<Expr<?>> tuple) {
+        Term(BoolExpr active, Expr<?> value) { this(active, List.of(value)); }
+        Expr<?> value() {
+            if (tuple.size() != 1) throw new IllegalArgumentException("Expected a unary collection");
+            return tuple.getFirst();
+        }
+    }
+    record Value(List<Type> types, List<Term> terms, BoolExpr defined) {
+        Value(Kind kind, List<Term> terms, BoolExpr defined, String objectType) {
+            this(List.of(new Type(kind, objectType)), terms, defined);
+        }
+        Kind kind() { return types.getLast().kind(); }
+        String objectType() { return types.getLast().objectType(); }
+    }
     record Environment(Slot self, Map<String, Value> locals) {}
     final Context ctx;
     final SlotAllocator slots;
     final NumericEncoding numbers;
+    private final GuardedLowering lowering;
+    private final Map<Type, List<Slot>> pools = new HashMap<>();
+    private final Map<Type, Value> references = new HashMap<>();
+    private final Map<Type, Value> parents = new HashMap<>();
+    private final Map<String, Value> children = new HashMap<>();
 
-    ExpressionEncoder(Context ctx, SlotAllocator slots, NumericEncoding numbers) {
-        this.ctx = ctx;
-        this.slots = slots;
-        this.numbers = numbers;
+    ExpressionEncoder(Context ctx, SlotAllocator slots, NumericEncoding numbers, GuardedLowering lowering) {
+        this.ctx = ctx; this.slots = slots; this.numbers = numbers; this.lowering = lowering;
     }
 
     Value single(Kind kind, Expr<?> value, BoolExpr defined) {
         return new Value(kind, List.of(new Term(ctx.mkTrue(), value)), defined, null);
     }
-
     Value bool(BoolExpr truth, BoolExpr defined) { return single(BOOLEAN, truth, defined); }
     BoolExpr truth(Value value) {
         if (value.kind() != BOOLEAN) throw new IllegalArgumentException("Expected a Boolean expression");
@@ -40,20 +54,54 @@ final class ExpressionEncoder {
     }
     BoolExpr all(List<BoolExpr> clauses) { return ctx.mkAnd(clauses.toArray(BoolExpr[]::new)); }
     BoolExpr any(List<BoolExpr> clauses) { return ctx.mkOr(clauses.toArray(BoolExpr[]::new)); }
+    private Type objectType(String uid) { return new Type(OBJECT, uid); }
+    private Value empty(Type type) { return new Value(List.of(type), List.of(), ctx.mkTrue()); }
+
+    private List<Slot> pool(Type type) {
+        return pools.computeIfAbsent(type, this::buildPool);
+    }
+    private List<Slot> buildPool(Type type) {
+        if (type.kind() != OBJECT) throw new IllegalArgumentException("Expected an object type");
+        Set<String> names = type.objectType() == null ? Set.of() : new HashSet<>(List.of(type.objectType().split("\\|")));
+        List<Slot> out = new ArrayList<>();
+        if (names.contains("root")) out.add(slots.root);
+        for (Slot s : slots.slots) if (names.isEmpty() || slots.hierarchy(s.declaration()).stream()
+                .anyMatch(d -> names.contains(d.name().text()))) out.add(s);
+        return out;
+    }
+    private Type common(Type a, Type b) {
+        Kind kind = numbers.common(a.kind(), b.kind());
+        if (kind != OBJECT) return new Type(kind, null);
+        if (a.objectType() == null) return b;
+        if (b.objectType() == null) return a;
+        Set<String> names = new TreeSet<>(List.of(a.objectType().split("\\|")));
+        names.addAll(List.of(b.objectType().split("\\|")));
+        return objectType(String.join("|", names));
+    }
+    private List<Type> common(Value a, Value b) {
+        if (a.terms().isEmpty() && a.objectType() == null && a.kind() == OBJECT) return b.types();
+        if (b.terms().isEmpty() && b.objectType() == null && b.kind() == OBJECT) return a.types();
+        if (a.types().size() != b.types().size()) throw new IllegalArgumentException("Different relation arities");
+        List<Type> types = new ArrayList<>();
+        for (int i = 0; i < a.types().size(); i++) types.add(common(a.types().get(i), b.types().get(i)));
+        return types;
+    }
 
     Value object(Slot slot) {
         return new Value(OBJECT, List.of(new Term(slot.alive(), ctx.mkInt(slot.id()))), ctx.mkTrue(),
                 slot == slots.root ? "root" : slot.declaration().name().text());
     }
-
-    Value evaluate(Exp exp, Environment env) {
+    Value evaluate(Exp exp, Environment env) { return evaluate(exp, env, false); }
+    private Value evaluate(Exp exp, Environment env, boolean relation) {
         return switch (exp) {
             case This e -> object(env.self());
             case NameExp e -> {
+                if (lowering.values.containsKey(e.name())) yield evaluate(lowering.values.get(e.name()), env);
                 if (env.locals().containsKey(e.name())) yield env.locals().get(e.name());
                 if (e.name().equals("root")) yield object(slots.root);
                 ClaferDecl d = slots.declarations.get(e.name());
                 if (d == null) throw new UnsupportedModel(e.span(), "name " + e.name());
+                if (relation) yield childRelation(d);
                 yield new Value(OBJECT, slots.extent(d).stream()
                         .map(s -> new Term(s.alive(), ctx.mkInt(s.id()))).toList(), ctx.mkTrue(), e.name());
             }
@@ -62,28 +110,29 @@ final class ExpressionEncoder {
                     .movePointRight(numbers.digits).toBigIntegerExact().toString()), ctx.mkTrue());
             case DoubleLit e -> single(DOUBLE, ctx.mkFP(Double.parseDouble(e.text()), ctx.mkFPSort64()), ctx.mkTrue());
             case StringLit e -> single(STRING, stringLiteral(Lexer.unescape(e.text())), ctx.mkTrue());
-            case NoClafer e -> new Value(OBJECT, List.of(), ctx.mkTrue(), null);
-            case Join e -> join(e, env);
-            case Dref e -> dereference(evaluate(e.left(), env), e);
-            case ParentOf e -> parent(evaluate(e.left(), env));
-            case Unary e -> unary(e, env);
+            case NoClafer e -> empty(objectType(null));
+            case Join e -> compose(evaluate(e.left(), env, relation), evaluate(e.right(), env, true));
+            case Dref e -> dereference(evaluate(e.left(), env, relation), e);
+            case ParentOf e -> parent(evaluate(e.left(), env, relation));
+            case Unary e -> unary(e, env, relation);
             case Binary e -> {
-                Value result = evaluate(e.operands().getFirst(), env);
+                Value result = evaluate(e.operands().getFirst(), env, relation);
                 for (int i = 1; i < e.operands().size(); i++)
-                    result = binary(e.op(), result, evaluate(e.operands().get(i), env), e);
+                    result = binary(e.op(), result, evaluate(e.operands().get(i), env, relation), e);
                 yield result;
             }
-            case IfThenElse e -> conditional(e, env);
+            case IfThenElse e -> conditional(e, env, relation);
             case Quantified e -> quantified(e, env);
             case QuantifiedSet e -> {
                 Value set = evaluate(e.set(), env);
                 yield bool(countTest(e.quantifier(), cardinality(set)), set.defined());
             }
             case Call e -> call(e, env);
-            case Cast e -> throw new UnsupportedModel(e.span(), "explicit relational casts (phase 2)");
-            case RelationOf e -> throw new UnsupportedModel(e.span(), "first-class relations (phase 2)");
-            case Connected e -> throw new UnsupportedModel(e.span(), "connected (phase 2)");
-            case ConstantSet e -> throw new UnsupportedModel(e.span(), "constant relation tables (phase 2)");
+            case Cast e -> cast(e, env);
+            case RelationOf e -> e.isDref() ? refRelation(objectType(e.clafer().text()), e)
+                    : parentRelation(objectType(e.clafer().text()));
+            case Connected e -> connected(e, env);
+            case ConstantSet e -> constant(e);
             case Temporal e -> throw new UnsupportedModel(e.span(), "temporal operators (phase 4)");
             case Anchor e -> throw new IllegalStateException("Unlowered anchor");
             case Pattern e -> throw new IllegalStateException("Unlowered pattern");
@@ -91,68 +140,130 @@ final class ExpressionEncoder {
         };
     }
 
-    private Value join(Join e, Environment env) {
-        Value left = evaluate(e.left(), env);
-        if (!(e.right() instanceof NameExp name)) throw new UnsupportedModel(e.span(), "relational composition (phase 2)");
-        ClaferDecl child = slots.declarations.get(name.name());
-        if (child == null) throw new UnsupportedModel(e.span(), "navigation to " + name.name());
-        List<Term> out = new ArrayList<>();
+    private Value childRelation(ClaferDecl child) {
+        return children.computeIfAbsent(child.name().text(), uid -> buildChildRelation(child));
+    }
+    private Value buildChildRelation(ClaferDecl child) {
+        List<Term> terms = new ArrayList<>();
+        Type parent = null;
         for (Slot s : slots.extent(child)) {
-            List<BoolExpr> from = new ArrayList<>();
-            for (Term t : left.terms()) from.add(ctx.mkAnd(t.active(), ctx.mkEq(t.value(), ctx.mkInt(s.parent().id()))));
-            out.add(new Term(ctx.mkAnd(s.alive(), any(from)), ctx.mkInt(s.id())));
+            Type p = object(s.parent()).types().getFirst();
+            parent = parent == null ? p : common(parent, p);
+            terms.add(new Term(s.alive(), List.of(ctx.mkInt(s.parent().id()), ctx.mkInt(s.id()))));
         }
-        return new Value(OBJECT, out, left.defined(), name.name());
+        if (parent == null) parent = declaredParents(objectType(child.name().text()));
+        return new Value(List.of(parent, objectType(child.name().text())), terms, ctx.mkTrue());
     }
-
-    private Value parent(Value left) {
+    private Value parentRelation(Type source) {
+        return parents.computeIfAbsent(source, this::buildParentRelation);
+    }
+    private Value buildParentRelation(Type source) {
+        List<Term> terms = new ArrayList<>();
+        Type target = null;
+        for (Slot s : pool(source)) if (s != slots.root) {
+            Type t = object(s.parent()).types().getFirst();
+            target = target == null ? t : common(target, t);
+            terms.add(new Term(s.alive(), List.of(ctx.mkInt(s.id()), ctx.mkInt(s.parent().id()))));
+        }
+        return new Value(List.of(source, target == null ? declaredParents(source) : target), terms, ctx.mkTrue());
+    }
+    private Type declaredParents(Type source) {
+        Type target = null;
+        if (source.objectType() != null) for (String uid : source.objectType().split("\\|")) {
+            String parent = slots.parents.get(uid);
+            Type t = objectType(parent == null ? "root" : parent);
+            target = target == null ? t : common(target, t);
+        }
+        return target == null ? objectType(null) : target;
+    }
+    private Type refType(Type source, Node at) {
+        Type target = null;
+        if (source.objectType() != null) for (String uid : source.objectType().split("\\|")) {
+            ClaferDecl d = slots.declarations.get(uid);
+            RefDecl r = d == null ? null : slots.reference(d);
+            if (r == null) throw new UnsupportedModel(at.span(), "dereference of " + uid + " without a reference");
+            Kind kind = SlotAllocator.kind(r.target().text());
+            Type t = new Type(kind, kind == OBJECT ? r.target().text() : null);
+            target = target == null ? t : common(target, t);
+        }
+        if (target == null) throw new UnsupportedModel(at.span(), "dereference without a target type");
+        return target;
+    }
+    private Value refRelation(Type source, Node at) {
+        return references.computeIfAbsent(source, type -> buildRefRelation(type, at));
+    }
+    private Value buildRefRelation(Type source, Node at) {
+        Type target = refType(source, at);
         List<Term> out = new ArrayList<>();
-        for (Slot s : slots.slots) for (Term t : left.terms())
-            out.add(new Term(ctx.mkAnd(t.active(), ctx.mkEq(t.value(), ctx.mkInt(s.id())), s.parent().alive()),
-                    ctx.mkInt(s.parent().id())));
-        return new Value(OBJECT, out, left.defined(), null);
-    }
-
-    Value dereference(Value left, Node source) {
-        if (left.kind() != OBJECT) throw new UnsupportedModel(source.span(), "dereferencing a primitive value");
-        ClaferDecl type = slots.declarations.get(left.objectType());
-        RefDecl ref = type == null ? null : slots.reference(type);
-        if (ref == null) {
-            if (left.terms().isEmpty()) return new Value(OBJECT, List.of(), left.defined(), null);
-            throw new UnsupportedModel(source.span(), "dereferencing an untyped collection");
+        List<BoolExpr> domains = new ArrayList<>();
+        for (Slot s : pool(source)) if (s.reference() != null) {
+            Scalar v = numbers.convert(numbers.scalar(s.kind(), s.reference()), target.kind());
+            out.add(new Term(s.alive(), List.of(ctx.mkInt(s.id()), v.value())));
+            if (!v.defined().isTrue()) domains.add(ctx.mkImplies(s.alive(), v.defined()));
         }
-        Kind kind = SlotAllocator.kind(ref.target().text());
+        return new Value(List.of(source, target), out, all(domains));
+    }
+    private Value parent(Value value) { return compose(value, parentRelation(value.types().getLast())); }
+    Value dereference(Value value, Node at) {
+        if (value.kind() != OBJECT) throw new UnsupportedModel(at.span(), "dereferencing a primitive value");
+        return compose(value, refRelation(value.types().getLast(), at));
+    }
+    private Value compose(Value a, Value b) {
+        Type middle = common(a.types().getLast(), b.types().getFirst());
+        List<Type> at = new ArrayList<>(a.types()), bt = new ArrayList<>(b.types());
+        at.set(at.size() - 1, middle); bt.set(0, middle);
+        a = converted(a, at); b = converted(b, bt);
+        List<Type> types = new ArrayList<>(at.subList(0, at.size() - 1));
+        types.addAll(bt.subList(1, bt.size()));
+        if (types.isEmpty()) throw new IllegalArgumentException("Join produces a zero-arity relation");
         List<Term> out = new ArrayList<>();
-        for (Slot s : slots.extent(type)) for (Term t : left.terms()) {
-            BoolExpr active = ctx.mkAnd(t.active(), s.alive(), ctx.mkEq(t.value(), ctx.mkInt(s.id())));
-            out.add(new Term(active, s.reference()));
+        for (Term x : a.terms()) for (Term y : b.terms()) {
+            Expr<?> last = x.tuple().getLast(), first = y.tuple().getFirst();
+            if (last instanceof IntNum && first instanceof IntNum && !last.equals(first)) continue;
+            if (x.active().isFalse() || y.active().isFalse()) continue;
+            List<Expr<?>> tuple = new ArrayList<>(x.tuple().subList(0, x.tuple().size() - 1));
+            tuple.addAll(y.tuple().subList(1, y.tuple().size()));
+            out.add(new Term(ctx.mkAnd(x.active(), y.active(), last.equals(first) ? ctx.mkTrue() : ctx.mkEq(last, first)), tuple));
         }
-        return new Value(kind, out, left.defined(), kind == OBJECT ? ref.target().text() : null);
+        return compact(new Value(types, out, ctx.mkAnd(a.defined(), b.defined())));
     }
 
-    /** Membership uses value identity. IEEE numeric comparisons are handled separately. */
+    /** Coalescing identical symbolic tuples limits growth during repeated navigation. */
+    private Value compact(Value value) {
+        Map<List<Expr<?>>, List<BoolExpr>> terms = new LinkedHashMap<>();
+        for (Term t : value.terms()) {
+            BoolExpr active = t.active();
+            if (!active.isFalse()) terms.computeIfAbsent(t.tuple(), key -> new ArrayList<>()).add(active);
+        }
+        return new Value(value.types(), terms.entrySet().stream()
+                .map(e -> new Term(any(e.getValue()), e.getKey())).toList(), value.defined());
+    }
+    private BoolExpr same(Term a, Term b, boolean ieee) {
+        List<BoolExpr> equal = new ArrayList<>();
+        for (int i = 0; i < a.tuple().size(); i++) equal.add(ieee
+                ? numbers.equal(a.tuple().get(i), b.tuple().get(i)) : ctx.mkEq(a.tuple().get(i), b.tuple().get(i)));
+        return all(equal);
+    }
     List<Term> distinct(Value value) {
         List<Term> out = new ArrayList<>();
-        for (Term t : value.terms()) {
+        for (Term t : compact(value).terms()) {
             List<BoolExpr> active = new ArrayList<>(List.of(t.active()));
-            for (Term prior : out) active.add(ctx.mkNot(ctx.mkAnd(prior.active(), ctx.mkEq(prior.value(), t.value()))));
-            out.add(new Term(all(active), t.value()));
+            for (Term prior : out) active.add(ctx.mkNot(ctx.mkAnd(prior.active(), same(prior, t, false))));
+            out.add(new Term(all(active), t.tuple()));
         }
         return out;
     }
-
     IntExpr cardinality(Value value) {
         ArithExpr result = ctx.mkInt(0);
         for (Term t : distinct(value)) result = ctx.mkAdd(result, (IntExpr) ctx.mkITE(t.active(), ctx.mkInt(1), ctx.mkInt(0)));
         return (IntExpr) result;
     }
-
     Scalar scalar(Value value) {
-        if (value.kind() == OBJECT || value.kind() == BOOLEAN) throw new IllegalArgumentException("Expected a primitive operand");
+        if (value.types().size() != 1 || value.kind() == OBJECT || value.kind() == BOOLEAN)
+            throw new IllegalArgumentException("Expected a primitive operand");
         Expr<?> result = numbers.zero(value.kind());
         List<Term> terms = distinct(value);
         if (value.kind() == STRING || value.kind() == DOUBLE) {
-            // Floating-point sums are order-sensitive. Only singleton implicit extraction is admitted here.
             for (Term t : terms) result = ctx.mkITE(t.active(), (Expr) t.value(), (Expr) result);
             return new Scalar(value.kind(), result, ctx.mkAnd(value.defined(), ctx.mkEq(cardinality(value), ctx.mkInt(1))));
         }
@@ -161,108 +272,255 @@ final class ExpressionEncoder {
         return new Scalar(value.kind(), result, value.defined());
     }
 
-    private Value unary(Unary e, Environment env) {
-        Value a = evaluate(e.arg(), env);
+    private Value unary(Unary e, Environment env, boolean relation) {
+        if (e.op() == UnaryOp.SUM || e.op() == UnaryOp.PRODUCT) return fold(e.arg(), env, e.op() == UnaryOp.PRODUCT, e);
+        Value a = evaluate(e.arg(), env, relation);
         return switch (e.op()) {
             case NOT -> bool(ctx.mkNot(truth(a)), a.defined());
             case CARD -> single(INTEGER, cardinality(a), a.defined());
-            case MINUS -> {
-                Scalar s = scalar(a);
-                yield single(s.kind(), numbers.negate(s.value()), s.defined());
-            }
-            case LENGTH -> {
-                Scalar s = scalar(a);
-                yield single(INTEGER, ctx.mkLength((Expr) s.value()), s.defined());
-            }
-            case SUM -> {
-                Value refs = dereference(a, e);
-                if (refs.kind() == DOUBLE || refs.kind() == STRING || refs.kind() == OBJECT)
-                    throw new UnsupportedModel(e.span(), "sum of " + refs.kind());
-                Expr<?> sum = numbers.zero(refs.kind());
-                // Each head contributes once; equal targets of distinct heads retain their occurrences.
-                for (Term t : distinct(a)) {
-                    Value one = new Value(OBJECT, List.of(t), a.defined(), a.objectType());
-                    Scalar v = scalar(dereference(one, e));
-                    sum = ctx.mkAdd((ArithExpr) sum, (ArithExpr) v.value());
-                }
-                yield single(refs.kind(), sum, refs.defined());
-            }
-            case PRODUCT, MIN, MAX, INVERSE, CLOSURE, REFLEXIVE_CLOSURE ->
-                throw new UnsupportedModel(e.span(), e.op() + " (phase 2)");
+            case MINUS -> { Scalar s = scalar(a); yield single(s.kind(), numbers.negate(s.value()), s.defined()); }
+            case LENGTH -> { Scalar s = scalar(a); yield single(INTEGER, ctx.mkLength(string(s.value())), s.defined()); }
+            case MIN, MAX -> extreme(a, e.op() == UnaryOp.MAX);
+            case INVERSE -> inverse(a);
+            case CLOSURE, REFLEXIVE_CLOSURE -> closure(a, e.op() == UnaryOp.REFLEXIVE_CLOSURE, e);
+            case SUM, PRODUCT -> throw new IllegalStateException();
         };
     }
+    private Value fold(Exp exp, Environment env, boolean product, Node at) {
+        // The frontend's aggregate syntax retains union operand occurrences, even
+        // when the same head occurs on both sides (unlike ordinary set union).
+        if (exp instanceof Binary b && b.op() == BinaryOp.UNION) {
+            Value result = fold(b.operands().getFirst(), env, product, at);
+            for (int i = 1; i < b.operands().size(); i++) result = binary(product ? BinaryOp.MUL : BinaryOp.ADD,
+                    result, fold(b.operands().get(i), env, product, at), at);
+            return result;
+        }
+        Value heads = evaluate(exp, env);
+        Type target = refType(heads.types().getLast(), at);
+        if (target.kind() == DOUBLE || target.kind() == STRING || target.kind() == OBJECT)
+            throw new UnsupportedModel(at.span(), "order-independent aggregate of " + target.kind());
+        Scalar result = numbers.convert(numbers.scalar(INTEGER, ctx.mkInt(product ? 1 : 0)), target.kind());
+        List<BoolExpr> domains = new ArrayList<>(List.of(heads.defined()));
+        for (Term head : distinct(heads)) {
+            Value one = new Value(heads.types(), List.of(new Term(ctx.mkTrue(), head.tuple())), ctx.mkTrue());
+            Scalar v = scalar(dereference(one, at));
+            Scalar next = numbers.binary(product ? BinaryOp.MUL : BinaryOp.ADD, result, v);
+            result = new Scalar(target.kind(), ctx.mkITE(head.active(), (Expr) next.value(), (Expr) result.value()), ctx.mkTrue());
+            domains.add(ctx.mkImplies(head.active(), v.defined()));
+        }
+        return single(result.kind(), result.value(), all(domains));
+    }
+    private Value extreme(Value a, boolean maximum) {
+        List<Term> out = new ArrayList<>();
+        for (Term x : a.terms()) {
+            List<BoolExpr> tests = new ArrayList<>(List.of(x.active()));
+            for (Term y : a.terms()) tests.add(ctx.mkImplies(y.active(), numbers.compare(maximum ? BinaryOp.GE : BinaryOp.LE,
+                    x.value(), y.value())));
+            out.add(new Term(all(tests), x.tuple()));
+        }
+        return new Value(a.types(), out, a.defined());
+    }
 
-    private Value converted(Value value, Kind kind) {
+    private Value converted(Value value, List<Type> types) {
+        if (value.types().equals(types)) return value;
+        if (value.types().size() == types.size() && java.util.stream.IntStream.range(0, types.size())
+                .allMatch(i -> value.types().get(i).kind() == types.get(i).kind()))
+            return new Value(types, value.terms(), value.defined());
         List<Term> out = new ArrayList<>();
         List<BoolExpr> defined = new ArrayList<>(List.of(value.defined()));
         for (Term t : value.terms()) {
-            Scalar s = numbers.convert(numbers.scalar(value.kind(), t.value()), kind);
-            out.add(new Term(t.active(), s.value()));
-            defined.add(ctx.mkImplies(t.active(), s.defined()));
+            List<Expr<?>> tuple = new ArrayList<>();
+            for (int i = 0; i < types.size(); i++) {
+                Scalar s = numbers.convert(numbers.scalar(value.types().get(i).kind(), t.tuple().get(i)), types.get(i).kind());
+                tuple.add(s.value());
+                if (!s.defined().isTrue()) defined.add(ctx.mkImplies(t.active(), s.defined()));
+            }
+            out.add(new Term(t.active(), tuple));
         }
-        return new Value(kind, out, all(defined), value.objectType());
+        return new Value(types, out, all(defined));
     }
-
-    private BoolExpr included(Value a, Value b, boolean numericEquality) {
-        List<BoolExpr> clauses = new ArrayList<>();
-        for (Term x : a.terms()) {
-            List<BoolExpr> matches = new ArrayList<>();
-            for (Term y : b.terms()) matches.add(ctx.mkAnd(y.active(), numericEquality
-                    ? numbers.equal(x.value(), y.value()) : ctx.mkEq(x.value(), y.value())));
-            clauses.add(ctx.mkImplies(x.active(), any(matches)));
-        }
-        return all(clauses);
+    private BoolExpr member(Term x, Value b, boolean ieee) {
+        return any(b.terms().stream().map(y -> ctx.mkAnd(y.active(), same(x, y, ieee))).toList());
     }
-
+    private BoolExpr included(Value a, Value b, boolean ieee) {
+        return all(a.terms().stream().map(x -> ctx.mkImplies(x.active(), member(x, b, ieee))).toList());
+    }
     private Value binary(BinaryOp op, Value a, Value b, Node source) {
         BoolExpr domain = ctx.mkAnd(a.defined(), b.defined());
         switch (op) {
             case AND: return bool(ctx.mkAnd(truth(a), truth(b)), domain);
             case OR: return bool(ctx.mkOr(truth(a), truth(b)), domain);
-            case IMPLIES: return bool(ctx.mkImplies(truth(a), truth(b)), domain);
+            case IMPLIES: return bool(ctx.mkImplies(truth(a), truth(b)), lowering.guards.contains(source)
+                    ? ctx.mkAnd(a.defined(), ctx.mkImplies(truth(a), b.defined())) : domain);
             case IFF: return bool(ctx.mkIff(truth(a), truth(b)), domain);
             case XOR: return bool(ctx.mkXor(truth(a), truth(b)), domain);
-            case EQ, NE, IN, NOT_IN: {
-                Kind common = numbers.common(a.kind(), b.kind());
+            case EQ, NE, IN, NOT_IN, UNION, DIFF, INTER: {
+                List<Type> common = common(a, b);
                 a = converted(a, common); b = converted(b, common);
-                // Scalar double equality is IEEE equality; membership remains set membership.
-                boolean ieee = (op == BinaryOp.EQ || op == BinaryOp.NE) && common == DOUBLE;
+                domain = ctx.mkAnd(a.defined(), b.defined());
+                if (op == BinaryOp.UNION) {
+                    List<Term> terms = new ArrayList<>(a.terms()); terms.addAll(b.terms());
+                    return compact(new Value(common, terms, domain));
+                }
+                if (op == BinaryOp.DIFF || op == BinaryOp.INTER) {
+                    List<Term> out = new ArrayList<>();
+                    for (Term x : a.terms()) {
+                        BoolExpr in = member(x, b, false);
+                        out.add(new Term(ctx.mkAnd(x.active(), op == BinaryOp.DIFF ? ctx.mkNot(in) : in), x.tuple()));
+                    }
+                    return new Value(common, out, domain);
+                }
+                boolean ieee = op == BinaryOp.EQ || op == BinaryOp.NE;
                 BoolExpr test = included(a, b, ieee);
-                if (op == BinaryOp.EQ || op == BinaryOp.NE) test = ctx.mkAnd(test, included(b, a, ieee));
+                if (ieee) test = ctx.mkAnd(test, included(b, a, true));
                 if (op == BinaryOp.NE || op == BinaryOp.NOT_IN) test = ctx.mkNot(test);
-                return bool(test, ctx.mkAnd(a.defined(), b.defined()));
+                return bool(test, domain);
             }
+            case DOMAIN, RANGE: return restrict(a, b, op == BinaryOp.DOMAIN);
             case LT, LE, GT, GE: {
                 Scalar x = scalar(a), y = scalar(b);
                 Kind kind = numbers.common(x.kind(), y.kind());
                 x = numbers.convert(x, kind); y = numbers.convert(y, kind);
                 return bool(numbers.compare(op, x.value(), y.value()), ctx.mkAnd(x.defined(), y.defined()));
             }
-            case ADD: {
-                if (a.kind() == STRING && b.kind() == STRING) {
-                    Scalar x = scalar(a), y = scalar(b);
-                    return single(STRING, ctx.mkConcat(string(x.value()), string(y.value())), ctx.mkAnd(x.defined(), y.defined()));
-                }
-                break;
+            case ADD: if (a.kind() == STRING && b.kind() == STRING) {
+                Scalar x = scalar(a), y = scalar(b);
+                return single(STRING, ctx.mkConcat(string(x.value()), string(y.value())), ctx.mkAnd(x.defined(), y.defined()));
             }
-            case UNION, DIFF, INTER, DOMAIN, RANGE:
-                throw new UnsupportedModel(source.span(), op + " (phase 2)");
             default: break;
         }
         Scalar result = numbers.binary(op, scalar(a), scalar(b));
         return single(result.kind(), result.value(), result.defined());
     }
-
-    private Value conditional(IfThenElse e, Environment env) {
-        Value condition = evaluate(e.condition(), env), a = evaluate(e.then(), env), b = evaluate(e.otherwise(), env);
-        Kind kind = numbers.common(a.kind(), b.kind());
-        a = converted(a, kind); b = converted(b, kind);
-        BoolExpr domain = ctx.mkAnd(condition.defined(), a.defined(), b.defined());
-        if (kind == BOOLEAN) return bool((BoolExpr) ctx.mkITE(truth(condition), truth(a), truth(b)), domain);
+    private Value restrict(Value a, Value b, boolean domain) {
+        Value relation = domain ? b : a, set = domain ? a : b;
+        int column = domain ? 0 : relation.types().size() - 1;
+        Type type = common(relation.types().get(column), set.types().getFirst());
+        List<Type> types = new ArrayList<>(relation.types()); types.set(column, type);
+        relation = converted(relation, types); set = converted(set, List.of(type));
         List<Term> out = new ArrayList<>();
-        for (Term t : a.terms()) out.add(new Term(ctx.mkAnd(truth(condition), t.active()), t.value()));
-        for (Term t : b.terms()) out.add(new Term(ctx.mkAnd(ctx.mkNot(truth(condition)), t.active()), t.value()));
-        return new Value(kind, out, domain, Objects.equals(a.objectType(), b.objectType()) ? a.objectType() : null);
+        for (Term t : relation.terms()) out.add(new Term(ctx.mkAnd(t.active(),
+                member(new Term(ctx.mkTrue(), t.tuple().get(column)), set, false)), t.tuple()));
+        return new Value(types, out, ctx.mkAnd(relation.defined(), set.defined()));
+    }
+    private Value conditional(IfThenElse e, Environment env, boolean relation) {
+        Value condition = evaluate(e.condition(), env), a = evaluate(e.then(), env, relation), b = evaluate(e.otherwise(), env, relation);
+        List<Type> types = common(a, b); a = converted(a, types); b = converted(b, types);
+        BoolExpr domain = ctx.mkAnd(condition.defined(), a.defined(), b.defined());
+        if (a.kind() == BOOLEAN) return bool((BoolExpr) ctx.mkITE(truth(condition), truth(a), truth(b)), domain);
+        List<Term> out = new ArrayList<>();
+        for (Term t : a.terms()) out.add(new Term(ctx.mkAnd(truth(condition), t.active()), t.tuple()));
+        for (Term t : b.terms()) out.add(new Term(ctx.mkAnd(ctx.mkNot(truth(condition)), t.active()), t.tuple()));
+        return compact(new Value(types, out, domain));
+    }
+
+    private Value inverse(Value relation) {
+        if (relation.types().size() != 2) throw new IllegalArgumentException("Inverse requires a binary relation");
+        return new Value(List.of(relation.types().getLast(), relation.types().getFirst()), relation.terms().stream()
+                .map(t -> new Term(t.active(), List.of(t.tuple().getLast(), t.tuple().getFirst()))).toList(), relation.defined());
+    }
+    private Value closure(Value relation, boolean reflexive, Node at) {
+        if (relation.types().size() != 2) throw new UnsupportedModel(at.span(), "closure of a nonbinary relation");
+        Type type = common(relation.types().getFirst(), relation.types().getLast());
+        relation = converted(relation, List.of(type, type));
+        List<Term> vertices = new ArrayList<>();
+        if (type.kind() == OBJECT) for (Slot s : pool(type)) vertices.add(new Term(s.alive(), ctx.mkInt(s.id())));
+        else {
+            if (reflexive) throw new UnsupportedModel(at.span(), "reflexive closure over an unbounded primitive universe");
+            for (Term t : relation.terms()) for (Expr<?> v : t.tuple()) vertices.add(new Term(t.active(), v));
+            vertices = distinct(new Value(List.of(type), vertices, ctx.mkTrue()));
+        }
+        int n = vertices.size();
+        BoolExpr[][] reach = new BoolExpr[n][n];
+        for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) {
+            BoolExpr edge = member(new Term(ctx.mkTrue(), List.of(vertices.get(i).value(), vertices.get(j).value())), relation, false);
+            reach[i][j] = i == j && reflexive ? ctx.mkOr(edge, vertices.get(i).active()) : edge;
+        }
+        for (int k = 0; k < n; k++) {
+            BoolExpr[][] next = new BoolExpr[n][n];
+            for (int i = 0; i < n; i++) for (int j = 0; j < n; j++)
+                next[i][j] = (BoolExpr) ctx.mkOr(reach[i][j], ctx.mkAnd(reach[i][k], reach[k][j])).simplify();
+            reach = next;
+        }
+        List<Term> out = new ArrayList<>();
+        for (int i = 0; i < n; i++) for (int j = 0; j < n; j++)
+            out.add(new Term(reach[i][j], List.of(vertices.get(i).value(), vertices.get(j).value())));
+        return compact(new Value(List.of(type, type), out, relation.defined()));
+    }
+    private Value connected(Connected e, Environment env) {
+        Value nodes = evaluate(e.nodes(), env), relation = evaluate(e.relation(), env);
+        // Preserve the explicit IR contract used by AstConnected: directed requires
+        // nonempty paths; undirected permits identity paths on a supplied symmetric relation.
+        Value reach = closure(relation, !e.directed(), e);
+        List<BoolExpr> tests = new ArrayList<>();
+        for (Term a : nodes.terms()) for (Term b : nodes.terms()) tests.add(ctx.mkImplies(ctx.mkAnd(a.active(), b.active()),
+                member(new Term(ctx.mkTrue(), List.of(a.value(), b.value())), reach, false)));
+        return bool(all(tests), ctx.mkAnd(nodes.defined(), reach.defined()));
+    }
+    private Type namedType(Name name) {
+        Kind kind = SlotAllocator.kind(name.text());
+        return new Type(kind, kind == OBJECT ? name.text() : null);
+    }
+    private Value cast(Cast e, Environment env) {
+        Value value = evaluate(e.base(), env);
+        List<Type> types = e.type().stream().map(this::namedType).toList();
+        if (types.size() != value.types().size()) throw new UnsupportedModel(e.span(), "cast with different arity");
+        if (e.up()) return converted(value, types);
+        List<Term> out = new ArrayList<>();
+        for (Term t : value.terms()) {
+            List<BoolExpr> guards = new ArrayList<>(List.of(t.active()));
+            List<Expr<?>> tuple = new ArrayList<>();
+            for (int i = 0; i < types.size(); i++) {
+                Type target = types.get(i), source = value.types().get(i);
+                Expr<?> item = t.tuple().get(i);
+                if (target.kind() == OBJECT) {
+                    List<BoolExpr> choices = new ArrayList<>();
+                    for (Slot slot : pool(target)) choices.add(ctx.mkAnd(slot.alive(), ctx.mkEq(item, ctx.mkInt(slot.id()))));
+                    guards.add(any(choices)); tuple.add(item);
+                } else {
+                    Scalar narrowed = narrow(numbers.scalar(source.kind(), item), target.kind());
+                    tuple.add(narrowed.value()); guards.add(narrowed.defined());
+                }
+            }
+            out.add(new Term(all(guards), tuple));
+        }
+        return new Value(types, out, value.defined());
+    }
+    private Scalar narrow(Scalar value, Kind target) {
+        if (value.kind() == target) return value;
+        Scalar real = numbers.convert(value, REAL);
+        RealExpr x = (RealExpr) real.value();
+        if (target == INTEGER || target == DECIMAL) {
+            RealExpr scaled = target == DECIMAL ? (RealExpr) ctx.mkMul(x, ctx.mkReal(numbers.scale.toString())) : x;
+            return new Scalar(target, ctx.mkReal2Int(scaled), ctx.mkAnd(real.defined(), ctx.mkIsInteger(scaled)));
+        }
+        if (target == DOUBLE) {
+            FPExpr fp = ctx.mkFPToFP(ctx.mkFPRNE(), x, ctx.mkFPSort64());
+            return new Scalar(DOUBLE, fp, ctx.mkAnd(real.defined(), ctx.mkNot(ctx.mkFPIsInfinite(fp)),
+                    ctx.mkNot(ctx.mkFPIsNaN(fp)), ctx.mkEq(ctx.mkFPToReal(fp), x)));
+        }
+        return numbers.convert(value, target);
+    }
+    private Value constant(ConstantSet e) {
+        List<Type> types = e.type().stream().map(this::namedType).toList();
+        if (types.isEmpty() || e.rows().size() != types.size()) throw new UnsupportedModel(e.span(), "malformed constant table");
+        int size = e.rows().getFirst().size();
+        if (e.rows().stream().anyMatch(r -> r.size() != size)) throw new UnsupportedModel(e.span(), "ragged constant table");
+        List<Term> out = new ArrayList<>();
+        for (int row = 0; row < size; row++) {
+            List<Expr<?>> tuple = new ArrayList<>();
+            for (int col = 0; col < types.size(); col++) {
+                int index = e.rows().get(col).get(row); Type type = types.get(col);
+                if (type.kind() == OBJECT) {
+                    List<Slot> pool = pool(type);
+                    if (index < 0 || index >= pool.size()) throw new UnsupportedModel(e.span(), "constant object index outside the scope");
+                    Slot s = pool.get(index); tuple.add(ctx.mkInt(s.id()));
+                } else if (type.kind() == INTEGER) tuple.add(ctx.mkInt(index));
+                else throw new UnsupportedModel(e.span(), "constant table of " + type.kind());
+            }
+            out.add(new Term(ctx.mkTrue(), tuple));
+        }
+        return new Value(types, out, ctx.mkTrue());
     }
 
     private Value call(Call e, Environment env) {
@@ -277,19 +535,12 @@ final class ExpressionEncoder {
             default -> throw new UnsupportedModel(e.span(), "function " + e.function());
         };
     }
-
-    private Expr<SeqSort<CharSort>> string(Expr<?> value) {
-        return (Expr<SeqSort<CharSort>>) value;
-    }
-
+    private Expr<SeqSort<CharSort>> string(Expr<?> value) { return (Expr<SeqSort<CharSort>>) value; }
     private SeqExpr<CharSort> stringLiteral(String value) {
-        // mkString interprets SMT Unicode escapes. Encode each code point so a literal
-        // backslash followed by u{...} cannot be interpreted as a second source escape.
         StringBuilder encoded = new StringBuilder();
         value.codePoints().forEach(code -> encoded.append("\\u{").append(Integer.toHexString(code)).append('}'));
         return ctx.mkString(encoded.toString());
     }
-
     private BoolExpr countTest(Quantifier q, IntExpr n) {
         return switch (q) {
             case SOME -> ctx.mkGt(n, ctx.mkInt(0));
@@ -299,43 +550,38 @@ final class ExpressionEncoder {
             case ALL -> throw new IllegalArgumentException("all requires a body");
         };
     }
-
     private Value quantified(Quantified e, Environment env) {
         List<BoolExpr> hits = new ArrayList<>(), domains = new ArrayList<>(), allBodies = new ArrayList<>();
         bind(e, 0, 0, env, ctx.mkTrue(), null, new ArrayList<>(), hits, domains, allBodies);
         BoolExpr result;
         if (e.quantifier() == Quantifier.ALL) result = all(allBodies);
         else {
-            Value hitSet = new Value(INTEGER, java.util.stream.IntStream.range(0, hits.size())
-                    .mapToObj(i -> new Term(hits.get(i), ctx.mkInt(i))).toList(), ctx.mkTrue(), null);
-            result = countTest(e.quantifier(), cardinality(hitSet));
+            IntExpr count = ctx.mkInt(0);
+            for (BoolExpr hit : hits) count = (IntExpr) ctx.mkAdd(count, (IntExpr) ctx.mkITE(hit, ctx.mkInt(1), ctx.mkInt(0)));
+            result = countTest(e.quantifier(), count);
         }
         return bool(result, all(domains));
     }
-
     private void bind(Quantified q, int declaration, int local, Environment env, BoolExpr active,
-            Value capturedDomain, List<Expr<?>> chosen, List<BoolExpr> hits, List<BoolExpr> domains, List<BoolExpr> allBodies) {
+            Value capturedDomain, List<Term> chosen, List<BoolExpr> hits, List<BoolExpr> domains, List<BoolExpr> allBodies) {
         if (declaration == q.decls().size()) {
             Value body = evaluate(q.body(), env);
-            hits.add(ctx.mkAnd(active, truth(body)));
-            domains.add(ctx.mkImplies(active, body.defined()));
-            allBodies.add(ctx.mkImplies(active, truth(body)));
-            return;
+            hits.add(ctx.mkAnd(active, truth(body))); domains.add(ctx.mkImplies(active, body.defined()));
+            allBodies.add(ctx.mkImplies(active, truth(body))); return;
         }
         Decl decl = q.decls().get(declaration);
         if (local == decl.locals().size()) {
-            bind(q, declaration + 1, 0, env, active, null, new ArrayList<>(), hits, domains, allBodies);
-            return;
+            bind(q, declaration + 1, 0, env, active, null, new ArrayList<>(), hits, domains, allBodies); return;
         }
         Value set = capturedDomain == null ? evaluate(decl.set(), env) : capturedDomain;
         domains.add(ctx.mkImplies(active, set.defined()));
         for (Term term : distinct(set)) {
             List<BoolExpr> guards = new ArrayList<>(List.of(active, term.active()));
-            if (decl.disjoint()) for (Expr<?> previous : chosen) guards.add(ctx.mkNot(ctx.mkEq(previous, term.value())));
+            if (decl.disjoint()) for (Term previous : chosen) guards.add(ctx.mkNot(same(previous, term, false)));
             Map<String, Value> locals = new HashMap<>(env.locals());
-            locals.put(decl.locals().get(local).text(), new Value(set.kind(),
-                    List.of(new Term(ctx.mkTrue(), term.value())), ctx.mkTrue(), set.objectType()));
-            List<Expr<?>> next = new ArrayList<>(chosen); next.add(term.value());
+            locals.put(decl.locals().get(local).text(), new Value(set.types(),
+                    List.of(new Term(ctx.mkTrue(), term.tuple())), ctx.mkTrue()));
+            List<Term> next = new ArrayList<>(chosen); next.add(term);
             bind(q, declaration, local + 1, new Environment(env.self(), locals), all(guards), set, next, hits, domains, allBodies);
         }
     }

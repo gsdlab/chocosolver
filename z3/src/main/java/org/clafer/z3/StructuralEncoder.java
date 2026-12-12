@@ -27,6 +27,11 @@ final class StructuralEncoder {
             List<Slot> children = slots.slots.stream().filter(t -> t.parent() == s).toList();
             bound(children, d.groupCard(), s.alive(), d, "group cardinality");
             if (s.reference() == null) continue;
+            for (Ir.ClaferDecl ancestor : slots.hierarchy(d)) if (ancestor.ref().isPresent()) {
+                SlotAllocator.Kind kind = SlotAllocator.kind(ancestor.ref().get().target().text());
+                var converted = expressions.numbers.convert(expressions.numbers.scalar(s.kind(), s.reference()), kind);
+                track(ctx.mkImplies(s.alive(), converted.defined()), d, "reference refinement domain");
+            }
             if (s.kind() == SlotAllocator.Kind.INTEGER) {
                 if (minInt != null) track(ctx.mkImplies(s.alive(), ctx.mkGe((IntExpr) s.reference(),
                         ctx.mkInt(minInt.toString()))), d, "integer lower bound");
@@ -53,15 +58,19 @@ final class StructuralEncoder {
                 List<Slot> local = extent.stream().filter(s -> s.parent() == parent).toList();
                 bound(local, d.card(), parent.alive(), d, "multiplicity");
                 if (!d.isAbstract()) {
-                    for (int i = 1; i < local.size(); i++)
-                        track(ctx.mkImplies(local.get(i).alive(), local.get(i - 1).alive()), d, "slot ordering");
+                    List<Slot> direct = local.stream().filter(s -> s.declaration() == d).toList();
+                    for (int i = 1; i < direct.size(); i++)
+                        track(ctx.mkImplies(direct.get(i).alive(), direct.get(i - 1).alive()), d, "slot ordering");
                 }
-                Ir.RefDecl ref = slots.reference(d);
-                boolean set = slots.hierarchy(d).stream().anyMatch(t -> t.ref().map(Ir.RefDecl::isSet).orElse(false));
-                if (ref != null && set && !(d.isAbstract() && slots.parents.get(d.name().text()) == null)) {
-                    for (int i = 0; i < local.size(); i++) for (int j = i + 1; j < local.size(); j++) {
+                List<Ir.RefDecl> keys = slots.hierarchy(d).stream().flatMap(t -> t.ref().stream())
+                        .filter(Ir.RefDecl::isSet).toList();
+                if (!(d.isAbstract() && slots.parents.get(d.name().text()) == null)) {
+                    for (Ir.RefDecl key : keys) for (int i = 0; i < local.size(); i++) for (int j = i + 1; j < local.size(); j++) {
                         Slot a = local.get(i), b = local.get(j);
-                        track(ctx.mkImplies(ctx.mkAnd(a.alive(), b.alive()), ctx.mkNot(ctx.mkEq(a.reference(), b.reference()))),
+                        SlotAllocator.Kind kind = SlotAllocator.kind(key.target().text());
+                        track(ctx.mkImplies(ctx.mkAnd(a.alive(), b.alive()), ctx.mkNot(ctx.mkEq(
+                                expressions.numbers.convert(expressions.numbers.scalar(a.kind(), a.reference()), kind).value(),
+                                expressions.numbers.convert(expressions.numbers.scalar(b.kind(), b.reference()), kind).value()))),
                                 d, "set reference uniqueness");
                     }
                 }
