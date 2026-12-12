@@ -55,6 +55,16 @@ jobs:
           PYTHON
       - name: Test and package
         run: mvn -B -ntp -Dtest.forks=2 verify
+      - name: Require executed static Z3 comparisons
+        run: |
+          python - <<'PYTHON'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          report = Path('solver/target/surefire-reports/TEST-org.clafer.frontend.Z3StaticConformanceTest.xml')
+          cases = ET.parse(report).getroot().findall('testcase')
+          if not any(case.find('skipped') is None for case in cases):
+              raise SystemExit('No static Z3 conformance comparisons executed')
+          PYTHON
       - name: Save test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
