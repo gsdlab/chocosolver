@@ -1700,6 +1700,14 @@ final class Resolver {
         if (p.exp() instanceof Fun f && f.op().equals(".") && f.args().size() == 2) {
             List<Alt> out = new ArrayList<>();
             for (P arg1 : resolveTPExp(cx, f.args().get(0))) {
+                // Implicit presence is an alternative of a navigable set, but a
+                // Boolean cannot itself be navigated. In particular, treating
+                // (some path).parent as an empty clafer type creates spurious
+                // alternatives at every ancestor in a nested feature model.
+                if (isTBoolean(arg1.type())) {
+                    out.add(Alt.err(p.span(), "Cannot navigate from a Boolean expression"));
+                    continue;
+                }
                 Ctx inner = cx.withPath(arg1.type());
                 List<Alt> results = liftError(inner, f.args().get(1), arg2 -> {
                     Type t = switch (arg2.type()) {
@@ -1844,8 +1852,12 @@ final class Resolver {
         E e = p.exp();
         switch (e) {
             case Fun f when f.op().equals("$presence") -> {
+                // A set and its implicit `some` alternative coerce to the same
+                // presence expression. Keep the first identical derivation before
+                // Boolean operators form Cartesian products: otherwise n shorthand
+                // feature tests can produce 2^n copies of the same typed tree.
                 return liftError(cx, f.args().getFirst(), body -> List.of(isTBoolean(body.type())
-                        ? Alt.ok(body) : addSome(body)));
+                        ? Alt.ok(body) : addSome(body))).stream().distinct().toList();
             }
             case LetE l -> {
                 Ctx bodyContext = cx.withDecls(List.of(Map.entry(l.local(), l.value().type())));
