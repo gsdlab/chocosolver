@@ -84,6 +84,21 @@ public final class ToCore {
      */
     public static Model toCore(Model model, Function<SourceSpan, Position> position,
             Set<SourceSpan> clocklessValues) {
+        return lower(model, position, clocklessValues, false);
+    }
+
+    /**
+     * Lower rich declarations, patterns and transitions while retaining anchors.
+     * A partial temporal backend must interpret an anchor's signed truth and guarded
+     * definedness together, before replacing it with an ordinary Boolean formula.
+     */
+    public static Model temporalCore(Model model, Function<SourceSpan, Position> position,
+            Set<SourceSpan> clocklessValues) {
+        return lower(model, position, clocklessValues, true);
+    }
+
+    private static Model lower(Model model, Function<SourceSpan, Position> position,
+            Set<SourceSpan> clocklessValues, boolean retainAnchors) {
         ToCore lowering = new ToCore(model.options().traceLength().isPresent(), position, clocklessValues);
         Model m = model;
         Set<String> taken = taken(m);
@@ -93,9 +108,9 @@ public final class ToCore {
         m = lowering.lowerEnums(m);
         m = lowering.lowerFinality(m);
         m = lowering.lowerInitial(m);
-        m = lowering.lowerAnchors(m);
+        if (!retainAnchors) m = lowering.lowerAnchors(m);
         m = lowering.lowerTopLevelBounds(m);
-        return new Model(m.span(), new Options(true, m.options().traceLength()), m.elements(), m.objectives(),
+        return new Model(m.span(), new Options(!retainAnchors, m.options().traceLength()), m.elements(), m.objectives(),
                 m.assertions());
     }
 
@@ -166,7 +181,7 @@ public final class ToCore {
      * The expression with the function applied to each of its immediate
      * subexpressions.
      */
-    static Exp mapChildren(Exp e, Function<Exp, Exp> t) {
+    public static Exp mapChildren(Exp e, Function<Exp, Exp> t) {
         return switch (e) {
             case Join x -> new Join(x.span(), t.apply(x.left()), t.apply(x.right()));
             case Dref x -> new Dref(x.span(), t.apply(x.left()));

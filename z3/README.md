@@ -1,14 +1,14 @@
 # clafer-z3
 
-The static Z3 backend. It depends on `clafer-frontend`
+The static and bounded temporal Z3 backend. It depends on `clafer-frontend`
 and `tools.aqua:z3-turnkey`, with no dependency on Choco or the Alloy solver.
 TurnKey supplies the native libraries; no system Z3 installation is required.
 
-Select it with `clafersg --backend z3 --file model.cfr`. Static instance generation,
-Pareto optimization, `--all`, `--repl`, and assertion validation (`-v`) use Z3.
-Temporal solving belongs to phase 4: an explicit Z3 request for a temporal model
-reports that limitation. The default CLI routing remains Choco for static models
-and Alloy for temporal models.
+Select it with `clafersg --backend z3 --file model.cfr`. Static instances, temporal
+traces, static Pareto optimization, `--all`, `--repl`, and assertion validation
+(`-v`) use Z3. The default CLI routing remains Choco for static models and Alloy
+for temporal models. Temporal objectives are rejected until a time-aggregation
+policy is specified; they are never silently evaluated only in the initial state.
 
 ```java
 try (var backend = new Z3Backend(ToIr.toIr("x -> real\n[ x * x = 2 ]\n"))) {
@@ -60,8 +60,8 @@ existing CLI's signed 32-bit argument syntax; the Java API accepts arbitrary
 In the REPL, `next`, `check`, `scope [UID N]`, `r`/`reload` and `unsatCore` use the
 Z3 backend, alongside the shared JSON, graph, diff and save views. A scope change
 or reload restarts optimization and enumeration. Reload rereads model imports
-and scope files; explicit REPL scope overrides remain in force. `fork`, `config`
-and temporal solving require phase 4.
+and scope files; explicit REPL scope overrides remain in force. `fork` and `config`
+work on temporal models. `tl N` changes their maximum trace length.
 
 ## Pareto optimization
 
@@ -120,6 +120,83 @@ already emitted certified solutions. `-n` limits emitted instances, not proofs;
 use the batch API to advance past an infinite set of ties.
 Guided search over dense real values can also exhaust its improvement budget
 when an optimum exists: reaching the budget proves nothing about attainability.
+
+## Temporal traces
+
+```sh
+clafersg --backend z3 --file temporal.cfr --tl 10 --json -n 1
+clafersg --backend z3 --file temporal.cfr --tl 10 -v
+clafersg --backend z3 --file temporal.cfr --repl --diff
+```
+
+The source trace bound defaults to 10. `--tl N` overrides it for Z3, including
+for an otherwise static model interpreted as a temporal one. The Java API takes
+`Z3Options.traceLength` (0 means source/default), `nextTrace()` or `nextSolution()`.
+A trace contains `T` physical states and a loop index `k`: its last successor is
+state `k`. Shorter lassos can be represented by extending their prefix along the
+same infinite word, so feasibility covers lassos with at most `T` states. This
+is bounded model checking: UNSAT or an assertion holding applies only within
+these identity and trace bounds, not to all infinite executions.
+
+Candidate identities have fixed types and parents across the trace. Scope bounds
+the union of identities that appear, while multiplicities bound each state's
+population. A child can disappear, reappear, or be replaced by another identity;
+there is no per-state prefix symmetry constraint on temporal pools. Globally
+final declarations share presence and reference variables across frames. Other
+finality constraints use the frontend lowering, including final references,
+final target images, and resets at lifetime gaps. Enums and their literals remain
+static. Decoding uses a shared identity census across all states.
+
+The evaluator follows the [temporal errata](https://github.com/gsdlab/clafer/blob/master/doc/temporal-semantics-errata.md)
+and the formalization's [formula contract](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-formulas.md)
+and [past contract](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-past.md):
+
+- Source negations are normalized before applying lifetime guards. Future
+  obligations lapse at the first absence of the original attachment's fixed
+  parent. Past operators stop at the parent's most recent absence. Quantifiers
+  do not change that attachment. `one` and `lone` retain classical counting negation.
+- Quantifiers capture identities or primitive values at binding time; navigation
+  reads current relations. Standalone `this` is filtered by presence, whereas
+  direct `this.parent` begins at the captured identity. Dereferencing an absent
+  head gives an empty set: equality to a value fails, inequality can hold.
+- Definedness is strict throughout each active temporal window, including times
+  after an eventuality has already been witnessed. Inactive `initially`/`finally`
+  anchors and declaration guards suppress their bodies' domains. Ordinary source
+  implication and conditionals do not. Assertions test classical failure of the
+  interpreted formula, separately from undefinedness.
+
+Past truth can change on successive visits to the same physical state. For each
+loop choice, the encoder adds virtual visits through the maximum past nesting
+depth `D`, including the previous-state test in `initially`. With period `L = T-k`,
+there are `T + D*L` evaluation positions; only the final stable period loops.
+Past evaluation follows the actual prefix history, never a predecessor invented
+at time zero. Future evaluation traverses the finite reachable orbit.
+
+The bound uses the PLTL stabilization result in
+[Biere et al., Proposition 5.2 and Section 5.1](https://lmcs.episciences.org/2236).
+Its application assumes the chosen physical lasso and a fixed captured
+valuation: static observations are periodic immediately, each enclosing past
+operator needs at most one additional loop traversal, and future/Boolean
+operators preserve the established period. Lifetime guards are periodic state
+predicates; domain demands obey the same history bound. Finite quantification
+combines these valuations without changing the bound. This argument and the
+independent recurrence tests are not a Lean proof of this Java compiler.
+
+`next` blocks every physical state's observable assignment and the loop choice.
+It can enumerate different encodings of the same infinite word and isomorphic
+identity assignments. `fork STATE` uses zero-based indices, fixes the preceding
+states, and requires the chosen state to differ. `config` excludes the current
+globally final assignment, including live final reference values. Without any
+such declarations there is only one configuration. `tl N`, scope changes and
+reload restart enumeration. These exploration restrictions never constrain
+assertion checking or base-model unsat cores.
+
+Construction expands each possible loop separately and caches expression results
+by time, captured environment and polarity. Deep past nesting, large identity
+pools, long traces and quantified formulas can be expensive. The implementation
+rejects trace bounds above 1000 and history expansions above 10000 positions per
+loop, in addition to `maxSlots`; it never silently reduces a requested bound.
+Solver timeouts apply to checks, not Java encoding construction.
 
 ## Encoding and supported static fragment
 
@@ -200,7 +277,7 @@ from false counterexamples; neither is reported as an assertion holding.
   signed zeros are distinct identities and NaN is a single identity.
   The remainder operator uses IEEE remainder. Implicit extraction of doubles
   currently requires a singleton; order-dependent floating-point collection
-  folds are not part of this milestone.
+  folds require a separate ordering policy.
 - Conversion from double to real is defined only for finite values. This is an
   explicit qualification of the existing frontend's `double`-below-`real`
   hierarchy. Z3's otherwise unspecified conversion of NaN/infinity is never
@@ -231,19 +308,28 @@ Differential comparison must use the shared defined fragment, matching bounds
 and sufficient ranges for every intermediate arithmetic result. Agreement on
 that fragment does not establish agreement outside it.
 
+The shared frontend expands source `let` by capture-avoiding textual
+substitution before producing IR. Z3 inherits that frontend behavior: it cannot
+recover an erased unused RHS or freeze a time-varying RHS after substitution.
+This is a known difference from Lean's evaluated-set capture and strict let-RHS
+domain, documented in the formalization's
+[temporal-let comparison disposition](https://github.com/kbak/clafer-semantics/blob/main/docs/sources.md#temporal-let-substitution).
+The definedness/capture guarantees above concern the resolved IR. A frontend
+extension that retains set bindings is required for full source-level Lean let
+semantics; use explicit quantifier bindings for singleton captures meanwhile.
+
 The Lean behavioral qualification does not cover decimal, real, binary64 or
 string computation. Those encodings have executable regression tests here;
 this implementation makes no claim of a Lean proof for the Z3 compiler.
 
-## Milestone boundaries
+## Lowering and limits
 
-`GuardedLowering` carries initializer identity through `ToCore`: an opaque,
-fresh marker replaces each RHS during lowering and is associated with the original
-resolved expression. Only the implications introduced around those markers are
-declaration guards. The evaluator restores the RHS in its original environment;
-user-written implications, including ones inside that RHS, remain strict. This
-supports nonliteral initializers without interpreting provenance comments as
-semantics. Inherited obligations remain attached to their original declaration.
+`GuardedLowering` carries initializer identity through `ToCore` using a fresh
+transparent wrapper around each RHS. Lowering can still inspect its temporal
+operators, preserve their original attachment, and transport parent navigation.
+Only implications introduced outside those wrappers are declaration guards;
+source implications inside the RHS remain strict. This supports nonliteral
+initializers without interpreting provenance comments as semantics. Inherited obligations remain attached to their original declaration.
 See the formalization's
 [initializer contract](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-initializers.md).
 
@@ -260,10 +346,7 @@ nonempty paths; undirected mode permits identity paths, and callers supply a
 symmetric relation. Paths may use nodes outside the selected set.
 
 Unsupported constructs raise `UnsupportedModel` with a source span. Double,
-string and object objectives and temporal models are explicitly rejected.
-`fork` and `config` report their
-temporal milestone requirement; reload, scopes, assertions, next and unsat cores
-are available.
+string and object objectives, and all temporal objectives, are explicitly rejected.
 
 Slot allocation can grow as the product of ancestor scopes. `maxSlots` rejects
 excessive allocations rather than silently shrinking a domain. Exhaustive enumeration of
@@ -293,6 +376,20 @@ directions, ties, exact decimal/rational/algebraic optima, fallback search,
 strict objective domains, assertion isolation and inconclusive termination.
 CLI subprocess tests cover the selector, default routing, model loading, output,
 optimization, validation, saving and the REPL.
+
+`Z3TemporalConformanceTest` discovers the temporal positive corpus and compares
+feasibility and assertion results with Alloy at matching scopes and trace bounds.
+Integer reference ranges match the bitwidth selected to include model literals;
+agreement remains qualified by the no-overflow condition described above. For every Z3 trace and counterexample, a separate
+Alloy solve pins its observable relations under a consistent atom renaming,
+then pins their period forever from the loop entry. This validates the infinite
+word, not only its finite prefix. Mutation tests reject wrong values and loop
+edges. The routine corpus bound is 3; `z3.temporal.length` selects larger bounds
+and `z3.temporal.filter` selects filenames. Inconclusive results fail comparisons.
+`TemporalHistoryTest` separately compares nested future/past evaluation with
+Boolean recurrences over short words, all loop entries and lifetime gaps. Focused
+tests cover native numeric/string traces, strict domains, initializer attachment,
+finality, replacement, assertion isolation, exploration, and resource exhaustion.
 
 ## Distinct instances and CLI limits
 

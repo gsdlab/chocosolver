@@ -7,12 +7,12 @@ import java.util.function.UnaryOperator;
 import org.clafer.frontend.*;
 import org.clafer.ig.*;
 
-/** Static milestone of the standalone Z3 backend. Owns one closeable native context. */
+/** Standalone static and bounded temporal Z3 backend. Owns one closeable native context. */
 public final class Z3Backend implements Backend, AutoCloseable {
     @FunctionalInterface public interface Loader { ToIr.Result load() throws Exception; }
     public record CoreItem(SourceSpan span, Optional<Ir.Origin> origin, String description) {}
     public enum AssertionStatus { HOLDS, COUNTEREXAMPLE, UNDEFINED }
-    public record AssertionResult(Ir.Assertion assertion, AssertionStatus status, Solution.Instance witness) {}
+    public record AssertionResult(Ir.Assertion assertion, AssertionStatus status, Solution witness) {}
     public static final class Inconclusive extends IllegalStateException {
         public Inconclusive(String reason) { super("Z3 search is inconclusive: " + reason); }
     }
@@ -28,6 +28,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
     private ModelDecoder decoder;
     private ParetoSearch optimization;
     private InstanceIsomorphism instances;
+    private TemporalEncoding temporal;
     private Sugarer.Naming naming;
     private Map<String, JsonGenerator.Info> infos;
     private int number;
@@ -51,29 +52,40 @@ public final class Z3Backend implements Backend, AutoCloseable {
     private void reload() throws Exception {
         ToIr.Result next = loader.load();
         if (!next.messages().isEmpty()) throw new IllegalArgumentException(String.join("\n", next.messages()));
-        validate(next.model());
+        boolean dynamic = options.traceLength() > 0 || next.model().options().traceLength().isPresent()
+                || Core.firstTemporal(next.model()).isPresent();
+        int length = options.traceLength() > 0 ? options.traceLength() : next.model().options().traceLength().orElse(10);
+        if (dynamic && !next.model().objectives().isEmpty())
+            throw new UnsupportedModel(next.model().objectives().getFirst().span(), "temporal objectives without an explicit time policy");
+        if (dynamic) {
+            Ir.Model m = next.model();
+            next = new ToIr.Result(new Ir.Model(m.span(), new Ir.Options(m.options().core(), OptionalInt.of(length)),
+                    m.elements(), m.objectives(), m.assertions()), next.diagnostics(), next.errors(), next.scopes(), next.files(), next.names());
+        }
         GuardedLowering lowering = new GuardedLowering();
-        Ir.Model lowered = lowering.lower(next);
+        Ir.Model lowered = lowering.lower(next, dynamic);
         SolverSession fresh = new SolverSession(options);
         try {
-            SlotAllocator allocated = new SlotAllocator(fresh.context, lowered, next.scopes().orElseThrow(), options);
             NumericEncoding numeric = new NumericEncoding(fresh.context, next.scopes().orElseThrow().decimalDigits());
-            ExpressionEncoder evaluator = new ExpressionEncoder(fresh.context, allocated, numeric, lowering);
             var sourceOptions = next.files().options();
             BigInteger low = options.minInt() != null ? options.minInt() : sourceOptions.minInt().isPresent()
                     ? BigInteger.valueOf(sourceOptions.minInt().getAsLong()) : null;
             BigInteger high = options.maxInt() != null ? options.maxInt() : sourceOptions.maxInt().isPresent()
                     ? BigInteger.valueOf(sourceOptions.maxInt().getAsLong()) : null;
-            new StructuralEncoder(fresh, allocated, evaluator).encode(lowered, low, high);
+            TemporalEncoding freshTemporal = dynamic ? new TemporalEncoding(fresh, next, lowered, lowering, numeric, options, length, low, high) : null;
+            SlotAllocator allocated = dynamic ? freshTemporal.frames.getFirst()
+                    : new SlotAllocator(fresh.context, lowered, next.scopes().orElseThrow(), options);
+            ExpressionEncoder evaluator = new ExpressionEncoder(fresh.context, allocated, numeric, lowering);
+            if (!dynamic) new StructuralEncoder(fresh, allocated, evaluator).encode(lowered, low, high);
             // Compile assertions now as well, so unsupported syntax cannot hide behind an empty search.
-            for (Ir.Assertion a : lowered.assertions()) evaluator.evaluate(a.exp(), new ExpressionEncoder.Environment(allocated.root, Map.of()));
-            SymmetryBreaking.encode(fresh, allocated, lowered);
+            if (!dynamic) for (Ir.Assertion a : lowered.assertions()) evaluator.evaluate(a.exp(), new ExpressionEncoder.Environment(allocated.root, Map.of()));
+            if (!dynamic) SymmetryBreaking.encode(fresh, allocated, lowered);
             ModelDecoder freshDecoder = new ModelDecoder(fresh.context, allocated, numeric);
             ParetoSearch freshOptimization = lowered.objectives().isEmpty() ? null
                     : new ParetoSearch(fresh, freshDecoder, evaluator, allocated, lowered.objectives());
             if (session != null) session.close();
             session = fresh; input = next; core = lowered; slots = allocated; expressions = evaluator;
-            decoder = freshDecoder; optimization = freshOptimization;
+            decoder = freshDecoder; optimization = freshOptimization; temporal = freshTemporal;
             Map<String, Sugarer.ClaferInfo> names = new LinkedHashMap<>();
             infos = new LinkedHashMap<>(JsonGenerator.infos(input.names().clafers()));
             for (Ir.ClaferDecl d : slots.declarations.values()) {
@@ -90,19 +102,6 @@ public final class Z3Backend implements Backend, AutoCloseable {
         } catch (Throwable error) { fresh.close(); throw error; }
     }
 
-    private static void validate(Ir.Node node) {
-        switch (node) {
-            case Ir.Model m when m.options().traceLength().isPresent() -> throw new UnsupportedModel(m.span(), "temporal models (phase 4)");
-            case Ir.Modifier m -> throw new UnsupportedModel(m.span(), "temporal modifiers (phase 4)");
-            case Ir.Temporal t -> throw new UnsupportedModel(t.span(), "temporal operators (phase 4)");
-            case Ir.Anchor a -> throw new UnsupportedModel(a.span(), "temporal anchors (phase 4)");
-            case Ir.Pattern p -> throw new UnsupportedModel(p.span(), "behavioral patterns (phase 4)");
-            case Ir.Transition t -> throw new UnsupportedModel(t.span(), "transitions (phase 4)");
-            default -> { }
-        }
-        for (Ir.Node child : Core.children(node)) validate(child);
-    }
-
     private void open() { if (session == null) throw new IllegalStateException("Z3 backend is closed"); }
     private Solution.Instance solution(Model model) {
         return new Solution.Instance(Sugarer.sugarInstance(naming, decoder.decode(model)));
@@ -111,6 +110,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
     /** Returns null only after a conclusive UNSAT check of the remaining observable assignments. */
     public Solution.Instance nextInstance() {
         open();
+        if (temporal != null) throw new IllegalStateException("Use nextTrace or nextSolution for a temporal model");
         while (true) {
             Model model;
             if (optimization != null) model = optimization.next();
@@ -123,6 +123,31 @@ public final class Z3Backend implements Backend, AutoCloseable {
             if (instances.add(decoder.decode(model))) return solution(model);
         }
     }
+
+    public Solution nextSolution() { return isDynamic() ? nextTrace() : nextInstance(); }
+
+    public Solution.Trace nextTrace() {
+        open();
+        if (temporal == null) throw new IllegalStateException("The model is static");
+        Model model = temporal.next();
+        return model == null ? null : temporal.decode(model, naming);
+    }
+
+    public Solution.Trace forkTrace(int state) {
+        open();
+        if (temporal == null) throw new IllegalStateException("The model is static");
+        Model model = temporal.fork(state);
+        return model == null ? null : temporal.decode(model, naming);
+    }
+
+    public Solution.Trace nextConfigurationTrace() {
+        open();
+        if (temporal == null) throw new IllegalStateException("The model is static");
+        Model model = temporal.configuration();
+        return model == null ? null : temporal.decode(model, naming);
+    }
+
+    private Solution decode(Model model) { return temporal == null ? solution(model) : temporal.decode(model, naming); }
 
     public boolean hasObjectives() { open(); return optimization != null; }
 
@@ -188,48 +213,63 @@ public final class Z3Backend implements Backend, AutoCloseable {
     private List<AssertionResult> checkAssertions(Integer line) {
         open();
         List<AssertionResult> results = new ArrayList<>();
-        for (Ir.Assertion assertion : core.assertions()) {
+        if (temporal != null) {
+            for (var assertion : temporal.assertions) if (line == null || assertion.source().span().line() == line)
+                results.add(check(assertion.source(), assertion.defined(), assertion.truth()));
+        } else for (Ir.Assertion assertion : core.assertions()) {
             if (line != null && assertion.span().line() != line) continue;
             var value = expressions.evaluate(assertion.exp(), new ExpressionEncoder.Environment(slots.root, Map.of()));
-            session.base.push();
-            try {
-                session.base.add(session.context.mkNot(value.defined()));
-                if (session.sat(session.base)) {
-                    results.add(new AssertionResult(assertion, AssertionStatus.UNDEFINED, solution(session.base.getModel())));
-                    continue;
-                }
-            } finally { session.base.pop(); }
-            session.base.push();
-            try {
-                session.base.add(value.defined(), session.context.mkNot(expressions.truth(value)));
-                boolean failed = session.sat(session.base);
-                results.add(new AssertionResult(assertion, failed ? AssertionStatus.COUNTEREXAMPLE : AssertionStatus.HOLDS,
-                        failed ? solution(session.base.getModel()) : null));
-            } finally { session.base.pop(); }
+            results.add(check(assertion, value.defined(), expressions.truth(value)));
         }
         return List.copyOf(results);
     }
 
-    @Override public boolean isDynamic() { return false; }
+    private AssertionResult check(Ir.Assertion assertion, BoolExpr defined, BoolExpr truth) {
+        session.base.push();
+        try {
+            session.base.add(session.context.mkNot(defined));
+            if (session.sat(session.base))
+                return new AssertionResult(assertion, AssertionStatus.UNDEFINED, decode(session.base.getModel()));
+        } finally { session.base.pop(); }
+        session.base.push();
+        try {
+            session.base.add(defined, session.context.mkNot(truth));
+            boolean failed = session.sat(session.base);
+            return new AssertionResult(assertion, failed ? AssertionStatus.COUNTEREXAMPLE : AssertionStatus.HOLDS,
+                    failed ? decode(session.base.getModel()) : null);
+        } finally { session.base.pop(); }
+    }
+
+    @Override public boolean isDynamic() { return temporal != null; }
     @Override public String prompt() { return "\nClaferZ3IG> "; }
-    @Override public String help() { return "next, check, scope [UID N], r (reload), unsatCore, quit\n"; }
-    @Override public void start(Repl.Io io) { io.out().println("Z3 static backend; type help for commands."); }
+    @Override public String help() { return "next, check, scope [UID N], r (reload), unsatCore, fork STATE, config, tl N, quit\n"; }
+    @Override public void start(Repl.Io io) { io.out().println("Z3 " + (isDynamic() ? "temporal" : "static") + " backend; type help for commands."); }
     @Override public Shown next(Repl.Io io) {
-        Solution.Instance solution = nextInstance();
+        Solution solution = nextSolution();
         if (solution == null) {
-            io.out().println("No more instances within the scopes.");
+            io.out().println("No more " + (isDynamic() ? "traces within the scopes and trace length." : "instances within the scopes."));
             definednessDiagnostics().forEach(io.out()::println);
         }
         return solution == null ? null : new Shown(solution, null);
     }
-    @Override public Shown fork(Repl.Io io, int state) { io.out().println("fork requires the temporal backend milestone."); return null; }
-    @Override public Shown nextConfiguration(Repl.Io io) { io.out().println("config requires the temporal backend milestone."); return null; }
+    @Override public Shown fork(Repl.Io io, int state) {
+        if (!isDynamic()) { io.out().println("fork requires a temporal model."); return null; }
+        Solution.Trace trace = forkTrace(state);
+        if (trace == null) io.out().println("No trace differs at the requested state with that prefix.");
+        return trace == null ? null : new Shown(trace, null);
+    }
+    @Override public Shown nextConfiguration(Repl.Io io) {
+        if (!isDynamic()) { io.out().println("config requires a temporal model."); return null; }
+        Solution.Trace trace = nextConfigurationTrace();
+        if (trace == null) io.out().println("No other configuration within the scopes.");
+        return trace == null ? null : new Shown(trace, null);
+    }
     @Override public void check(Repl.Io io, Integer line, Repl.Displayer display) {
         for (AssertionResult result : checkAssertions(line)) {
             io.out().println(input.files().format(new Diagnostic(result.assertion().span(), switch (result.status()) {
-                case HOLDS -> "Assertion holds within the scopes.";
+                case HOLDS -> "Assertion holds within the scopes" + (isDynamic() ? " and maximum trace length." : ".");
                 case COUNTEREXAMPLE -> "Assertion has a counterexample.";
-                case UNDEFINED -> "Assertion is undefined in an admissible instance.";
+                case UNDEFINED -> "Assertion is undefined in an admissible " + (isDynamic() ? "trace." : "instance.");
             })));
             if (result.witness() != null) display.display(new Shown(result.witness(), null));
         }
@@ -245,9 +285,22 @@ public final class Z3Backend implements Backend, AutoCloseable {
                     scopes.put(words.get(1), Long.parseLong(words.get(2)));
                     Z3Options previous = options;
                     options = new Z3Options(scopes, options.minInt(), options.maxInt(), options.timeoutMillis(),
-                            options.resourceLimit(), options.maxSlots(), options.useUids(), options.addTypes(), options.maxImprovementSteps());
+                            options.resourceLimit(), options.maxSlots(), options.useUids(), options.addTypes(), options.maxImprovementSteps(), options.traceLength());
                     try { reload(); } catch (Exception e) { options = previous; throw e; }
                 } else io.out().println("Usage: scope [UID N]");
+            }
+            case "tl" -> {
+                if (!isDynamic()) io.out().println("tl requires a temporal model.");
+                else if (words.size() != 2) io.out().println("Usage: tl N");
+                else {
+                    int length = Integer.parseInt(words.get(1));
+                    if (length < 1) throw new IllegalArgumentException("Trace length must be positive");
+                    Z3Options previous = options;
+                    options = new Z3Options(options.scopes(), options.minInt(), options.maxInt(), options.timeoutMillis(),
+                            options.resourceLimit(), options.maxSlots(), options.useUids(), options.addTypes(), options.maxImprovementSteps(), length);
+                    try { reload(); } catch (Exception e) { options = previous; throw e; }
+                    io.out().println("Maximum trace length = " + length);
+                }
             }
             case "u", "unsatCore" -> {
                 for (CoreItem item : unsatCore()) io.out().println(this.input.files().format(new Diagnostic(item.span(), item.description())));

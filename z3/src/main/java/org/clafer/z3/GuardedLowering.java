@@ -6,18 +6,23 @@ import static org.clafer.frontend.Ir.*;
 
 /** Carries declaration-guard identity through the existing frontend lowering. */
 final class GuardedLowering {
-    final Map<String, Exp> values = new HashMap<>();
+    final Set<String> markers = new HashSet<>();
     final Set<Exp> guards = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<String> taken = new HashSet<>();
 
     Model lower(ToIr.Result input) {
+        return lower(input, false);
+    }
+
+    Model lower(ToIr.Result input, boolean temporal) {
         collectNames(input.model());
         Model m = input.model();
         Model marked = new Model(m.span(), m.options(), mark(m.elements()), m.objectives(), m.assertions());
-        Model core = ToCore.toCore(marked, span -> {
+        java.util.function.Function<SourceSpan, Position> position = span -> {
             var p = input.files().position(span.line());
             return new Position(p.path(), p.line(), span.column());
-        }, Set.of());
+        };
+        Model core = temporal ? ToCore.temporalCore(marked, position, Set.of()) : ToCore.toCore(marked, position, Set.of());
         collectGuards(core);
         return core;
     }
@@ -33,10 +38,10 @@ final class GuardedLowering {
         for (Element e : elements) {
             if (e instanceof ClaferDecl d) {
                 Optional<Initializer> initializer = d.initializer().map(i -> {
-                    String name = "$z3_initializer_" + values.size();
+                    String name = "$z3_initializer_" + markers.size();
                     while (!taken.add(name)) name += "_";
-                    values.put(name, i.value());
-                    return new Initializer(i.span(), i.kind(), new NameExp(i.value().span(), name));
+                    markers.add(name);
+                    return new Initializer(i.span(), i.kind(), new Call(i.value().span(), name, List.of(i.value())));
                 });
                 result.add(new ClaferDecl(d.span(), d.isAbstract(), d.modifiers(), d.groupCard(), d.name(),
                         d.superName(), d.ref(), d.card(), d.abstractMultiplicity(), initializer, mark(d.elements()), d.origin()));
@@ -46,10 +51,12 @@ final class GuardedLowering {
     }
 
     private boolean collectGuards(Node node) {
-        boolean marked = node instanceof NameExp n && values.containsKey(n.name());
+        // This transparent wrapper lets ToCore inspect temporal operators and rewrite
+        // the parent context, while shielding source implications from guard tagging.
+        if (node instanceof Call c && markers.contains(c.function())) return true;
+        boolean marked = false;
         for (Node child : Core.children(node)) marked |= collectGuards(child);
-        // The RHS was opaque during lowering: any implication containing its marker
-        // was introduced by ToCore, never written inside the user's initializer.
+        // Outside the wrapper, these implications were introduced by ToCore.
         if (marked && node instanceof Binary b && b.op() == BinaryOp.IMPLIES) guards.add(b);
         return marked;
     }

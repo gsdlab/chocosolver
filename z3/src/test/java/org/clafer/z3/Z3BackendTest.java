@@ -215,11 +215,6 @@ public class Z3BackendTest {
         }
     }
 
-    @Test public void laterMilestonesAreExplicitlyRejected() {
-        assertThrows(UnsupportedModel.class, () -> backend("A ?\n[ F A ]\n"));
-
-    }
-
     @Test public void referenceTargetsMustBeLive() throws Exception {
         unsat("T ?\nr -> T\n[ no T ]\n");
         try (Z3Backend backend = backend("T\nr -> T\n")) {

@@ -15,13 +15,24 @@ final class SlotAllocator {
     final List<Slot> slots = new ArrayList<>();
     final Map<String, Long> scopes;
     final Slot root;
+    final boolean temporal;
+    final Set<Integer> staticIds = new HashSet<>();
     private final Map<Ir.ClaferDecl, List<Ir.ClaferDecl>> hierarchies = new HashMap<>();
     private final Map<Ir.ClaferDecl, List<Slot>> extents = new HashMap<>();
     private final Context ctx;
     private final int maxSlots;
+    private final int state;
+    private final SlotAllocator first;
+    private final Set<String> staticNames;
 
     SlotAllocator(Context ctx, Ir.Model model, Scopes scopes, Z3Options options) {
+        this(ctx, model, scopes, options, false, 0, null, Set.of());
+    }
+
+    SlotAllocator(Context ctx, Ir.Model model, Scopes scopes, Z3Options options, boolean temporal,
+            int state, SlotAllocator first, Set<String> staticNames) {
         this.ctx = ctx;
+        this.temporal = temporal; this.state = state; this.first = first; this.staticNames = staticNames;
         this.maxSlots = options.maxSlots();
         this.scopes = new LinkedHashMap<>(scopes.clafers());
         this.scopes.putAll(options.scopes());
@@ -100,21 +111,27 @@ final class SlotAllocator {
             String uid = d.name().text();
             if (path.getOrDefault(uid, 0) >= scopes.getOrDefault(uid, 1L)) continue;
             long size = scopes.getOrDefault(uid, 1L);
-            if (!d.card().isUnbounded()) size = Math.min(size, d.card().high());
+            // Temporal multiplicities bound simultaneous population, not identities over the trace.
+            if (!temporal && !d.card().isUnbounded()) size = Math.min(size, d.card().high());
             if (size > maxSlots - slots.size()) throw slotLimit(d, size);
             Ir.RefDecl ref = reference(d);
             Kind kind = ref == null ? Kind.OBJECT : kind(ref.target().text());
             for (int i = 0; i < size; i++) {
                 if (slots.size() >= maxSlots) throw slotLimit(d, size - i);
                 int id = slots.size() + 1;
+                boolean shared = temporal && staticNames.contains(uid) && (parent == root || staticIds.contains(parent.id()));
+                if (shared) staticIds.add(id);
+                String suffix = temporal ? "@" + state : "";
                 Expr<?> value = ref == null ? null : switch (kind) {
-                    case INTEGER, DECIMAL, OBJECT -> ctx.mkIntConst("ref!" + id);
-                    case REAL -> ctx.mkRealConst("ref!" + id);
-                    case DOUBLE -> ctx.mkConst("ref!" + id, ctx.mkFPSort64());
-                    case STRING -> ctx.mkConst("ref!" + id, ctx.mkStringSort());
+                    case INTEGER, DECIMAL, OBJECT -> ctx.mkIntConst("ref!" + id + suffix);
+                    case REAL -> ctx.mkRealConst("ref!" + id + suffix);
+                    case DOUBLE -> ctx.mkConst("ref!" + id + suffix, ctx.mkFPSort64());
+                    case STRING -> ctx.mkConst("ref!" + id + suffix, ctx.mkStringSort());
                     case BOOLEAN -> throw new IllegalStateException();
                 };
-                Slot slot = new Slot(id, d, parent, ctx.mkBoolConst("alive!" + id), value, kind);
+                Slot original = shared && first != null ? first.slots.get(id - 1) : null;
+                Slot slot = new Slot(id, d, parent, original == null ? ctx.mkBoolConst("alive!" + id + suffix) : original.alive(),
+                        original == null ? value : original.reference(), kind);
                 slots.add(slot);
                 Map<String, Integer> next = new HashMap<>(path);
                 next.merge(uid, 1, Integer::sum);

@@ -122,10 +122,7 @@ public class Z3MainTest {
         original = run("", "--file", file.toString(), "-n", "1").success().output();
         assertEquals(original, run("", "--file", file.toString(), "-n", "1", "--backend", "auto").success().output());
         run("", "--file", file.toString(), "-n", "1", "--backend", "alloy").success().contains("Generated 1 trace(s)");
-        Run rejected = z3(file, "-n", "1");
-        assertNotEquals(rejected.output(), 0, rejected.status());
-        rejected.contains("phase 4");
-        assertFalse(rejected.output(), rejected.output().contains("Generated"));
+        z3(file, "-n", "1").success().contains("Generated 1 trace(s)");
         run("", "--file", file.toString(), "--backend", "choco").contains("Choco does not solve temporal");
     }
 
@@ -208,4 +205,24 @@ public class Z3MainTest {
         file = model("A ?\n  n -> integer\n[ some A => A.n > 3 ]\n[ no A ]\n");
         z3(file, "-n", "1").success().contains("Generated 1 instance(s)");
     }
+    @Test public void temporalBatchValidationAndReplUseTraceViews() throws Exception {
+        Path file = model("final A ?\nB ?\n[ G F B ]\nassert [ G B ]\n");
+        z3(file, "--tl", "2", "--json", "-n", "1").success().contains("Generated 1 trace(s)")
+                .contains("\"states\":").contains("\"loop\":");
+        z3(file, "--tl", "2", "-v", "--json").success().contains("counterexample").contains("\"states\":");
+        Path saved = temporary.getRoot().toPath().resolve("traces");
+        z3(file, "--tl", "2", "--all", "--json", "--savedir", saved.toString(), "-n", "1").success();
+        assertTrue(Files.readString(saved.resolve("model.cfr.1.data")).contains("\"states\":"));
+        z3(file, "--tl", "2", "--dot", "-n", "1").success().contains("label=\"loop\"");
+        run("n\nfork 1\nconfig\ntl 1\nn\ncheck\nscope B 2\nr\nn\nq\n", "--backend", "z3", "--file", file.toString(),
+                "--tl", "2", "--repl", "--diff").success().contains("Z3 temporal backend")
+                .contains("Maximum trace length = 1").contains("Assertion holds within the scopes and maximum trace length")
+                .contains("Loop back to state").contains("Reloaded.");
+        Run invalid = z3(file, "--tl", "0");
+        assertNotEquals(invalid.output(), 0, invalid.status()); invalid.contains("Trace length must be positive");
+        file = model("x -> integer\n[ G x >= 0 ]\n<< minimize x >>\n");
+        Run objective = z3(file, "-n", "1");
+        assertNotEquals(objective.output(), 0, objective.status()); objective.contains("temporal objectives");
+    }
+
 }

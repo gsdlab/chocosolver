@@ -60,6 +60,7 @@ public class Main
                     .withRequiredArg().describedAs( "DIR" );
                 accepts( "search", "PreferSmallerInstances/PreferLargerInstances/Random" ).withRequiredArg().ofType( ClaferSearchStrategy.class );
                 accepts( "time", "Time how long it takes to find all instances (and print if it is turned on");
+                accepts("tl", "Maximum trace length for --backend z3.").withRequiredArg().ofType(Integer.class);
                 accepts("timeout", "Z3 timeout per solver check, in milliseconds (optimization defaults to 10000).")
                     .withRequiredArg().ofType(Integer.class);
                 accepts("z3-max-slots", "Maximum Z3 candidate slots (default 10000); raise this or lower scopes for larger models.")
@@ -135,8 +136,8 @@ public class Main
             System.out.println("Solving with Z3 (the static model has real or double values)...");
         }
         if (!backend.equals("z3") && (options.has("timeout") || options.has("z3-improvement-limit")
-                || options.has("z3-max-slots") || options.has("z3-enumerate-all"))) {
-            usageError("--timeout and --z3-* options require the Z3 backend");
+                || options.has("tl") || options.has("z3-max-slots") || options.has("z3-enumerate-all"))) {
+            usageError("--timeout, --tl and --z3-* options require the Z3 backend");
             return;
         }
         if (backend.equals("z3") || backend.equals("alloy")) {

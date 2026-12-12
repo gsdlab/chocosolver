@@ -1,0 +1,168 @@
+package org.clafer.z3;
+
+import com.microsoft.z3.*;
+import java.math.BigInteger;
+import java.util.*;
+import org.clafer.frontend.*;
+import org.clafer.ig.*;
+import org.clafer.z3.ExpressionEncoder.Environment;
+import org.clafer.z3.SlotAllocator.Slot;
+
+/** A bounded identity inventory, state frames and a symbolic lasso edge. */
+final class TemporalEncoding {
+    record Assertion(Ir.Assertion source, BoolExpr defined, BoolExpr truth) {}
+    private record Attached(String type, Ir.Exp body) {}
+    final List<SlotAllocator> frames = new ArrayList<>();
+    final List<Assertion> assertions = new ArrayList<>();
+    final BoolExpr[] loopAt;
+    private final List<ModelDecoder> decoders = new ArrayList<>();
+    private final List<TemporalFormula> formulas = new ArrayList<>();
+    private final SolverSession session;
+    private final Context ctx;
+    private Model last;
+
+    TemporalEncoding(SolverSession session, ToIr.Result source, Ir.Model core, GuardedLowering lowering,
+            NumericEncoding numeric, Z3Options options, int length, BigInteger low, BigInteger high) {
+        if (length < 1) throw new IllegalArgumentException("Trace length must be positive");
+        if (length > 1000) throw new UnsupportedModel(core.span(), "trace lengths above 1000");
+        this.session = session; ctx = session.context;
+        Set<String> statics = new HashSet<>();
+        staticNames(source.model(), statics);
+        for (int t = 0; t < length; t++) {
+            SlotAllocator slots = new SlotAllocator(ctx, core, source.scopes().orElseThrow(), options,
+                    true, t, t == 0 ? null : frames.getFirst(), statics);
+            frames.add(slots);
+            new StructuralEncoder(session, slots, new ExpressionEncoder(ctx, slots, numeric, lowering)).encode(core, low, high);
+            decoders.add(new ModelDecoder(ctx, slots, numeric));
+        }
+        SlotAllocator first = frames.getFirst();
+        // Scopes bound distinct identities across the complete trace, including all parent partitions.
+        for (Ir.ClaferDecl declaration : first.declarations.values()) {
+            ArithExpr<?> count = ctx.mkInt(0);
+            for (Slot s : first.extent(declaration)) {
+                BoolExpr[] used = frames.stream().map(f -> f.slots.get(s.id() - 1).alive()).toArray(BoolExpr[]::new);
+                count = ctx.mkAdd(count, (IntExpr) ctx.mkITE(ctx.mkOr(used), ctx.mkInt(1), ctx.mkInt(0)));
+            }
+            session.track(ctx.mkLe(count, ctx.mkInt(first.scopes.getOrDefault(declaration.name().text(), 1L))),
+                    declaration.span(), declaration.origin(), "identity scope of " + declaration.name().text());
+        }
+        loopAt = new BoolExpr[length];
+        for (int k = 0; k < length; k++) loopAt[k] = ctx.mkBoolConst("loopAt!" + k);
+        session.track(ctx.mkAnd(ctx.mkOr(loopAt), ctx.mkAtMost(loopAt, 1)), core.span(), Optional.empty(), "lasso loop");
+        int depth = TemporalFormula.pastDepth(core, lowering);
+        for (int k = 0; k < length; k++) formulas.add(new TemporalFormula(ctx, frames, numeric, lowering, k, depth));
+        constraints(core.elements(), null);
+        for (Ir.Assertion assertion : core.assertions()) {
+            Attached attached = attached(assertion);
+            BoolExpr[] pair = interpret(attached.body(), attached.type());
+            assertions.add(new Assertion(assertion, pair[0], pair[1]));
+        }
+    }
+
+    private static void staticNames(Ir.Node node, Set<String> names) {
+        if (node instanceof Ir.ClaferDecl d && d.modifiers().stream().anyMatch(m -> m.kind() == Ir.ModifierKind.FINAL))
+            names.add(d.name().text());
+        if (node instanceof Ir.EnumDecl e) {
+            names.add(e.name().text());
+            e.literals().forEach(n -> names.add(n.text()));
+        }
+        for (Ir.Node child : Core.children(node)) staticNames(child, names);
+    }
+
+    private void constraints(List<Ir.Element> elements, String attachment) {
+        for (Ir.Element element : elements) switch (element) {
+            case Ir.ClaferDecl d -> constraints(d.elements(), d.name().text());
+            case Ir.Constraint c -> {
+                BoolExpr[] pair = interpret(c.exp(), attachment);
+                session.track(ctx.mkAnd(pair), c.span(), c.origin(), "temporal constraint");
+            }
+            case Ir.RootBlock r -> constraints(new ArrayList<Ir.Element>(r.constraints()), null);
+            case Ir.EnumDecl e -> throw new IllegalStateException("Unlowered enumeration");
+        };
+    }
+
+    private BoolExpr[] interpret(Ir.Exp expression, String attachment) {
+        List<BoolExpr> domains = new ArrayList<>(), truths = new ArrayList<>();
+        SlotAllocator first = frames.getFirst();
+        List<Slot> contexts = attachment == null ? List.of(first.root) : first.extent(first.declarations.get(attachment));
+        for (int k = 0; k < formulas.size(); k++) {
+            TemporalFormula evaluator = formulas.get(k);
+            for (int t = 0; t < evaluator.length; t++) for (Slot self : contexts) {
+                BoolExpr present = self.id() == 0 ? ctx.mkTrue() : frames.get(evaluator.physical(t)).slots.get(self.id() - 1).alive();
+                var value = evaluator.evaluate(expression, new Environment(self, Map.of()), t, true);
+                BoolExpr guard = ctx.mkAnd(loopAt[k], present);
+                domains.add(ctx.mkImplies(guard, value.defined()));
+                truths.add(ctx.mkImplies(guard, (BoolExpr) value.terms().getFirst().value()));
+            }
+        }
+        return new BoolExpr[]{ctx.mkAnd(domains.toArray(BoolExpr[]::new)), ctx.mkAnd(truths.toArray(BoolExpr[]::new))};
+    }
+
+    /** Recover the original attachment of the wrapper introduced by ToIr for a nested assertion. */
+    private static Attached attached(Ir.Assertion assertion) {
+        if (assertion.exp() instanceof Ir.Quantified q && q.quantifier() == Ir.Quantifier.ALL
+                && q.span().equals(assertion.span()) && q.decls().size() == 1) {
+            Ir.Decl d = q.decls().getFirst();
+            if (!d.disjoint() && d.locals().size() == 1 && d.locals().getFirst().text().equals("this_")
+                    && d.span().equals(assertion.span())) {
+                String name = lastName(d.set());
+                if (name != null) return new Attached(name, restoreThis(q.body()));
+            }
+        }
+        return new Attached(null, assertion.exp());
+    }
+    private static String lastName(Ir.Exp expression) {
+        return switch (expression) {
+            case Ir.NameExp n -> n.name();
+            case Ir.Join j -> lastName(j.right());
+            default -> null;
+        };
+    }
+    private static Ir.Exp restoreThis(Ir.Exp expression) {
+        if (expression instanceof Ir.NameExp n && n.name().equals("this_")) return new Ir.This(n.span());
+        return ToCore.mapChildren(expression, TemporalEncoding::restoreThis);
+    }
+
+    Solution.Trace decode(Model model, Sugarer.Naming naming) {
+        int loop = 0;
+        while (!model.eval(loopAt[loop], true).isTrue()) loop++;
+        return new Solution.Trace(Sugarer.sugarStates(naming, decoders.stream().map(d -> d.decode(model)).toList()), loop);
+    }
+
+    private Model find() { return session.sat(session.enumeration) ? session.enumeration.getModel() : null; }
+    private Model remember(Model model) {
+        if (model == null) return null;
+        List<BoolExpr> values = new ArrayList<>();
+        for (ModelDecoder decoder : decoders) values.add(decoder.assignment(model));
+        for (BoolExpr loop : loopAt) values.add(ctx.mkEq(loop, model.eval(loop, true)));
+        session.enumeration.add(ctx.mkNot(ctx.mkAnd(values.toArray(BoolExpr[]::new))));
+        last = model;
+        return model;
+    }
+    Model next() { return remember(find()); }
+    Model fork(int state) {
+        if (state < 0 || state >= frames.size()) throw new IllegalArgumentException("Fork state is outside the trace");
+        if (last == null) throw new IllegalStateException("Generate a trace before forking");
+        Model found;
+        session.enumeration.push();
+        try {
+            for (int t = 0; t < state; t++) session.enumeration.add(decoders.get(t).assignment(last));
+            session.enumeration.add(ctx.mkNot(decoders.get(state).assignment(last)));
+            found = find();
+        } finally { session.enumeration.pop(); }
+        return remember(found);
+    }
+    Model configuration() {
+        if (last == null) throw new IllegalStateException("Generate a trace before requesting another configuration");
+        List<BoolExpr> values = new ArrayList<>();
+        SlotAllocator first = frames.getFirst();
+        for (int id : first.staticIds) {
+            Slot s = first.slots.get(id - 1);
+            boolean alive = last.eval(s.alive(), true).isTrue();
+            values.add(alive ? s.alive() : ctx.mkNot(s.alive()));
+            if (alive && s.reference() != null) values.add(ctx.mkEq(s.reference(), last.eval(s.reference(), true)));
+        }
+        session.enumeration.add(ctx.mkNot(ctx.mkAnd(values.toArray(BoolExpr[]::new))));
+        return next();
+    }
+}

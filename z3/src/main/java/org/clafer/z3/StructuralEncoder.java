@@ -57,7 +57,7 @@ final class StructuralEncoder {
                 if (!slots.under(d, parent)) continue;
                 List<Slot> local = extent.stream().filter(s -> s.parent() == parent).toList();
                 bound(local, d.card(), parent.alive(), d, "multiplicity");
-                if (!d.isAbstract()) {
+                if (!d.isAbstract() && !slots.temporal) {
                     List<Slot> direct = local.stream().filter(s -> s.declaration() == d).toList();
                     for (int i = 1; i < direct.size(); i++)
                         track(ctx.mkImplies(direct.get(i).alive(), direct.get(i - 1).alive()), d, "slot ordering");
@@ -76,7 +76,7 @@ final class StructuralEncoder {
                 }
             }
         }
-        constraints(model.elements(), null);
+        if (!slots.temporal) constraints(model.elements(), null);
     }
 
     private IntExpr count(List<Slot> members) {
