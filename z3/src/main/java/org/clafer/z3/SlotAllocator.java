@@ -106,6 +106,7 @@ final class SlotAllocator {
     }
 
     private void allocate(Slot parent, Map<String, Integer> path) {
+        EncodingBudget.check();
         for (Ir.ClaferDecl d : declarations.values()) {
             if (d.isAbstract() || !under(d, parent)) continue;
             String uid = d.name().text();

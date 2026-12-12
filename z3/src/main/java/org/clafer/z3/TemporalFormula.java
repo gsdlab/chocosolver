@@ -88,6 +88,7 @@ final class TemporalFormula {
     }
 
     Value evaluate(Exp exp, Environment env, int t, boolean positive) {
+        EncodingBudget.check();
         if (exp instanceof Call c && lowering.markers.contains(c.function()))
             return evaluate(c.args().getFirst(), env, t, positive);
         Key key = new Key(ids.computeIfAbsent(exp, e -> ids.size()), at(env, 0), t, positive);
@@ -96,6 +97,10 @@ final class TemporalFormula {
         Value result = encode(exp, env, t, positive);
         cache.put(key, result);
         return result;
+    }
+
+    NumericEncoding.Scalar scalar(Exp exp, int t) {
+        return evaluators[t].scalar(evaluators[t].evaluate(exp, new Environment(frame(t).root, Map.of())));
     }
 
     private Value encode(Exp exp, Environment env, int t, boolean positive) {

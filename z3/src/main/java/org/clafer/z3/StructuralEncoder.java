@@ -65,6 +65,14 @@ final class StructuralEncoder {
                 List<Ir.RefDecl> keys = slots.hierarchy(d).stream().flatMap(t -> t.ref().stream())
                         .filter(Ir.RefDecl::isSet).toList();
                 if (!(d.isAbstract() && slots.parents.get(d.name().text()) == null)) {
+                    // A set reference is an injection into its live target extent.
+                    // Make the cardinality consequence explicit, avoiding a purely
+                    // pairwise pigeonhole proof when there are too few targets.
+                    for (Ir.RefDecl key : keys) if (SlotAllocator.kind(key.target().text()) == SlotAllocator.Kind.OBJECT) {
+                        Ir.ClaferDecl target = slots.declarations.get(key.target().text());
+                        if (target != null) track(ctx.mkLe(count(local), count(slots.extent(target))),
+                                d, "set reference target capacity");
+                    }
                     for (Ir.RefDecl key : keys) for (int i = 0; i < local.size(); i++) for (int j = i + 1; j < local.size(); j++) {
                         Slot a = local.get(i), b = local.get(j);
                         SlotAllocator.Kind kind = SlotAllocator.kind(key.target().text());

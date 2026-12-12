@@ -68,6 +68,9 @@ public class Main
                 accepts("z3-enumerate-all", "Explicitly allow exhaustive Z3 enumeration, even when primitive domains may be infinite.");
                 accepts("z3-improvement-limit", "Maximum guided Pareto improvements before reporting inconclusive (default 256).")
                     .withRequiredArg().ofType(Integer.class);
+                accepts("z3-temporal-objectives", "Explicit temporal objective policy: initial or worst.").withRequiredArg();
+                accepts("z3-encoding-timeout", "Cooperative Z3 encoding timeout in milliseconds (default: unlimited).")
+                    .withRequiredArg().ofType(Integer.class);
                 acceptsAll( java.util.List.of( "useuids", "u" ), "Name the instances by the UIDs of their clafers and their numbers (e.g., Car__name$1), as claferIG's --useuids." );
                 accepts( "v", "Run in validation mode; checks all assertions." );
                 accepts( "version", "Display the tool version" );
@@ -136,7 +139,8 @@ public class Main
             System.out.println("Solving with Z3 (the static model has real or double values)...");
         }
         if (!backend.equals("z3") && (options.has("timeout") || options.has("z3-improvement-limit")
-                || options.has("tl") || options.has("z3-max-slots") || options.has("z3-enumerate-all"))) {
+                || options.has("tl") || options.has("z3-temporal-objectives") || options.has("z3-encoding-timeout")
+                || options.has("z3-max-slots") || options.has("z3-enumerate-all"))) {
             usageError("--timeout, --tl and --z3-* options require the Z3 backend");
             return;
         }

@@ -125,9 +125,15 @@ final class Z3Cli {
         if (maxSlots < 1) throw new IllegalArgumentException("--z3-max-slots must be positive");
         if (options.has("n") && (Integer) options.valueOf("n") < 0)
             throw new IllegalArgumentException("-n must be nonnegative; use --z3-enumerate-all for exhaustive enumeration");
+        var policy = options.has("z3-temporal-objectives") ? switch (options.valueOf("z3-temporal-objectives").toString()) {
+            case "initial" -> Z3Options.TemporalObjectivePolicy.INITIAL;
+            case "worst" -> Z3Options.TemporalObjectivePolicy.WORST;
+            default -> throw new IllegalArgumentException("Temporal objective policy must be initial or worst");
+        } : Z3Options.TemporalObjectivePolicy.REJECT;
         var limits = new Z3Options(Map.of(), null, null, timeout, 0, maxSlots,
                 options.has("json") || options.has("useuids"), options.has("addtypes"), improvements,
-                options.has("tl") ? (Integer) options.valueOf("tl") : 0);
+                options.has("tl") ? (Integer) options.valueOf("tl") : 0, policy,
+                options.has("z3-encoding-timeout") ? (Integer) options.valueOf("z3-encoding-timeout") : 0);
         try (var backend = new Z3Backend(() -> read(file, options), file.getName(), limits)) {
             Integer limit = enumerationLimit(backend, options);
             Repl.Io io = new Repl.Io(new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)), out, System.err);

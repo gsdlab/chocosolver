@@ -5,10 +5,11 @@ and `tools.aqua:z3-turnkey`, with no dependency on Choco or the Alloy solver.
 TurnKey supplies the native libraries; no system Z3 installation is required.
 
 Select it with `clafersg --backend z3 --file model.cfr`. Static instances, temporal
-traces, static Pareto optimization, `--all`, `--repl`, and assertion validation
+traces, Pareto optimization, `--all`, `--repl`, and assertion validation
 (`-v`) use Z3. The default CLI routing remains Choco for static models and Alloy
-for temporal models. Temporal objectives are rejected until a time-aggregation
-policy is specified; they are never silently evaluated only in the initial state.
+for temporal models. Temporal objectives require an explicit policy:
+`--z3-temporal-objectives initial` or `--z3-temporal-objectives worst`.
+Existing calls without a policy continue rejecting temporal objectives.
 
 ```java
 try (var backend = new Z3Backend(ToIr.toIr("x -> real\n[ x * x = 2 ]\n", ToIr.LetMode.CAPTURE))) {
@@ -26,6 +27,25 @@ by a `.cfr-scope` file, with individual CLI endpoints taking precedence. Setting
 only `--maxint` does not invent a lower bound, and vice versa.
 
 ## CLI
+
+Temporal optimization uses the same certified Pareto search as static models.
+`initial` evaluates every objective at time zero. `worst` minimizes the largest
+value of a minimization objective, or maximizes the smallest value of a
+maximization objective, across the entire infinite trace, including its prefix.
+The finite reduction includes all virtual visits needed for past-time formulas
+to stabilize. Every selected evaluation must be defined; objective domains do
+not restrict independent assertion checks. Integer, decimal and real objectives
+retain exact comparison and decoding.
+
+The API policy is `Z3Options.TemporalObjectivePolicy.INITIAL` or `WORST`;
+older constructors retain `REJECT`. Temporal Pareto batches expose `nextTrace()`
+and `nextSolution()`, and block the entire trace and loop choice when enumerating
+ties. With objectives, `fork` and `config` start a new Pareto search under the
+requested restriction and previously emitted trace exclusions, invalidating old
+batch iterators. These restrictions persist for subsequent exploration; reload
+restores the original domain. This policy is an extension agreed for this backend,
+not a claim that Alloy defines temporal objectives or that Lean proves this
+optimizer implementation.
 
 ```sh
 clafersg --backend z3 --file model.cfr --json -n 5
@@ -276,8 +296,13 @@ from false counterexamples; neither is reported as an assertion holding.
   uniqueness use value identity, preserving ordinary set laws; in particular
   signed zeros are distinct identities and NaN is a single identity.
   The remainder operator uses IEEE remainder. Implicit extraction of doubles
-  currently requires a singleton; order-dependent floating-point collection
-  folds require a separate ordering policy.
+  requires a singleton. Explicit `sum` and `product` collect the referenced
+  values, preserving distinct head occurrences and repeated union operands,
+  sort them in ascending numeric order, then fold from +0 or +1 with binary64
+  rounding at every step. Negative zero precedes positive zero; the canonical
+  NaN sorts after all numbers. Inactive heads contribute nothing. Empty folds
+  return +0 and +1. The frontend preserves the whole union for these folds;
+  splitting it into separately rounded subfolds would change the result.
 - Conversion from double to real is defined only for finite values. This is an
   explicit qualification of the existing frontend's `double`-below-`real`
   hierarchy. Z3's otherwise unspecified conversion of NaN/infinity is never
@@ -347,8 +372,7 @@ Object constants in explicit tables use zero-based candidate indices within the
 named type's pool; object identities survive casts. Numeric downcasts filter out
 values outside the target domain, while widening double to real still demands a
 finite value. Reflexive closure requires a finite object universe; an unbounded
-primitive universe is explicitly rejected. Floating-point collection folds remain
-unsupported because they would require an additional ordering policy.
+primitive universe is explicitly rejected.
 
 `connected` preserves the explicit Choco IR contract: every selected node must
 reach every selected node in the supplied relation. Directed mode requires
@@ -356,7 +380,8 @@ nonempty paths; undirected mode permits identity paths, and callers supply a
 symmetric relation. Paths may use nodes outside the selected set.
 
 Unsupported constructs raise `UnsupportedModel` with a source span. Double,
-string and object objectives, and all temporal objectives, are explicitly rejected.
+string and object objectives are explicitly rejected. Temporal objectives require
+an explicit initial-state or worst-case policy.
 
 Slot allocation can grow as the product of ancestor scopes. `maxSlots` rejects
 excessive allocations rather than silently shrinking a domain. Exhaustive enumeration of
@@ -367,6 +392,13 @@ It never means UNSAT, exhausted enumeration, or an assertion holding.
 This includes satisfiable combinations of nonlinear real constraints and binary64
 references; a separate check of each theory can succeed while their combination
 remains inconclusive.
+
+`--z3-encoding-timeout MS` (API `encodingTimeoutMillis`) adds a cooperative
+deadline during construction, independently of the per-check search timeout.
+Zero leaves construction unlimited. Checks cover allocation, expression
+expansion, floating-point sorting, and tracked constraints. This is not a hard
+process deadline: a frontend pass or individual native call can run until the
+next checkpoint. The benchmark runner separately limits the whole JVM process.
 
 Run the Maven reactor tests with the sibling Clafer checkout available. The
 focused tests cover arithmetic, strict domains, initializer guards, inheritance,

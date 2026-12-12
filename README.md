@@ -8,7 +8,8 @@ An instance generator and multi-objective optimizer backend for [Clafer](http://
 programmatically via the Java API or via the command-line interface (CLI).
 
 The CLI also includes Alloy for temporal models and a [Z3 backend](z3/README.md)
-for static and temporal models and Pareto optimization over integer, decimal and real objectives.
+for static and temporal models, with Pareto optimization over integer, decimal and real objectives.
+Temporal optimization requires an explicit initial-state or worst-case policy.
 Z3 supports unbounded integers, exact reals, binary64 doubles and native strings;
 its native libraries are bundled with the Maven dependency.
 
@@ -174,6 +175,8 @@ Option                                  Description
 --search <ClaferSearchStrategy>         PreferSmallerInstances/PreferLargerInstances/Random.
 --tl <Integer>                         Z3 maximum trace length (default: source value or 10).
 --timeout <Integer>                    Z3 timeout per check in milliseconds.
+--z3-encoding-timeout <Integer>         Cooperative Z3 construction deadline in milliseconds.
+--z3-temporal-objectives <policy>       Explicit initial or worst temporal objective policy.
 --z3-improvement-limit <Integer>       Maximum guided Pareto improvements per vector (default: 256).
 --z3-max-slots <Integer>               Maximum Z3 candidate slots (default: 10000).
 --z3-enumerate-all                     Explicitly request exhaustive Z3 enumeration.
@@ -211,7 +214,8 @@ a Z3 hint when a static model fails only because Choco cannot solve these types.
 selects the existing temporal Alloy backend for rich `.cfr` input. Z3 supports
 bounded temporal traces with future and past operators, lifetime cancellation,
 and the shared trace views and exploration commands. `--tl N` overrides its
-trace bound, which defaults to 10. Temporal objectives are explicitly rejected.
+trace bound, which defaults to 10. Temporal objectives require
+`--z3-temporal-objectives initial` or `--z3-temporal-objectives worst`.
 
 ```sh
 clafersg --backend z3 --file model.cfr --json -n 5

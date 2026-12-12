@@ -2012,11 +2012,11 @@ final class Resolver {
                 ok = true;
                 result = Prim.TInteger;
             } else if (op.equals("sum")) {
-                ok = is(t, Prim.TInteger) || is(t, Prim.TDecimal);
-                result = is(t, Prim.TDecimal) ? Prim.TDecimal : Prim.TInteger;
+                ok = is(t, Prim.TInteger) || is(t, Prim.TDecimal) || is(t, Prim.TDouble);
+                result = is(t, Prim.TDouble) ? Prim.TDouble : is(t, Prim.TDecimal) ? Prim.TDecimal : Prim.TInteger;
             } else if (op.equals("product")) {
-                ok = is(t, Prim.TInteger);
-                result = Prim.TInteger;
+                ok = is(t, Prim.TInteger) || is(t, Prim.TDouble);
+                result = is(t, Prim.TDouble) ? Prim.TDouble : Prim.TInteger;
             } else if (Set.of("-", "min", "max", "minimize", "maximize").contains(op)) {
                 ok = numeric(t);
                 result = t;
@@ -2033,6 +2033,9 @@ final class Resolver {
     }
 
     private static E splitUnion(Type t, E e) {
+        // Binary64 folds sort all occurrences together before rounding each step.
+        // Splitting a union into separately rounded folds changes that result.
+        if (is(t, Prim.TDouble)) return e;
         if (e instanceof Fun f && (f.op().equals("sum") || f.op().equals("product")) && f.args().size() == 1
                 && f.args().get(0).exp() instanceof Fun u && u.op().equals("++") && u.args().size() == 2) {
             return new Fun(f.op().equals("sum") ? "+" : "*", List.of(part(t, f.op(), u.args().get(0)),
@@ -3069,6 +3072,9 @@ final class Resolver {
             case Fun f when (f.op().equals("sum") || f.op().equals("product")) && f.args().size() == 1 -> {
                 P arg = rewrite(f.args().get(0));
                 Ir.UnaryOp op = f.op().equals("sum") ? Ir.UnaryOp.SUM : Ir.UnaryOp.PRODUCT;
+                if (is(arg.type(), Prim.TDouble)) {
+                    yield new Ir.Unary(span, op, aggregateHeads(gen(arg)));
+                }
                 if (arg.exp() instanceof Fun a && a.args().size() == 2 && isId(a.args().get(1), "dref")) {
                     yield new Ir.Unary(span, op, gen(a.args().get(0)));
                 }
@@ -3088,6 +3094,13 @@ final class Resolver {
             case DoubleE d -> new Ir.DoubleLit(span, showEFloat(d.value()));
             case DecimalE d -> new Ir.DecimalLit(span, genDecimal(d.text()));
         };
+    }
+
+    private static Ir.Exp aggregateHeads(Ir.Exp exp) {
+        if (exp instanceof Ir.Dref d) return d.left();
+        if (exp instanceof Ir.Binary b && b.op() == Ir.BinaryOp.UNION)
+            return new Ir.Binary(b.span(), b.op(), b.operands().stream().map(Resolver::aggregateHeads).toList());
+        return exp;
     }
 
     private String genDecimal(String literal) {

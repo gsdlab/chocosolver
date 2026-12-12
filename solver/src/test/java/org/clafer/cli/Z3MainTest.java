@@ -11,6 +11,18 @@ import static org.junit.Assert.*;
 
 /** Launch the public CLI, including its failure status and interactive input. */
 public class Z3MainTest {
+    @Test public void explicitTemporalPoliciesAndFloatingAggregatesReachTheCli() throws Exception {
+        Path file = model("x -> integer\n[ initially x = 1 ]\n[ X G x = 2 ]\n<< minimize x >>\n");
+        for (String policy : List.of("initial", "worst"))
+            z3(file, "--tl", "2", "--z3-temporal-objectives", policy, "--json", "-n", "1")
+                    .success().contains("Generated 1 Pareto-optimal trace(s)").contains("\"states\"");
+        Run invalid = z3(file, "--z3-temporal-objectives", "average");
+        assertNotEquals(0, invalid.status()); invalid.contains("initial or worst");
+        file = model("a -> double = -1.0e16\nb -> double = 1.0e16\nc -> double = 1.0e0\n[ sum (a ++ b ++ c) = 0.0e0 ]\n");
+        z3(file, "--z3-encoding-timeout", "10000", "-n", "1").success().contains("Generated 1 instance(s)");
+        Run timeout = z3(file, "--z3-encoding-timeout", "1", "-n", "1");
+        assertNotEquals(0, timeout.status()); timeout.contains("inconclusive").contains("encoding timeout");
+    }
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
     private record Run(int status, String output) {
         Run success() { assertEquals(output, 0, status); return this; }

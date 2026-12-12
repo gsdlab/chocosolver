@@ -50,12 +50,16 @@ public final class Z3Backend implements Backend, AutoCloseable {
     }
 
     private void reload() throws Exception {
+        try (var budget = EncodingBudget.start(options.encodingTimeoutMillis())) { reloadWithinBudget(); }
+    }
+
+    private void reloadWithinBudget() throws Exception {
         ToIr.Result next = loader.load();
         if (!next.messages().isEmpty()) throw new IllegalArgumentException(String.join("\n", next.messages()));
         boolean dynamic = options.traceLength() > 0 || next.model().options().traceLength().isPresent()
                 || Core.firstTemporal(next.model()).isPresent();
         int length = options.traceLength() > 0 ? options.traceLength() : next.model().options().traceLength().orElse(10);
-        if (dynamic && !next.model().objectives().isEmpty())
+        if (dynamic && !next.model().objectives().isEmpty() && options.temporalObjectives() == Z3Options.TemporalObjectivePolicy.REJECT)
             throw new UnsupportedModel(next.model().objectives().getFirst().span(), "temporal objectives without an explicit time policy");
         if (dynamic) {
             Ir.Model m = next.model();
@@ -82,7 +86,10 @@ public final class Z3Backend implements Backend, AutoCloseable {
             if (!dynamic) SymmetryBreaking.encode(fresh, allocated, lowered);
             ModelDecoder freshDecoder = new ModelDecoder(fresh.context, allocated, numeric);
             ParetoSearch freshOptimization = lowered.objectives().isEmpty() ? null
+                    : dynamic ? new ParetoSearch(fresh, freshDecoder, lowered.objectives(),
+                            o -> freshTemporal.objective(o, options.temporalObjectives()), freshTemporal::assignment)
                     : new ParetoSearch(fresh, freshDecoder, evaluator, allocated, lowered.objectives());
+            EncodingBudget.check();
             if (session != null) session.close();
             session = fresh; input = next; core = lowered; slots = allocated; expressions = evaluator;
             decoder = freshDecoder; optimization = freshOptimization; temporal = freshTemporal;
@@ -129,13 +136,14 @@ public final class Z3Backend implements Backend, AutoCloseable {
     public Solution.Trace nextTrace() {
         open();
         if (temporal == null) throw new IllegalStateException("The model is static");
-        Model model = temporal.next();
+        Model model = optimization == null ? temporal.next() : temporal.remember(optimization.next());
         return model == null ? null : temporal.decode(model, naming);
     }
 
     public Solution.Trace forkTrace(int state) {
         open();
         if (temporal == null) throw new IllegalStateException("The model is static");
+        if (optimization != null) return reoptimize(temporal.forkRestriction(state));
         Model model = temporal.fork(state);
         return model == null ? null : temporal.decode(model, naming);
     }
@@ -143,11 +151,28 @@ public final class Z3Backend implements Backend, AutoCloseable {
     public Solution.Trace nextConfigurationTrace() {
         open();
         if (temporal == null) throw new IllegalStateException("The model is static");
+        if (optimization != null) return reoptimize(temporal.configurationRestriction());
         Model model = temporal.configuration();
         return model == null ? null : temporal.decode(model, naming);
     }
 
     private Solution decode(Model model) { return temporal == null ? solution(model) : temporal.decode(model, naming); }
+
+    private Solution.Trace reoptimize(BoolExpr restriction) {
+        try (var budget = EncodingBudget.start(options.encodingTimeoutMillis())) {
+            ParetoSearch next;
+            session.enumeration.push();
+            try {
+                session.enumeration.add(restriction);
+                next = new ParetoSearch(session, decoder, core.objectives(),
+                        o -> temporal.objective(o, options.temporalObjectives()), temporal::assignment);
+                EncodingBudget.check();
+            } finally { session.enumeration.pop(); }
+            session.enumeration.add(restriction);
+            optimization = next;
+        }
+        return nextTrace();
+    }
 
     public boolean hasObjectives() { open(); return optimization != null; }
 
@@ -175,12 +200,22 @@ public final class Z3Backend implements Backend, AutoCloseable {
         }
         public List<ClaferModel.Value> values() { return values; }
         public Solution.Instance nextInstance() {
+            if (isDynamic()) throw new IllegalStateException("Use nextTrace or nextSolution for a temporal Pareto batch");
+            return (Solution.Instance) nextSolution();
+        }
+        public Solution.Trace nextTrace() {
+            if (!isDynamic()) throw new IllegalStateException("The Pareto batch is static");
+            return (Solution.Trace) nextSolution();
+        }
+        public Solution nextSolution() {
             open();
             if (optimization != search || generation != search.generation())
                 throw new IllegalStateException("This Pareto batch is no longer current");
             Model model;
-            while ((model = search.nextInBatch()) != null)
+            while ((model = search.nextInBatch()) != null) {
+                if (temporal != null) { temporal.remember(model); return decode(model); }
                 if (instances.add(decoder.decode(model))) return solution(model);
+            }
             return null;
         }
     }
@@ -285,7 +320,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
                     scopes.put(words.get(1), Long.parseLong(words.get(2)));
                     Z3Options previous = options;
                     options = new Z3Options(scopes, options.minInt(), options.maxInt(), options.timeoutMillis(),
-                            options.resourceLimit(), options.maxSlots(), options.useUids(), options.addTypes(), options.maxImprovementSteps(), options.traceLength());
+                            options.resourceLimit(), options.maxSlots(), options.useUids(), options.addTypes(), options.maxImprovementSteps(), options.traceLength(), options.temporalObjectives(), options.encodingTimeoutMillis());
                     try { reload(); } catch (Exception e) { options = previous; throw e; }
                 } else io.out().println("Usage: scope [UID N]");
             }
@@ -297,7 +332,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
                     if (length < 1) throw new IllegalArgumentException("Trace length must be positive");
                     Z3Options previous = options;
                     options = new Z3Options(options.scopes(), options.minInt(), options.maxInt(), options.timeoutMillis(),
-                            options.resourceLimit(), options.maxSlots(), options.useUids(), options.addTypes(), options.maxImprovementSteps(), length);
+                            options.resourceLimit(), options.maxSlots(), options.useUids(), options.addTypes(), options.maxImprovementSteps(), length, options.temporalObjectives(), options.encodingTimeoutMillis());
                     try { reload(); } catch (Exception e) { options = previous; throw e; }
                     io.out().println("Maximum trace length = " + length);
                 }

@@ -114,6 +114,7 @@ final class ExpressionEncoder {
     }
     Value evaluate(Exp exp, Environment env) { return evaluate(exp, env, false); }
     private Value evaluate(Exp exp, Environment env, boolean relation) {
+        EncodingBudget.check();
         if (temporal != null && TemporalFormula.formula(exp)) return temporal.evaluate(exp, env);
         return evaluateLocal(exp, env, relation);
     }
@@ -318,17 +319,22 @@ final class ExpressionEncoder {
         };
     }
     private Value fold(Exp exp, Environment env, boolean product, Node at) {
+        return fold(exp, env, product, at, new IdentityHashMap<>());
+    }
+    private Value fold(Exp exp, Environment env, boolean product, Node at, Map<Exp, Value> leaves) {
+        if (floatingAggregate(exp, env, at, leaves))
+            return floatingFold(converted(foldValues(exp, env, at, leaves), List.of(new Type(DOUBLE, null))), product);
         // The frontend's aggregate syntax retains union operand occurrences, even
         // when the same head occurs on both sides (unlike ordinary set union).
         if (exp instanceof Binary b && b.op() == BinaryOp.UNION) {
-            Value result = fold(b.operands().getFirst(), env, product, at);
+            Value result = fold(b.operands().getFirst(), env, product, at, leaves);
             for (int i = 1; i < b.operands().size(); i++) result = binary(product ? BinaryOp.MUL : BinaryOp.ADD,
-                    result, fold(b.operands().get(i), env, product, at), at);
+                    result, fold(b.operands().get(i), env, product, at, leaves), at);
             return result;
         }
-        Value heads = evaluate(exp, env);
+        Value heads = leaves.computeIfAbsent(exp, e -> evaluate(e, env));
         Type target = refType(heads.types().getLast(), at);
-        if (target.kind() == DOUBLE || target.kind() == STRING || target.kind() == OBJECT)
+        if (target.kind() == STRING || target.kind() == OBJECT)
             throw new UnsupportedModel(at.span(), "order-independent aggregate of " + target.kind());
         Scalar result = numbers.convert(numbers.scalar(INTEGER, ctx.mkInt(product ? 1 : 0)), target.kind());
         List<BoolExpr> domains = new ArrayList<>(List.of(heads.defined()));
@@ -340,6 +346,56 @@ final class ExpressionEncoder {
             domains.add(ctx.mkImplies(head.active(), v.defined()));
         }
         return single(result.kind(), result.value(), all(domains));
+    }
+
+    /** Explicit aggregates retain head/union occurrences; numeric extraction uses distinct values. */
+    private boolean floatingAggregate(Exp exp, Environment env, Node at, Map<Exp, Value> leaves) {
+        if (exp instanceof Binary b && b.op() == BinaryOp.UNION)
+            return b.operands().stream().anyMatch(e -> floatingAggregate(e, env, at, leaves));
+        return refType(leaves.computeIfAbsent(exp, e -> evaluate(e, env)).types().getLast(), at).kind() == DOUBLE;
+    }
+
+    private Value foldValues(Exp exp, Environment env, Node at, Map<Exp, Value> leaves) {
+        if (exp instanceof Binary b && b.op() == BinaryOp.UNION) {
+            List<Value> parts = b.operands().stream().map(e -> foldValues(e, env, at, leaves)).toList();
+            List<Type> types = List.of(new Type(DOUBLE, null));
+            return new Value(types, parts.stream().map(v -> converted(v, types)).flatMap(v -> v.terms().stream()).toList(),
+                    all(parts.stream().map(Value::defined).toList()));
+        }
+        Value heads = leaves.computeIfAbsent(exp, e -> evaluate(e, env));
+        List<Term> values = new ArrayList<>();
+        List<BoolExpr> domains = new ArrayList<>(List.of(heads.defined()));
+        for (Term head : distinct(heads)) {
+            Scalar value = scalar(dereference(new Value(heads.types(),
+                    List.of(new Term(ctx.mkTrue(), head.tuple())), ctx.mkTrue()), at));
+            values.add(new Term(head.active(), value.value()));
+            domains.add(ctx.mkImplies(head.active(), value.defined()));
+        }
+        return new Value(List.of(refType(heads.types().getLast(), at)), values, all(domains));
+    }
+
+    private Value floatingFold(Value values, boolean product) {
+        // Symbolic insertion sort. Inactive entries sort last. Numeric ascending order,
+        // with -0 before +0 and the canonical NaN last, is independent of slot identities.
+        List<Term> ordered = new ArrayList<>(values.terms());
+        for (int i = 1; i < ordered.size(); i++) for (int j = i; j > 0; j--) {
+            EncodingBudget.check();
+            Term a = ordered.get(j - 1), b = ordered.get(j);
+            FPExpr x = (FPExpr) a.value(), y = (FPExpr) b.value();
+            BoolExpr less = ctx.mkOr(ctx.mkAnd(ctx.mkNot(ctx.mkFPIsNaN(y)), ctx.mkFPIsNaN(x)),
+                    ctx.mkFPLt(y, x), ctx.mkAnd(ctx.mkFPIsZero(x), ctx.mkFPIsZero(y),
+                            ctx.mkFPIsNegative(y), ctx.mkNot(ctx.mkFPIsNegative(x))));
+            BoolExpr swap = ctx.mkAnd(b.active(), ctx.mkOr(ctx.mkNot(a.active()), less));
+            ordered.set(j - 1, new Term((BoolExpr) ctx.mkITE(swap, b.active(), a.active()), ctx.mkITE(swap, y, x)));
+            ordered.set(j, new Term((BoolExpr) ctx.mkITE(swap, a.active(), b.active()), ctx.mkITE(swap, x, y)));
+        }
+        FPExpr result = ctx.mkFP(product ? 1.0 : 0.0, ctx.mkFPSort64());
+        for (Term value : ordered) {
+            FPExpr next = product ? ctx.mkFPMul(ctx.mkFPRNE(), result, (FPExpr) value.value())
+                    : ctx.mkFPAdd(ctx.mkFPRNE(), result, (FPExpr) value.value());
+            result = (FPExpr) ctx.mkITE(value.active(), next, result);
+        }
+        return single(DOUBLE, result, values.defined());
     }
     private Value extreme(Value a, boolean maximum) {
         List<Term> out = new ArrayList<>();

@@ -132,30 +132,68 @@ final class TemporalEncoding {
         return new Solution.Trace(Sugarer.sugarStates(naming, decoders.stream().map(d -> d.decode(model)).toList()), loop);
     }
 
-    private Model find() { return session.sat(session.enumeration) ? session.enumeration.getModel() : null; }
-    private Model remember(Model model) {
-        if (model == null) return null;
+    NumericEncoding.Scalar objective(Ir.Objective source, Z3Options.TemporalObjectivePolicy policy) {
+        NumericEncoding.Scalar selected = null;
+        List<BoolExpr> domains = new ArrayList<>();
+        for (int k = 0; k < formulas.size(); k++) {
+            TemporalFormula formula = formulas.get(k);
+            var value = formula.scalar(source.exp(), 0);
+            if (value.kind() != SlotAllocator.Kind.INTEGER && value.kind() != SlotAllocator.Kind.DECIMAL
+                    && value.kind() != SlotAllocator.Kind.REAL)
+                throw new UnsupportedModel(source.span(), "objectives must be integer, decimal or real");
+            List<BoolExpr> defined = new ArrayList<>(List.of(value.defined()));
+            if (policy == Z3Options.TemporalObjectivePolicy.WORST) for (int t = 1; t < formula.length; t++) {
+                var next = formula.scalar(source.exp(), t);
+                defined.add(next.defined());
+                BoolExpr worse = source.maximize() ? ctx.mkLt((ArithExpr<?>) next.value(), (ArithExpr<?>) value.value())
+                        : ctx.mkGt((ArithExpr<?>) next.value(), (ArithExpr<?>) value.value());
+                value = new NumericEncoding.Scalar(value.kind(), ctx.mkITE(worse, next.value(), value.value()), ctx.mkTrue());
+            }
+            domains.add(ctx.mkImplies(loopAt[k], ctx.mkAnd(defined.toArray(BoolExpr[]::new))));
+            selected = new NumericEncoding.Scalar(value.kind(), selected == null ? value.value()
+                    : ctx.mkITE(loopAt[k], value.value(), selected.value()), ctx.mkTrue());
+        }
+        return new NumericEncoding.Scalar(selected.kind(), selected.value(), ctx.mkAnd(domains.toArray(BoolExpr[]::new)));
+    }
+
+    BoolExpr assignment(Model model) {
         List<BoolExpr> values = new ArrayList<>();
         for (ModelDecoder decoder : decoders) values.add(decoder.assignment(model));
         for (BoolExpr loop : loopAt) values.add(ctx.mkEq(loop, model.eval(loop, true)));
-        session.enumeration.add(ctx.mkNot(ctx.mkAnd(values.toArray(BoolExpr[]::new))));
+        return ctx.mkAnd(values.toArray(BoolExpr[]::new));
+    }
+
+    private Model find() { return session.sat(session.enumeration) ? session.enumeration.getModel() : null; }
+    Model remember(Model model) {
+        if (model == null) return null;
+        session.enumeration.add(ctx.mkNot(assignment(model)));
         last = model;
         return model;
     }
     Model next() { return remember(find()); }
     Model fork(int state) {
-        if (state < 0 || state >= frames.size()) throw new IllegalArgumentException("Fork state is outside the trace");
-        if (last == null) throw new IllegalStateException("Generate a trace before forking");
+        BoolExpr restriction = forkRestriction(state);
         Model found;
         session.enumeration.push();
         try {
-            for (int t = 0; t < state; t++) session.enumeration.add(decoders.get(t).assignment(last));
-            session.enumeration.add(ctx.mkNot(decoders.get(state).assignment(last)));
+            session.enumeration.add(restriction);
             found = find();
         } finally { session.enumeration.pop(); }
         return remember(found);
     }
+    BoolExpr forkRestriction(int state) {
+        if (state < 0 || state >= frames.size()) throw new IllegalArgumentException("Fork state is outside the trace");
+        if (last == null) throw new IllegalStateException("Generate a trace before forking");
+        List<BoolExpr> values = new ArrayList<>();
+        for (int t = 0; t < state; t++) values.add(decoders.get(t).assignment(last));
+        values.add(ctx.mkNot(decoders.get(state).assignment(last)));
+        return ctx.mkAnd(values.toArray(BoolExpr[]::new));
+    }
     Model configuration() {
+        session.enumeration.add(configurationRestriction());
+        return next();
+    }
+    BoolExpr configurationRestriction() {
         if (last == null) throw new IllegalStateException("Generate a trace before requesting another configuration");
         List<BoolExpr> values = new ArrayList<>();
         SlotAllocator first = frames.getFirst();
@@ -165,7 +203,6 @@ final class TemporalEncoding {
             values.add(alive ? s.alive() : ctx.mkNot(s.alive()));
             if (alive && s.reference() != null) values.add(ctx.mkEq(s.reference(), last.eval(s.reference(), true)));
         }
-        session.enumeration.add(ctx.mkNot(ctx.mkAnd(values.toArray(BoolExpr[]::new))));
-        return next();
+        return ctx.mkNot(ctx.mkAnd(values.toArray(BoolExpr[]::new)));
     }
 }
