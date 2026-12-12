@@ -14,6 +14,7 @@
     <modules>
         <module>frontend</module>
         <module>alloy</module>
+        <module>z3</module>
         <module>solver</module>
         <module>lsp</module>
     </modules>
