@@ -296,8 +296,8 @@ from false counterexamples; neither is reported as an assertion holding.
   uniqueness use value identity, preserving ordinary set laws; in particular
   signed zeros are distinct identities and NaN is a single identity.
   The remainder operator uses IEEE remainder. Implicit extraction of doubles
-  requires a singleton. Explicit `sum` and `product` collect the referenced
-  values, preserving distinct head occurrences and repeated union operands,
+  requires a singleton. Explicit `sum` and `product` collect referenced or
+  primitive set values, preserving distinct head occurrences and repeated union operands,
   sort them in ascending numeric order, then fold from +0 or +1 with binary64
   rounding at every step. Negative zero precedes positive zero; the canonical
   NaN sorts after all numbers. Inactive heads contribute nothing. Empty folds

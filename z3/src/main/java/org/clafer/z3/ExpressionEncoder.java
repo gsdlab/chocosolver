@@ -352,7 +352,8 @@ final class ExpressionEncoder {
     private boolean floatingAggregate(Exp exp, Environment env, Node at, Map<Exp, Value> leaves) {
         if (exp instanceof Binary b && b.op() == BinaryOp.UNION)
             return b.operands().stream().anyMatch(e -> floatingAggregate(e, env, at, leaves));
-        return refType(leaves.computeIfAbsent(exp, e -> evaluate(e, env)).types().getLast(), at).kind() == DOUBLE;
+        Type type = leaves.computeIfAbsent(exp, e -> evaluate(e, env)).types().getLast();
+        return type.kind() == DOUBLE || type.kind() == OBJECT && refType(type, at).kind() == DOUBLE;
     }
 
     private Value foldValues(Exp exp, Environment env, Node at, Map<Exp, Value> leaves) {
@@ -363,6 +364,8 @@ final class ExpressionEncoder {
                     all(parts.stream().map(Value::defined).toList()));
         }
         Value heads = leaves.computeIfAbsent(exp, e -> evaluate(e, env));
+        if (heads.types().getLast().kind() != OBJECT)
+            return new Value(heads.types(), distinct(heads), heads.defined());
         List<Term> values = new ArrayList<>();
         List<BoolExpr> domains = new ArrayList<>(List.of(heads.defined()));
         for (Term head : distinct(heads)) {
