@@ -1,0 +1,25 @@
+{
+  "revision": "fcd83b2758196f5f8f8f8fb9c537322e7bda5e9a",
+  "artifacts": [
+    {
+      "artifact": "org.alloytools.pardinus.core",
+      "version": "6.2.0",
+      "source": "kodkod/instance/PardinusBounds.java",
+      "patch": "symbolic-bounds.patch",
+      "source_sha256": "599263654fb919b65b043b21dde21c010a62b6e42cb3a4758b5a5b5d590f60e0",
+      "source_jar_sha256": "5ba976a0bd2a858e88870cfafc0db73c1cd6b21f81f7a943f72ba05db5790e27",
+      "class_sha256": "08f7ab5555e1ed2e77d49d2d4848f2d8f5fac72b7180c78bb2a758a3f8971b32",
+      "patched_source_sha256": "4f2836de1ad4b8b0d354e4a09a32b3bba39d43206f9997a4d13b7688c944b25c"
+    },
+    {
+      "artifact": "org.alloytools.alloy.core",
+      "version": "6.2.0",
+      "source": "edu/mit/csail/sdg/parser/CompModule.java",
+      "patch": "field-lookup.patch",
+      "source_sha256": "e9949526e46e6330272522ffbb657379d002450dbc4d62d773a94b76855a174b",
+      "source_jar_sha256": "721ba9a334b53ef00e00479ae64e6602b5bc4b8c61fe906ee0e4178381f9311c",
+      "class_sha256": "3986f7dafce9b43a90d77a51d304a116a02e57b0d484827528473a3ca2aca76d",
+      "patched_source_sha256": "b1ecd51846b3cb886ea7942aeb03e2d59dc7c35f0ba9395249b652a23ed9bcbb"
+    }
+  ]
+}

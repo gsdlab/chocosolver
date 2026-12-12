@@ -232,6 +232,14 @@ each Z3 check in milliseconds; `--z3-improvement-limit` bounds guided improvemen
 per Pareto vector. See the [Z3 guide](z3/README.md) for the batch API, scope precedence,
 limits, strict definedness and deliberate differences from Alloy arithmetic.
 
+The [backend benchmark suite](solver/src/test/benchmark/backends/README.md) compares
+published models and generated size sweeps across Z3, Choco and Alloy, including
+complete Pareto fronts, temporal bounds, encoding limits and whole-process timeouts.
+The [latest measured results](solver/src/test/benchmark/backends/performance-refresh.md)
+show Z3 ahead on the 256-variable Boolean case and longer temporal cycles, and
+Choco ahead on dense integer constraints and complete Pareto fronts, with patched
+Alloy included in the comparison.
+
 An explicit model is read directly, without the Clafer compiler (chocosolver 0.5.7), by the frontend module (`frontend/`, see [Clafer's rich and core explicit models](https://github.com/gsdlab/clafer/blob/master/doc/rich-and-core-explicit.md)): chocosolver solves the static explicit models, the rich one, `clafer -m clafer --meta-data model.cfr`, and the core, `clafer -m clafer --core --meta-data model.cfr`. It lowers the rich model to the core as the compiler does (`ToCore`).
 It is a Clafer model with nothing left implicit, as `clafer -m clafer --meta-data model.cfr` writes it to `model.des.cfr`, with every scope in `model.des.cfr-scope`: every name is a UID, every card and group card, `this`, `parent` and `dref` are written out, and nesting is in braces.
 Its first line, `//# OPTIONS --explicit`, marks it, for chocosolver and for the Clafer compiler (for which it means `-f -k -l --ss=none`), so the file can have any name; `--explicit` marks a model without that line.

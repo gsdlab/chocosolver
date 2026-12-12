@@ -1,0 +1,66 @@
+[
+  {
+    "id": "bike",
+    "url": "https://raw.githubusercontent.com/gsdlab/ClaferMooVisualizer/05b552cffd20ef05fb8ebdc8d2045e1cfdcd8363/Server/Examples/Bike.cfr",
+    "repository": "gsdlab/ClaferMooVisualizer",
+    "revision": "05b552cffd20ef05fb8ebdc8d2045e1cfdcd8363",
+    "path": "Server/Examples/Bike.cfr",
+    "primitive_colon": false
+  },
+  {
+    "id": "car4d",
+    "url": "https://raw.githubusercontent.com/gsdlab/ClaferMooVisualizer/05b552cffd20ef05fb8ebdc8d2045e1cfdcd8363/Server/Examples/Car4D.cfr",
+    "repository": "gsdlab/ClaferMooVisualizer",
+    "revision": "05b552cffd20ef05fb8ebdc8d2045e1cfdcd8363",
+    "path": "Server/Examples/Car4D.cfr",
+    "primitive_colon": false
+  },
+  {
+    "id": "acc",
+    "url": "https://raw.githubusercontent.com/gsdlab/ClaferConfigurator/e6ebae98953e06944d6a3c1843464baeacf3d6f9/Server/Examples/ACC.cfr",
+    "repository": "gsdlab/ClaferConfigurator",
+    "revision": "e6ebae98953e06944d6a3c1843464baeacf3d6f9",
+    "path": "Server/Examples/ACC.cfr",
+    "primitive_colon": false
+  },
+  {
+    "id": "bumblebee",
+    "url": "https://raw.githubusercontent.com/gsdlab/ClaferConfigurator/e6ebae98953e06944d6a3c1843464baeacf3d6f9/Server/Examples/BumbleBee.cfr",
+    "repository": "gsdlab/ClaferConfigurator",
+    "revision": "e6ebae98953e06944d6a3c1843464baeacf3d6f9",
+    "path": "Server/Examples/BumbleBee.cfr",
+    "primitive_colon": false
+  },
+  {
+    "id": "phone1",
+    "url": "https://raw.githubusercontent.com/gsdlab/ClaferMooVisualizer/05b552cffd20ef05fb8ebdc8d2045e1cfdcd8363/Server/Examples/MobilePhone_1.cfr",
+    "repository": "gsdlab/ClaferMooVisualizer",
+    "revision": "05b552cffd20ef05fb8ebdc8d2045e1cfdcd8363",
+    "path": "Server/Examples/MobilePhone_1.cfr",
+    "primitive_colon": false
+  },
+  {
+    "id": "phone5",
+    "url": "https://raw.githubusercontent.com/gsdlab/ClaferMooVisualizer/05b552cffd20ef05fb8ebdc8d2045e1cfdcd8363/Server/Examples/MobilePhone_5.cfr",
+    "repository": "gsdlab/ClaferMooVisualizer",
+    "revision": "05b552cffd20ef05fb8ebdc8d2045e1cfdcd8363",
+    "path": "Server/Examples/MobilePhone_5.cfr",
+    "primitive_colon": false
+  },
+  {
+    "id": "allocation",
+    "url": "https://raw.githubusercontent.com/gsdlab/ClaferMooVisualizer/05b552cffd20ef05fb8ebdc8d2045e1cfdcd8363/Server/Examples/allocation.cfr",
+    "repository": "gsdlab/ClaferMooVisualizer",
+    "revision": "05b552cffd20ef05fb8ebdc8d2045e1cfdcd8363",
+    "path": "Server/Examples/allocation.cfr",
+    "primitive_colon": true
+  },
+  {
+    "id": "pt",
+    "url": "https://raw.githubusercontent.com/gsdlab/ClaferMooVisualizer/05b552cffd20ef05fb8ebdc8d2045e1cfdcd8363/Server/Examples/pt.cfr",
+    "repository": "gsdlab/ClaferMooVisualizer",
+    "revision": "05b552cffd20ef05fb8ebdc8d2045e1cfdcd8363",
+    "path": "Server/Examples/pt.cfr",
+    "primitive_colon": true
+  }
+]

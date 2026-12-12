@@ -1,0 +1,17 @@
+version,id,backend,statuses,wall_median_ms,wall_min_ms,wall_max_ms,encoding_median_ms,search_median_ms,cnf_variables,cnf_clauses
+stock,dissertation-REAL-FM-4,alloy,SAT,2497.44,2497.02,2524.94,786.5,1393.53,4803,6895
+stock,dissertation-REAL-FM-4,alloy-static,SAT,1386.85,1386.81,1489.52,400.04,695.02,2100,2916
+stock,boolean-256,alloy,SAT,2117.82,2042.25,2118.26,861.87,823.47,3587,5122
+stock,boolean-256,alloy-static,SAT,2795.5,2770.74,2796.9,1365.48,1006.17,2303,3070
+stock,cycle-16-bound-15,alloy,UNSAT,1487.23,1461.63,1487.62,284.29,938.67,30224,60065
+stock,cycle-16-bound-16,alloy,SAT,1563.45,1562.52,1638.5,281.84,1039.05,34169,67950
+stock,cycle-32-bound-31,alloy,UNSAT,9373.18,9017.43,9473.4,321.57,8767.45,224826,467693
+stock,cycle-32-bound-32,alloy,SAT,10508.21,10356.52,11022.86,307.18,9914.31,240022,498397
+patched,dissertation-REAL-FM-4,alloy,SAT,1335.0,1334.8,1435.63,571.32,473.83,4803,6895
+patched,dissertation-REAL-FM-4,alloy-static,SAT,856.24,856.21,881.52,364.56,216.53,2100,2916
+patched,boolean-256,alloy,SAT,1486.3,1461.26,1511.25,653.19,421.84,3587,5122
+patched,boolean-256,alloy-static,SAT,2718.77,2693.42,2772.33,1315.84,997.91,2303,3070
+patched,cycle-16-bound-15,alloy,UNSAT,1435.76,1435.61,1563.61,274.42,926.49,30224,60065
+patched,cycle-16-bound-16,alloy,SAT,1561.03,1535.7,1637.81,258.53,1029.51,34169,67950
+patched,cycle-32-bound-31,alloy,UNSAT,9137.86,9062.13,9875.51,306.01,8575.3,224826,467693
+patched,cycle-32-bound-32,alloy,SAT,10220.59,10193.67,10222.12,309.42,9645.52,240022,498397
