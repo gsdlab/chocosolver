@@ -5,6 +5,9 @@ import java.nio.file.*;
 import java.util.*;
 import org.clafer.ast.ToAst;
 import org.clafer.compiler.ClaferCompiler;
+import org.clafer.compiler.ClaferOption;
+import org.clafer.compiler.ReachedLimitException;
+import org.clafer.ast.AstModel;
 import org.clafer.ast.AstException;
 import org.clafer.ast.analysis.InsufficientScopeException;
 import org.clafer.scope.Scope;
@@ -89,14 +92,25 @@ public class Z3StaticConformanceTest {
                 assertEquals(candidate.diagnostics().toString(), List.of(), candidate.diagnostics());
                 var candidateScope = ScopeFile.parse(scopes.scopeFile(), "candidate.cfr-scope")
                         .applyTo(Scope.builder().toScope(), candidate.model());
-                var checker = ClaferCompiler.compile(candidate.model(), candidateScope);
-                // Pinning permits atom renaming, which can make witness search costly on CI.
-                checker.limitTime(60000);
-                boolean valid = checker.find();
-                assertFalse("Witness validation was inconclusive", checker.getInternalSolver().isStopCriterionMet());
+                boolean valid = validWitness(candidate.model(), candidateScope);
                 assertTrue("Decoded Z3 witness violates Choco constraints: " + solution, valid);
             }
         }
+    }
+
+    static boolean validWitness(AstModel model, Scope scope) {
+        // Named witness selectors can interact badly with full symmetry ordering;
+        // basic symmetry can in turn be costly on dense reference graphs. Try both
+        // search strategies within the existing total witness budget. Neither drops
+        // a source or pinning constraint, and a timeout never counts as agreement.
+        var strategies = List.of(ClaferOption.Default, ClaferOption.Default.basicSymmetryBreaking());
+        for (int i = 0; i < strategies.size(); i++) {
+            var checker = ClaferCompiler.compile(model, scope, strategies.get(i));
+            checker.limitTime(i == 0 ? 10000 : 50000);
+            try { return checker.find(); }
+            catch (ReachedLimitException timeout) { if (i == strategies.size() - 1) throw timeout; }
+        }
+        throw new AssertionError("No witness strategy executed");
     }
 
     /** Pins the entire decoded tree without depending on either solver's atom numbering. */

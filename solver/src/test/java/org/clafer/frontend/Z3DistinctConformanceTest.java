@@ -47,9 +47,8 @@ public class Z3DistinctConformanceTest {
                     var pinned = ToAst.toAst(Z3StaticConformanceTest.pin(input.model(), instance.model()));
                     var witnessScope = ScopeFile.parse(input.scopes().orElseThrow().scopeFile(), "witness.cfr-scope")
                             .applyTo(Scope.builder().toScope(), pinned.model());
-                    var checker = ClaferCompiler.compile(pinned.model(), witnessScope);
-                    checker.limitTime(10000);
-                    assertTrue("Invalid Z3 witness: " + source, checker.find());
+                    assertTrue("Invalid Z3 witness: " + source,
+                            Z3StaticConformanceTest.validWitness(pinned.model(), witnessScope));
                 }
                 assertEquals(source, expected, actual);
             }
