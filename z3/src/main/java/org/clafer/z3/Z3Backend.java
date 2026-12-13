@@ -50,15 +50,13 @@ public final class Z3Backend implements Backend, AutoCloseable {
         ToIr.Result next = loader.load();
         if (!next.messages().isEmpty()) throw new IllegalArgumentException(String.join("\n", next.messages()));
         validate(next.model());
-        Ir.Model lowered = ToCore.toCore(next.model(), span -> {
-            var position = next.files().position(span.line());
-            return new Ir.Position(position.path(), position.line(), span.column());
-        }, Set.of());
+        GuardedLowering lowering = new GuardedLowering();
+        Ir.Model lowered = lowering.lower(next);
         SolverSession fresh = new SolverSession(options);
         try {
             SlotAllocator allocated = new SlotAllocator(fresh.context, lowered, next.scopes().orElseThrow(), options);
             NumericEncoding numeric = new NumericEncoding(fresh.context, next.scopes().orElseThrow().decimalDigits());
-            ExpressionEncoder evaluator = new ExpressionEncoder(fresh.context, allocated, numeric);
+            ExpressionEncoder evaluator = new ExpressionEncoder(fresh.context, allocated, numeric, lowering);
             var sourceOptions = next.files().options();
             BigInteger low = options.minInt() != null ? options.minInt() : sourceOptions.minInt().isPresent()
                     ? BigInteger.valueOf(sourceOptions.minInt().getAsLong()) : null;
@@ -90,30 +88,12 @@ public final class Z3Backend implements Backend, AutoCloseable {
             case Ir.Model m when !m.objectives().isEmpty() -> throw new UnsupportedModel(m.objectives().getFirst().span(), "optimization (phase 3)");
             case Ir.Model m when m.options().traceLength().isPresent() -> throw new UnsupportedModel(m.span(), "temporal models (phase 4)");
             case Ir.Temporal t -> throw new UnsupportedModel(t.span(), "temporal operators (phase 4)");
-            case Ir.Initializer i -> {
-                // The existing core lowering erases the distinction between declaration guards and ordinary implication.
-                // Admit total literal initializers until a definedness-preserving lowering companion is available.
-                if (!literal(i.value()))
-                    throw new UnsupportedModel(i.span(), "nonliteral initializers requiring preserved definedness guards");
-            }
-            case Ir.Unary u when Set.of(Ir.UnaryOp.PRODUCT, Ir.UnaryOp.MIN, Ir.UnaryOp.MAX,
-                    Ir.UnaryOp.INVERSE, Ir.UnaryOp.CLOSURE, Ir.UnaryOp.REFLEXIVE_CLOSURE).contains(u.op()) ->
-                throw new UnsupportedModel(u.span(), u.op() + " (phase 2)");
-            case Ir.Binary b when Set.of(Ir.BinaryOp.UNION, Ir.BinaryOp.DIFF, Ir.BinaryOp.INTER,
-                    Ir.BinaryOp.DOMAIN, Ir.BinaryOp.RANGE).contains(b.op()) ->
-                throw new UnsupportedModel(b.span(), b.op() + " (phase 2)");
-            case Ir.Cast c -> throw new UnsupportedModel(c.span(), "casts (phase 2)");
-            case Ir.RelationOf r -> throw new UnsupportedModel(r.span(), "relations (phase 2)");
-            case Ir.Connected c -> throw new UnsupportedModel(c.span(), "connected (phase 2)");
-            case Ir.ConstantSet c -> throw new UnsupportedModel(c.span(), "constant tables (phase 2)");
+            case Ir.Anchor a -> throw new UnsupportedModel(a.span(), "temporal anchors (phase 4)");
+            case Ir.Pattern p -> throw new UnsupportedModel(p.span(), "behavioral patterns (phase 4)");
+            case Ir.Transition t -> throw new UnsupportedModel(t.span(), "transitions (phase 4)");
             default -> { }
         }
         for (Ir.Node child : Core.children(node)) validate(child);
-    }
-
-    private static boolean literal(Ir.Exp e) {
-        return e instanceof Ir.IntLit || e instanceof Ir.DecimalLit || e instanceof Ir.DoubleLit || e instanceof Ir.StringLit
-                || e instanceof Ir.Unary u && u.op() == Ir.UnaryOp.MINUS && literal(u.arg());
     }
 
     private void open() { if (session == null) throw new IllegalStateException("Z3 backend is closed"); }

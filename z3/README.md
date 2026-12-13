@@ -1,6 +1,6 @@
 # clafer-z3
 
-The first static milestone of the Z3 backend. It depends on `clafer-frontend`
+The static Z3 backend. It depends on `clafer-frontend`
 and `tools.aqua:z3-turnkey`, with no dependency on Choco or the Alloy solver.
 TurnKey supplies the native libraries; no system Z3 installation is required.
 
@@ -36,11 +36,25 @@ effective groups and inherited constraints are encoded over these extents.
 reference obligations and structural clauses for unsat-core reporting.
 `ExpressionEncoder` expands finite quantifiers and carries definedness separately
 from guarded values. It supports navigation, dereference, parent, cardinality,
-sum, Boolean connectives, conditionals, equality/inclusion, comparisons, primitive
-arithmetic and the frontend IR's string concatenation, length, prefix and suffix.
+sum/product, extrema, Boolean connectives, conditionals, equality/inclusion,
+comparisons, primitive arithmetic and the frontend IR's string concatenation,
+length, prefix and suffix. Guarded tuples support union, difference, intersection,
+composition, domain/range restriction, inverse, transitive/reflexive closure,
+casts and constant relation tables. Closure uses a finite reachability matrix;
+no SMT quantifiers or matching heuristics are involved.
 The latter three string operators are available through `ExplicitParser`/IR;
 the existing rich-source parser does not expose them. Rich source concatenation
-uses `+`. The backend does not introduce a second source parser.
+uses `+`. The backend does not introduce a second source parser. Relational operations
+which the rich grammar does not expose can likewise be supplied through the
+existing explicit IR.
+
+Reference refinements keep one target per head, constrained by every inherited
+reference domain and set key. Different concrete declarations inheriting a
+parentless abstract reference can share targets, following
+[the set-key regression](https://github.com/gsdlab/clafer/blob/master/test/positive/set_reference_keys.cfr).
+Containment recursion is expanded only as far as the identity scopes permit.
+Concrete-super inheritance is supported in explicit IR; the shared rich parser
+still admits abstract superclasses only.
 
 `SolverSession` separates enumeration from the unchanged model used for assertions
 and unsat cores. Blocking clauses include presence and only live reference values.
@@ -72,6 +86,9 @@ from false counterexamples; neither is reported as an assertion holding.
   Finite integer/decimal/real collections in arithmetic contribute the sum of
   their distinct values; the empty collection contributes zero. Relational
   equality retains the distinction between an empty collection and `{0}`.
+  Empty extrema return an empty collection. Explicit sums/products count head
+  occurrences, retaining repeated union operand positions; their empty identities
+  are zero and one. These are distinct from implicit set-to-number coercion.
 - Decimals are scaled unbounded integers at the frontend's model scale.
   Multiplication and division round half away from zero, following the
   [decimal specification](https://github.com/gsdlab/clafer/blob/master/doc/decimal-numbers.md).
@@ -121,21 +138,32 @@ this implementation makes no claim of a Lean proof for the Z3 compiler.
 
 ## Milestone boundaries
 
-Nonliteral initializers are explicitly rejected in this first milestone. The
-frontend's current `ToCore` rewrites declaration guards to ordinary implication,
-while the strict semantics exempts inactive declaration guards but keeps ordinary
-implication strict. Admitting possibly partial RHSs requires retaining a
-definedness companion from the rich initializer through lowering; source-origin
-comments alone must not determine semantics. Literal initializers are total
-and safe under either form. See the formalization's
-[guard distinction](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-past.md#initializer-birth-tests).
+`GuardedLowering` carries initializer identity through `ToCore`: an opaque,
+fresh marker replaces each RHS during lowering and is associated with the original
+resolved expression. Only the implications introduced around those markers are
+declaration guards. The evaluator restores the RHS in its original environment;
+user-written implications, including ones inside that RHS, remain strict. This
+supports nonliteral initializers without interpreting provenance comments as
+semantics. Inherited obligations remain attached to their original declaration.
+See the formalization's
+[initializer contract](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-initializers.md).
 
-Reference target refinement, full relational algebra, closure, casts, constant
-relation tables, connectedness, extrema and products remain phase 2 work.
-Unsupported constructs raise `UnsupportedModel` with a source span, even when
-they occur in an unused declaration. Optimization and temporal models are
-explicitly rejected. `fork` and `config` report their temporal milestone
-requirement; reload, scopes, assertions, next and unsat cores are available.
+Object constants in explicit tables use zero-based candidate indices within the
+named type's pool; object identities survive casts. Numeric downcasts filter out
+values outside the target domain, while widening double to real still demands a
+finite value. Reflexive closure requires a finite object universe; an unbounded
+primitive universe is explicitly rejected. Floating-point collection folds remain
+unsupported because they would require an additional ordering policy.
+
+`connected` preserves the explicit Choco IR contract: every selected node must
+reach every selected node in the supplied relation. Directed mode requires
+nonempty paths; undirected mode permits identity paths, and callers supply a
+symmetric relation. Paths may use nodes outside the selected set.
+
+Unsupported constructs raise `UnsupportedModel` with a source span. Optimization
+and temporal models are explicitly rejected. `fork` and `config` report their
+temporal milestone requirement; reload, scopes, assertions, next and unsat cores
+are available.
 
 Slot allocation can grow as the product of ancestor scopes. `maxSlots` rejects
 excessive allocations rather than silently shrinking a domain. Enumeration of
@@ -145,6 +173,15 @@ resource exhaustion, raises `Z3Backend.Inconclusive` with the solver's reason.
 It never means UNSAT, exhausted enumeration, or an assertion holding.
 
 Run the Maven reactor tests with the sibling Clafer checkout available. The
-focused tests cover numeric edge cases, strict definedness, absent instances,
-tracked abstract constraints, inherited groups, scope partitioning, assertions,
-native solver resource exhaustion and shared output compatibility.
+focused tests cover arithmetic, strict domains, initializer guards, inheritance,
+refinement, bags, relational operations, closure, enumeration and shared output.
+`Z3StaticConformanceTest` lives in the solver's tests, with a test-only dependency
+on Z3; the Z3 module has no Choco dependency. It discovers the positive corpus,
+compares feasibility on the shared static fragment with matching integer/scoping
+bounds, and asks Choco to validate each decoded Z3 witness up to atom renaming.
+Synthetic reference selectors pin the entire tree, values and aliases without
+expanding a Cartesian product of existential binders. Temporal models and
+Choco-unsupported primitive types are classified separately. Objectives are
+removed only for this feasibility check (including `decimals.cfr`); no optimality
+claim is made. Dedicated Z3 regressions also exercise `reals.cfr` and strings.
+Timeouts and solver errors fail the comparison instead of counting as agreement.

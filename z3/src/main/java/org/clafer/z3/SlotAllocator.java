@@ -15,6 +15,8 @@ final class SlotAllocator {
     final List<Slot> slots = new ArrayList<>();
     final Map<String, Long> scopes;
     final Slot root;
+    private final Map<Ir.ClaferDecl, List<Ir.ClaferDecl>> hierarchies = new HashMap<>();
+    private final Map<Ir.ClaferDecl, List<Slot>> extents = new HashMap<>();
     private final Context ctx;
     private final int maxSlots;
 
@@ -24,10 +26,23 @@ final class SlotAllocator {
         this.scopes = new LinkedHashMap<>(scopes.clafers());
         this.scopes.putAll(options.scopes());
         collect(model.elements(), null);
-        // Reject unsupported refinement even when its declaration has no candidate parents.
-        declarations.values().forEach(this::reference);
+        // Check inheritance cycles even when there are no candidate parents.
+        for (Ir.ClaferDecl d : declarations.values()) {
+            Ir.RefDecl selected = reference(d);
+            if (selected == null) continue;
+            for (Ir.ClaferDecl ancestor : hierarchy(d)) if (ancestor.ref().isPresent()) {
+                String child = selected.target().text(), parent = ancestor.ref().get().target().text();
+                Kind c = kind(child), p = kind(parent);
+                boolean compatible = child.equals(parent) || c == p && c != Kind.OBJECT
+                        || c == Kind.INTEGER && (p == Kind.DECIMAL || p == Kind.DOUBLE || p == Kind.REAL)
+                        || (c == Kind.DECIMAL || c == Kind.DOUBLE) && p == Kind.REAL
+                        || c == Kind.OBJECT && p == Kind.OBJECT && declarations.containsKey(child)
+                            && declarations.containsKey(parent) && isA(declarations.get(child), declarations.get(parent));
+                if (!compatible) throw new UnsupportedModel(d.span(), "incompatible reference refinement from " + parent + " to " + child);
+            }
+        }
         root = new Slot(0, null, null, ctx.mkTrue(), null, Kind.OBJECT);
-        allocate(root, new HashSet<>());
+        allocate(root, new HashMap<>());
     }
 
     private void collect(List<Ir.Element> elements, String parent) {
@@ -45,6 +60,9 @@ final class SlotAllocator {
     }
 
     List<Ir.ClaferDecl> hierarchy(Ir.ClaferDecl d) {
+        return hierarchies.computeIfAbsent(d, this::buildHierarchy);
+    }
+    private List<Ir.ClaferDecl> buildHierarchy(Ir.ClaferDecl d) {
         List<Ir.ClaferDecl> out = new ArrayList<>();
         while (d != null) {
             if (out.contains(d)) throw new UnsupportedModel(d.span(), "cyclic inheritance");
@@ -55,16 +73,8 @@ final class SlotAllocator {
     }
 
     Ir.RefDecl reference(Ir.ClaferDecl d) {
-        Ir.RefDecl found = null;
-        for (Ir.ClaferDecl type : hierarchy(d)) {
-            if (type.ref().isPresent()) {
-                Ir.RefDecl r = type.ref().get();
-                if (found != null && !found.target().text().equals(r.target().text()))
-                    throw new UnsupportedModel(d.span(), "refined reference targets (phase 2)");
-                found = r;
-            }
-        }
-        return found;
+        for (Ir.ClaferDecl type : hierarchy(d)) if (type.ref().isPresent()) return type.ref().get();
+        return null;
     }
 
     static Kind kind(String target) {
@@ -84,11 +94,11 @@ final class SlotAllocator {
                 : parent != root && isA(parent.declaration(), declarations.get(declared));
     }
 
-    private void allocate(Slot parent, Set<String> path) {
+    private void allocate(Slot parent, Map<String, Integer> path) {
         for (Ir.ClaferDecl d : declarations.values()) {
             if (d.isAbstract() || !under(d, parent)) continue;
             String uid = d.name().text();
-            if (path.contains(uid)) throw new UnsupportedModel(d.span(), "recursive containment");
+            if (path.getOrDefault(uid, 0) >= scopes.getOrDefault(uid, 1L)) continue;
             long size = scopes.getOrDefault(uid, 1L);
             if (!d.card().isUnbounded()) size = Math.min(size, d.card().high());
             if (size > maxSlots - slots.size()) throw new UnsupportedModel(d.span(), "slot allocation beyond maxSlots");
@@ -106,14 +116,14 @@ final class SlotAllocator {
                 };
                 Slot slot = new Slot(id, d, parent, ctx.mkBoolConst("alive!" + id), value, kind);
                 slots.add(slot);
-                Set<String> next = new HashSet<>(path);
-                next.add(uid);
+                Map<String, Integer> next = new HashMap<>(path);
+                next.merge(uid, 1, Integer::sum);
                 allocate(slot, next);
             }
         }
     }
 
     List<Slot> extent(Ir.ClaferDecl d) {
-        return slots.stream().filter(s -> isA(s.declaration(), d)).toList();
+        return extents.computeIfAbsent(d, key -> slots.stream().filter(s -> isA(s.declaration(), key)).toList());
     }
 }
