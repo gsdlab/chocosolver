@@ -476,3 +476,17 @@ A ?
 This is satisfiable because constraints attached to absent instances are inactive.
 When a definedness obligation belongs to an unsat core, CLI diagnostics identify the
 constraint and scalar-extraction locations and explain this workaround.
+
+## Distinct temporal behaviors
+
+Trace enumeration, Pareto ties, saved traces and REPL exploration return one
+representative of each infinite behavior. Equivalent lasso loop choices are blocked
+together. A shortest prefix and primitive cycle identify the represented word;
+repeated states with different futures remain distinct. The printed trace retains
+the requested frame bound, so REPL state indexes keep their meaning.
+
+Identity renaming uses one bijection across the complete trace, preserving births,
+disappearances, reappearances, primitive values and reference edges. Independently
+renaming each state would lose observable identity changes. Assertions still check
+the original feasible domain. Forks stay anchored to the last emitted trace even
+when duplicate candidates are skipped.

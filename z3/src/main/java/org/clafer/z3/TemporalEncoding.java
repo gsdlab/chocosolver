@@ -20,12 +20,15 @@ final class TemporalEncoding {
     private final SolverSession session;
     private final Context ctx;
     private Model last;
+    private final Map<Integer, InstanceIsomorphism> traces = new HashMap<>();
+    private final boolean fixedIdentities;
 
     TemporalEncoding(SolverSession session, ToIr.Result source, Ir.Model core, GuardedLowering lowering,
             NumericEncoding numeric, Z3Options options, int length, BigInteger low, BigInteger high) {
         if (length < 1) throw new IllegalArgumentException("Trace length must be positive");
         if (length > 1000) throw new UnsupportedModel(core.span(), "trace lengths above 1000");
         this.session = session; ctx = session.context;
+        fixedIdentities = SymmetryBreaking.fixedIdentities(core);
         Set<String> statics = new HashSet<>();
         staticNames(source.model(), statics);
         for (int t = 0; t < length; t++) {
@@ -156,30 +159,60 @@ final class TemporalEncoding {
         return new NumericEncoding.Scalar(selected.kind(), selected.value(), ctx.mkAnd(domains.toArray(BoolExpr[]::new)));
     }
 
+    private int loop(Model model) {
+        for (int k = 0; k < loopAt.length; k++) if (model.eval(loopAt[k], true).isTrue()) return k;
+        throw new IllegalStateException("No selected lasso loop");
+    }
+
+    private List<ClaferModel> states(Model model) {
+        return decoders.stream().map(d -> d.decode(model)).toList();
+    }
+
     BoolExpr assignment(Model model) {
         List<BoolExpr> values = new ArrayList<>();
         for (ModelDecoder decoder : decoders) values.add(decoder.assignment(model));
-        for (BoolExpr loop : loopAt) values.add(ctx.mkEq(loop, model.eval(loop, true)));
+        // Intern complete states before comparing words: equivalent loop choices
+        // must agree on identities, primitive values and containment/reference edges.
+        Map<ClaferModel, Integer> letters = new HashMap<>();
+        List<Integer> word = states(model).stream().map(state ->
+                letters.computeIfAbsent(state, ignored -> letters.size())).toList();
+        Lasso<Integer> canonical = Lasso.canonical(word, loop(model));
+        List<BoolExpr> equivalentLoops = new ArrayList<>();
+        for (int k = 0; k < loopAt.length; k++)
+            if (canonical.equals(Lasso.canonical(word, k))) equivalentLoops.add(loopAt[k]);
+        values.add(ctx.mkOr(equivalentLoops.toArray(BoolExpr[]::new)));
         return ctx.mkAnd(values.toArray(BoolExpr[]::new));
     }
 
     private Model find() { return session.sat(session.enumeration) ? session.enumeration.getModel() : null; }
+
+    // Block every representation of this word, but only change the exploration
+    // anchor when a distinct behavior is actually emitted to the caller.
     Model remember(Model model) {
         if (model == null) return null;
         session.enumeration.add(ctx.mkNot(assignment(model)));
+        Lasso<ClaferModel> word = Lasso.canonical(states(model), loop(model));
+        if (!traces.computeIfAbsent(word.loop(), ignored -> new InstanceIsomorphism(fixedIdentities))
+                .add(word.states())) return null;
         last = model;
         return model;
     }
-    Model next() { return remember(find()); }
+    Model next() {
+        Model found;
+        while ((found = find()) != null) if (remember(found) != null) return found;
+        return null;
+    }
     Model fork(int state) {
         BoolExpr restriction = forkRestriction(state);
-        Model found;
-        session.enumeration.push();
-        try {
-            session.enumeration.add(restriction);
-            found = find();
-        } finally { session.enumeration.pop(); }
-        return remember(found);
+        while (true) {
+            Model found;
+            session.enumeration.push();
+            try {
+                session.enumeration.add(restriction);
+                found = find();
+            } finally { session.enumeration.pop(); }
+            if (found == null || remember(found) != null) return found;
+        }
     }
     BoolExpr forkRestriction(int state) {
         if (state < 0 || state >= frames.size()) throw new IllegalArgumentException("Fork state is outside the trace");

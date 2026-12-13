@@ -259,4 +259,15 @@ public class Z3MainTest {
         rejected.contains("Choco does not support evaluated let bindings");
     }
 
+
+    @Test public void temporalSavingAndReplDoNotRepeatEquivalentLassos() throws Exception {
+        Path file = model("A\n[ G some A ]\n");
+        z3(file, "--tl", "5", "-n", "2").success().contains("Generated 1 trace(s)");
+        Path saved = temporary.getRoot().toPath().resolve("distinct-traces");
+        z3(file, "--tl", "3", "--all", "--savedir", saved.toString()).success();
+        try (var files = Files.list(saved)) { assertEquals(1, files.count()); }
+        Run repl = run("n\nn\nq\n", "--backend", "z3", "--file", file.toString(), "--tl", "3", "--repl").success();
+        assertEquals(repl.output(), 1, repl.output().split("Loop back to state", -1).length - 1);
+        repl.contains("No more traces");
+    }
 }

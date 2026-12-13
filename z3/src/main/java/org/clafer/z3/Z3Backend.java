@@ -136,8 +136,14 @@ public final class Z3Backend implements Backend, AutoCloseable {
     public Solution.Trace nextTrace() {
         open();
         if (temporal == null) throw new IllegalStateException("The model is static");
-        Model model = optimization == null ? temporal.next() : temporal.remember(optimization.next());
-        return model == null ? null : temporal.decode(model, naming);
+        if (optimization == null) {
+            Model model = temporal.next();
+            return model == null ? null : temporal.decode(model, naming);
+        }
+        Model model;
+        while ((model = optimization.next()) != null)
+            if (temporal.remember(model) != null) return temporal.decode(model, naming);
+        return null;
     }
 
     public Solution.Trace forkTrace(int state) {
@@ -213,7 +219,10 @@ public final class Z3Backend implements Backend, AutoCloseable {
                 throw new IllegalStateException("This Pareto batch is no longer current");
             Model model;
             while ((model = search.nextInBatch()) != null) {
-                if (temporal != null) { temporal.remember(model); return decode(model); }
+                if (temporal != null) {
+                    if (temporal.remember(model) != null) return decode(model);
+                    continue;
+                }
                 if (instances.add(decoder.decode(model))) return solution(model);
             }
             return null;

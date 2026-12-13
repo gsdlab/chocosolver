@@ -35,4 +35,42 @@ public class Z3TemporalDifferentialTest {
             assertEquals(Z3Backend.AssertionStatus.UNDEFINED, b.checkAssertions().getFirst().status());
         }
     }
+
+    private static String word(Solution.Trace trace) {
+        StringBuilder out = new StringBuilder();
+        // These tests have bounds <= 3. This prefix exceeds both transient prefixes
+        // plus the product of the possible periods, so equality decides infinite words.
+        for (int t = 0; t < 32; t++) {
+            int at = t < trace.states().size() ? t : trace.loopState()
+                    + (t - trace.loopState()) % (trace.states().size() - trace.loopState());
+            out.append(trace.states().get(at).topLevel().isEmpty() ? '0' : '1');
+        }
+        return out.toString();
+    }
+    @Test(timeout = 60000) public void completeBehaviorSetsAgreeWithAlloy() throws Exception {
+        for (String source : List.of("A\n[ G some A ]\n", "A ?\n[ G (1 = 1) ]\n",
+                "A ?\n[ G F A ]\n", "A ?\n[ G ((some A) <=> X no A) ]\n")) {
+            var input = ToIr.toIr(source);
+            for (int length : List.of(1, 2, 3)) {
+                var translation = AlloyGenerator.translate(input.model(), input.scopes().orElseThrow().clafers(), length);
+                var alloy = alloy(translation.code(), 4, length);
+                var naming = new org.clafer.ig.Sugarer.Naming(Map.of(), java.util.function.UnaryOperator.identity(),
+                        true, false, Map.of());
+                Set<String> expected = new HashSet<>();
+                Optional<String> xml;
+                int raw = 0;
+                while ((xml = alloy.next()).isPresent()) {
+                    assertTrue(++raw < 100);
+                    expected.add(word((Solution.Trace) org.clafer.alloy.solve.AlloyXml.toSolution(xml.get(), true, naming)));
+                }
+                Set<String> actual = new HashSet<>();
+                try (var b = new Z3Backend(input, new Z3Options(Map.of(), null, null, 10000, 0, 10000,
+                        true, false, 256, length))) {
+                    Solution.Trace trace;
+                    while ((trace = b.nextTrace()) != null) assertTrue("Duplicate behavior", actual.add(word(trace)));
+                }
+                assertEquals(source + " length " + length, expected, actual);
+            }
+        }
+    }
 }
