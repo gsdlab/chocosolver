@@ -32,8 +32,11 @@ public class ClaferCommandTest {
 
     @Before
     public void setUp() throws IOException {
-        stub = folder.newFile("clafer");
-        Files.writeString(stub.toPath(), "#!/bin/sh\necho \"clafer $*\"\nexit 3\n");
+        boolean windows = File.separatorChar == '\\';
+        stub = folder.newFile(windows ? "clafer.cmd" : "clafer");
+        Files.writeString(stub.toPath(), windows
+                ? "@echo off\r\necho clafer %*\r\nexit /b 3\r\n"
+                : "#!/bin/sh\necho \"clafer $*\"\nexit 3\n");
         assertTrue(stub.setExecutable(true));
     }
 
@@ -45,7 +48,7 @@ public class ClaferCommandTest {
         PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8);
         int code = new ClaferCommand(new ByteArrayInputStream(stdin.getBytes(StandardCharsets.UTF_8)), out,
                 stub.getPath()).run(List.of(args));
-        return new Run(code, bytes.toString(StandardCharsets.UTF_8));
+        return new Run(code, bytes.toString(StandardCharsets.UTF_8).replace("\r\n", "\n"));
     }
 
     private Run run(String... args) {

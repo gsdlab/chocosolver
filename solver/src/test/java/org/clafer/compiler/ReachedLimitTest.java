@@ -1,5 +1,6 @@
 package org.clafer.compiler;
 
+import java.util.concurrent.TimeUnit;
 import org.clafer.ast.AstConcreteClafer;
 import org.clafer.ast.AstModel;
 import static org.clafer.ast.Asts.IntType;
@@ -44,13 +45,13 @@ public class ReachedLimitTest {
         model.addChild("J").refTo(IntType);
 
         ClaferSolver solver = ClaferCompiler.compile(model, Scope.defaultScope(10));
-        long start = System.currentTimeMillis();
+        long start = System.nanoTime();
         solver.limitTime(1000);
         try {
             solver.allInstances();
             fail("Expected timeout.");
         } catch (ReachedLimitException rle) {
-            assertTrue(System.currentTimeMillis() - start >= 1000);
+            assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) >= 1000);
         }
     }
 
@@ -67,13 +68,13 @@ public class ReachedLimitTest {
                 mul(joinRef(c), joinRef(c), joinRef(c))));
 
         ClaferOptimizer solver = ClaferCompiler.compile(model, Scope.defaultScope(10), Objective.maximize(joinRef(a)));
-        long start = System.currentTimeMillis();
+        long start = System.nanoTime();
         solver.limitTime(1000);
         try {
             solver.allInstances();
             fail("Expected timeout.");
         } catch (ReachedLimitException rle) {
-            assertTrue(System.currentTimeMillis() - start >= 1000);
+            assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) >= 1000);
         }
     }
 
@@ -89,13 +90,13 @@ public class ReachedLimitTest {
         model.addConstraint(equal(add(joinRef(a), joinRef(b), minus(joinRef(c)), joinRef(d), minus(joinRef(e))), card(global(a))));
 
         ClaferOptimizer solver = ClaferCompiler.compile(model, Scope.defaultScope(10).intLow(-100).intHigh(100), Objective.maximize(joinRef(a)));
-        long start = System.currentTimeMillis();
+        long start = System.nanoTime();
         solver.limitTime(1000);
         try {
             solver.find();
             fail("Expected timeout.");
         } catch (ReachedLimitBestKnownException rle) {
-            assertTrue(System.currentTimeMillis() - start >= 1000);
+            assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) >= 1000);
             while (rle.find()) {
                 assertEquals(1, rle.optimalValues().length);
             }
@@ -119,13 +120,13 @@ public class ReachedLimitTest {
 
         ClaferOptimizer solver = ClaferCompiler.compile(model, Scope.defaultScope(10),
                 Objective.maximize(joinRef(a)), Objective.maximize(joinRef(b)));
-        long start = System.currentTimeMillis();
+        long start = System.nanoTime();
         solver.limitTime(1000);
         try {
             solver.allInstances();
             fail("Expected timeout.");
         } catch (ReachedLimitException rle) {
-            assertTrue(System.currentTimeMillis() - start >= 1000);
+            assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) >= 1000);
         }
     }
 
@@ -144,13 +145,13 @@ public class ReachedLimitTest {
                 Objective.maximize(min(joinRef(global(x)))),
                 Objective.minimize(sum(global(x))),
                 Objective.maximize(product(global(x))));
-        long start = System.currentTimeMillis();
+        long start = System.nanoTime();
         solver.limitTime(1000);
         try {
             solver.allInstances();
             fail("Expected timeout.");
         } catch (ReachedLimitException rle) {
-            long elapsed = System.currentTimeMillis() - start;
+            long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
             assertTrue(elapsed >= 1000);
             assertTrue("Stopped after " + elapsed + " ms", elapsed < 10000);
         }
@@ -171,14 +172,14 @@ public class ReachedLimitTest {
 
         ClaferOptimizer solver = ClaferCompiler.compile(model, Scope.defaultScope(10),
                 Objective.maximize(joinRef(a)), Objective.maximize(joinRef(b)));
-        long start = System.currentTimeMillis();
+        long start = System.nanoTime();
         solver.limitTime(1000);
         try {
             solver.find();
             fail("Expected timeout.");
         } catch (ReachedLimitBestKnownException rle) {
             while (rle.find()) {
-                assertTrue(System.currentTimeMillis() - start >= 1000);
+                assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) >= 1000);
                 assertEquals(2, rle.optimalValues().length);
             }
         }
@@ -198,13 +199,13 @@ public class ReachedLimitTest {
                         mul(joinRef(c), joinRef(c), joinRef(c)))));
 
         ClaferUnsat solver = ClaferCompiler.compileUnsat(model, Scope.defaultScope(10).intLow(2).intHigh(1000));
-        long start = System.currentTimeMillis();
+        long start = System.nanoTime();
         solver.limitTime(1000);
         try {
             solver.minUnsat();
             fail("Expected timeout.");
         } catch (ReachedLimitException rle) {
-            assertTrue(System.currentTimeMillis() - start >= 1000);
+            assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) >= 1000);
         }
     }
 
@@ -222,13 +223,13 @@ public class ReachedLimitTest {
                         mul(joinRef(c), joinRef(c), joinRef(c)))));
 
         ClaferUnsat solver = ClaferCompiler.compileUnsat(model, Scope.defaultScope(10).intLow(2).intHigh(1000));
-        long start = System.currentTimeMillis();
+        long start = System.nanoTime();
         solver.limitTime(1000);
         try {
             solver.unsatCore();
             fail("Expected timeout.");
         } catch (ReachedLimitException rle) {
-            assertTrue(System.currentTimeMillis() - start >= 1000);
+            assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) >= 1000);
         }
     }
 }
