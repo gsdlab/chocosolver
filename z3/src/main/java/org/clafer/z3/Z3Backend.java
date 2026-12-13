@@ -14,7 +14,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
     public enum AssertionStatus { HOLDS, COUNTEREXAMPLE, UNDEFINED }
     public record AssertionResult(Ir.Assertion assertion, AssertionStatus status, Solution.Instance witness) {}
     public static final class Inconclusive extends IllegalStateException {
-        public Inconclusive(String reason) { super("Z3 returned UNKNOWN: " + reason); }
+        public Inconclusive(String reason) { super("Z3 search is inconclusive: " + reason); }
     }
 
     private final Loader loader;
@@ -26,6 +26,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
     private SlotAllocator slots;
     private ExpressionEncoder expressions;
     private ModelDecoder decoder;
+    private ParetoSearch optimization;
     private Sugarer.Naming naming;
     private Map<String, JsonGenerator.Info> infos;
     private int number;
@@ -42,7 +43,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
         return switch (status) {
             case SATISFIABLE -> true;
             case UNSATISFIABLE -> false;
-            case UNKNOWN -> throw new Inconclusive(reasonUnknown);
+            case UNKNOWN -> throw new Inconclusive("UNKNOWN: " + reasonUnknown);
         };
     }
 
@@ -65,9 +66,12 @@ public final class Z3Backend implements Backend, AutoCloseable {
             new StructuralEncoder(fresh, allocated, evaluator).encode(lowered, low, high);
             // Compile assertions now as well, so unsupported syntax cannot hide behind an empty search.
             for (Ir.Assertion a : lowered.assertions()) evaluator.evaluate(a.exp(), new ExpressionEncoder.Environment(allocated.root, Map.of()));
+            ModelDecoder freshDecoder = new ModelDecoder(fresh.context, allocated, numeric);
+            ParetoSearch freshOptimization = lowered.objectives().isEmpty() ? null
+                    : new ParetoSearch(fresh, freshDecoder, evaluator, allocated, lowered.objectives());
             if (session != null) session.close();
             session = fresh; input = next; core = lowered; slots = allocated; expressions = evaluator;
-            decoder = new ModelDecoder(fresh.context, slots, numeric);
+            decoder = freshDecoder; optimization = freshOptimization;
             Map<String, Sugarer.ClaferInfo> names = new LinkedHashMap<>();
             infos = new LinkedHashMap<>(JsonGenerator.infos(input.names().clafers()));
             for (Ir.ClaferDecl d : slots.declarations.values()) {
@@ -85,8 +89,8 @@ public final class Z3Backend implements Backend, AutoCloseable {
 
     private static void validate(Ir.Node node) {
         switch (node) {
-            case Ir.Model m when !m.objectives().isEmpty() -> throw new UnsupportedModel(m.objectives().getFirst().span(), "optimization (phase 3)");
             case Ir.Model m when m.options().traceLength().isPresent() -> throw new UnsupportedModel(m.span(), "temporal models (phase 4)");
+            case Ir.Modifier m -> throw new UnsupportedModel(m.span(), "temporal modifiers (phase 4)");
             case Ir.Temporal t -> throw new UnsupportedModel(t.span(), "temporal operators (phase 4)");
             case Ir.Anchor a -> throw new UnsupportedModel(a.span(), "temporal anchors (phase 4)");
             case Ir.Pattern p -> throw new UnsupportedModel(p.span(), "behavioral patterns (phase 4)");
@@ -104,11 +108,49 @@ public final class Z3Backend implements Backend, AutoCloseable {
     /** Returns null only after a conclusive UNSAT check of the remaining observable assignments. */
     public Solution.Instance nextInstance() {
         open();
+        if (optimization != null) {
+            Model model = optimization.next();
+            return model == null ? null : solution(model);
+        }
         if (!session.sat(session.enumeration)) return null;
         Model model = session.enumeration.getModel();
         Solution.Instance result = solution(model);
         session.enumeration.add(session.context.mkNot(decoder.assignment(model)));
         return result;
+    }
+
+    public boolean hasObjectives() { open(); return optimization != null; }
+
+    /** Exact values of the most recently selected Pareto vector, in source objective order. */
+    public List<ClaferModel.Value> objectiveValues() {
+        open(); return optimization == null ? List.of() : optimization.values();
+    }
+
+    /**
+     * Advance to a certified Pareto vector, skipping any unconsumed ties in the previous batch.
+     * Returns null only when the Pareto search is conclusively exhausted.
+     */
+    public ParetoBatch nextParetoBatch() {
+        open();
+        if (optimization == null) throw new IllegalStateException("The model has no objectives");
+        return optimization.advance() ? new ParetoBatch(optimization) : null;
+    }
+
+    public final class ParetoBatch {
+        private final ParetoSearch search;
+        private final long generation;
+        private final List<ClaferModel.Value> values;
+        private ParetoBatch(ParetoSearch search) {
+            this.search = search; this.generation = search.generation(); this.values = search.values();
+        }
+        public List<ClaferModel.Value> values() { return values; }
+        public Solution.Instance nextInstance() {
+            open();
+            if (optimization != search || generation != search.generation())
+                throw new IllegalStateException("This Pareto batch is no longer current");
+            Model model = search.nextInBatch();
+            return model == null ? null : solution(model);
+        }
     }
 
     public List<CoreItem> unsatCore() { open(); return session.unsatCore(); }
@@ -175,7 +217,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
                     scopes.put(words.get(1), Long.parseLong(words.get(2)));
                     Z3Options previous = options;
                     options = new Z3Options(scopes, options.minInt(), options.maxInt(), options.timeoutMillis(),
-                            options.resourceLimit(), options.maxSlots(), options.useUids(), options.addTypes());
+                            options.resourceLimit(), options.maxSlots(), options.useUids(), options.addTypes(), options.maxImprovementSteps());
                     try { reload(); } catch (Exception e) { options = previous; throw e; }
                 } else io.out().println("Usage: scope [UID N]");
             }

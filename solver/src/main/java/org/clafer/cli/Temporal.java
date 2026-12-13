@@ -74,6 +74,29 @@ final class Temporal {
                 Frontend.restrictions(options)));
     }
 
+    /** Explicit selection of the existing temporal Alloy backend, including assertion validation. */
+    static void runSelected(File file, OptionSet options, PrintStream out) throws Exception {
+        if (!file.getName().endsWith(".cfr") || options.has("haskell-frontend") || Utils.isExplicitModel(file, options))
+            throw new IllegalArgumentException("--backend alloy requires a rich .cfr model and the Java frontend");
+        ToIr.Result ir = load(file, options);
+        if (!ir.messages().isEmpty()) throw new IllegalArgumentException(String.join("\n", ir.messages()));
+        if (ir.model().options().traceLength().isEmpty())
+            throw new IllegalArgumentException("--backend alloy requires a temporal model; use --backend choco or --backend z3 for static models");
+        if (!ir.model().objectives().isEmpty())
+            throw new IllegalArgumentException("Alloy does not optimize objectives; use --backend z3 or --backend choco for static optimization");
+        if (options.has("v")) {
+            AlloyBackend backend = backend(file, ir, options);
+            try {
+                backend.prepare();
+                backend.check(new Repl.Io(null, out, System.err), null, shown -> out.println(options.has("json")
+                        ? JsonGenerator.solutionJSON(shown.solution(), backend::jsonInfo)
+                        : options.has("dot") ? SolutionView.solutionDot(shown.solution()) : SolutionView.showSolution(1, shown.solution())));
+            } finally { backend.quit(); }
+        } else if (options.has("all")) All.runTemporal(file, ir, options);
+        else if (options.has("repl")) runREPL(file, ir, options);
+        else runNormal(file, ir, options, out);
+    }
+
     static AlloyBackend backend(File file, ToIr.Result first, OptionSet options) throws Exception {
         boolean[] loaded = {false};
         // the first load is the model read already; 'r' reads it again

@@ -14,14 +14,30 @@ final class SolverSession implements AutoCloseable {
     final Context context = new Context();
     final Solver base = context.mkSolver();
     final Solver enumeration = context.mkSolver();
+    final Z3Options options;
     private final Map<String, Z3Backend.CoreItem> sources = new LinkedHashMap<>();
 
     SolverSession(Z3Options options) {
+        this.options = options;
         Params params = context.mkParams();
         params.add("timeout", options.timeoutMillis());
         params.add("rlimit", options.resourceLimit());
         base.setParameters(params);
         enumeration.setParameters(params);
+    }
+
+    Params optimizationParameters() {
+        Params params = context.mkParams();
+        params.add("timeout", options.timeoutMillis() == 0 ? 10000 : options.timeoutMillis());
+        params.add("rlimit", options.resourceLimit());
+        return params;
+    }
+
+    Solver optimizationSolver(BoolExpr[] constraints) {
+        Solver solver = context.mkSolver();
+        solver.setParameters(optimizationParameters());
+        solver.add(constraints);
+        return solver;
     }
 
     void track(BoolExpr condition, SourceSpan span, Optional<Ir.Origin> origin, String description) {

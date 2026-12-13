@@ -31,7 +31,12 @@ final class ModelDecoder {
     private Value value(Model model, Slot s) {
         if (s.reference() == null) return null;
         Expr<?> value = model.eval(s.reference(), true);
-        return switch (s.kind()) {
+        return value(model, s.kind(), value);
+    }
+
+    Value value(Model model, SlotAllocator.Kind kind, Expr<?> expression) {
+        Expr<?> value = model.eval(expression, true);
+        return switch (kind) {
             case INTEGER -> new BigIntValue(((IntNum) value).getBigInteger());
             case DECIMAL -> new DecimalValue(new BigDecimal(((IntNum) value).getBigInteger(), numbers.digits));
             case REAL -> {

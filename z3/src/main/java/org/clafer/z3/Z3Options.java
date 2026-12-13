@@ -5,12 +5,18 @@ import java.util.Map;
 
 /** Explicit solver limits. Null integer endpoints mean unbounded on that side. */
 public record Z3Options(Map<String, Long> scopes, BigInteger minInt, BigInteger maxInt,
-        int timeoutMillis, int resourceLimit, int maxSlots, boolean useUids, boolean addTypes) {
+        int timeoutMillis, int resourceLimit, int maxSlots, boolean useUids, boolean addTypes,
+        int maxImprovementSteps) {
     public static final Z3Options DEFAULT = new Z3Options(Map.of(), null, null, 0, 0, 10000, false, false);
+
+    public Z3Options(Map<String, Long> scopes, BigInteger minInt, BigInteger maxInt,
+            int timeoutMillis, int resourceLimit, int maxSlots, boolean useUids, boolean addTypes) {
+        this(scopes, minInt, maxInt, timeoutMillis, resourceLimit, maxSlots, useUids, addTypes, 256);
+    }
 
     public Z3Options {
         scopes = Map.copyOf(scopes);
-        if (scopes.values().stream().anyMatch(n -> n < 0) || timeoutMillis < 0 || resourceLimit < 0 || maxSlots < 1)
+        if (scopes.values().stream().anyMatch(n -> n < 0) || timeoutMillis < 0 || resourceLimit < 0 || maxSlots < 1 || maxImprovementSteps < 0)
             throw new IllegalArgumentException("Scopes and solver limits must be nonnegative");
         if (minInt != null && maxInt != null && minInt.compareTo(maxInt) > 0)
             throw new IllegalArgumentException("The integer lower bound exceeds the upper bound");

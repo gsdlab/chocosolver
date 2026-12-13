@@ -4,9 +4,11 @@ The static Z3 backend. It depends on `clafer-frontend`
 and `tools.aqua:z3-turnkey`, with no dependency on Choco or the Alloy solver.
 TurnKey supplies the native libraries; no system Z3 installation is required.
 
-This milestone is a Java API. CLI selection (`--backend z3`) and optimization
-belong to phase 3; temporal solving belongs to phase 4. The default CLI behavior
-is unchanged.
+Select it with `clafersg --backend z3 --file model.cfr`. Static instance generation,
+Pareto optimization, `--all`, `--repl`, and assertion validation (`-v`) use Z3.
+Temporal solving belongs to phase 4: an explicit Z3 request for a temporal model
+reports that limitation. The default CLI routing remains Choco for static models
+and Alloy for temporal models.
 
 ```java
 try (var backend = new Z3Backend(ToIr.toIr("x -> real\n[ x * x = 2 ]\n"))) {
@@ -19,8 +21,105 @@ Use the `Z3Options` constructor for explicit scope overrides, integer endpoints,
 timeouts, resource limits and instance naming. An omitted integer endpoint is
 unbounded; the frontend's implicit `[-128,127]` and string-length defaults do
 not restrict Z3. Explicit `//# OPTIONS --minint` and `--maxint` endpoints are
-honored individually. `.cfr-scope` and CLI loading are integration work for phase 3;
-callers can already pass resolved bounds through `Z3Options`.
+honored individually. CLI loading also honors integer ranges explicitly supplied
+by a `.cfr-scope` file, with individual CLI endpoints taking precedence. Setting
+only `--maxint` does not invent a lower bound, and vice versa.
+
+## CLI
+
+```sh
+clafersg --backend z3 --file model.cfr --json -n 5
+clafersg --backend z3 --file model.cfr --all --savedir solutions --dot -n 5
+clafersg --backend z3 --file model.cfr --repl --diff
+clafersg --backend z3 --file model.cfr -v
+```
+
+The shared Java frontend reads rich and explicit `.cfr` models, including imports
+and their access restrictions. `--explicit` or the model's `//# OPTIONS --explicit`
+directive selects the existing explicit parser. JavaScript input, Choco escapes,
+`--haskell-frontend`, and Choco's `--search` strategies are not Z3 inputs.
+`--json` implies UID names and retains the existing JSON schema. `--dot`,
+`--useuids`, `--addtypes`, `--output`, `--noprint`, `--time` and `--dataFile` work in
+batch mode. As in the existing CLI, `--json` takes precedence over `--noprint`.
+
+Scopes start from frontend inference (1 for explicit declarations without a scope
+file). A global `--scope`, the scope file's `defaultScope`, or `--all`'s global
+scope when there is no scope file replaces these defaults. Explicit `lpqName`
+entries in the scope file then override the global scope; exact UIDs take
+precedence over qualified or suffix names. `--scope-file` selects a file;
+otherwise `model.cfr-scope` beside `model.cfr` is used. `--decimal-digits` overrides
+the file's `decimalDigits`, then the model's inferred scale. Excess precision in
+a decimal literal is an error, not a rounding operation.
+
+Only declaration scopes, integer endpoints and decimal precision are imported
+from scope files. Choco-specific `mul`, `decimal`, `chars` and `stringLength`
+ranges do not bound Z3 arithmetic or strings. Integer endpoints retain the
+existing CLI's signed 32-bit argument syntax; the Java API accepts arbitrary
+`BigInteger` bounds and unbounded references can exceed 32 bits in either API.
+
+In the REPL, `next`, `check`, `scope [UID N]`, `r`/`reload` and `unsatCore` use the
+Z3 backend, alongside the shared JSON, graph, diff and save views. A scope change
+or reload restarts optimization and enumeration. Reload rereads model imports
+and scope files; explicit REPL scope overrides remain in force. `fork`, `config`
+and temporal solving require phase 4.
+
+## Pareto optimization
+
+Integer, decimal and real objectives are evaluated in source order, preserving
+each minimize/maximize direction. All objectives must be defined. These domain
+conditions constrain optimization only: `check` and `-v` still inspect the entire
+admissible model, including nonoptimal instances and instances with undefined
+objectives. Unsat cores likewise refer to the base model.
+
+For linear integer/real arithmetic, `ParetoSearch` uses Z3 `Optimize` with
+`priority=pareto`. Nonlinear arithmetic and mixed string/FP theories use an
+incremental `Solver` search. A native optimization `UNKNOWN` or error also switches
+to that search. Each candidate is improved under exact no-worse bounds until a
+separate query proves that no feasible solution improves at least one objective
+without worsening another. Only that query's UNSAT result certifies optimality.
+Comparisons retain exact integer, scaled-decimal, rational and algebraic values;
+there is no floating-point epsilon approximation.
+
+The next search excludes the certified vector and everything it dominates.
+A separate solver enumerates observable assignments tied at that vector. These
+constraints never affect dominance proofs, assertion checks, or the base model.
+`nextInstance()` streams all ties before advancing to the next vector; the CLI's
+normal and `--all` modes use this interface. Objectives activate optimization
+without needing `--moo`; the existing `--moo` flag is accepted.
+
+To skip ties, or to work with one vector at a time, use the batch API:
+
+```java
+try (var backend = new Z3Backend(ToIr.toIr(source))) {
+    Z3Backend.ParetoBatch batch;
+    while ((batch = backend.nextParetoBatch()) != null) {
+        System.out.println(batch.values()); // immutable, exact objective values
+        var instance = batch.nextInstance();
+        // Continue batch.nextInstance() for ties, or advance to the next batch.
+    }
+}
+```
+
+Advancing invalidates the previous batch iterator. Values and decoded instances
+remain usable after reload or close. `objectiveValues()` gives the latest vector
+when using `nextInstance()` directly. A model without objectives uses ordinary
+enumeration and cannot provide Pareto batches.
+
+Real optima need not be attained, and a front or a set of ties can be infinite.
+Native bounds alone are insufficient to certify an optimum: see Z3's
+[arithmetic optimization](https://microsoft.github.io/z3guide/docs/optimization/arithmeticaloptimization/)
+and [Pareto priority](https://microsoft.github.io/z3guide/docs/optimization/combiningobjectives/).
+Optimization checks default to a 10-second timeout each, with at most 256 guided
+improvements per vector. Use `--timeout` and `--z3-improvement-limit`, or
+`Z3Options`, to adjust those limits. A zero timeout uses this optimization default
+and leaves ordinary feasibility checks without a timeout. Exhausting either limit
+raises `Inconclusive`; it does not claim infeasibility, optimality, or completion.
+An open or unbounded objective may therefore report inconclusive rather than a
+separate proof of nonattainment. The CLI exits unsuccessfully and keeps any
+already emitted certified solutions. `-n` limits emitted instances, not proofs;
+use the batch API to advance past an infinite set of ties.
+Guided search over dense real values can also exhaust its improvement budget
+when an optimum exists: reaching the budget proves nothing about attainability.
 
 ## Encoding and supported static fragment
 
@@ -160,8 +259,9 @@ reach every selected node in the supplied relation. Directed mode requires
 nonempty paths; undirected mode permits identity paths, and callers supply a
 symmetric relation. Paths may use nodes outside the selected set.
 
-Unsupported constructs raise `UnsupportedModel` with a source span. Optimization
-and temporal models are explicitly rejected. `fork` and `config` report their
+Unsupported constructs raise `UnsupportedModel` with a source span. Double,
+string and object objectives and temporal models are explicitly rejected.
+`fork` and `config` report their
 temporal milestone requirement; reload, scopes, assertions, next and unsat cores
 are available.
 
@@ -171,12 +271,15 @@ unbounded primitive assignments may never finish. Nonlinear integer arithmetic
 and mixed theories may be inconclusive: Z3 `UNKNOWN`, including timeouts and
 resource exhaustion, raises `Z3Backend.Inconclusive` with the solver's reason.
 It never means UNSAT, exhausted enumeration, or an assertion holding.
+This includes satisfiable combinations of nonlinear real constraints and binary64
+references; a separate check of each theory can succeed while their combination
+remains inconclusive.
 
 Run the Maven reactor tests with the sibling Clafer checkout available. The
 focused tests cover arithmetic, strict domains, initializer guards, inheritance,
 refinement, bags, relational operations, closure, enumeration and shared output.
-`Z3StaticConformanceTest` lives in the solver's tests, with a test-only dependency
-on Z3; the Z3 module has no Choco dependency. It discovers the positive corpus,
+`Z3StaticConformanceTest` lives in the solver's tests; the Z3 module has no Choco
+dependency. It discovers the positive corpus,
 compares feasibility on the shared static fragment with matching integer/scoping
 bounds, and asks Choco to validate each decoded Z3 witness up to atom renaming.
 Synthetic reference selectors pin the entire tree, values and aliases without
@@ -185,3 +288,8 @@ Choco-unsupported primitive types are classified separately. Objectives are
 removed only for this feasibility check (including `decimals.cfr`); no optimality
 claim is made. Dedicated Z3 regressions also exercise `reals.cfr` and strings.
 Timeouts and solver errors fail the comparison instead of counting as agreement.
+Optimization tests separately check complete finite Pareto fronts, mixed
+directions, ties, exact decimal/rational/algebraic optima, fallback search,
+strict objective domains, assertion isolation and inconclusive termination.
+CLI subprocess tests cover the selector, default routing, model loading, output,
+optimization, validation, saving and the REPL.

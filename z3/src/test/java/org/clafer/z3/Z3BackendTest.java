@@ -216,7 +216,6 @@ public class Z3BackendTest {
     }
 
     @Test public void laterMilestonesAreExplicitlyRejected() {
-        assertThrows(UnsupportedModel.class, () -> backend("x -> integer\n<< minimize x >>\n"));
         assertThrows(UnsupportedModel.class, () -> backend("A ?\n[ F A ]\n"));
 
     }
