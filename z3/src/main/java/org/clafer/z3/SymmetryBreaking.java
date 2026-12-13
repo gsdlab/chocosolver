@@ -18,10 +18,12 @@ final class SymmetryBreaking {
         // Explicit object tables name particular allocated atoms; those are not interchangeable.
         if (fixedIdentities(model)) return;
         Context ctx = session.context;
-        Map<Slot, List<Slot>> children = new LinkedHashMap<>();
-        for (Slot slot : slots.slots) children.computeIfAbsent(slot.parent(), ignored -> new ArrayList<>()).add(slot);
+        // Slot/declaration record hashes recursively visit parent and declaration
+        // trees. Stable slot IDs avoid repeatedly hashing a large feature model.
+        Map<Integer, List<Slot>> children = new LinkedHashMap<>();
+        for (Slot slot : slots.slots) children.computeIfAbsent(slot.parent().id(), ignored -> new ArrayList<>()).add(slot);
         for (List<Slot> siblings : children.values()) {
-            Map<Ir.ClaferDecl, Slot> previous = new HashMap<>();
+            Map<Ir.ClaferDecl, Slot> previous = new IdentityHashMap<>();
             for (Slot slot : siblings) {
                 Slot before = previous.put(slot.declaration(), slot);
                 if (before == null) continue;
@@ -73,9 +75,9 @@ final class SymmetryBreaking {
         }
     }
 
-    private static void swap(Slot a, Slot b, Map<Slot, List<Slot>> children, Map<Integer, Integer> permutation) {
+    private static void swap(Slot a, Slot b, Map<Integer, List<Slot>> children, Map<Integer, Integer> permutation) {
         permutation.put(a.id(), b.id()); permutation.put(b.id(), a.id());
-        List<Slot> as = children.getOrDefault(a, List.of()), bs = children.getOrDefault(b, List.of());
+        List<Slot> as = children.getOrDefault(a.id(), List.of()), bs = children.getOrDefault(b.id(), List.of());
         if (as.size() != bs.size()) throw new IllegalStateException("Unequal sibling slot layouts");
         for (int i = 0; i < as.size(); i++) swap(as.get(i), bs.get(i), children, permutation);
     }

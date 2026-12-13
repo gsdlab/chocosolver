@@ -19,6 +19,7 @@ public class Z3DistinctConformanceTest {
                 "A 3\n  v -> integer\n[ A.v = 1, 2, 3 ]\n",
                 "A 2\n  y -> integer\n  x -> integer = y + 1\n[ A.y = 1, 5 ]\n",
                 "A 2\n  v -> integer\n  [ v >= 0 && v <= 1 ]\n",
+                "A 3\n  v -> integer\n  [ v >= 0 && v <= 1 ]\n",
                 "N ->> N 2\n", "N ->> N 3\n", "N ->> N 4\n", "A 2\n  r -> A\n",
                 "r ->> A 2\nA 0..2\n  B ?\n",
                 "A 2\n  s -> string\n  [ s = \"a\" || s = \"b\" ]\n",
@@ -80,7 +81,9 @@ public class Z3DistinctConformanceTest {
         List<List<Clafer>> ordered = new ArrayList<>(groups.values());
         String[] best = {null};
         rename(ordered, 0, new ArrayList<>(), parents, best);
-        return groups.keySet() + ":" + best[0];
+        // Group sizes preserve primitive-value multiplicities as well as labels.
+        return groups.entrySet().stream()
+                .map(e -> Map.entry(e.getKey(), e.getValue().size())).toList() + ":" + best[0];
     }
 
     private static void rename(List<List<Clafer>> groups, int group, List<Clafer> order,
