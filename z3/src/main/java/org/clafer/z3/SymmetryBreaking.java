@@ -34,6 +34,7 @@ final class SymmetryBreaking {
                         left.add(ctx.mkNot(source.alive())); right.add(ctx.mkNot(moved.alive()));
                     }
                 }
+                int renamedReferences = 0;
                 // Compare all presence bits before references. This agrees with the
                 // existing per-parent prefix ordering even when incoming edges precede
                 // the atoms being swapped in allocation order.
@@ -49,12 +50,18 @@ final class SymmetryBreaking {
                         Ir.ClaferDecl target = slots.declarations.get(slots.reference(source.declaration()).target().text());
                         List<Slot> affected = slots.extent(target).stream().filter(s -> permutation.containsKey(s.id())).toList();
                         if (source == moved && affected.isEmpty()) continue;
+                        if (!affected.isEmpty() && ++renamedReferences > 16) break;
                         for (Slot s : affected) value = ctx.mkITE(ctx.mkEq(moved.reference(), ctx.mkInt(s.id())),
                                 ctx.mkInt(permutation.get(s.id())), (Expr) value);
                     }
                     left.add(observable(ctx, source.alive(), source.reference()));
                     right.add(observable(ctx, moved.alive(), value));
                 }
+                // Large incoming-reference permutations can make reciprocal graphs
+                // harder to solve than the original problem. This is only a search
+                // heuristic: omit costly generators, then let the exact graph matcher
+                // remove their residual duplicates. No semantic bound is introduced.
+                if (renamedReferences > 16) continue;
                 BoolExpr le = ctx.mkTrue();
                 for (int i = left.size() - 1; i >= 0; i--) {
                     Expr a = left.get(i), b = right.get(i);

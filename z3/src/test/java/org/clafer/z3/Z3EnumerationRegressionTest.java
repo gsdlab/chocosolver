@@ -32,6 +32,7 @@ public class Z3EnumerationRegressionTest {
         assertEquals(3, count("N ->> N 2\n"));
         assertEquals(7, count("N ->> N 3\n"));
         assertEquals(3, count("A 2\n  r -> A\n"));
+        assertEquals(1, count("A 2\nR ->> A 20\n[ one R.dref ]\n"));
     }
     @Test public void inheritanceAndParetoTiesUseTheSameIdentityRule() throws Exception {
         assertEquals(3, count("abstract T\n  B ?\nA : T 2\n"));
