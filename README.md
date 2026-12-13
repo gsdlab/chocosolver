@@ -235,10 +235,12 @@ limits, strict definedness and deliberate differences from Alloy arithmetic.
 The [backend benchmark suite](solver/src/test/benchmark/backends/README.md) compares
 published models and generated size sweeps across Z3, Choco and Alloy, including
 complete Pareto fronts, temporal bounds, encoding limits and whole-process timeouts.
-The [latest measured results](solver/src/test/benchmark/backends/performance-refresh.md)
-show Z3 ahead on the 256-variable Boolean case and longer temporal cycles, and
+The [full backend comparison](solver/src/test/benchmark/backends/performance-refresh.md)
+shows Z3 ahead on the 256-variable Boolean case and longer temporal cycles, and
 Choco ahead on dense integer constraints and complete Pareto fronts, with patched
 Alloy included in the comparison.
+The [review-fix follow-up](solver/src/test/benchmark/backends/review-fixes.md) adds
+published case-study counts and checks performance after the enumeration fixes.
 
 An explicit model is read directly, without the Clafer compiler (chocosolver 0.5.7), by the frontend module (`frontend/`, see [Clafer's rich and core explicit models](https://github.com/gsdlab/clafer/blob/master/doc/rich-and-core-explicit.md)): chocosolver solves the static explicit models, the rich one, `clafer -m clafer --meta-data model.cfr`, and the core, `clafer -m clafer --core --meta-data model.cfr`. It lowers the rich model to the core as the compiler does (`ToCore`).
 It is a Clafer model with nothing left implicit, as `clafer -m clafer --meta-data model.cfr` writes it to `model.des.cfr`, with every scope in `model.des.cfr-scope`: every name is a UID, every card and group card, `this`, `parent` and `dref` are written out, and nesting is in braces.

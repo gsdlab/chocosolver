@@ -1,5 +1,8 @@
 # Backend performance after the frontend and solver changes
 
+The [review-fix follow-up](review-fixes.md) records the later enumeration fixes,
+published case-study counts, and before/after regression measurements.
+
 The large-model changes make Z3 and Choco practical on the dissertation's Linux
 feature model. They do not make Z3 uniformly faster: Choco still wins the dense
 integer and complete-front workloads, while Z3 wins the planted Boolean workload
@@ -169,4 +172,6 @@ constraint structure and required capabilities, not feature count alone.
 
 The next development priorities are to isolate the Choco tax-rules discrepancy,
 address Z3's dense integer search, and reduce temporal encoding cost. Keep the
-current backend defaults until a broader workload justifies changing them.
+current backend defaults for the shared static fragment until a broader workload
+justifies changing them. Static real/double models now select Z3 because Choco
+does not support those types; the follow-up explains that capability choice.

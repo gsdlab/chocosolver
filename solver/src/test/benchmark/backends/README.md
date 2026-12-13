@@ -6,13 +6,17 @@ compiler scenarios, optional dissertation models, and generated boundary sweeps.
 Results are workload-specific; capability coverage is reported separately from
 speed. No backend is assumed to win.
 
-Start with the [latest performance comparison](performance-refresh.md) and its
+Start with the [full backend comparison](performance-refresh.md) and its
 [full measurements](performance-refresh.csv). They compare the optimized frontend,
 Z3 and Choco against patched Alloy, including the larger-stack Linux rerun,
 a separate native MiniSat build comparison, and remaining correctness issues.
 Z3 wins the measured 256-variable Boolean case and longer temporal cycles; Choco
 wins the dense integer and complete-front workloads. These are workload-specific
 results.
+
+The [review-fix follow-up](review-fixes.md) checks distinct optimal-instance counts
+from the published case studies and measures before/after controls for the static
+and temporal review fixes. It preserves the earlier patched-Alloy comparison.
 
 The [original December measurements](results-2026-12-12.md) and
 [Alloy correction](alloy-follow-up.md) are historical experiments. The latest
