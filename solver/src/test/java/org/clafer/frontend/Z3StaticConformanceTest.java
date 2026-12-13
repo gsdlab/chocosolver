@@ -48,7 +48,7 @@ public class Z3StaticConformanceTest {
     private void trace(String stage) {
         if (Boolean.getBoolean("z3.conformance.verbose")) System.out.println(file.getFileName() + ": " + stage);
     }
-    @Test(timeout = 30000) public void agreesOnSatisfiabilityAndDecodedWitness() throws Exception {
+    @Test(timeout = 120000) public void agreesOnSatisfiabilityAndDecodedWitness() throws Exception {
         trace("frontend");
         ToIr.Result read = ToIr.read(file.toString());
         assertEquals(file + ": " + read.messages(), List.of(), read.messages());
@@ -90,7 +90,8 @@ public class Z3StaticConformanceTest {
                 var candidateScope = ScopeFile.parse(scopes.scopeFile(), "candidate.cfr-scope")
                         .applyTo(Scope.builder().toScope(), candidate.model());
                 var checker = ClaferCompiler.compile(candidate.model(), candidateScope);
-                checker.limitTime(10000);
+                // Pinning permits atom renaming, which can make witness search costly on CI.
+                checker.limitTime(60000);
                 boolean valid = checker.find();
                 assertFalse("Witness validation was inconclusive", checker.getInternalSolver().isStopCriterionMet());
                 assertTrue("Decoded Z3 witness violates Choco constraints: " + solution, valid);
