@@ -33,6 +33,9 @@ public class MainTest {
             + "assert(greaterThanEqual(joinRef(global(age)), constant(0)));\n";
 
     private record Run(int exitCode, String output) {
+        Run {
+            output = output.replace("\r\n", "\n");
+        }
     }
 
     // runs chocosolver with the arguments in a new JVM, with the classpath of the tests
@@ -52,8 +55,24 @@ public class MainTest {
     // calls next to it and, with js, writes the model's .js file and exits with 0, otherwise 1
     private static Run chocosolverWithStub(Path stubDir, String js, String... args)
             throws IOException, InterruptedException {
-        Path stub = stubDir.resolve("clafer");
-        Files.writeString(stub, "#!/bin/bash\n"
+        boolean windows = File.separatorChar == '\\';
+        Path stub = stubDir.resolve(windows ? "clafer.cmd" : "clafer");
+        Path stubJs = stubDir.resolve("stub.js");
+        if (js == null) {
+            Files.deleteIfExists(stubJs);
+        } else {
+            Files.writeString(stubJs, js);
+        }
+        Files.writeString(stub, windows ? "@echo off\r\n"
+                + "echo %*>>\"%~dp0calls\"\r\n"
+                + ":last\r\n"
+                + "if \"%~1\"==\"\" goto compile\r\n"
+                + "set \"model=%~1\"\r\nshift\r\ngoto last\r\n"
+                + ":compile\r\n"
+                + "if not exist \"%~dp0stub.js\" goto failure\r\n"
+                + "copy /y \"%~dp0stub.js\" \"%model:~0,-4%.js\" >nul\r\nexit /b 0\r\n"
+                + ":failure\r\necho stub: the model has errors\r\nexit /b 1\r\n"
+                : "#!/bin/bash\n"
                 + "echo \"$@\" >> \"${0%/*}/calls\"\n"
                 + "f=\"${@: -1}\"\n"
                 + "if [ -n \"$STUB_JS\" ]; then printf '%s' \"$STUB_JS\" > \"${f%.cfr}.js\"; exit 0; fi\n"
@@ -63,6 +82,9 @@ public class MainTest {
                 Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-cp", System.getProperty("java.class.path"),
                 Main.class.getName()));
+        if (windows) {
+            command.add(1, "-Dclafer.executable=" + stub);
+        }
         command.addAll(List.of(args));
         ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
         builder.environment().put("PATH", stubDir.toString());
@@ -99,7 +121,7 @@ public class MainTest {
 
     private static String calls(Path stubDir) throws IOException {
         Path calls = stubDir.resolve("calls");
-        return Files.exists(calls) ? Files.readString(calls) : "";
+        return Files.exists(calls) ? Files.readString(calls).replace("\r\n", "\n") : "";
     }
 
     private static File cfr(Path dir, String name, String text) throws IOException {
@@ -472,8 +494,8 @@ public class MainTest {
             run = chocosolverWithStub(dir, null, "--import-root=" + dir.resolve("models"), "--file",
                     imports.getPath(), "-n", "1");
             assertEquals(run.output(), 1, run.exitCode());
-            assertTrue(run.output(), run.output().contains(imports.getPath() + ": the import " + dir
-                    + "/models/../lib.cfr is outside the folders from which files can be imported"));
+            assertTrue(run.output(), run.output().contains(imports.getPath() + ": the import "
+                    + dir.resolve("models/../lib.cfr") + " is outside the folders from which files can be imported"));
             // the model's imports relative to the URL of --import-base, from which only URLs can be imported
             run = chocosolverWithStub(dir, null, "--import-base", base(server) + "inside.cfr", "--file",
                     imports.getPath(), "-n", "1");
