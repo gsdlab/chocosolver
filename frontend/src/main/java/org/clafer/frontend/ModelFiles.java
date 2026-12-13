@@ -248,7 +248,7 @@ public record ModelFiles(List<ModelFile> files, ModelOptions options, List<Strin
         if (importer.url().isEmpty()) {
             return new Location(importLocation(importer.path(), l.path()), Optional.empty());
         }
-        if (name.startsWith("file://") || Path.of(l.path()).isAbsolute()) {
+        if (name.startsWith("file://") || Path.of(l.path()).getRoot() != null) {
             throw new ImportError(ModelOptions.inFile(importerName,
                     "a model read from a URL cannot import the local file " + name));
         }
@@ -420,13 +420,9 @@ public record ModelFiles(List<ModelFile> files, ModelOptions options, List<Strin
      * file: {@code normalise (takeDirectory importer </> path)}.
      */
     static String importLocation(String importer, String name) {
-        String path = name;
-        if (Path.of(path).isAbsolute()) {
-            return normalise(path);
-        }
-        int slash = importer.lastIndexOf('/');
-        String dir = slash < 0 ? "." : importer.substring(0, slash == 0 ? 1 : slash);
-        return normalise(dir.equals("/") ? "/" + path : dir + "/" + path);
+        Path parent = importer.equals(Stdin) ? null : Path.of(importer).getParent();
+        Path path = Path.of(name);
+        return normalise((parent == null ? path : parent.resolve(path)).toString());
     }
 
     /**
@@ -434,15 +430,14 @@ public record ModelFiles(List<ModelFile> files, ModelOptions options, List<Strin
      * repeated slashes; {@code ..} is kept.
      */
     static String normalise(String path) {
-        boolean absolute = path.startsWith("/");
-        List<String> parts = new ArrayList<>();
-        for (String part : path.split("/+")) {
-            if (!part.isEmpty() && !part.equals(".")) {
-                parts.add(part);
+        Path source = Path.of(path);
+        Path result = source.getRoot();
+        for (Path part : source) {
+            if (!part.toString().isEmpty() && !part.toString().equals(".")) {
+                result = result == null ? part : result.resolve(part);
             }
         }
-        String joined = String.join("/", parts);
-        return absolute ? "/" + joined : joined.isEmpty() ? "." : joined;
+        return result == null ? "." : result.toString();
     }
 
     /**

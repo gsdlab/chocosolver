@@ -26,8 +26,11 @@ public class ClaferExecutableTest {
     public void claferNextToTheJar() throws IOException {
         Path jar = Files.createFile(folder.getRoot().toPath().resolve("clafersg.jar"));
         Path clafer = Files.createFile(folder.getRoot().toPath().resolve(Clafer));
-        assertFalse("not executable", ClaferExecutable.nextTo(jar).isPresent());
-        clafer.toFile().setExecutable(true);
+        // Windows identifies executable files by extension, without a POSIX execute bit.
+        if (Files.getFileStore(clafer).supportsFileAttributeView("posix")) {
+            assertFalse("not executable", ClaferExecutable.nextTo(jar).isPresent());
+            clafer.toFile().setExecutable(true);
+        }
         assertEquals(Optional.of(clafer), ClaferExecutable.nextTo(jar));
     }
 
