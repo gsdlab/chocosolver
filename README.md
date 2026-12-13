@@ -7,7 +7,7 @@
 An instance generator and multi-objective optimizer backend for [Clafer](http://clafer.org) using the Choco 6.0.2 constraint programming library. There are two ways to use the project:
 programmatically via the Java API or via the command-line interface (CLI).
 
-The CLI also includes Alloy for temporal models and an opt-in [Z3 backend](z3/README.md)
+The CLI also includes Alloy for temporal models and a [Z3 backend](z3/README.md)
 for static models and Pareto optimization over integer, decimal and real objectives.
 Z3 supports unbounded integers, exact reals, binary64 doubles and native strings;
 its native libraries are bundled with the Maven dependency.
@@ -174,6 +174,8 @@ Option                                  Description
 --search <ClaferSearchStrategy>         PreferSmallerInstances/PreferLargerInstances/Random.
 --timeout <Integer>                    Z3 timeout per check in milliseconds.
 --z3-improvement-limit <Integer>       Maximum guided Pareto improvements per vector (default: 256).
+--z3-max-slots <Integer>               Maximum Z3 candidate slots (default: 10000).
+--z3-enumerate-all                     Explicitly request exhaustive Z3 enumeration.
 -u, --useuids                           Name the instances by the UIDs of their clafers and their
                                           numbers (e.g., Car__name$1), as claferIG's --useuids.
 -v                                      Run in validation mode; checks all assertions.
@@ -200,7 +202,9 @@ Choco does not solve temporal models: `clafersg` solves them with Alloy 6.2.0, i
 
 clafersg takes claferIG's `--useuids`, `--json`, `--all`, `--savedir` and `--dot`, for static and temporal models, with claferIG's names of the instances (`Car$1`, by the UID with `--useuids`: `Car__name$1`), its JSON (`ident`, `uid`, `super`, `reference`, `cardMin`, `cardMax`, `value` and `elements`; a trace's `states` and `loop`) and its files (`model.cfr.1.data`, ...). A trace is claferIG's, byte for byte, since Alloy finds it for both; the instances of a static model are Choco's, so their order and the order of the children may differ from claferIG's, which finds them with Alloy.
 Select `--backend z3` to solve static models containing `real` and `double`.
-The default `--backend auto` preserves the existing Choco/Alloy routing and gives
+The default `--backend auto` selects Z3 for static models whose only Choco capability
+errors concern `real` or `double`, and announces that choice. Other static models use
+Choco, and temporal models use Alloy. Explicit `--backend choco` gives
 a Z3 hint when a static model fails only because Choco cannot solve these types.
 `--backend choco` explicitly selects static Choco solving; `--backend alloy`
 selects the existing temporal Alloy backend for rich `.cfr` input. Z3 temporal
@@ -610,6 +614,14 @@ Constraint(implies(some(global($price)), equal(joinRef(global($price)), decimal(
 * Not supported yet: `product` of decimals, and a set of integers compared with a set of decimals (single values and constants are converted).
 
 `src/test/resources/optimization/decimal_bike.js` is an attributed feature model with decimal costs, a rounded tax and an average weight, as compiled by clafer; the model is in its first lines.
+
+
+Z3 preserves unbounded primitive arithmetic. When primitive domains may be very large
+or infinite, batch enumeration without `-n` stops after at most 100 instances and
+prints a notice. Use `-n N` to choose an output limit, or `--z3-enumerate-all` to
+explicitly request exhaustive enumeration, which may never finish. This also applies
+to saved instances and ties at Pareto points; the interactive REPL remains incremental.
+`--z3-max-slots N` raises the allocation limit without changing model scopes.
 
 ## Semantic Differences with the Alloy backend
 

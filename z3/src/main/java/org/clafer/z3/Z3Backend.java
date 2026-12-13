@@ -27,6 +27,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
     private ExpressionEncoder expressions;
     private ModelDecoder decoder;
     private ParetoSearch optimization;
+    private InstanceIsomorphism instances;
     private Sugarer.Naming naming;
     private Map<String, JsonGenerator.Info> infos;
     private int number;
@@ -66,6 +67,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
             new StructuralEncoder(fresh, allocated, evaluator).encode(lowered, low, high);
             // Compile assertions now as well, so unsupported syntax cannot hide behind an empty search.
             for (Ir.Assertion a : lowered.assertions()) evaluator.evaluate(a.exp(), new ExpressionEncoder.Environment(allocated.root, Map.of()));
+            SymmetryBreaking.encode(fresh, allocated, lowered);
             ModelDecoder freshDecoder = new ModelDecoder(fresh.context, allocated, numeric);
             ParetoSearch freshOptimization = lowered.objectives().isEmpty() ? null
                     : new ParetoSearch(fresh, freshDecoder, evaluator, allocated, lowered.objectives());
@@ -83,6 +85,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
                         ref, d.card().low(), d.card().high()));
             }
             naming = new Sugarer.Naming(names, UnaryOperator.identity(), options.useUids(), options.addTypes(), Map.of());
+            instances = new InstanceIsomorphism(SymmetryBreaking.fixedIdentities(lowered));
             number = 0;
         } catch (Throwable error) { fresh.close(); throw error; }
     }
@@ -108,15 +111,17 @@ public final class Z3Backend implements Backend, AutoCloseable {
     /** Returns null only after a conclusive UNSAT check of the remaining observable assignments. */
     public Solution.Instance nextInstance() {
         open();
-        if (optimization != null) {
-            Model model = optimization.next();
-            return model == null ? null : solution(model);
+        while (true) {
+            Model model;
+            if (optimization != null) model = optimization.next();
+            else {
+                if (!session.sat(session.enumeration)) return null;
+                model = session.enumeration.getModel();
+                session.enumeration.add(session.context.mkNot(decoder.assignment(model)));
+            }
+            if (model == null) return null;
+            if (instances.add(decoder.decode(model))) return solution(model);
         }
-        if (!session.sat(session.enumeration)) return null;
-        Model model = session.enumeration.getModel();
-        Solution.Instance result = solution(model);
-        session.enumeration.add(session.context.mkNot(decoder.assignment(model)));
-        return result;
     }
 
     public boolean hasObjectives() { open(); return optimization != null; }
@@ -148,9 +153,29 @@ public final class Z3Backend implements Backend, AutoCloseable {
             open();
             if (optimization != search || generation != search.generation())
                 throw new IllegalStateException("This Pareto batch is no longer current");
-            Model model = search.nextInBatch();
-            return model == null ? null : solution(model);
+            Model model;
+            while ((model = search.nextInBatch()) != null)
+                if (instances.add(decoder.decode(model))) return solution(model);
+            return null;
         }
+    }
+
+    /** Conservative: source constraints may still restrict these primitive domains to a small finite set. */
+    public boolean needsEnumerationLimit() {
+        open();
+        boolean boundedIntegers = (options.minInt() != null || input.files().options().minInt().isPresent())
+                && (options.maxInt() != null || input.files().options().maxInt().isPresent());
+        return slots.slots.stream().anyMatch(s -> s.reference() != null && switch (s.kind()) {
+            case INTEGER -> !boundedIntegers;
+            case DECIMAL, REAL, STRING, DOUBLE -> true;
+            default -> false;
+        });
+    }
+
+    /** Explain source definedness obligations only when they occur in an unsatisfiable core. */
+    public List<String> definednessDiagnostics() {
+        return unsatCore().stream().filter(item -> item.description().startsWith("definedness of constraint"))
+                .map(item -> input.files().format(new Diagnostic(item.span(), item.description()))).toList();
     }
 
     public List<CoreItem> unsatCore() { open(); return session.unsatCore(); }
@@ -191,7 +216,10 @@ public final class Z3Backend implements Backend, AutoCloseable {
     @Override public void start(Repl.Io io) { io.out().println("Z3 static backend; type help for commands."); }
     @Override public Shown next(Repl.Io io) {
         Solution.Instance solution = nextInstance();
-        if (solution == null) io.out().println("No more instances within the scopes.");
+        if (solution == null) {
+            io.out().println("No more instances within the scopes.");
+            definednessDiagnostics().forEach(io.out()::println);
+        }
         return solution == null ? null : new Shown(solution, null);
     }
     @Override public Shown fork(Repl.Io io, int state) { io.out().println("fork requires the temporal backend milestone."); return null; }

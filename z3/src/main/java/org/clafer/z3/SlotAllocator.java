@@ -101,11 +101,11 @@ final class SlotAllocator {
             if (path.getOrDefault(uid, 0) >= scopes.getOrDefault(uid, 1L)) continue;
             long size = scopes.getOrDefault(uid, 1L);
             if (!d.card().isUnbounded()) size = Math.min(size, d.card().high());
-            if (size > maxSlots - slots.size()) throw new UnsupportedModel(d.span(), "slot allocation beyond maxSlots");
+            if (size > maxSlots - slots.size()) throw slotLimit(d, size);
             Ir.RefDecl ref = reference(d);
             Kind kind = ref == null ? Kind.OBJECT : kind(ref.target().text());
             for (int i = 0; i < size; i++) {
-                if (slots.size() >= maxSlots) throw new UnsupportedModel(d.span(), "slot allocation beyond maxSlots");
+                if (slots.size() >= maxSlots) throw slotLimit(d, size - i);
                 int id = slots.size() + 1;
                 Expr<?> value = ref == null ? null : switch (kind) {
                     case INTEGER, DECIMAL, OBJECT -> ctx.mkIntConst("ref!" + id);
@@ -121,6 +121,13 @@ final class SlotAllocator {
                 allocate(slot, next);
             }
         }
+    }
+
+    private IllegalArgumentException slotLimit(Ir.ClaferDecl declaration, long additional) {
+        var required = java.math.BigInteger.valueOf(additional).add(java.math.BigInteger.valueOf(slots.size()));
+        return new IllegalArgumentException(declaration.span().line() + ":" + declaration.span().column()
+                + ": Z3 allocation for " + declaration.name().text() + " needs at least " + required
+                + " candidate slots (maxSlots=" + maxSlots + "). Raise --z3-max-slots or lower the scopes.");
     }
 
     List<Slot> extent(Ir.ClaferDecl d) {

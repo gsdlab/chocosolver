@@ -4,6 +4,7 @@ import com.microsoft.z3.*;
 import java.math.BigDecimal;
 import java.util.*;
 import org.clafer.frontend.Lexer;
+import org.clafer.frontend.SourceSpan;
 import static org.clafer.frontend.Ir.*;
 import org.clafer.frontend.Ir.Quantifier;
 import org.clafer.frontend.Ir.Pattern;
@@ -35,6 +36,15 @@ final class ExpressionEncoder {
     final SlotAllocator slots;
     final NumericEncoding numbers;
     private final GuardedLowering lowering;
+    private final Map<Value, SourceSpan> sourceSpans = new IdentityHashMap<>();
+    private final Set<String> extractions = new LinkedHashSet<>();
+
+    void beginConstraint() { sourceSpans.clear(); extractions.clear(); }
+    String definednessDescription() {
+        return "definedness of constraint" + (extractions.isEmpty() ? "" : "; " + String.join("; ", extractions)
+                + ". Implication and if do not suppress undefined operands. For an optional feature, attach"
+                + " the constraint inside that feature so it is inactive when the feature is absent.");
+    }
     private final Map<Type, List<Slot>> pools = new HashMap<>();
     private final Map<Type, Value> references = new HashMap<>();
     private final Map<Type, Value> parents = new HashMap<>();
@@ -93,7 +103,7 @@ final class ExpressionEncoder {
     }
     Value evaluate(Exp exp, Environment env) { return evaluate(exp, env, false); }
     private Value evaluate(Exp exp, Environment env, boolean relation) {
-        return switch (exp) {
+        Value evaluated = switch (exp) {
             case This e -> object(env.self());
             case NameExp e -> {
                 if (lowering.values.containsKey(e.name())) yield evaluate(lowering.values.get(e.name()), env);
@@ -138,6 +148,8 @@ final class ExpressionEncoder {
             case Pattern e -> throw new IllegalStateException("Unlowered pattern");
             case Transition e -> throw new IllegalStateException("Unlowered transition");
         };
+        sourceSpans.putIfAbsent(evaluated, exp.span());
+        return evaluated;
     }
 
     private Value childRelation(ClaferDecl child) {
@@ -264,6 +276,9 @@ final class ExpressionEncoder {
         Expr<?> result = numbers.zero(value.kind());
         List<Term> terms = distinct(value);
         if (value.kind() == STRING || value.kind() == DOUBLE) {
+            SourceSpan source = sourceSpans.get(value);
+            if (source != null) extractions.add(value.kind().name().toLowerCase(Locale.ROOT)
+                    + " extraction at " + source.line() + ":" + source.column() + " requires exactly one distinct value");
             for (Term t : terms) result = ctx.mkITE(t.active(), (Expr) t.value(), (Expr) result);
             return new Scalar(value.kind(), result, ctx.mkAnd(value.defined(), ctx.mkEq(cardinality(value), ctx.mkInt(1))));
         }

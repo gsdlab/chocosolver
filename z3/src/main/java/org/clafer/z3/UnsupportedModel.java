@@ -7,7 +7,7 @@ public final class UnsupportedModel extends IllegalArgumentException {
     private final SourceSpan span;
 
     public UnsupportedModel(SourceSpan span, String feature) {
-        super(span.line() + ":" + span.column() + ": Z3 static milestone does not support " + feature);
+        super(span.line() + ":" + span.column() + ": Z3 does not support " + feature);
         this.span = span;
     }
 

@@ -126,7 +126,7 @@ when an optimum exists: reaching the budget proves nothing about attainability.
 `SlotAllocator` gives each concrete candidate identity a fixed parent. Every
 parent partition has enough candidates to use the declaration's scope, with a
 separate global bound across partitions. Presence implies parent presence;
-prefix ordering reduces absent-slot symmetry in this static milestone. Slots
+lexicographic constraints reduce sibling-slot symmetries, including renamed object references. Slots
 retain reference-head identity, including repeated bag targets. Abstract extents
 are unions of concrete subtype extents. Multiplicity, nested abstract bounds,
 effective groups and inherited constraints are encoded over these extents.
@@ -158,7 +158,7 @@ still admits abstract superclasses only.
 `SolverSession` separates enumeration from the unchanged model used for assertions
 and unsat cores. Blocking clauses include presence and only live reference values.
 They distinguish observable slot assignments, not arbitrary absent-reference
-completions. Complete isomorphism elimination is not claimed.
+completions. Enumeration also removes isomorphic instances; see the distinct-instance contract below.
 
 `ModelDecoder` copies values out of the native context. Integers and decimals
 are exact; real results retain either a normalized rational or Z3's exact
@@ -266,8 +266,8 @@ temporal milestone requirement; reload, scopes, assertions, next and unsat cores
 are available.
 
 Slot allocation can grow as the product of ancestor scopes. `maxSlots` rejects
-excessive allocations rather than silently shrinking a domain. Enumeration of
-unbounded primitive assignments may never finish. Nonlinear integer arithmetic
+excessive allocations rather than silently shrinking a domain. Exhaustive enumeration of
+unbounded primitive assignments may never finish; the CLI applies the output safeguard described below. Nonlinear integer arithmetic
 and mixed theories may be inconclusive: Z3 `UNKNOWN`, including timeouts and
 resource exhaustion, raises `Z3Backend.Inconclusive` with the solver's reason.
 It never means UNSAT, exhausted enumeration, or an assertion holding.
@@ -293,3 +293,47 @@ directions, ties, exact decimal/rational/algebraic optima, fallback search,
 strict objective domains, assertion isolation and inconclusive termination.
 CLI subprocess tests cover the selector, default routing, model loading, output,
 optimization, validation, saving and the REPL.
+
+## Distinct instances and CLI limits
+
+Enumeration and Pareto ties return one representative of each typed containment/reference
+graph up to instance renaming. Primitive values, containment, inheritance declaration
+UIDs and reference edges remain observable. Search constraints compare assignments with
+sibling-subtree permutations, remapping incoming references as well. An exact graph
+isomorphism check removes residual duplicates; matching degree/color summaries alone
+is insufficient. Explicit object constant tables pin slot identities, so their identities
+are retained. Assertions and unsat cores use the original feasible domain.
+
+The CLI automatically selects Z3 for static real/double models that Choco cannot encode.
+Explicit Choco selection still reports the capability error. Z3 integer, real, decimal
+and string semantics do not acquire implicit finite bounds. Potentially very large or
+infinite primitive enumeration defaults to 100 outputs unless `-n N` or
+`--z3-enumerate-all` is supplied. The check is conservative: constraints can make such a
+model finite. A finite real interval still has infinitely many values. The same output
+limit applies to Pareto ties and `--all`; validation and interactive requests are exempt.
+
+Allocation errors identify the declaration, a lower bound on the required number of
+slots, and the configured limit. Use `--z3-max-slots N` (default 10000), or reduce scopes.
+Increasing the limit permits allocation; it does not guarantee a fast solve.
+
+## Optional attributes and strict definedness
+
+An ordinary implication or conditional requires its operands to be defined. Therefore
+`[ some A => A.d > 0.5e0 ]` fails when optional `A` is absent: scalar double extraction
+needs exactly one distinct value. String extraction has the same requirement. Integer
+extraction instead sums distinct values and gives zero for an empty collection. This is
+the deliberate strict-definedness contract described above, including the cited Lean
+semantics; it is not short-circuit evaluation.
+
+Attach a conditional feature's constraint inside that feature:
+
+```clafer
+A ?
+  d -> double
+  [ d > 0.5e0 ]
+[ no A ]
+```
+
+This is satisfiable because constraints attached to absent instances are inactive.
+When a definedness obligation belongs to an unsat core, CLI diagnostics identify the
+constraint and scalar-extraction locations and explain this workaround.

@@ -15,11 +15,18 @@ import org.clafer.z3.*;
 final class Z3Cli {
     private Z3Cli() {}
 
-    static ToIr.Result read(File file, OptionSet options) throws Exception {
+    private static ModelFiles files(File file, OptionSet options) throws Exception {
         if (!file.getName().endsWith(".cfr") || options.has("haskell-frontend"))
             throw new IllegalArgumentException("--backend z3 requires a .cfr model and the Java frontend");
         List<String> imports = options.valuesOf("import").stream().map(Object::toString).toList();
-        ModelFiles files = ModelFiles.read(file.getPath(), imports, p -> Optional.empty(), Frontend.restrictions(options));
+        return ModelFiles.read(file.getPath(), imports, p -> Optional.empty(), Frontend.restrictions(options));
+    }
+
+    static ToIr.Result read(File file, OptionSet options) throws Exception {
+        return read(file, options, files(file, options));
+    }
+
+    private static ToIr.Result read(File file, OptionSet options, ModelFiles files) throws Exception {
         if (!files.errors().isEmpty()) throw new IllegalArgumentException(String.join("\n", files.errors()));
         ToIr.Result input;
         if (Utils.isExplicitModel(file, options)) {
@@ -95,7 +102,12 @@ final class Z3Cli {
 
     static boolean numericHint(File file, OptionSet options) {
         try {
-            ToIr.Result input = read(file, options);
+            ModelFiles files = files(file, options);
+            // Most static models have neither type. Avoid another full frontend/AST
+            // pass just to keep their existing Choco selection. Imports are included.
+            if (!java.util.regex.Pattern.compile("\\b(?:real|double)\\b|[0-9][eE][+-]?[0-9]").matcher(files.text()).find()) return false;
+            ToIr.Result input = read(file, options, files);
+            if (input.model().options().traceLength().isPresent()) return false;
             var diagnostics = ToAst.toAst(input.model()).diagnostics();
             return !diagnostics.isEmpty() && diagnostics.stream().allMatch(d ->
                     d.message().contains("does not solve real") || d.message().contains("does not solve double"));
@@ -107,30 +119,46 @@ final class Z3Cli {
         int timeout = options.has("timeout") ? (Integer) options.valueOf("timeout") : 0;
         int improvements = options.has("z3-improvement-limit") ? (Integer) options.valueOf("z3-improvement-limit")
                 : Z3Options.DEFAULT.maxImprovementSteps();
-        var limits = new Z3Options(Map.of(), null, null, timeout, 0, 10000,
+        int maxSlots = options.has("z3-max-slots") ? (Integer) options.valueOf("z3-max-slots") : Z3Options.DEFAULT.maxSlots();
+        if (maxSlots < 1) throw new IllegalArgumentException("--z3-max-slots must be positive");
+        if (options.has("n") && (Integer) options.valueOf("n") < 0)
+            throw new IllegalArgumentException("-n must be nonnegative; use --z3-enumerate-all for exhaustive enumeration");
+        var limits = new Z3Options(Map.of(), null, null, timeout, 0, maxSlots,
                 options.has("json") || options.has("useuids"), options.has("addtypes"), improvements);
         try (var backend = new Z3Backend(() -> read(file, options), file.getName(), limits)) {
+            Integer limit = enumerationLimit(backend, options);
             Repl.Io io = new Repl.Io(new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)), out, System.err);
             if (options.has("v")) {
                 backend.check(io, null, shown -> display(backend, shown.solution(), options, out, 1));
             } else if (options.has("all")) {
                 // An absolute input path must still save under --savedir.
                 File saveName = options.has("savedir") ? new File(file.getName()) : file;
-                All.Saver saver = new All.Saver(saveName, options, backend::jsonInfo);
+                All.Saver saver = new All.Saver(saveName, options, backend::jsonInfo, limit);
+                boolean found = false;
                 while (saver.more()) {
                     Solution.Instance instance = backend.nextInstance();
                     if (instance == null) break;
+                    found = true;
                     saver.save(instance);
                 }
+                if (!found && (limit == null || limit != 0)) backend.definednessDiagnostics().forEach(System.err::println);
             } else if (options.has("repl")) {
                 new Repl(backend, io, options.has("diff"), REPL.view(options)).run();
-            } else normal(backend, options, out);
+            } else normal(backend, options, out, limit);
         }
     }
 
-    private static void normal(Z3Backend backend, OptionSet options, PrintStream out) throws Exception {
+    private static Integer enumerationLimit(Z3Backend backend, OptionSet options) {
+        if (options.has("n")) return (Integer) options.valueOf("n");
+        if (options.has("v") || options.has("repl") || options.has("z3-enumerate-all") || !backend.needsEnumerationLimit()) return null;
+        System.err.println("Z3 enumeration may be very large or infinite; limiting output to 100 instances. Use -n N to choose a limit"
+                + " or --z3-enumerate-all to explicitly request exhaustive enumeration. Arithmetic domains are unchanged.");
+        return 100;
+    }
+
+    private static void normal(Z3Backend backend, OptionSet options, PrintStream out, Integer limit) throws Exception {
         System.out.println(backend.hasObjectives() ? "Optimizing with Z3..." : "Instantiating with Z3...");
-        int n = options.has("n") ? (Integer) options.valueOf("n") : -1;
+        int n = limit == null ? -1 : limit;
         int count = 0;
         long start = System.nanoTime();
         try (PrintStream data = options.has("dataFile") ? new PrintStream((File) options.valueOf("dataFile")) : null) {
@@ -142,6 +170,7 @@ final class Z3Cli {
                 display(backend, instance, options, out, count);
             }
         }
+        if (count == 0 && n != 0) backend.definednessDiagnostics().forEach(System.err::println);
         System.out.println("Generated " + count + (backend.hasObjectives() ? " Pareto-optimal" : "")
                 + " instance(s) within the scopes" + (options.has("time") ? " in " + (System.nanoTime() - start) / 1e9 + " seconds" : ""));
     }
