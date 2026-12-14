@@ -58,7 +58,7 @@ def main():
         original = args.source / relative
         source = original.read_text(encoding="utf-8-sig")
         # Only migrate legacy primitive-reference syntax. Keep object inheritance.
-        source = re.sub(r"(?<!:)\s:\s*(integer|int|real|double|decimal|string)\b", r" -> \1", source)
+        source = re.sub(r"(?<!:)[ \t]*:[ \t]*(integer|int|real|double|decimal|string)\b", r" -> \1", source)
         (root / (name + ".cfr")).write_text(source, encoding="utf-8")
         scope = Path(str(original) + "-scope")
         if scope.exists(): (root / (name + ".cfr-scope")).write_bytes(scope.read_bytes())
@@ -92,7 +92,7 @@ def main():
         match = re.search(r"Generated (?:all )?(\d+) (?:Pareto-optimal|optimal) instance", log.read_text())
         count = int(match[1]) if match else None
         observations = [line.split(",") for line in progress.read_text().splitlines()] if progress.exists() else []
-        observed = int(observations[-1][1]) if observations else count
+        observed = int(observations[-1][1]) if observations else 0 if progress.exists() else count
         valid = status == 0 and count == CASES[name][1]
         row = dict(model=name, backend=backend, repeat=repeat, seconds=round(seconds, 3),
                    count=count, observed_count=observed, expected=CASES[name][1], valid=valid, status=status,

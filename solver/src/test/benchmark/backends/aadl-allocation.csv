@@ -1,0 +1,8 @@
+build,backend,solver_check_milliseconds,repeat,status,wall_seconds,observed_instances,complete,expected_instances,search_first_seconds,search_last_seconds
+before,z3,,0,ALLOCATION_LIMIT,0.866,,False,7,,
+allocation-bounds,z3,10000,0,INCONCLUSIVE,33.839,0,False,7,,
+allocation-bounds,z3,30000,0,INCONCLUSIVE,75.482,0,False,7,,
+allocation-bounds,z3,120000,0,COMPLETE,211.147,7,True,7,173.033230403,191.811896096
+choco,choco,,0,COMPLETE,2.219,7,True,7,,
+choco,choco,,2,COMPLETE,2.269,7,True,7,,
+choco,choco,,1,COMPLETE,2.218,7,True,7,,
