@@ -36,7 +36,7 @@ final class Z3Cli {
             long digits = files.options().decimalDigits().orElse(decimalDigits(parsed.model()));
             input = new ToIr.Result(parsed.model(), parsed.diagnostics(), List.of(),
                     Optional.of(new Scopes(scopes, -128, 127, 16, digits)), files, Names.None);
-        } else input = ToIr.toIr(files);
+        } else input = ToIr.toIr(files, ToIr.LetMode.CAPTURE);
         if (!input.messages().isEmpty()) throw new IllegalArgumentException(String.join("\n", input.messages()));
 
         File scopePath = Utils.scopeFile(file, options);
@@ -116,6 +116,8 @@ final class Z3Cli {
 
     static void run(File file, OptionSet options, PrintStream out) throws Exception {
         if (options.has("search")) throw new IllegalArgumentException("--search configures Choco; it is not supported by Z3");
+        if (options.has("tl") && (Integer) options.valueOf("tl") < 1)
+            throw new IllegalArgumentException("Trace length must be positive");
         int timeout = options.has("timeout") ? (Integer) options.valueOf("timeout") : 0;
         int improvements = options.has("z3-improvement-limit") ? (Integer) options.valueOf("z3-improvement-limit")
                 : Z3Options.DEFAULT.maxImprovementSteps();
@@ -123,8 +125,15 @@ final class Z3Cli {
         if (maxSlots < 1) throw new IllegalArgumentException("--z3-max-slots must be positive");
         if (options.has("n") && (Integer) options.valueOf("n") < 0)
             throw new IllegalArgumentException("-n must be nonnegative; use --z3-enumerate-all for exhaustive enumeration");
+        var policy = options.has("z3-temporal-objectives") ? switch (options.valueOf("z3-temporal-objectives").toString()) {
+            case "initial" -> Z3Options.TemporalObjectivePolicy.INITIAL;
+            case "worst" -> Z3Options.TemporalObjectivePolicy.WORST;
+            default -> throw new IllegalArgumentException("Temporal objective policy must be initial or worst");
+        } : Z3Options.TemporalObjectivePolicy.REJECT;
         var limits = new Z3Options(Map.of(), null, null, timeout, 0, maxSlots,
-                options.has("json") || options.has("useuids"), options.has("addtypes"), improvements);
+                options.has("json") || options.has("useuids"), options.has("addtypes"), improvements,
+                options.has("tl") ? (Integer) options.valueOf("tl") : 0, policy,
+                options.has("z3-encoding-timeout") ? (Integer) options.valueOf("z3-encoding-timeout") : 0);
         try (var backend = new Z3Backend(() -> read(file, options), file.getName(), limits)) {
             Integer limit = enumerationLimit(backend, options);
             Repl.Io io = new Repl.Io(new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)), out, System.err);
@@ -136,7 +145,7 @@ final class Z3Cli {
                 All.Saver saver = new All.Saver(saveName, options, backend::jsonInfo, limit);
                 boolean found = false;
                 while (saver.more()) {
-                    Solution.Instance instance = backend.nextInstance();
+                    Solution instance = backend.nextSolution();
                     if (instance == null) break;
                     found = true;
                     saver.save(instance);
@@ -163,7 +172,7 @@ final class Z3Cli {
         long start = System.nanoTime();
         try (PrintStream data = options.has("dataFile") ? new PrintStream((File) options.valueOf("dataFile")) : null) {
             while (n < 0 || count < n) {
-                Solution.Instance instance = backend.nextInstance();
+                Solution instance = backend.nextSolution();
                 if (instance == null) break;
                 count++;
                 if (data != null) data.println((System.nanoTime() - start) / 1e9 + ", " + count);
@@ -172,7 +181,7 @@ final class Z3Cli {
         }
         if (count == 0 && n != 0) backend.definednessDiagnostics().forEach(System.err::println);
         System.out.println("Generated " + count + (backend.hasObjectives() ? " Pareto-optimal" : "")
-                + " instance(s) within the scopes" + (options.has("time") ? " in " + (System.nanoTime() - start) / 1e9 + " seconds" : ""));
+                + (backend.isDynamic() ? " trace(s) within the scopes and maximum trace length" : " instance(s) within the scopes") + (options.has("time") ? " in " + (System.nanoTime() - start) / 1e9 + " seconds" : ""));
     }
 
     private static void display(Z3Backend backend, Solution solution, OptionSet options, PrintStream out, int number) {

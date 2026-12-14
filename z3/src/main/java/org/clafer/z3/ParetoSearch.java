@@ -2,6 +2,7 @@ package org.clafer.z3;
 
 import com.microsoft.z3.*;
 import java.util.*;
+import java.util.function.Function;
 import org.clafer.frontend.Ir;
 import org.clafer.ig.ClaferModel.Value;
 
@@ -11,6 +12,7 @@ final class ParetoSearch {
     private final SolverSession session;
     private final Context ctx;
     private final ModelDecoder decoder;
+    private final Function<Model, BoolExpr> assignment;
     private final List<Objective> objectives = new ArrayList<>();
     private final BoolExpr[] constraints;
     private final Solver remaining;
@@ -23,11 +25,17 @@ final class ParetoSearch {
 
     ParetoSearch(SolverSession session, ModelDecoder decoder, ExpressionEncoder expressions,
             SlotAllocator slots, List<Ir.Objective> source) {
+        this(session, decoder, source, objective -> expressions.scalar(expressions.evaluate(objective.exp(),
+                new ExpressionEncoder.Environment(slots.root, Map.of()))), decoder::assignment);
+    }
+
+    ParetoSearch(SolverSession session, ModelDecoder decoder, List<Ir.Objective> source,
+            Function<Ir.Objective, NumericEncoding.Scalar> evaluate, Function<Model, BoolExpr> assignment) {
         this.session = session; this.ctx = session.context; this.decoder = decoder;
+        this.assignment = assignment;
         List<BoolExpr> domain = new ArrayList<>(List.of(session.enumeration.getAssertions()));
         for (Ir.Objective objective : source) {
-            var scalar = expressions.scalar(expressions.evaluate(objective.exp(),
-                    new ExpressionEncoder.Environment(slots.root, Map.of())));
+            var scalar = evaluate.apply(objective);
             switch (scalar.kind()) {
                 case INTEGER, DECIMAL, REAL -> { }
                 default -> throw new UnsupportedModel(objective.span(), "objective type " + scalar.kind()
@@ -114,7 +122,7 @@ final class ParetoSearch {
     Model nextInBatch() {
         if (ties == null || !session.sat(ties)) return null;
         Model model = ties.getModel();
-        ties.add(ctx.mkNot(decoder.assignment(model)));
+        ties.add(ctx.mkNot(assignment.apply(model)));
         return model;
     }
 

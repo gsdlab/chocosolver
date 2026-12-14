@@ -41,6 +41,7 @@ final class SolverSession implements AutoCloseable {
     }
 
     void track(BoolExpr condition, SourceSpan span, Optional<Ir.Origin> origin, String description) {
+        EncodingBudget.check();
         String name = "constraint!" + sources.size();
         sources.put(name, new Z3Backend.CoreItem(span, origin, description));
         base.assertAndTrack(condition, context.mkBoolConst(name));

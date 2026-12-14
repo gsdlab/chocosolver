@@ -57,7 +57,7 @@ final class StructuralEncoder {
                 if (!slots.under(d, parent)) continue;
                 List<Slot> local = extent.stream().filter(s -> s.parent() == parent).toList();
                 bound(local, d.card(), parent.alive(), d, "multiplicity");
-                if (!d.isAbstract()) {
+                if (!d.isAbstract() && !slots.temporal) {
                     List<Slot> direct = local.stream().filter(s -> s.declaration() == d).toList();
                     for (int i = 1; i < direct.size(); i++)
                         track(ctx.mkImplies(direct.get(i).alive(), direct.get(i - 1).alive()), d, "slot ordering");
@@ -65,6 +65,14 @@ final class StructuralEncoder {
                 List<Ir.RefDecl> keys = slots.hierarchy(d).stream().flatMap(t -> t.ref().stream())
                         .filter(Ir.RefDecl::isSet).toList();
                 if (!(d.isAbstract() && slots.parents.get(d.name().text()) == null)) {
+                    // A set reference is an injection into its live target extent.
+                    // Make the cardinality consequence explicit, avoiding a purely
+                    // pairwise pigeonhole proof when there are too few targets.
+                    for (Ir.RefDecl key : keys) if (SlotAllocator.kind(key.target().text()) == SlotAllocator.Kind.OBJECT) {
+                        Ir.ClaferDecl target = slots.declarations.get(key.target().text());
+                        if (target != null) track(ctx.mkLe(count(local), count(slots.extent(target))),
+                                d, "set reference target capacity");
+                    }
                     for (Ir.RefDecl key : keys) for (int i = 0; i < local.size(); i++) for (int j = i + 1; j < local.size(); j++) {
                         Slot a = local.get(i), b = local.get(j);
                         SlotAllocator.Kind kind = SlotAllocator.kind(key.target().text());
@@ -76,7 +84,7 @@ final class StructuralEncoder {
                 }
             }
         }
-        constraints(model.elements(), null);
+        if (!slots.temporal) constraints(model.elements(), null);
     }
 
     private IntExpr count(List<Slot> members) {

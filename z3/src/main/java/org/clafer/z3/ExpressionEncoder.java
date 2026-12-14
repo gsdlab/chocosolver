@@ -3,6 +3,7 @@ package org.clafer.z3;
 import com.microsoft.z3.*;
 import java.math.BigDecimal;
 import java.util.*;
+import java.util.function.Function;
 import org.clafer.frontend.Lexer;
 import org.clafer.frontend.SourceSpan;
 import static org.clafer.frontend.Ir.*;
@@ -45,13 +46,19 @@ final class ExpressionEncoder {
                 + ". Implication and if do not suppress undefined operands. For an optional feature, attach"
                 + " the constraint inside that feature so it is inactive when the feature is absent.");
     }
+    interface TemporalEvaluation { Value evaluate(Exp exp, Environment env); }
+    private final TemporalEvaluation temporal;
     private final Map<Type, List<Slot>> pools = new HashMap<>();
     private final Map<Type, Value> references = new HashMap<>();
     private final Map<Type, Value> parents = new HashMap<>();
     private final Map<String, Value> children = new HashMap<>();
 
     ExpressionEncoder(Context ctx, SlotAllocator slots, NumericEncoding numbers, GuardedLowering lowering) {
-        this.ctx = ctx; this.slots = slots; this.numbers = numbers; this.lowering = lowering;
+        this(ctx, slots, numbers, lowering, null);
+    }
+
+    ExpressionEncoder(Context ctx, SlotAllocator slots, NumericEncoding numbers, GuardedLowering lowering, TemporalEvaluation temporal) {
+        this.ctx = ctx; this.slots = slots; this.numbers = numbers; this.lowering = lowering; this.temporal = temporal;
     }
 
     Value single(Kind kind, Expr<?> value, BoolExpr defined) {
@@ -97,16 +104,24 @@ final class ExpressionEncoder {
         return types;
     }
 
+    private Value identity(Slot slot) {
+        Value observed = object(slot);
+        return new Value(observed.types(), List.of(new Term(ctx.mkTrue(), ctx.mkInt(slot.id()))), ctx.mkTrue());
+    }
     Value object(Slot slot) {
         return new Value(OBJECT, List.of(new Term(slot.alive(), ctx.mkInt(slot.id()))), ctx.mkTrue(),
                 slot == slots.root ? "root" : slot.declaration().name().text());
     }
     Value evaluate(Exp exp, Environment env) { return evaluate(exp, env, false); }
     private Value evaluate(Exp exp, Environment env, boolean relation) {
+        EncodingBudget.check();
+        if (temporal != null && TemporalFormula.formula(exp)) return temporal.evaluate(exp, env);
+        return evaluateLocal(exp, env, relation);
+    }
+    Value evaluateLocal(Exp exp, Environment env, boolean relation) {
         Value evaluated = switch (exp) {
             case This e -> object(env.self());
             case NameExp e -> {
-                if (lowering.values.containsKey(e.name())) yield evaluate(lowering.values.get(e.name()), env);
                 if (env.locals().containsKey(e.name())) yield env.locals().get(e.name());
                 if (e.name().equals("root")) yield object(slots.root);
                 ClaferDecl d = slots.declarations.get(e.name());
@@ -121,9 +136,10 @@ final class ExpressionEncoder {
             case DoubleLit e -> single(DOUBLE, ctx.mkFP(Double.parseDouble(e.text()), ctx.mkFPSort64()), ctx.mkTrue());
             case StringLit e -> single(STRING, stringLiteral(Lexer.unescape(e.text())), ctx.mkTrue());
             case NoClafer e -> empty(objectType(null));
-            case Join e -> compose(evaluate(e.left(), env, relation), evaluate(e.right(), env, true));
+            case Join e -> compose(temporal != null && e.left() instanceof This ? identity(env.self())
+                    : evaluate(e.left(), env, relation), evaluate(e.right(), env, true));
             case Dref e -> dereference(evaluate(e.left(), env, relation), e);
-            case ParentOf e -> parent(evaluate(e.left(), env, relation));
+            case ParentOf e -> parent(temporal != null && e.left() instanceof This ? identity(env.self()) : evaluate(e.left(), env, relation));
             case Unary e -> unary(e, env, relation);
             case Binary e -> {
                 Value result = evaluate(e.operands().getFirst(), env, relation);
@@ -137,13 +153,14 @@ final class ExpressionEncoder {
                 Value set = evaluate(e.set(), env);
                 yield bool(countTest(e.quantifier(), cardinality(set)), set.defined());
             }
-            case Call e -> call(e, env);
+            case Call e -> e.isLet() ? let(e, env, bound -> evaluate(e.args().get(2), bound, relation))
+                    : lowering.markers.contains(e.function()) ? evaluate(e.args().getFirst(), env) : call(e, env);
             case Cast e -> cast(e, env);
             case RelationOf e -> e.isDref() ? refRelation(objectType(e.clafer().text()), e)
                     : parentRelation(objectType(e.clafer().text()));
             case Connected e -> connected(e, env);
             case ConstantSet e -> constant(e);
-            case Temporal e -> throw new UnsupportedModel(e.span(), "temporal operators (phase 4)");
+            case Temporal e -> throw new UnsupportedModel(e.span(), "temporal operators in a static evaluation");
             case Anchor e -> throw new IllegalStateException("Unlowered anchor");
             case Pattern e -> throw new IllegalStateException("Unlowered pattern");
             case Transition e -> throw new IllegalStateException("Unlowered transition");
@@ -175,7 +192,7 @@ final class ExpressionEncoder {
         for (Slot s : pool(source)) if (s != slots.root) {
             Type t = object(s.parent()).types().getFirst();
             target = target == null ? t : common(target, t);
-            terms.add(new Term(s.alive(), List.of(ctx.mkInt(s.id()), ctx.mkInt(s.parent().id()))));
+            terms.add(new Term(temporal != null ? s.parent().alive() : s.alive(), List.of(ctx.mkInt(s.id()), ctx.mkInt(s.parent().id()))));
         }
         return new Value(List.of(source, target == null ? declaredParents(source) : target), terms, ctx.mkTrue());
     }
@@ -302,17 +319,22 @@ final class ExpressionEncoder {
         };
     }
     private Value fold(Exp exp, Environment env, boolean product, Node at) {
+        return fold(exp, env, product, at, new IdentityHashMap<>());
+    }
+    private Value fold(Exp exp, Environment env, boolean product, Node at, Map<Exp, Value> leaves) {
+        if (floatingAggregate(exp, env, at, leaves))
+            return floatingFold(converted(foldValues(exp, env, at, leaves), List.of(new Type(DOUBLE, null))), product);
         // The frontend's aggregate syntax retains union operand occurrences, even
         // when the same head occurs on both sides (unlike ordinary set union).
         if (exp instanceof Binary b && b.op() == BinaryOp.UNION) {
-            Value result = fold(b.operands().getFirst(), env, product, at);
+            Value result = fold(b.operands().getFirst(), env, product, at, leaves);
             for (int i = 1; i < b.operands().size(); i++) result = binary(product ? BinaryOp.MUL : BinaryOp.ADD,
-                    result, fold(b.operands().get(i), env, product, at), at);
+                    result, fold(b.operands().get(i), env, product, at, leaves), at);
             return result;
         }
-        Value heads = evaluate(exp, env);
+        Value heads = leaves.computeIfAbsent(exp, e -> evaluate(e, env));
         Type target = refType(heads.types().getLast(), at);
-        if (target.kind() == DOUBLE || target.kind() == STRING || target.kind() == OBJECT)
+        if (target.kind() == STRING || target.kind() == OBJECT)
             throw new UnsupportedModel(at.span(), "order-independent aggregate of " + target.kind());
         Scalar result = numbers.convert(numbers.scalar(INTEGER, ctx.mkInt(product ? 1 : 0)), target.kind());
         List<BoolExpr> domains = new ArrayList<>(List.of(heads.defined()));
@@ -324,6 +346,59 @@ final class ExpressionEncoder {
             domains.add(ctx.mkImplies(head.active(), v.defined()));
         }
         return single(result.kind(), result.value(), all(domains));
+    }
+
+    /** Explicit aggregates retain head/union occurrences; numeric extraction uses distinct values. */
+    private boolean floatingAggregate(Exp exp, Environment env, Node at, Map<Exp, Value> leaves) {
+        if (exp instanceof Binary b && b.op() == BinaryOp.UNION)
+            return b.operands().stream().anyMatch(e -> floatingAggregate(e, env, at, leaves));
+        Type type = leaves.computeIfAbsent(exp, e -> evaluate(e, env)).types().getLast();
+        return type.kind() == DOUBLE || type.kind() == OBJECT && refType(type, at).kind() == DOUBLE;
+    }
+
+    private Value foldValues(Exp exp, Environment env, Node at, Map<Exp, Value> leaves) {
+        if (exp instanceof Binary b && b.op() == BinaryOp.UNION) {
+            List<Value> parts = b.operands().stream().map(e -> foldValues(e, env, at, leaves)).toList();
+            List<Type> types = List.of(new Type(DOUBLE, null));
+            return new Value(types, parts.stream().map(v -> converted(v, types)).flatMap(v -> v.terms().stream()).toList(),
+                    all(parts.stream().map(Value::defined).toList()));
+        }
+        Value heads = leaves.computeIfAbsent(exp, e -> evaluate(e, env));
+        if (heads.types().getLast().kind() != OBJECT)
+            return new Value(heads.types(), distinct(heads), heads.defined());
+        List<Term> values = new ArrayList<>();
+        List<BoolExpr> domains = new ArrayList<>(List.of(heads.defined()));
+        for (Term head : distinct(heads)) {
+            Scalar value = scalar(dereference(new Value(heads.types(),
+                    List.of(new Term(ctx.mkTrue(), head.tuple())), ctx.mkTrue()), at));
+            values.add(new Term(head.active(), value.value()));
+            domains.add(ctx.mkImplies(head.active(), value.defined()));
+        }
+        return new Value(List.of(refType(heads.types().getLast(), at)), values, all(domains));
+    }
+
+    private Value floatingFold(Value values, boolean product) {
+        // Symbolic insertion sort. Inactive entries sort last. Numeric ascending order,
+        // with -0 before +0 and the canonical NaN last, is independent of slot identities.
+        List<Term> ordered = new ArrayList<>(values.terms());
+        for (int i = 1; i < ordered.size(); i++) for (int j = i; j > 0; j--) {
+            EncodingBudget.check();
+            Term a = ordered.get(j - 1), b = ordered.get(j);
+            FPExpr x = (FPExpr) a.value(), y = (FPExpr) b.value();
+            BoolExpr less = ctx.mkOr(ctx.mkAnd(ctx.mkNot(ctx.mkFPIsNaN(y)), ctx.mkFPIsNaN(x)),
+                    ctx.mkFPLt(y, x), ctx.mkAnd(ctx.mkFPIsZero(x), ctx.mkFPIsZero(y),
+                            ctx.mkFPIsNegative(y), ctx.mkNot(ctx.mkFPIsNegative(x))));
+            BoolExpr swap = ctx.mkAnd(b.active(), ctx.mkOr(ctx.mkNot(a.active()), less));
+            ordered.set(j - 1, new Term((BoolExpr) ctx.mkITE(swap, b.active(), a.active()), ctx.mkITE(swap, y, x)));
+            ordered.set(j, new Term((BoolExpr) ctx.mkITE(swap, a.active(), b.active()), ctx.mkITE(swap, x, y)));
+        }
+        FPExpr result = ctx.mkFP(product ? 1.0 : 0.0, ctx.mkFPSort64());
+        for (Term value : ordered) {
+            FPExpr next = product ? ctx.mkFPMul(ctx.mkFPRNE(), result, (FPExpr) value.value())
+                    : ctx.mkFPAdd(ctx.mkFPRNE(), result, (FPExpr) value.value());
+            result = (FPExpr) ctx.mkITE(value.active(), next, result);
+        }
+        return single(DOUBLE, result, values.defined());
     }
     private Value extreme(Value a, boolean maximum) {
         List<Term> out = new ArrayList<>();
@@ -422,7 +497,8 @@ final class ExpressionEncoder {
         Value condition = evaluate(e.condition(), env), a = evaluate(e.then(), env, relation), b = evaluate(e.otherwise(), env, relation);
         List<Type> types = common(a, b); a = converted(a, types); b = converted(b, types);
         BoolExpr domain = ctx.mkAnd(condition.defined(), a.defined(), b.defined());
-        if (a.kind() == BOOLEAN) return bool((BoolExpr) ctx.mkITE(truth(condition), truth(a), truth(b)), domain);
+        if (a.kind() == BOOLEAN) return temporal != null ? temporal.evaluate(e, env)
+                : bool((BoolExpr) ctx.mkITE(truth(condition), truth(a), truth(b)), domain);
         List<Term> out = new ArrayList<>();
         for (Term t : a.terms()) out.add(new Term(ctx.mkAnd(truth(condition), t.active()), t.tuple()));
         for (Term t : b.terms()) out.add(new Term(ctx.mkAnd(ctx.mkNot(truth(condition)), t.active()), t.tuple()));
@@ -538,6 +614,14 @@ final class ExpressionEncoder {
         return new Value(types, out, ctx.mkTrue());
     }
 
+    Value let(Call e, Environment env, Function<Environment, Value> body) {
+        Value captured = evaluate(e.args().get(1), env);
+        Map<String, Value> locals = new HashMap<>(env.locals());
+        locals.put(((NameExp) e.args().getFirst()).name(), new Value(captured.types(), captured.terms(), ctx.mkTrue()));
+        Value result = body.apply(new Environment(env.self(), locals));
+        return new Value(result.types(), result.terms(), ctx.mkAnd(captured.defined(), result.defined()));
+    }
+
     private Value call(Call e, Environment env) {
         List<Scalar> args = e.args().stream().map(x -> scalar(evaluate(x, env))).toList();
         BoolExpr domain = all(args.stream().map(Scalar::defined).toList());
@@ -566,8 +650,11 @@ final class ExpressionEncoder {
         };
     }
     private Value quantified(Quantified e, Environment env) {
+        return quantified(e, env, at -> evaluate(e.body(), at));
+    }
+    Value quantified(Quantified e, Environment env, Function<Environment, Value> body) {
         List<BoolExpr> hits = new ArrayList<>(), domains = new ArrayList<>(), allBodies = new ArrayList<>();
-        bind(e, 0, 0, env, ctx.mkTrue(), null, new ArrayList<>(), hits, domains, allBodies);
+        bind(e, 0, 0, env, ctx.mkTrue(), null, new ArrayList<>(), hits, domains, allBodies, body);
         BoolExpr result;
         if (e.quantifier() == Quantifier.ALL) result = all(allBodies);
         else {
@@ -578,15 +665,15 @@ final class ExpressionEncoder {
         return bool(result, all(domains));
     }
     private void bind(Quantified q, int declaration, int local, Environment env, BoolExpr active,
-            Value capturedDomain, List<Term> chosen, List<BoolExpr> hits, List<BoolExpr> domains, List<BoolExpr> allBodies) {
+            Value capturedDomain, List<Term> chosen, List<BoolExpr> hits, List<BoolExpr> domains, List<BoolExpr> allBodies, Function<Environment, Value> body) {
         if (declaration == q.decls().size()) {
-            Value body = evaluate(q.body(), env);
-            hits.add(ctx.mkAnd(active, truth(body))); domains.add(ctx.mkImplies(active, body.defined()));
-            allBodies.add(ctx.mkImplies(active, truth(body))); return;
+            Value evaluated = body.apply(env);
+            hits.add(ctx.mkAnd(active, truth(evaluated))); domains.add(ctx.mkImplies(active, evaluated.defined()));
+            allBodies.add(ctx.mkImplies(active, truth(evaluated))); return;
         }
         Decl decl = q.decls().get(declaration);
         if (local == decl.locals().size()) {
-            bind(q, declaration + 1, 0, env, active, null, new ArrayList<>(), hits, domains, allBodies); return;
+            bind(q, declaration + 1, 0, env, active, null, new ArrayList<>(), hits, domains, allBodies, body); return;
         }
         Value set = capturedDomain == null ? evaluate(decl.set(), env) : capturedDomain;
         domains.add(ctx.mkImplies(active, set.defined()));
@@ -597,7 +684,7 @@ final class ExpressionEncoder {
             locals.put(decl.locals().get(local).text(), new Value(set.types(),
                     List.of(new Term(ctx.mkTrue(), term.tuple())), ctx.mkTrue()));
             List<Term> next = new ArrayList<>(chosen); next.add(term);
-            bind(q, declaration, local + 1, new Environment(env.self(), locals), all(guards), set, next, hits, domains, allBodies);
+            bind(q, declaration, local + 1, new Environment(env.self(), locals), all(guards), set, next, hits, domains, allBodies, body);
         }
     }
 }

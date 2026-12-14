@@ -11,6 +11,18 @@ import static org.junit.Assert.*;
 
 /** Launch the public CLI, including its failure status and interactive input. */
 public class Z3MainTest {
+    @Test public void explicitTemporalPoliciesAndFloatingAggregatesReachTheCli() throws Exception {
+        Path file = model("x -> integer\n[ initially x = 1 ]\n[ X G x = 2 ]\n<< minimize x >>\n");
+        for (String policy : List.of("initial", "worst"))
+            z3(file, "--tl", "2", "--z3-temporal-objectives", policy, "--json", "-n", "1")
+                    .success().contains("Generated 1 Pareto-optimal trace(s)").contains("\"states\"");
+        Run invalid = z3(file, "--z3-temporal-objectives", "average");
+        assertNotEquals(0, invalid.status()); invalid.contains("initial or worst");
+        file = model("a -> double = -1.0e16\nb -> double = 1.0e16\nc -> double = 1.0e0\n[ sum (a ++ b ++ c) = 0.0e0 ]\n");
+        z3(file, "--z3-encoding-timeout", "10000", "-n", "1").success().contains("Generated 1 instance(s)");
+        Run timeout = z3(file, "--z3-encoding-timeout", "1", "-n", "1");
+        assertNotEquals(0, timeout.status()); timeout.contains("inconclusive").contains("encoding timeout");
+    }
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
     private record Run(int status, String output) {
         Run success() { assertEquals(output, 0, status); return this; }
@@ -122,10 +134,7 @@ public class Z3MainTest {
         original = run("", "--file", file.toString(), "-n", "1").success().output();
         assertEquals(original, run("", "--file", file.toString(), "-n", "1", "--backend", "auto").success().output());
         run("", "--file", file.toString(), "-n", "1", "--backend", "alloy").success().contains("Generated 1 trace(s)");
-        Run rejected = z3(file, "-n", "1");
-        assertNotEquals(rejected.output(), 0, rejected.status());
-        rejected.contains("phase 4");
-        assertFalse(rejected.output(), rejected.output().contains("Generated"));
+        z3(file, "-n", "1").success().contains("Generated 1 trace(s)");
         run("", "--file", file.toString(), "--backend", "choco").contains("Choco does not solve temporal");
     }
 
@@ -207,5 +216,58 @@ public class Z3MainTest {
         z3(file, "-n", "1").success().contains("Generated 1 instance(s)");
         file = model("A ?\n  n -> integer\n[ some A => A.n > 3 ]\n[ no A ]\n");
         z3(file, "-n", "1").success().contains("Generated 1 instance(s)");
+    }
+    @Test public void temporalBatchValidationAndReplUseTraceViews() throws Exception {
+        Path file = model("final A ?\nB ?\n[ G F B ]\nassert [ G B ]\n");
+        z3(file, "--tl", "2", "--json", "-n", "1").success().contains("Generated 1 trace(s)")
+                .contains("\"states\":").contains("\"loop\":");
+        z3(file, "--tl", "2", "-v", "--json").success().contains("counterexample").contains("\"states\":");
+        Path saved = temporary.getRoot().toPath().resolve("traces");
+        z3(file, "--tl", "2", "--all", "--json", "--savedir", saved.toString(), "-n", "1").success();
+        assertTrue(Files.readString(saved.resolve("model.cfr.1.data")).contains("\"states\":"));
+        z3(file, "--tl", "2", "--dot", "-n", "1").success().contains("label=\"loop\"");
+        run("n\nfork 1\nconfig\ntl 1\nn\ncheck\nscope B 2\nr\nn\nq\n", "--backend", "z3", "--file", file.toString(),
+                "--tl", "2", "--repl", "--diff").success().contains("Z3 temporal backend")
+                .contains("Maximum trace length = 1").contains("Assertion holds within the scopes and maximum trace length")
+                .contains("Loop back to state").contains("Reloaded.");
+        Run invalid = z3(file, "--tl", "0");
+        assertNotEquals(invalid.output(), 0, invalid.status()); invalid.contains("Trace length must be positive");
+        file = model("x -> integer\n[ G x >= 0 ]\n<< minimize x >>\n");
+        Run objective = z3(file, "-n", "1");
+        assertNotEquals(objective.output(), 0, objective.status()); objective.contains("temporal objectives");
+    }
+
+    @Test public void z3CapturesLetsWhileDefaultAndAlloyKeepSubstitution() throws Exception {
+        Path file = model("//# OPTIONS --tl=2\nv -> integer\n[ initially (v = 1 && X (v = 2)) ]\n"
+                + "[ initially (let old = v.dref in X (old = 1)) ]\n");
+        z3(file, "-n", "1").success().contains("Generated 1 trace(s)");
+        run("", "--file", file.toString(), "-n", "1").success().contains("Generated 0 trace(s)");
+        run("", "--backend", "alloy", "--file", file.toString(), "-n", "1")
+                .success().contains("Generated 0 trace(s)");
+        run("n\nr\nn\nq\n", "--backend", "z3", "--file", file.toString(), "--repl")
+                .success().contains("Loop back to state").contains("Reloaded.");
+        file = model("[ let bad = 1 / 0 in 1 = 1 ]\n");
+        z3(file, "-n", "1").success().contains("Generated 0 instance(s)");
+        run("", "--file", file.toString(), "-n", "1").success().contains("Generated 1 instance(s)");
+    }
+
+    @Test public void explicitLetUsesZ3AndIsRejectedByChoco() throws Exception {
+        Path file = model("//# OPTIONS --explicit\n[let(old, 2, old = 2)]\n");
+        z3(file, "-n", "1").success().contains("Generated 1 instance(s)");
+        Run rejected = run("", "--backend", "choco", "--file", file.toString(), "-n", "1");
+        assertNotEquals(rejected.output(), 0, rejected.status());
+        rejected.contains("Choco does not support evaluated let bindings");
+    }
+
+
+    @Test public void temporalSavingAndReplDoNotRepeatEquivalentLassos() throws Exception {
+        Path file = model("A\n[ G some A ]\n");
+        z3(file, "--tl", "5", "-n", "2").success().contains("Generated 1 trace(s)");
+        Path saved = temporary.getRoot().toPath().resolve("distinct-traces");
+        z3(file, "--tl", "3", "--all", "--savedir", saved.toString()).success();
+        try (var files = Files.list(saved)) { assertEquals(1, files.count()); }
+        Run repl = run("n\nn\nq\n", "--backend", "z3", "--file", file.toString(), "--tl", "3", "--repl").success();
+        assertEquals(repl.output(), 1, repl.output().split("Loop back to state", -1).length - 1);
+        repl.contains("No more traces");
     }
 }

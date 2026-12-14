@@ -468,6 +468,7 @@ final class Resolver {
     private final List<Node> cClafers;
     private final C root;
     private final boolean dynamic;
+    private final boolean captureLets;
     private final long decimalScale;
     private final Map<C, Env> elementEnvs = new IdentityHashMap<>();
     final List<Diagnostic> diagnostics = new ArrayList<>();
@@ -485,6 +486,11 @@ final class Resolver {
     final List<Diagnostic> initialValueErrors = new ArrayList<>();
 
     Resolver(Symbols.Result symbols, Syntax.Model model, Optional<Integer> decimalDigits) {
+        this(symbols, model, decimalDigits, false);
+    }
+
+    Resolver(Symbols.Result symbols, Syntax.Model model, Optional<Integer> decimalDigits, boolean captureLets) {
+        this.captureLets = captureLets;
         root = prim(RootIdent, null);
         root.refTyped = true;
         prim(BaseClafer, null);
@@ -629,7 +635,7 @@ final class Resolver {
     // The compiler's intermediate expressions
     // ======================================================================
     enum Bind {
-        NONE, LOCAL, GLOBAL
+        NONE, LOCAL, CAPTURED, GLOBAL
     }
 
     record P(Type type, SourceSpan span, E exp) {
@@ -643,7 +649,7 @@ final class Resolver {
         }
     }
 
-    sealed interface E permits Id, Fun, Q, IntE, DoubleE, DecimalE, StrE {
+    sealed interface E permits Id, Fun, Q, LetE, IntE, DoubleE, DecimalE, StrE {
     }
 
     record Id(String mod, String id, boolean top, Bind bind, String bound) implements E {
@@ -668,6 +674,10 @@ final class Resolver {
         D {
             locals = List.copyOf(locals);
         }
+    }
+
+    record LetE(String local, P value, P body, boolean formula) implements E {
+        LetE(String local, P value, P body) { this(local, value, body, false); }
     }
 
     record IntE(long value) implements E {
@@ -728,6 +738,7 @@ final class Resolver {
         return switch (e) {
             case Id i -> "IClaferId {_modName = \"" + i.mod() + "\", _sident = \"" + i.id() + "\"}";
             case Fun f -> "IFunExp {_op = \"" + f.op() + "\"}";
+            case LetE l -> "let " + l.local();
             case Q q -> "IDeclPExp {_quant = " + q.quant() + "}";
             case IntE i -> "IInt " + i.value();
             case DoubleE d -> "IDouble " + d.value();
@@ -772,7 +783,9 @@ final class Resolver {
                 case Str -> new StrE(l.text());
             };
             case Syntax.TransitionExp t -> desugarTransition(t.span(), t.from(), t.arrow(), t.to());
-            case Syntax.Let l -> desugarExpPrime(substName(l.local().text(), l.value(), l.body()));
+            case Syntax.Let l -> captureLets
+                    ? new LetE(transIdent(l.local().text()), desugarExp(l.value()), desugarExp(l.body()))
+                    : desugarExpPrime(substName(l.local().text(), l.value(), l.body()));
             case Syntax.Pattern p -> {
                 List<Syntax.Exp> args = new ArrayList<>(p.exps());
                 String scope = "";
@@ -843,7 +856,7 @@ final class Resolver {
             return new Fun(op, List.of(desugarPath(mapped.get(0)), reducePExp(mapped.get(1)), reducePExp(mapped.get(2))));
         }
         boolean trans = op.equals("!") || LogBinOps.contains(op) || LtlUnOps.contains(op) || isRichTemporal(op);
-        return new Fun(op, trans ? mapped.stream().map(Resolver::desugarPath).toList() : mapped);
+        return new Fun(op, trans ? mapped.stream().map(this::desugarPath).toList() : mapped);
     }
 
     private E desugarTransition(SourceSpan span, Syntax.Exp e1, Syntax.TransArrow arrow, Syntax.Exp e2) {
@@ -870,10 +883,15 @@ final class Resolver {
         };
     }
 
-    static P desugarPath(P p) {
+    private P desugarPath(P p) {
         E result;
-        if (isSetExp(p.exp())) {
-            result = new Q(Ir.Quantifier.SOME, List.of(), pexp(p.span(), p.exp()));
+        if (p.exp() instanceof LetE l) {
+            result = new LetE(l.local(), l.value(), l.body(), true);
+        } else if (isSetExp(p.exp())) {
+            // A captured name can denote a Boolean. Delay implicit presence
+            // coercion until its lexical type is known; explicit 'some' stays a quantifier.
+            result = captureLets ? new Fun("$presence", List.of(p))
+                    : new Q(Ir.Quantifier.SOME, List.of(), pexp(p.span(), p.exp()));
         } else if (p.exp() instanceof Fun f && f.op().equals("!") && f.args().size() == 1
                 && f.args().get(0).exp() instanceof Q q && q.quant() == Ir.Quantifier.SOME && q.decls().isEmpty()) {
             result = new Q(Ir.Quantifier.NO, List.of(), q.body());
@@ -893,6 +911,7 @@ final class Resolver {
 
     private static E reduceIExp(E e) {
         return switch (e) {
+            case LetE l -> new LetE(l.local(), reducePExp(l.value()), reducePExp(l.body()), l.formula());
             case Q q -> new Q(q.quant(), q.decls(), reducePExp(q.body()));
             case Fun f when f.op().equals(".") -> reduceNav(f);
             case Fun f -> new Fun(f.op(), f.args().stream().map(Resolver::reducePExp).toList());
@@ -1027,7 +1046,7 @@ final class Resolver {
     record Node(C clafer, List<C> path) {
     }
 
-    private record Binding(List<String> names, List<C> path) {
+    private record Binding(List<String> names, List<C> path, Type type, Bind kind) {
     }
 
     private record Env(C context, List<Node> sub, List<Node> anc, List<Binding> bindings, List<C> resPath,
@@ -1037,9 +1056,9 @@ final class Resolver {
             return new Env(context, sub, anc, bindings, resPath, parentEnv);
         }
 
-        Env bind(List<String> names, List<C> path) {
+        Env bind(List<String> names, List<C> path, Type type, Bind kind) {
             List<Binding> b = new ArrayList<>();
-            b.add(new Binding(names, path));
+            b.add(new Binding(names, path, type, kind));
             b.addAll(bindings);
             return new Env(context, sub, anc, b, resPath, parentEnv);
         }
@@ -1048,7 +1067,7 @@ final class Resolver {
     private static final Env DefaultEnv = new Env(null, List.of(), List.of(), List.of(), List.of(), null);
 
     private enum How {
-        Special, TypeSpecial, Binding, Subclafers, Reference, TargetChild, Ancestor, AbsClafer, TopClafer
+        Special, TypeSpecial, Binding, CapturedBinding, Subclafers, Reference, TargetChild, Ancestor, AbsClafer, TopClafer
     }
 
     private record Resolution(How how, String id, List<C> path) {
@@ -1131,12 +1150,20 @@ final class Resolver {
      */
     private P resolvePExp(Env env, P pexp) {
         return switch (pexp.exp()) {
+            case LetE l -> {
+                // Resolve the RHS before extending the lexical environment. Retain its
+                // first type (head sets stay heads); uses may still navigate/dereference it.
+                P value = resolveTPExp(typeContext(env), resolvePExp(env, l.value())).getFirst();
+                Env body = env.bind(List.of(l.local()), bindingPath(value.type()), value.type(), Bind.CAPTURED);
+                yield pexp.withExp(new LetE(l.local(), value, resolvePExp(body, l.body()), l.formula()));
+            }
             case Q q -> {
                 Env env2 = env;
                 List<D> decls = new ArrayList<>();
                 for (D d : q.decls()) {
                     Nav nav = resolveNav(env2, d.body(), true);
-                    env2 = env2.bind(d.locals(), nav.path());
+                    Type type = captureLets ? resolveTPExp(typeContext(env2), nav.pexp()).getFirst().type() : null;
+                    env2 = env2.bind(d.locals(), nav.path(), type, Bind.LOCAL);
                     decls.add(new D(d.disj(), d.locals(), nav.pexp()));
                 }
                 yield pexp.withExp(new Q(q.quant(), decls, resolvePExp(env2, q.body())));
@@ -1148,9 +1175,32 @@ final class Resolver {
         };
     }
 
+    private Ctx typeContext(Env env) {
+        List<Map.Entry<String, Type>> locals = new ArrayList<>();
+        for (Binding b : env.bindings()) for (String local : b.names()) locals.add(Map.entry(local,
+                b.type() != null ? b.type() : b.path().isEmpty() ? RootT
+                        : fromUnionType(List.of(b.path().getFirst().uid))));
+        return new Ctx(env.context() == null ? root : env.context(), null, locals);
+    }
+
+    private List<C> bindingPath(Type type) {
+        List<String> types = unionType(type).stream().filter(uid -> find(uid) != null).toList();
+        if (types.isEmpty()) return List.of();
+        String common = hierarchyUids(types.getFirst()).stream()
+                .filter(uid -> types.stream().allMatch(t -> hierarchyUids(t).contains(uid))).findFirst().orElse(null);
+        List<C> path = new ArrayList<>();
+        for (C c = common == null ? null : find(common); c != null && c != root && !c.uid.equals(BaseClafer);
+                c = find(c.parentUid)) path.add(c);
+        return List.copyOf(path);
+    }
+
     private Nav resolveNav(Env env, P pexp0, boolean isFirst) {
         SourceSpan pos = pexp0.span();
         E x = pexp0.exp();
+        if (x instanceof LetE) {
+            P resolved = resolvePExp(env, pexp0);
+            return new Nav(resolved, bindingPath(resolveTPExp(typeContext(env), resolved).getFirst().type()));
+        }
         if (x instanceof Fun f && f.op().equals(".") && f.args().size() == 2) {
             P pexp1 = f.args().get(0);
             P pexp2 = f.args().get(1);
@@ -1284,6 +1334,7 @@ final class Resolver {
         String id = r.id();
         E exp = switch (r.how()) {
             case Binding -> id(id, true, Bind.LOCAL, id);
+            case CapturedBinding -> id(id, true, Bind.CAPTURED, id);
             case Special -> switch (id) {
                 case "this" -> id("this", true, bindKind(env.context()), bound(env.context()));
                 case "parent" -> path.isEmpty() && env.context() != null && env.context().isRootChild() ? rootIExp()
@@ -1445,7 +1496,7 @@ final class Resolver {
     private static Resolution resolveBind(Env env, String id) {
         for (Binding b : env.bindings()) {
             if (b.names().contains(id)) {
-                return new Resolution(How.Binding, id, b.path());
+                return new Resolution(b.kind() == Bind.CAPTURED ? How.CapturedBinding : How.Binding, id, b.path());
             }
         }
         return null;
@@ -1792,6 +1843,17 @@ final class Resolver {
         SourceSpan pos = p.span();
         E e = p.exp();
         switch (e) {
+            case Fun f when f.op().equals("$presence") -> {
+                return liftError(cx, f.args().getFirst(), body -> List.of(isTBoolean(body.type())
+                        ? Alt.ok(body) : addSome(body)));
+            }
+            case LetE l -> {
+                Ctx bodyContext = cx.withDecls(List.of(Map.entry(l.local(), l.value().type())));
+                return liftError(bodyContext, l.body(), body -> {
+                    P result = l.formula() && !isTBoolean(body.type()) ? addSome(body).ok() : body;
+                    return List.of(typed(p, result.type(), new LetE(l.local(), l.value(), result, l.formula())));
+                });
+            }
             case IntE x -> {
                 return List.of(typed(p, Prim.TInteger, e));
             }
@@ -1950,11 +2012,11 @@ final class Resolver {
                 ok = true;
                 result = Prim.TInteger;
             } else if (op.equals("sum")) {
-                ok = is(t, Prim.TInteger) || is(t, Prim.TDecimal);
-                result = is(t, Prim.TDecimal) ? Prim.TDecimal : Prim.TInteger;
+                ok = is(t, Prim.TInteger) || is(t, Prim.TDecimal) || is(t, Prim.TDouble);
+                result = is(t, Prim.TDouble) ? Prim.TDouble : is(t, Prim.TDecimal) ? Prim.TDecimal : Prim.TInteger;
             } else if (op.equals("product")) {
-                ok = is(t, Prim.TInteger);
-                result = Prim.TInteger;
+                ok = is(t, Prim.TInteger) || is(t, Prim.TDouble);
+                result = is(t, Prim.TDouble) ? Prim.TDouble : Prim.TInteger;
             } else if (Set.of("-", "min", "max", "minimize", "maximize").contains(op)) {
                 ok = numeric(t);
                 result = t;
@@ -1971,6 +2033,9 @@ final class Resolver {
     }
 
     private static E splitUnion(Type t, E e) {
+        // Binary64 folds sort all occurrences together before rounding each step.
+        // Splitting a union into separately rounded folds changes that result.
+        if (is(t, Prim.TDouble)) return e;
         if (e instanceof Fun f && (f.op().equals("sum") || f.op().equals("product")) && f.args().size() == 1
                 && f.args().get(0).exp() instanceof Fun u && u.op().equals("++") && u.args().size() == 2) {
             return new Fun(f.op().equals("sum") ? "+" : "*", List.of(part(t, f.op(), u.args().get(0)),
@@ -2071,7 +2136,7 @@ final class Resolver {
         if (p.exp() instanceof Fun f && f.op().equals(".") && f.args().size() == 2) {
             return lastName(f.args().get(1));
         }
-        if (p.exp() instanceof Id i && !SpecialNames.contains(i.id()) && i.bind() != Bind.LOCAL) {
+        if (p.exp() instanceof Id i && !SpecialNames.contains(i.id()) && i.bind() != Bind.LOCAL && i.bind() != Bind.CAPTURED) {
             return i.id();
         }
         return null;
@@ -2223,6 +2288,7 @@ final class Resolver {
      */
     private boolean atMostOne(P p) {
         return switch (p.exp()) {
+            case LetE l -> atMostOne(scopeExpression(p));
             case IntE i -> true;
             case DecimalE d -> true;
             case DoubleE d -> true;
@@ -2293,6 +2359,7 @@ final class Resolver {
     private static Syntax.Exp sugar(P p) {
         SourceSpan s = p.span();
         return switch (p.exp()) {
+            case LetE l -> new Syntax.Let(s, new Syntax.Ident(s, l.local()), sugar(l.value()), sugar(l.body()));
             case Id i -> {
                 List<Syntax.Ident> path = new ArrayList<>();
                 if (!i.mod().isEmpty()) {
@@ -2310,6 +2377,7 @@ final class Resolver {
             case Fun f when f.args().size() == 1 -> {
                 Syntax.Exp a = sugar(f.args().get(0));
                 yield switch (f.op()) {
+                    case "$presence" -> a;
                     case "initially" -> new Syntax.Anchor(s, true, a);
                     case "finally" -> new Syntax.Anchor(s, false, a);
                     default -> new Syntax.Unary(s, sugarUnOp(f.op()), a);
@@ -2417,6 +2485,7 @@ final class Resolver {
 
     private static List<String> getRefIds(P p) {
         return switch (p.exp()) {
+            case LetE l -> unionType(p.type());
             case Id i -> List.of(i.id());
             case Fun f when f.args().size() == 2 && f.op().equals(".") -> getRefIds(f.args().get(1));
             case Fun f when f.args().size() == 2 && Set.of("++", "--", "**").contains(f.op()) -> {
@@ -2751,6 +2820,9 @@ final class Resolver {
                 }
                 return pexp.withExp(new Fun(f.op(), es));
             }
+            if (exp instanceof LetE l) {
+                return pexp.withExp(new LetE(l.local(), rootPExp(split, l.value()), rootPExp(split, l.body()), l.formula()));
+            }
             if (exp instanceof Q q && q.decls().isEmpty() && q.body().exp() instanceof Fun g && g.op().equals(".")
                     && g.args().size() == 2 && isId(g.args().get(1), "parent")
                     && isRootKind(parentKindOf(g.args().get(0)))
@@ -2856,12 +2928,32 @@ final class Resolver {
         return "the expression";
     }
 
+    /** Expand bindings only for syntactic scope/cardinality hints, never for evaluation. */
+    static P scopeExpression(P p) { return scopeExpression(p, Map.of()); }
+
+    private static P scopeExpression(P p, Map<String, P> locals) {
+        return switch (p.exp()) {
+            case LetE l -> {
+                Map<String, P> bound = new HashMap<>(locals);
+                bound.put(l.local(), scopeExpression(l.value(), locals));
+                yield scopeExpression(l.body(), bound);
+            }
+            case Id i when i.bind() == Bind.CAPTURED -> locals.getOrDefault(i.id(), p);
+            case Fun f -> p.withExp(new Fun(f.op(), f.args().stream().map(a -> scopeExpression(a, locals)).toList()));
+            case Q q -> p.withExp(new Q(q.quant(), q.decls().stream()
+                    .map(d -> new D(d.disj(), d.locals(), scopeExpression(d.body(), locals))).toList(),
+                    scopeExpression(q.body(), locals)));
+            default -> p;
+        };
+    }
+
     private static boolean takesParentOfThis(P p) {
         return switch (p.exp()) {
             case Fun f when f.op().equals(".") && f.args().size() == 2 && isId(f.args().get(1), "parent")
                     && isId(f.args().get(0), "this") -> true;
             case Fun f -> f.args().stream().anyMatch(Resolver::takesParentOfThis);
             case Q q -> q.decls().stream().anyMatch(d -> takesParentOfThis(d.body())) || takesParentOfThis(q.body());
+            case LetE l -> takesParentOfThis(l.value()) || takesParentOfThis(l.body());
             default -> false;
         };
     }
@@ -2953,6 +3045,7 @@ final class Resolver {
 
     private Ir.Exp genExp(SourceSpan span, E e) {
         return switch (e) {
+            case LetE l -> new Ir.Call(span, "let", List.of(new Ir.NameExp(span, l.local()), gen(l.value()), gen(l.body())));
             case Q q when q.decls().isEmpty() -> new Ir.QuantifiedSet(span, q.quant(), gen(q.body()));
             case Q q -> new Ir.Quantified(span, q.quant(), q.decls().stream().map(d -> new Ir.Decl(d.body().span(),
                     d.disj(), d.locals().stream().map(l -> new Ir.Name(d.body().span(), l)).toList(), gen(d.body())))
@@ -2979,6 +3072,9 @@ final class Resolver {
             case Fun f when (f.op().equals("sum") || f.op().equals("product")) && f.args().size() == 1 -> {
                 P arg = rewrite(f.args().get(0));
                 Ir.UnaryOp op = f.op().equals("sum") ? Ir.UnaryOp.SUM : Ir.UnaryOp.PRODUCT;
+                if (is(arg.type(), Prim.TDouble)) {
+                    yield new Ir.Unary(span, op, aggregateHeads(gen(arg)));
+                }
                 if (arg.exp() instanceof Fun a && a.args().size() == 2 && isId(a.args().get(1), "dref")) {
                     yield new Ir.Unary(span, op, gen(a.args().get(0)));
                 }
@@ -2998,6 +3094,13 @@ final class Resolver {
             case DoubleE d -> new Ir.DoubleLit(span, showEFloat(d.value()));
             case DecimalE d -> new Ir.DecimalLit(span, genDecimal(d.text()));
         };
+    }
+
+    private static Ir.Exp aggregateHeads(Ir.Exp exp) {
+        if (exp instanceof Ir.Dref d) return d.left();
+        if (exp instanceof Ir.Binary b && b.op() == Ir.BinaryOp.UNION)
+            return new Ir.Binary(b.span(), b.op(), b.operands().stream().map(Resolver::aggregateHeads).toList());
+        return exp;
     }
 
     private String genDecimal(String literal) {

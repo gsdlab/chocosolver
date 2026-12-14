@@ -8,7 +8,8 @@ An instance generator and multi-objective optimizer backend for [Clafer](http://
 programmatically via the Java API or via the command-line interface (CLI).
 
 The CLI also includes Alloy for temporal models and a [Z3 backend](z3/README.md)
-for static models and Pareto optimization over integer, decimal and real objectives.
+for static and temporal models, with Pareto optimization over integer, decimal and real objectives.
+Temporal optimization requires an explicit initial-state or worst-case policy.
 Z3 supports unbounded integers, exact reals, binary64 doubles and native strings;
 its native libraries are bundled with the Maven dependency.
 
@@ -172,7 +173,10 @@ Option                                  Description
                                           file (by default, from the model's .cfr-scope file,
                                           e.g., model.cfr-scope, if it exists).
 --search <ClaferSearchStrategy>         PreferSmallerInstances/PreferLargerInstances/Random.
+--tl <Integer>                         Z3 maximum trace length (default: source value or 10).
 --timeout <Integer>                    Z3 timeout per check in milliseconds.
+--z3-encoding-timeout <Integer>         Cooperative Z3 construction deadline in milliseconds.
+--z3-temporal-objectives <policy>       Explicit initial or worst temporal objective policy.
 --z3-improvement-limit <Integer>       Maximum guided Pareto improvements per vector (default: 256).
 --z3-max-slots <Integer>               Maximum Z3 candidate slots (default: 10000).
 --z3-enumerate-all                     Explicitly request exhaustive Z3 enumeration.
@@ -201,14 +205,17 @@ The Clafer compiler (`clafer -k -m choco model.cfr`, which writes `model.js`) co
 Choco does not solve temporal models: `clafersg` solves them with Alloy 6.2.0, in the same JVM, as claferIG does (the module `alloy/`). It prints the traces, up to `-n`, and `clafersg --repl` on a temporal model is claferIG's REPL, with its traces, unsat cores, near-misses and `check`, `fork`, `config` and `tl`. On a static model, the REPL also has claferIG's `d`, `e`, `f`, `dot`, `scope` and `check`, which checks each assertion on its own within the scopes and shows a counterexample of each one that fails. `--diff` starts the REPL in the diff view, and a temporal model takes `--scope`, `--maxint` and `--minint` as a static one does.
 
 clafersg takes claferIG's `--useuids`, `--json`, `--all`, `--savedir` and `--dot`, for static and temporal models, with claferIG's names of the instances (`Car$1`, by the UID with `--useuids`: `Car__name$1`), its JSON (`ident`, `uid`, `super`, `reference`, `cardMin`, `cardMax`, `value` and `elements`; a trace's `states` and `loop`) and its files (`model.cfr.1.data`, ...). A trace is claferIG's, byte for byte, since Alloy finds it for both; the instances of a static model are Choco's, so their order and the order of the children may differ from claferIG's, which finds them with Alloy.
-Select `--backend z3` to solve static models containing `real` and `double`.
+Select `--backend z3` to solve static or temporal models containing `real` and `double`.
 The default `--backend auto` selects Z3 for static models whose only Choco capability
 errors concern `real` or `double`, and announces that choice. Other static models use
 Choco, and temporal models use Alloy. Explicit `--backend choco` gives
 a Z3 hint when a static model fails only because Choco cannot solve these types.
 `--backend choco` explicitly selects static Choco solving; `--backend alloy`
-selects the existing temporal Alloy backend for rich `.cfr` input. Z3 temporal
-solving is a later milestone and currently reports an unsupported-model error.
+selects the existing temporal Alloy backend for rich `.cfr` input. Z3 supports
+bounded temporal traces with future and past operators, lifetime cancellation,
+and the shared trace views and exploration commands. `--tl N` overrides its
+trace bound, which defaults to 10. Temporal objectives require
+`--z3-temporal-objectives initial` or `--z3-temporal-objectives worst`.
 
 ```sh
 clafersg --backend z3 --file model.cfr --json -n 5
@@ -217,7 +224,7 @@ clafersg --backend z3 --file model.cfr --repl
 clafersg --backend z3 --file model.cfr -v
 ```
 
-With Z3, objectives automatically select Pareto optimization. Only solutions with
+With static Z3 models, objectives automatically select Pareto optimization. Only solutions with
 a proof that no feasible dominator exists are emitted. Open or unbounded real
 objectives, timeouts and incomplete searches can report **inconclusive**, which
 never means that no solution exists or an assertion holds. `--timeout` bounds
