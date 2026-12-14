@@ -10,6 +10,7 @@ import joptsimple.OptionException;
 import joptsimple.OptionParser;
 import joptsimple.OptionSet;
 import joptsimple.OptionSpec;
+import org.clafer.ast.AstException;
 import org.clafer.compiler.ClaferSearchStrategy;
 import org.clafer.frontend.ToIr;
 import org.clafer.javascript.JavascriptFile;
@@ -88,6 +89,17 @@ public class Main
     }
 
     public static void main(String[] args) throws Exception {
+        try {
+            run(args);
+        } catch (AstException e) {
+            String message = e.getMessage();
+            System.err.println("clafersg: " + (message == null || message.isBlank()
+                    ? "Choco could not compile this model." : message));
+            System.exit(1);
+        }
+    }
+
+    private static void run(String[] args) throws Exception {
         OptionParser parser = optionParser();
         OptionSet options;
         try {
@@ -220,6 +232,9 @@ public class Main
                 System.out.println("For static models with real or double values, use --backend z3.");
             System.exit(1);
             return;
+        }
+        catch(AstException e) {
+            throw e; // Report known compiler diagnostics at the CLI boundary.
         }
         catch(Exception e) {
             System.out.println("Unhandled compilation error occured. Please report this problem.");
