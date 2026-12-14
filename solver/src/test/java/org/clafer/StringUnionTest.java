@@ -70,6 +70,11 @@ public class StringUnionTest {
                     .applyTo(Scope.builder().toScope(), ast.model());
             var solver = ClaferCompiler.compile(ast.model(), scope);
             assertTrue(union, solver.find());
+            Set<String> values = new HashSet<>();
+            for (var parent : solver.instance().getTopClafers()) {
+                values.add((String) parent.getChildren()[0].getRef());
+            }
+            assertEquals(Set.of("ax", "bx"), values);
             assertFalse(union, solver.find());
         }
     }

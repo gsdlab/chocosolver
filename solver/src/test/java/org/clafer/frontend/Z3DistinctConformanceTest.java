@@ -26,6 +26,8 @@ public class Z3DistinctConformanceTest {
                 "r ->> A 2\nA 0..2\n  B ?\n",
                 "A 2\n  s -> string\n  [ s = \"a\" || s = \"b\" ]\n",
                 "A 2\n  s -> string\n  v -> integer\n  [ s = \"aa\" || s = \"ab\" ]\n  [ v = 0 || v = 1 ]\n",
+                "A 2\n  s -> string\n  [ s = \"\\\"a\\\"\" || s = \"\\\"b\\\"\" ]\n",
+                "A 2\n  s -> string\n  [ s = \"\" || s = \"x\" ]\n",
                 "abstract T\n  B ?\nA : T 2\n")) {
             var input = ToIr.toIr(source);
             assertEquals(input.messages().toString(), List.of(), input.messages());
@@ -63,7 +65,7 @@ public class Z3DistinctConformanceTest {
         Value value = !c.hasRef() ? null : c.getRef() instanceof InstanceClafer r
                 ? new AliasValue(new Id(r.getType().getName(), r.getId()))
                 : c.getRef() instanceof Integer i ? new IntValue(i)
-                : new StringValue(Lexer.unescape(c.getRef().toString()));
+                : new StringValue(c.getRef().toString());
         return new Clafer(new Id(c.getType().getName(), c.getId()), c.getType().getName(), value,
                 Arrays.stream(c.getChildren()).map(Z3DistinctConformanceTest::raw).toList());
     }

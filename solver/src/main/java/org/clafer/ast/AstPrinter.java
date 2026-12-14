@@ -402,9 +402,6 @@ public class AstPrinter {
      * as it is. Other strings, from the Java API, are quoted and escaped.
      */
     private static String string(String value) {
-        if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
-            return value;
-        }
         StringBuilder out = new StringBuilder("\"");
         for (char c : value.toCharArray()) {
             switch (c) {

@@ -608,6 +608,17 @@ The configuration is done in the `<host-tool-path>/Server/Backends/backends.json
 If the tool does not start, the reason may be either a syntax error in the `backends.json` file, or the paths specified in it are not correct or lead to an inaccessible `jar` file.
 Also, check the `eXecute` permission on the `jar` file.
 
+## Strings
+
+The Java frontend decodes string literals before solving: `"a" + "x"` has the
+value `ax`, `""` is empty, and `\"`, `\\`, `\n` and `\t` denote characters.
+Quoted text inside a value is preserved and escaped when written as a model or
+JSON. Java and JavaScript callers pass the string value directly to `constant`.
+
+Choco's length and character bounds still apply. Its default alphabet is printable
+ASCII; a scope-file entry such as `{"chars": [1, 255]}` admits Latin-1 characters,
+including newline and tab. Z3 strings are not restricted to Choco's alphabet.
+
 ## Decimals
 
 A `decimal` has a fixed number of fractional digits, the decimal scale of the model, and is solved as an integer: with 2 digits, `19.99` is `1999`.

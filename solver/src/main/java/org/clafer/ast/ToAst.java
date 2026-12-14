@@ -410,8 +410,8 @@ public final class ToAst {
             }
             case Ir.DecimalLit e -> new AstDecimalConstant(new BigDecimal(e.text()));
             case Ir.DoubleLit e -> throw error(e, "Chocosolver does not solve double");
-            // As from Clafer's JavaScript: the literal, with its quotes.
-            case Ir.StringLit e -> new AstStringConstant(e.text());
+            // The IR retains source syntax; the solver operates on character values.
+            case Ir.StringLit e -> new AstStringConstant(org.clafer.frontend.Lexer.unescape(e.text()));
             case Ir.NoClafer e -> noClafer(null);
             case Ir.Join e -> {
                 AstSetExpr left = set(e, convert(e.left(), relation));
