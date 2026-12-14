@@ -128,6 +128,7 @@ public final class Frontend {
         }
         Optional<String> unsupported = unsupported(file);
         if (unsupported.isPresent()) {
+            rejectCaptureFallback(file, imports, restrictions(options), unsupported.get());
             out.println("The model " + unsupported.get() + ": compiling it with the Haskell compiler (clafer)");
             return haskell(file, options);
         }
@@ -139,6 +140,7 @@ public final class Frontend {
         } catch (RuntimeException e) {
             errors = List.of("The Java frontend failed on the model: " + e);
         }
+        rejectCaptureFallback(file, imports, restrictions(options), String.join("\n", errors));
         // the compiler is the reference: a model that it compiles is a model
         JavascriptFile compiled;
         try {
@@ -157,6 +159,16 @@ public final class Frontend {
 
     static void reportWarnings(ToIr.Result ir, PrintStream out) {
         ir.warnings().forEach(w -> out.println("Warning: " + ir.files().format(w)));
+    }
+
+    private static void rejectCaptureFallback(File file, List<String> imports,
+            ModelFiles.ImportOptions restrictions, String reason) throws ModelException {
+        ModelFiles files = ModelFiles.read(file.getPath(), imports, p -> Optional.empty(), restrictions);
+        if (org.clafer.frontend.ClaferLexer.lex(files.text()).tokens().stream()
+                .anyMatch(t -> t.kind() == org.clafer.frontend.TokenKind.KEYWORD && t.text().equals("let"))) {
+            throw new ModelException(reason + "\nCannot fall back automatically: the Haskell compiler substitutes let bindings. "
+                    + "Use --haskell-frontend only if that legacy meaning is intended.");
+        }
     }
 
     /**

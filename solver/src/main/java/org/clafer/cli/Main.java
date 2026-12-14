@@ -165,7 +165,7 @@ public class Main
         // or, as its fallback, by the Haskell compiler (see Frontend)
         boolean explicit = Utils.isExplicitModel(inputFile, options);
         // a temporal model's solutions are traces, which Alloy finds
-        Optional<ToIr.Result> temporal = options.has("v") || backend.equals("choco")
+        Optional<ToIr.Result> temporal = backend.equals("choco")
                 ? Optional.empty() : Temporal.read(inputFile, options);
         // the REPL of a temporal model says it, as claferIG's
         if (fileName.endsWith(".cfr") && !explicit && !(temporal.isPresent() && options.has("repl")))
@@ -185,7 +185,9 @@ public class Main
         }
 
         if (temporal.isPresent()) {
-            if (options.has("all"))
+            if (options.has("v"))
+                Temporal.runSelected(inputFile, options, outStream);
+            else if (options.has("all"))
                 All.runTemporal(inputFile, temporal.get(), options);
             else if (options.has("repl"))
                 Temporal.runREPL(inputFile, temporal.get(), options);

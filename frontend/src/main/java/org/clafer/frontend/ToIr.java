@@ -81,7 +81,7 @@ public final class ToIr {
                 Optional.empty(), files, Names.None);
     }
 
-    /** Source-let elaboration. Existing entry points retain textual substitution. */
+    /** Capture is the source-language semantics; SUBSTITUTE is a legacy comparison mode. */
     public enum LetMode { SUBSTITUTE, CAPTURE }
 
     /** Preserve evaluated set bindings for backends that implement {@code let(name, value, body)}. */
@@ -118,7 +118,7 @@ public final class ToIr {
      * with their options combined.
      */
     public static Result toIr(ModelFiles files) {
-        return toIr(files, LetMode.SUBSTITUTE);
+        return toIr(files, LetMode.CAPTURE);
     }
 
     public static Result toIr(ModelFiles files, LetMode mode) {
@@ -200,7 +200,7 @@ public final class ToIr {
             Optional<Integer> decimalDigits) {
         ModelOptions o = new ModelOptions(options.core(), options.traceLength(), java.util.OptionalLong.empty(),
                 java.util.OptionalLong.empty(), decimalDigits, true, List.of(), Set.of());
-        return toIr(model, symbols, o, ModelFiles.of("", ""), LetMode.SUBSTITUTE);
+        return toIr(model, symbols, o, ModelFiles.of("", ""), LetMode.CAPTURE);
     }
 
     private static Result toIr(Syntax.Model model, Symbols.Result symbols, ModelOptions o, ModelFiles files, LetMode mode) {

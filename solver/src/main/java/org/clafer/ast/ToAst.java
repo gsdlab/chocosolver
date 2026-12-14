@@ -93,13 +93,14 @@ public final class ToAst {
             BinaryOp.GT, AstCompare.Op.GreaterThan, BinaryOp.GE, AstCompare.Op.GreaterThanEqual);
     private static final Set<String> Unsolved = Set.of("real", "double");
 
+    private final org.clafer.frontend.GuardedCore lowering = new org.clafer.frontend.GuardedCore();
     private final List<Diagnostic> diagnostics = new ArrayList<>();
     private final AstModel model = Asts.newModel();
     private final Map<String, AstClafer> clafers = new LinkedHashMap<>();
     // In the order of declaration, which is the order in which sub clafers
     // extend their super clafer, as in the compiler's output.
     private final Map<AstClafer, ClaferDecl> declOf = new LinkedHashMap<>();
-    private final Deque<Map<String, AstLocal>> locals = new ArrayDeque<>();
+    private final Deque<Map<String, AstExpr>> locals = new ArrayDeque<>();
     private final List<Objective> objectives = new ArrayList<>();
     private final List<Assertion> assertions = new ArrayList<>();
 
@@ -144,7 +145,7 @@ public final class ToAst {
         if (refused.isEmpty()) {
             // the rich constructs of a static model: its enumerations,
             // initializers and top-level abstract multiplicities
-            tree = ToCore.toCore(tree);
+            tree = builder.lowering.lower(tree);
             // := in a model with a trace length gives an initial value
             refused = temporal(tree);
         }
@@ -381,13 +382,71 @@ public final class ToAst {
      */
     private AstExpr convertTop(Exp exp) {
         try {
-            return convert(exp, false);
+            AstExpr value = convert(exp, false);
+            if (!hasLet(exp)) return value;
+            AstBoolExpr defined = defined(exp, false);
+            if (value instanceof AstBoolExpr predicate) return Asts.and(defined, predicate);
+            model.addConstraint(defined, exp.span());
+            return value;
         } catch (BuildError e) {
             diagnostics.add(e.diagnostic);
             return null;
         } finally {
             locals.clear();
         }
+    }
+
+    private static boolean hasLet(Exp exp) {
+        if (exp instanceof Ir.Call c && c.isLet()) return true;
+        return Core.children(exp).stream().anyMatch(n -> n instanceof Exp e && hasLet(e));
+    }
+
+    /** Definedness is separate from truth: Boolean connectives cannot erase an unused RHS. */
+    private AstBoolExpr defined(Exp exp, boolean operand) {
+        if (!operand && !hasLet(exp)) return Asts.equal(Asts.constant(0), Asts.constant(0));
+        if (exp instanceof Ir.Call let && let.isLet()) {
+            Exp rhs = let.args().get(1);
+            AstBoolExpr rhsDefined = defined(rhs, true);
+            AstExpr value = convert(rhs, false);
+            locals.push(Map.of(((Ir.NameExp) let.args().getFirst()).name(), value));
+            try { return Asts.and(rhsDefined, defined(let.args().get(2), operand)); }
+            finally { locals.pop(); }
+        }
+        if (exp instanceof Ir.Quantified q) return definedQuantified(q, operand, 0);
+        if (exp instanceof Ir.Binary b && lowering.guards.contains(b)) {
+            Exp condition = b.operands().getFirst(), body = b.operands().get(1);
+            return Asts.and(defined(condition, operand),
+                    Asts.implies(bool(condition, convert(condition, false)), defined(body, operand)));
+        }
+        List<AstBoolExpr> conditions = new ArrayList<>();
+        for (Node child : Core.children(exp)) {
+            if (child instanceof Exp e) conditions.add(defined(e, operand));
+        }
+        if (operand && exp instanceof Ir.Binary b
+                && Set.of(BinaryOp.DIV, BinaryOp.MOD, BinaryOp.DECIMAL_DIV).contains(b.op())) {
+            for (Exp divisor : b.operands().subList(1, b.operands().size())) {
+                AstSetExpr value = set(divisor, convert(divisor, false));
+                // Arithmetic coerces an integer collection by summing its distinct values.
+                conditions.add(Asts.notEqual(Asts.add(value, Asts.constant(0)), Asts.constant(0)));
+            }
+        }
+        return conditions.isEmpty() ? Asts.equal(Asts.constant(0), Asts.constant(0))
+                : Asts.and(conditions.toArray(AstBoolExpr[]::new));
+    }
+
+    private AstBoolExpr definedQuantified(Ir.Quantified q, boolean operand, int index) {
+        if (index == q.decls().size()) return defined(q.body(), operand);
+        Ir.Decl d = q.decls().get(index);
+        AstBoolExpr domain = defined(d.set(), operand);
+        AstSetExpr set = set(d, convert(d.set(), false));
+        Map<String, AstExpr> scope = new HashMap<>();
+        AstLocal[] names = d.locals().stream().map(n -> Asts.local(n.text())).toArray(AstLocal[]::new);
+        for (AstLocal name : names) scope.put(name.getName(), name);
+        locals.push(scope);
+        try {
+            return Asts.and(domain, Asts.all(new AstDecl(d.disjoint(), names, set),
+                    definedQuantified(q, operand, index + 1)));
+        } finally { locals.pop(); }
     }
 
     private static BuildError error(Node at, String message) {
@@ -447,7 +506,13 @@ public final class ToAst {
                 };
             }
             case Ir.Call e -> {
-                if (e.isLet()) throw error(e, "Choco does not support evaluated let bindings; use the default substitution frontend or --backend z3");
+                if (lowering.markers.contains(e.function())) yield convert(e.args().getFirst(), relation);
+                if (e.isLet()) {
+                    AstExpr value = convert(e.args().get(1), relation);
+                    locals.push(Map.of(((Ir.NameExp) e.args().getFirst()).name(), value));
+                    try { yield convert(e.args().get(2), relation); }
+                    finally { locals.pop(); }
+                }
                 AstSetExpr first = set(e, convert(e.args().get(0), false));
                 AstSetExpr second = set(e, convert(e.args().get(1), false));
                 yield switch (e.function()) {
@@ -494,8 +559,8 @@ public final class ToAst {
     }
 
     private AstExpr name(Ir.NameExp e, boolean relation) {
-        for (Map<String, AstLocal> scope : locals) {
-            AstLocal local = scope.get(e.name());
+        for (Map<String, AstExpr> scope : locals) {
+            AstExpr local = scope.get(e.name());
             if (local != null) {
                 return local;
             }
@@ -561,7 +626,7 @@ public final class ToAst {
             case LONE -> AstQuantify.Quantifier.Lone;
             case ONE -> AstQuantify.Quantifier.One;
         };
-        Map<String, AstLocal> scope = new HashMap<>();
+        Map<String, AstExpr> scope = new HashMap<>();
         List<AstDecl> decls = new ArrayList<>();
         for (Ir.Decl decl : e.decls()) {
             List<AstLocal> names = decl.locals().stream().map(n -> Asts.local(n.text())).toList();
@@ -630,7 +695,7 @@ public final class ToAst {
      */
     private AstConstant noClafer(AstClafer type) {
         AstClafer t = type != null ? type
-                : declOf.keySet().stream().findFirst().orElse(Asts.IntType);
+                : declOf.keySet().stream().findFirst().orElse(model.getAbstractRoot());
         AstConstant empty = Asts.constant(t);
         noClafers.add(empty);
         return empty;

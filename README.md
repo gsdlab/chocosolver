@@ -666,6 +666,35 @@ explicitly request exhaustive enumeration, which may never finish. This also app
 to saved instances and ties at Pareto points; the interactive REPL remains incremental.
 `--z3-max-slots N` raises the allocation limit without changing model scopes.
 
+## Let value capture
+
+All Java source entry points retain `let` bindings, including the language server
+and automatic backend selection. `let old = v.dref in X (old = 1)` captures the
+current target value; `let head = v in X (head.dref = 2)` captures the object
+identity and reads its reference in the next state. Empty sets and lexical
+shadowing follow the same rule. See the [capture decision](https://github.com/gsdlab/clafer/issues/132)
+and [formal capture contract](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-formulas.md#let-capture-and-substitution).
+
+Z3 and Alloy support temporal capture; Choco supports static capture. An unused
+binding still requires a defined RHS: `[ let bad = 1 / 0 in 1 = 1 ]` has no
+instance on any backend. Ordinary negation, disjunction and implication cannot
+remove that requirement. An absent optional declaration does not require its
+initializer to be defined.
+
+Alloy freezes sets using atom variables bounded by the selected scopes, including
+empty sets. Changing scopes in the REPL or loading a scope file rebuilds that
+encoding. Large captures can therefore make Alloy formulas larger. Integer
+bitwidth, supported primitive operations and assertion reporting remain backend
+specific; Choco and Alloy report a failed assertion where Z3 can distinguish an
+undefined witness from a false one. Choco retains its existing scalar string
+rules; use Z3 when strict singleton extraction from string collections matters.
+
+The historical `ToIr.LetMode.SUBSTITUTE` remains available only as an explicit
+Java compatibility option. It is not selected by a source CLI or the language
+server and can change temporal meaning or erase unused undefined operands.
+Automatic fallback to the Haskell compiler is refused for an unsupported model
+with `let`; `--haskell-frontend` explicitly selects that compiler's legacy semantics.
+
 ## Semantic Differences with the Alloy backend
 
 Consider the following constraint.

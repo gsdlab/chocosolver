@@ -16,6 +16,7 @@ import org.clafer.alloy.Mirror.IDecl;
 import org.clafer.alloy.Mirror.IDeclPExp;
 import org.clafer.alloy.Mirror.IFunExp;
 import org.clafer.alloy.Mirror.IInt;
+import org.clafer.alloy.Mirror.ILet;
 import org.clafer.alloy.Mirror.IReference;
 import org.clafer.alloy.Mirror.IType;
 import org.clafer.alloy.Mirror.Interval;
@@ -106,12 +107,14 @@ final class AlloyInput {
                 }
             }
         }
-        Model core = ToCore.toCore(solved, "model.des.cfr");
+        org.clafer.frontend.GuardedCore lowering = new org.clafer.frontend.GuardedCore();
+        Model core = lowering.lower(solved);
         List<Element> elements = lowerNestedBounds(core.elements());
         List<NestedAssertion> coreAssertions = core.assertions().stream().map(AlloyInput::unnest).toList();
 
         Map<String, String> names = AlloyNames.alloyNames(uids(elements));
         AlloyInput in = new AlloyInput(names);
+        in.lowering = lowering;
         in.collect(elements, null);
         IClafer root = new IClafer(AlloyLtl.rootIdent, false, null, null, new Interval(1, 1), new Interval(0, -1), "");
         in.uidMap.put(root.uid, root);
@@ -515,6 +518,7 @@ final class AlloyInput {
     // ----------------------------------------------------------------------
     // the mirror
     // ----------------------------------------------------------------------
+    private org.clafer.frontend.GuardedCore lowering;
     private final Map<String, String> names;
     private final Map<String, IClafer> uidMap = new HashMap<>();
     /**
@@ -813,7 +817,16 @@ final class AlloyInput {
                     x.args().stream().map(a -> conv(a, ctx, locals)).toList()));
             case Ir.DecimalLit x -> throw new Unsupported("a decimal literal");
             case Ir.DoubleLit x -> throw new Unsupported("a real or double literal");
-            case Ir.Call x -> throw new Unsupported("the function " + x.function());
+            case Ir.Call x -> {
+                if (lowering.markers.contains(x.function())) yield conv(x.args().getFirst(), ctx, locals);
+                if (!x.isLet()) throw new Unsupported("the function " + x.function());
+                String name = ((NameExp) x.args().getFirst()).name();
+                PExp value = conv(x.args().get(1), ctx, locals);
+                Map<String, IType> inner = new HashMap<>(locals);
+                inner.put(name, value.type());
+                PExp body = conv(x.args().get(2), ctx, inner);
+                yield new PExp(body.type(), x, s, new ILet(name, value, body));
+            }
             case Ir.RelationOf x -> throw new Unsupported("a relation of a clafer");
             case Ir.Cast x -> throw new Unsupported("a cast");
             case Ir.Connected x -> throw new Unsupported("connected");
@@ -860,7 +873,7 @@ final class AlloyInput {
             case MOD -> "%";
             case AND -> "&&";
             case OR -> "||";
-            case IMPLIES -> "=>";
+            case IMPLIES -> lowering.guards.contains(x) ? "$guard" : "=>";
             case IFF -> "<=>";
             case XOR -> "xor";
             case LT -> "<";
