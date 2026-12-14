@@ -88,15 +88,23 @@ coordinates in a shared cache or publish them as upstream artifacts.
 
 ## Validation
 
-`AlloyPerformanceRegressionTest` runs with both published and patched dependencies.
-When checking the candidate, set `-Dclafer.alloy.performanceCandidate=true`;
-this also verifies that the patched classes are actually loaded.
-The suite checks complete static and temporal enumeration with inference enabled
-and disabled. The full reactor build and tests pass with the patched dependencies,
-including the existing temporal differential checks. The separate upstream
-Alloy build also passes with the added regression tests. Direct Pardinus checks
-and upstream example timings are described with their baseline failures and
-coverage limits in the [validation report](results.md#upstream-validation).
+The bounds, parser and Alloy enumeration regressions are maintained in
+[the upstream test suite](https://github.com/kbak/org.alloytools.alloy/blob/7e28295d7d1a784d40e34f3b1c2e0414dddd196e/org.alloytools.alloy.core/src/test/java/org/alloytools/alloy/core/AlloyPerformanceRegressionTest.java)
+submitted with [Alloy PR #355](https://github.com/AlloyTools/org.alloytools.alloy/pull/355).
+That PR is still awaiting upstream review; the link pins the submitted tests.
+
+Clafer retains only `requestedCandidateIsActuallyLoaded` in
+`AlloyPerformanceRegressionTest`. When checking a candidate, set
+`-Dclafer.alloy.performanceCandidate=true` to verify that the patched classes
+are actually loaded. The backend integration and temporal differential tests
+remain part of Clafer's own suite.
+
+The full reactor build and tests passed with the patched dependencies, and the
+separate upstream Alloy build passed with the added regressions. Those tests
+include complete static and temporal enumeration with inference enabled and
+disabled. Direct Pardinus checks and upstream example timings are described with
+their baseline failures and coverage limits in the
+[validation report](results.md#upstream-validation).
 
 Performance runs use unchanged models, scopes, integer widths, overflow settings,
 and explicit solver options. All timings are cold-process measurements and

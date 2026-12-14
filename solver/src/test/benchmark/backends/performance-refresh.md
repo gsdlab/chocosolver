@@ -1,5 +1,15 @@
 # Backend performance after the frontend and solver changes
 
+**Alloy build used in the main comparison:** Alloy 6.2.0 with the parser and
+Pardinus patches from [Alloy PR #355](https://github.com/AlloyTools/org.alloytools.alloy/pull/355),
+plus a locally built Release MiniSat library. These columns do not measure stock
+Alloy 6.2.0, which remains the dependency used by normal Maven builds. The
+[native-library comparison](#native-minisat-sensitivity) separates the bundled
+and local MiniSat results; both use the patched Alloy code. For a stock-versus-patched
+comparison on the archived Linux model, see the
+[matched release comparison](../../../../../alloy/patches/results.md#matched-linux-release-comparison),
+whose different timing boundary is described there.
+
 The [review-fix follow-up](review-fixes.md) records the later enumeration fixes,
 published case-study counts, and before/after regression measurements.
 
@@ -47,7 +57,7 @@ length, not Alloy's default search through all lengths up to the bound. The
 cycle workloads have independently known SAT/UNSAT outcomes at their period and
 one state below it.
 
-| Workload | Z3 | Choco | Alloy static | Alloy temporal |
+| Workload | Z3 | Choco | Patched Alloy static | Patched Alloy temporal |
 | --- | ---: | ---: | ---: | ---: |
 | Planted Boolean model, 256 variables | 0.71 s | 8.94 s | 1.96 s | 2.17 s |
 | Dissertation eShop (`REAL-FM-4`) | 0.55 s | 0.58 s | 1.11 s | 1.31 s |
