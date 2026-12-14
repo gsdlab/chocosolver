@@ -17,7 +17,7 @@ final class SymmetryBreaking {
 
     static void encode(SolverSession session, SlotAllocator slots, Ir.Model model) {
         // Explicit object tables name particular allocated atoms; those are not interchangeable.
-        if (fixedIdentities(model)) return;
+        if (slots.fixedIdentities) return;
         Context ctx = session.context;
         StringKeys strings = new StringKeys(ctx, slots, model);
         // Slot/declaration record hashes recursively visit parent and declaration

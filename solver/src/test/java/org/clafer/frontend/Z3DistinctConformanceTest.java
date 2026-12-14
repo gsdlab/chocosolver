@@ -20,6 +20,8 @@ public class Z3DistinctConformanceTest {
                 "A 2\n  y -> integer\n  x -> integer = y + 1\n[ A.y = 1, 5 ]\n",
                 "A 2\n  v -> integer\n  [ v >= 0 && v <= 1 ]\n",
                 "A 3\n  v -> integer\n  [ v >= 0 && v <= 1 ]\n",
+                "Target 2\nR -> Target 0..3\n", "Target 2\nR ->> Target 0..3\n",
+                "Target 2\nP 2\n  R -> Target 0..2\n",
                 "N ->> N 2\n", "N ->> N 3\n", "N ->> N 4\n", "A 2\n  r -> A\n",
                 "r ->> A 2\nA 0..2\n  B ?\n",
                 "A 2\n  s -> string\n  [ s = \"a\" || s = \"b\" ]\n",

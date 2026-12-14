@@ -42,7 +42,7 @@ final class SolverSession implements AutoCloseable {
 
     Params optimizationParameters() {
         Params params = context.mkParams();
-        params.add("timeout", options.timeoutMillis() == 0 ? 10000 : options.timeoutMillis());
+        params.add("timeout", optimizationTimeout());
         params.add("rlimit", options.resourceLimit());
         return params;
     }
@@ -64,9 +64,22 @@ final class SolverSession implements AutoCloseable {
         enumeration.add(condition);
     }
 
-    boolean sat(Solver solver) {
-        return Z3Backend.isSat(solver.check(), solver.getReasonUnknown());
+    boolean sat(Solver solver) { return sat(solver, options.timeoutMillis()); }
+
+    boolean satOptimization(Solver solver) { return sat(solver, optimizationTimeout()); }
+
+    private boolean sat(Solver solver, int millis) {
+        Status status = solver.check();
+        String reason = solver.getReasonUnknown();
+        if (status == Status.UNKNOWN && reason.toLowerCase(java.util.Locale.ROOT).contains("timeout")) {
+            throw new Z3Backend.Inconclusive("UNKNOWN: " + reason + " (solver-check timeout=" + millis
+                    + " ms). Raise --timeout (milliseconds) to allow more time per check; "
+                    + "this is not a limit on total encoding or enumeration time.");
+        }
+        return Z3Backend.isSat(status, reason);
     }
+
+    private int optimizationTimeout() { return options.timeoutMillis() == 0 ? 10000 : options.timeoutMillis(); }
 
     List<Z3Backend.CoreItem> unsatCore() {
         Solver b = base();
