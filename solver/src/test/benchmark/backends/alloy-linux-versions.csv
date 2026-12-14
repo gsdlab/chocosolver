@@ -1,0 +1,6 @@
+release,trial,status,sat_solver,alloy_infer_partial_instance,alloy_symmetry,alloy_skolem_depth,alloy_no_overflow,encoding_ms,search_ms,to_cnf_ms,total_ms,primary_variables,cnf_variables,cnf_clauses,required_signature_atoms
+4.2 (2015-02-22),infer-off,SAT,minisat,False,20,0,True,42106.26,4332.4,4279.66,46441.12,13092,71120,99861,1
+4.2 (2015-02-22),infer-on-0,SAT,minisat,True,20,0,True,42034.14,4197.12,4135.9,46233.11,13092,71120,99861,1
+4.2 (2015-02-22),infer-on-1,SAT,minisat,True,20,0,True,42587.9,4564.11,4514.09,47153.85,13092,71120,99861,1
+4.2 (2015-02-22),infer-on-2,SAT,minisat,True,20,0,True,42959.58,4503.91,4448.18,47465.7,13092,71120,99861,1
+6.2.0,infer-off,SAT,minisat,False,20,0,True,43465.04,94534.67,94444.33,138000.36,13092,83738,125095,1
