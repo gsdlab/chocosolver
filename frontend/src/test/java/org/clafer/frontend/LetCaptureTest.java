@@ -7,6 +7,12 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class LetCaptureTest {
+    @Test public void booleanBindingsCannotBeNavigated() {
+        var read = ToIr.toIr("A\n[ let yes = (some A) in some yes.parent ]\n", ToIr.LetMode.CAPTURE);
+        assertTrue(read.messages().toString(), read.messages().stream()
+                .anyMatch(m -> m.contains("Cannot navigate from a Boolean expression")));
+    }
+
     @Test public void captureIsOptInAndPreservesScopeHints() {
         String source = "A *\n[ let old = A in #old = 2 ]\n[ let unused = 1 / 0 in 1 = 1 ]\n";
         var legacy = ToIr.toIr(source);

@@ -259,9 +259,13 @@ public final class ToCore {
      * {@code base_k} for the first k from 1 that no name has.
      */
     private static String fresh(Set<String> taken, String base) {
+        return freshExcluding(taken, base, null);
+    }
+
+    private static String freshExcluding(Set<String> taken, String base, String extra) {
         for (int k = 1;; k++) {
             String name = base + "_" + k;
-            if (!taken.contains(name)) {
+            if (!taken.contains(name) && !name.equals(extra)) {
                 return name;
             }
         }
@@ -684,10 +688,29 @@ public final class ToCore {
     }
 
     private Model lowerFinality(Model m) {
+        if (!hasFinalityModifier(m.elements())) {
+            return m;
+        }
         Map<String, ClaferDecl> clafers = new HashMap<>();
         collectClafers(m.elements(), clafers);
         Set<String> taken = taken(m);
         return withElements(m, lowerFinality(m.elements(), true, clafers, taken));
+    }
+
+    private static boolean hasFinalityModifier(List<Element> elements) {
+        for (Element e : elements) {
+            if (e instanceof ClaferDecl c) {
+                for (Modifier mod : c.modifiers()) {
+                    if (mod.kind() != ModifierKind.INITIAL) {
+                        return true;
+                    }
+                }
+                if (hasFinalityModifier(c.elements())) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static void collectClafers(List<Element> elements, Map<String, ClaferDecl> clafers) {
@@ -744,12 +767,13 @@ public final class ToCore {
             fixesEach = (isFinal || kinds.contains(ModifierKind.FINALREF)) && !inheritedFixed;
             fixesTargets = kinds.contains(ModifierKind.FINALTARGET);
         }
+        if (!((isFinal && !x.isAbstract()) || ((fixesEach || fixesTargets) && hasRef))) {
+            return List.of();
+        }
         String uid = x.name().text();
         SourceSpan span = x.span();
         String vc = fresh(taken, ident(uid));
-        Set<String> takenVc = new HashSet<>(taken);
-        takenVc.add(vc);
-        String vt = fresh(takenVc, ident(uid));
+        String vt = freshExcluding(taken, ident(uid), vc);
 
         Exp thisX = new This(span);
         Exp parentOfThis = topLevel ? new NameExp(span, "root") : new ParentOf(span, new This(span));
@@ -967,12 +991,19 @@ public final class ToCore {
     }
 
     private static boolean anchored(Exp e) {
-        boolean[] found = {false};
-        transform(e, x -> {
-            found[0] |= x instanceof Anchor;
-            return x;
-        });
-        return found[0];
+        return containsAnchor(e);
+    }
+
+    private static boolean containsAnchor(Node node) {
+        if (node instanceof Anchor) {
+            return true;
+        }
+        for (Node child : Core.children(node)) {
+            if (containsAnchor(child)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // ------------------------------------------------------------------

@@ -41,12 +41,15 @@ final class TemporalEncoding {
         SlotAllocator first = frames.getFirst();
         // Scopes bound distinct identities across the complete trace, including all parent partitions.
         for (Ir.ClaferDecl declaration : first.declarations.values()) {
+            List<Slot> extent = first.extent(declaration);
+            long scope = first.scopes.getOrDefault(declaration.name().text(), 1L);
+            if (extent.size() <= scope) continue;
             ArithExpr<?> count = ctx.mkInt(0);
-            for (Slot s : first.extent(declaration)) {
+            for (Slot s : extent) {
                 BoolExpr[] used = frames.stream().map(f -> f.slots.get(s.id() - 1).alive()).toArray(BoolExpr[]::new);
                 count = ctx.mkAdd(count, (IntExpr) ctx.mkITE(ctx.mkOr(used), ctx.mkInt(1), ctx.mkInt(0)));
             }
-            session.track(ctx.mkLe(count, ctx.mkInt(first.scopes.getOrDefault(declaration.name().text(), 1L))),
+            session.track(ctx.mkLe(count, ctx.mkInt(scope)),
                     declaration.span(), declaration.origin(), "identity scope of " + declaration.name().text());
         }
         loopAt = new BoolExpr[length];

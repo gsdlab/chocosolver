@@ -269,19 +269,20 @@ public final class Z3Backend implements Backend, AutoCloseable {
     }
 
     private AssertionResult check(Ir.Assertion assertion, BoolExpr defined, BoolExpr truth) {
-        session.base.push();
+        Solver base = session.base();
+        base.push();
         try {
-            session.base.add(session.context.mkNot(defined));
-            if (session.sat(session.base))
-                return new AssertionResult(assertion, AssertionStatus.UNDEFINED, decode(session.base.getModel()));
-        } finally { session.base.pop(); }
-        session.base.push();
+            base.add(session.context.mkNot(defined));
+            if (session.sat(base))
+                return new AssertionResult(assertion, AssertionStatus.UNDEFINED, decode(base.getModel()));
+        } finally { base.pop(); }
+        base.push();
         try {
-            session.base.add(defined, session.context.mkNot(truth));
-            boolean failed = session.sat(session.base);
+            base.add(defined, session.context.mkNot(truth));
+            boolean failed = session.sat(base);
             return new AssertionResult(assertion, failed ? AssertionStatus.COUNTEREXAMPLE : AssertionStatus.HOLDS,
-                    failed ? decode(session.base.getModel()) : null);
-        } finally { session.base.pop(); }
+                    failed ? decode(base.getModel()) : null);
+        } finally { base.pop(); }
     }
 
     @Override public boolean isDynamic() { return temporal != null; }

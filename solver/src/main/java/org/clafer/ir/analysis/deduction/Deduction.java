@@ -2,11 +2,14 @@ package org.clafer.ir.analysis.deduction;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.clafer.collection.DisjointSets;
 import org.clafer.common.UnsatisfiableException;
@@ -41,11 +44,11 @@ class Deduction {
     private final Map<Class<?>, IntDeducer<?>> intDeducers;
     private final Map<Class<?>, SetDeducer<?>> setDeducers;
 
-    private final DisjointSets<IrIntVar> intEquals;
-    private final DisjointSets<IrIntVar> intNotEquals;
+    private DisjointSets<IrIntVar> intEquals;
+    private DisjointSets<IrIntVar> intNotEquals;
     public final Map<IrIntVar, Domain> intRetains;
 
-    private final DisjointSets<IrSetVar> setEquals;
+    private DisjointSets<IrSetVar> setEquals;
     private final Map<IrSetVar, Domain> setContains;
     private final Map<IrSetVar, Domain> setSubsetOf;
 
@@ -56,10 +59,10 @@ class Deduction {
         this.boolDeducers = boolDeducers;
         this.intDeducers = intDeducers;
         this.setDeducers = setDeducers;
-        this.intEquals = new DisjointSets<>();
-        this.intNotEquals = new DisjointSets<>();
+        this.intEquals = null;
+        this.intNotEquals = null;
         this.intRetains = new HashMap<>();
-        this.setEquals = new DisjointSets<>();
+        this.setEquals = null;
         this.setContains = new HashMap<>();
         this.setSubsetOf = new HashMap<>();
 
@@ -69,12 +72,20 @@ class Deduction {
         this.boolDeducers = deduction.boolDeducers;
         this.intDeducers = deduction.intDeducers;
         this.setDeducers = deduction.setDeducers;
-        this.intEquals = new DisjointSets<>(deduction.intEquals);
-        this.intNotEquals = new DisjointSets<>(deduction.intNotEquals);
+        this.intEquals = deduction.intEquals == null ? null : new DisjointSets<>(deduction.intEquals);
+        this.intNotEquals = deduction.intNotEquals == null ? null : new DisjointSets<>(deduction.intNotEquals);
         this.intRetains = new HashMap<>(deduction.intRetains);
-        this.setEquals = new DisjointSets<>(deduction.setEquals);
+        this.setEquals = deduction.setEquals == null ? null : new DisjointSets<>(deduction.setEquals);
         this.setContains = new HashMap<>(deduction.setContains);
         this.setSubsetOf = new HashMap<>(deduction.setSubsetOf);
+    }
+
+    public boolean isEmpty() {
+        return intRetains.isEmpty()
+                && (intEquals == null || intEquals.isEmpty())
+                && (setEquals == null || setEquals.isEmpty())
+                && setContains.isEmpty()
+                && setSubsetOf.isEmpty();
     }
 
     boolean checkInvariants() {
@@ -94,7 +105,7 @@ class Deduction {
     }
 
     public Collection<Set<IrIntVar>> getIntEquals() {
-        return intEquals.connectedComponents();
+        return intEquals == null ? Collections.emptyList() : intEquals.connectedComponents();
     }
 
     public Map<IrIntVar, Domain> getIntRetains() {
@@ -102,7 +113,7 @@ class Deduction {
     }
 
     public Collection<Set<IrSetVar>> getSetEquals() {
-        return setEquals.connectedComponents();
+        return setEquals == null ? Collections.emptyList() : setEquals.connectedComponents();
     }
 
     public Map<IrSetVar, Domain> getSetContains() {
@@ -135,7 +146,12 @@ class Deduction {
             within(left, right.getDomain());
         } else {
             if (left instanceof IrIntVar && right instanceof IrIntVar) {
-                intEquals.union((IrIntVar) left, (IrIntVar) right);
+                if (left != right) {
+                    if (intEquals == null) {
+                        intEquals = new DisjointSets<>();
+                    }
+                    intEquals.union((IrIntVar) left, (IrIntVar) right);
+                }
             }
             within(left, right.getDomain());
             within(right, left.getDomain());
@@ -152,6 +168,9 @@ class Deduction {
         } else if (right.isConstant()) {
             within(left, left.getDomain().remove(right.getDomain().getLowBound()));
         } else if (left instanceof IrIntVar && right instanceof IrIntVar) {
+            if (intNotEquals == null) {
+                intNotEquals = new DisjointSets<>();
+            }
             intNotEquals.union((IrIntVar) left, (IrIntVar) right);
         }
     }
@@ -274,7 +293,12 @@ class Deduction {
                 kerContains(left, right.getKer());
                 envSubsetOf(left, right.getEnv());
             } else {
-                setEquals.union(leftVar, rightVar);
+                if (leftVar != rightVar) {
+                    if (setEquals == null) {
+                        setEquals = new DisjointSets<>();
+                    }
+                    setEquals.union(leftVar, rightVar);
+                }
             }
         } else {
             kerContains(left, right.getKer());
@@ -460,6 +484,9 @@ class Deduction {
     }
 
     public Coalesce apply(Set<IrSetVar> setVariables, Set<IrStringVar> stringVariables) {
+        if (isEmpty()) {
+            return new Coalesce();
+        }
         Map<IrIntVar, IrIntVar> coalescedInts = new HashMap<>();
         Map<IrSetVar, IrSetVar> coalescedSets = new HashMap<>();
 
@@ -477,21 +504,23 @@ class Deduction {
             }
         }
 
-        for (Set<IrIntVar> component : intEquals.connectedComponents()) {
-            if (component.size() > 1) {
-                Iterator<IrIntVar> iter = component.iterator();
-                IrIntVar var = iter.next();
-                Domain domain = removeOrDefault(intRetains, var, var.getDomain());
-                List<String> names = new ArrayList<>(component.size());
-                names.add(var.getName());
-                while (iter.hasNext()) {
-                    var = iter.next();
-                    domain = domain.intersection(removeOrDefault(intRetains, var, var.getDomain()));
+        if (intEquals != null) {
+            for (Set<IrIntVar> component : intEquals.connectedComponents()) {
+                if (component.size() > 1) {
+                    Iterator<IrIntVar> iter = component.iterator();
+                    IrIntVar var = iter.next();
+                    Domain domain = removeOrDefault(intRetains, var, var.getDomain());
+                    List<String> names = new ArrayList<>(component.size());
                     names.add(var.getName());
-                }
-                IrIntVar coalesced = domainInt(joinNames(names), domain);
-                for (IrIntVar coalesce : component) {
-                    coalescedInts.put(coalesce, coalesced);
+                    while (iter.hasNext()) {
+                        var = iter.next();
+                        domain = domain.intersection(removeOrDefault(intRetains, var, var.getDomain()));
+                        names.add(var.getName());
+                    }
+                    IrIntVar coalesced = domainInt(joinNames(names), domain);
+                    for (IrIntVar coalesce : component) {
+                        coalescedInts.put(coalesce, coalesced);
+                    }
                 }
             }
         }
@@ -499,27 +528,29 @@ class Deduction {
                 (var, domain) -> coalescedInts.put(var, domainInt(var.getName(), domain))
         );
 
-        for (Set<IrSetVar> component : setEquals.connectedComponents()) {
-            if (component.size() > 1) {
-                Iterator<IrSetVar> iter = component.iterator();
-                IrSetVar var = iter.next();
-                Domain ker = setContains.getOrDefault(var, var.getKer());
-                Domain env = setSubsetOf.getOrDefault(var, var.getEnv());
-                IrIntVar card = coalescedInts.getOrDefault(var.getCardVar(), var.getCardVar());
-                List<String> names = new ArrayList<>(component.size());
-                names.add(var.getName());
-                while (iter.hasNext()) {
-                    var = iter.next();
-                    ker = ker.union(setContains.getOrDefault(var, var.getKer()));
-                    env = env.intersection(setSubsetOf.getOrDefault(var, var.getEnv()));
-                    assert card.equals(coalescedInts.getOrDefault(var.getCardVar(), var.getCardVar()));
+        if (setEquals != null) {
+            for (Set<IrSetVar> component : setEquals.connectedComponents()) {
+                if (component.size() > 1) {
+                    Iterator<IrSetVar> iter = component.iterator();
+                    IrSetVar var = iter.next();
+                    Domain ker = setContains.getOrDefault(var, var.getKer());
+                    Domain env = setSubsetOf.getOrDefault(var, var.getEnv());
+                    IrIntVar card = coalescedInts.getOrDefault(var.getCardVar(), var.getCardVar());
+                    List<String> names = new ArrayList<>(component.size());
                     names.add(var.getName());
+                    while (iter.hasNext()) {
+                        var = iter.next();
+                        ker = ker.union(setContains.getOrDefault(var, var.getKer()));
+                        env = env.intersection(setSubsetOf.getOrDefault(var, var.getEnv()));
+                        assert card.equals(coalescedInts.getOrDefault(var.getCardVar(), var.getCardVar()));
+                        names.add(var.getName());
+                    }
+                    IrSetVar coalesced = set(joinNames(names), env, ker, card);
+                    for (IrSetVar coalesce : component) {
+                        coalescedSets.put(coalesce, coalesced);
+                    }
+                    pendingSetVars.removeAll(component);
                 }
-                IrSetVar coalesced = set(joinNames(names), env, ker, card);
-                for (IrSetVar coalesce : component) {
-                    coalescedSets.put(coalesce, coalesced);
-                }
-                pendingSetVars.removeAll(component);
             }
         }
         for (IrSetVar var : pendingSetVars) {
@@ -534,6 +565,132 @@ class Deduction {
                     coalescedSets.put(var, set(var.getName(), env, ker, card));
                 }
             }
+        }
+        return new Coalesce(coalescedInts, coalescedSets);
+    }
+
+    public Coalesce applyIndexed(
+            Function<IrIntVar, Iterable<IrSetVar>> cardVarToSets,
+            Function<IrIntVar, Iterable<IrStringVar>> lengthVarToStrings,
+            boolean hasStrings) {
+        if (isEmpty()) {
+            return new Coalesce();
+        }
+        if (hasStrings && !intRetains.isEmpty()) {
+            List<Map.Entry<IrIntVar, Domain>> snapshot = new ArrayList<>(intRetains.entrySet());
+            for (Map.Entry<IrIntVar, Domain> entry : snapshot) {
+                Iterable<IrStringVar> strings = lengthVarToStrings.apply(entry.getKey());
+                if (strings != null) {
+                    int highBound = entry.getValue().getHighBound();
+                    for (IrStringVar var : strings) {
+                        IrIntVar[] chars = var.getCharVars();
+                        for (int i = highBound; i < chars.length; i++) {
+                            equal(chars[i], 0);
+                        }
+                    }
+                }
+            }
+        }
+
+        Map<IrIntVar, IrIntVar> coalescedInts = new HashMap<>();
+        if (intEquals != null) {
+            for (Set<IrIntVar> component : intEquals.connectedComponents()) {
+                if (component.size() > 1) {
+                    Iterator<IrIntVar> iter = component.iterator();
+                    IrIntVar var = iter.next();
+                    Domain domain = removeOrDefault(intRetains, var, var.getDomain());
+                    List<String> names = new ArrayList<>(component.size());
+                    names.add(var.getName());
+                    while (iter.hasNext()) {
+                        var = iter.next();
+                        domain = domain.intersection(removeOrDefault(intRetains, var, var.getDomain()));
+                        names.add(var.getName());
+                    }
+                    IrIntVar coalesced = domainInt(joinNames(names), domain);
+                    for (IrIntVar coalesce : component) {
+                        coalescedInts.put(coalesce, coalesced);
+                    }
+                }
+            }
+        }
+        if (!intRetains.isEmpty()) {
+            intRetains.forEach(
+                    (var, domain) -> coalescedInts.put(var, domainInt(var.getName(), domain))
+            );
+        }
+
+        Map<IrSetVar, IrSetVar> coalescedSets = new HashMap<>();
+        if (setEquals != null) {
+            for (Set<IrSetVar> component : setEquals.connectedComponents()) {
+                if (component.size() > 1) {
+                    Iterator<IrSetVar> iter = component.iterator();
+                    IrSetVar var = iter.next();
+                    Domain ker = setContains.getOrDefault(var, var.getKer());
+                    Domain env = setSubsetOf.getOrDefault(var, var.getEnv());
+                    IrIntVar card = coalescedInts.getOrDefault(var.getCardVar(), var.getCardVar());
+                    List<String> names = new ArrayList<>(component.size());
+                    names.add(var.getName());
+                    while (iter.hasNext()) {
+                        var = iter.next();
+                        ker = ker.union(setContains.getOrDefault(var, var.getKer()));
+                        env = env.intersection(setSubsetOf.getOrDefault(var, var.getEnv()));
+                        assert card.equals(coalescedInts.getOrDefault(var.getCardVar(), var.getCardVar()));
+                        names.add(var.getName());
+                    }
+                    IrSetVar coalesced = set(joinNames(names), env, ker, card);
+                    for (IrSetVar coalesce : component) {
+                        coalescedSets.put(coalesce, coalesced);
+                    }
+                }
+            }
+        }
+
+        if (!setContains.isEmpty() || !setSubsetOf.isEmpty() || !coalescedInts.isEmpty()) {
+            Set<IrSetVar> candidateSets = null;
+            for (IrSetVar var : setContains.keySet()) {
+                if (!var.isConstant() && !coalescedSets.containsKey(var)) {
+                    if (candidateSets == null) {
+                        candidateSets = new HashSet<>();
+                    }
+                    candidateSets.add(var);
+                }
+            }
+            for (IrSetVar var : setSubsetOf.keySet()) {
+                if (!var.isConstant() && !coalescedSets.containsKey(var)) {
+                    if (candidateSets == null) {
+                        candidateSets = new HashSet<>();
+                    }
+                    candidateSets.add(var);
+                }
+            }
+            for (IrIntVar intVar : coalescedInts.keySet()) {
+                Iterable<IrSetVar> sets = cardVarToSets.apply(intVar);
+                if (sets != null) {
+                    for (IrSetVar var : sets) {
+                        if (!var.isConstant() && !coalescedSets.containsKey(var)) {
+                            if (candidateSets == null) {
+                                candidateSets = new HashSet<>();
+                            }
+                            candidateSets.add(var);
+                        }
+                    }
+                }
+            }
+            if (candidateSets != null) {
+                for (IrSetVar var : candidateSets) {
+                    Domain ker = setContains.get(var);
+                    Domain env = setSubsetOf.get(var);
+                    IrIntVar card = coalescedInts.get(var.getCardVar());
+                    ker = ker == null ? var.getKer() : ker;
+                    env = env == null ? var.getEnv() : env;
+                    card = card == null ? var.getCardVar() : card;
+                    coalescedSets.put(var, set(var.getName(), env, ker, card));
+                }
+            }
+        }
+
+        if (coalescedInts.isEmpty() && coalescedSets.isEmpty()) {
+            return new Coalesce();
         }
         return new Coalesce(coalescedInts, coalescedSets);
     }

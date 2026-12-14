@@ -69,6 +69,38 @@ public class Irs {
     }
 
     public static IrBoolExpr and(IrBoolExpr... operands) {
+        boolean hasNestedAnd = false;
+        int nonTrueCount = 0;
+        IrBoolExpr single = null;
+        for (int i = 0; i < operands.length; i++) {
+            IrBoolExpr operand = operands[i];
+            if (operand.getDomain().isFalse()) {
+                return False;
+            }
+            if (operand instanceof IrAnd) {
+                hasNestedAnd = true;
+            } else if (!operand.getDomain().isTrue()) {
+                nonTrueCount++;
+                single = operand;
+            }
+        }
+        if (!hasNestedAnd) {
+            if (nonTrueCount == 0) {
+                return True;
+            }
+            if (nonTrueCount == 1) {
+                return single;
+            }
+            IrBoolExpr[] filtered = new IrBoolExpr[nonTrueCount];
+            int j = 0;
+            for (int i = 0; i < operands.length; i++) {
+                IrBoolExpr operand = operands[i];
+                if (!operand.getDomain().isTrue()) {
+                    filtered[j++] = operand;
+                }
+            }
+            return new IrAnd(filtered, TrueFalseDomain);
+        }
         List<IrBoolExpr> flatten = new ArrayList<>(operands.length);
         for (IrBoolExpr operand : operands) {
             if (operand instanceof IrAnd) {
@@ -168,6 +200,38 @@ public class Irs {
     }
 
     public static IrBoolExpr or(IrBoolExpr... operands) {
+        boolean hasNestedOr = false;
+        int nonFalseCount = 0;
+        IrBoolExpr single = null;
+        for (int i = 0; i < operands.length; i++) {
+            IrBoolExpr operand = operands[i];
+            if (operand.getDomain().isTrue()) {
+                return True;
+            }
+            if (operand instanceof IrOr) {
+                hasNestedOr = true;
+            } else if (!operand.getDomain().isFalse()) {
+                nonFalseCount++;
+                single = operand;
+            }
+        }
+        if (!hasNestedOr) {
+            if (nonFalseCount == 0) {
+                return False;
+            }
+            if (nonFalseCount == 1) {
+                return single;
+            }
+            IrBoolExpr[] filtered = new IrBoolExpr[nonFalseCount];
+            int j = 0;
+            for (int i = 0; i < operands.length; i++) {
+                IrBoolExpr operand = operands[i];
+                if (!operand.getDomain().isFalse()) {
+                    filtered[j++] = operand;
+                }
+            }
+            return new IrOr(filtered, TrueFalseDomain);
+        }
         List<IrBoolExpr> flatten = new ArrayList<>(operands.length);
         for (IrBoolExpr operand : operands) {
             if (operand instanceof IrOr) {

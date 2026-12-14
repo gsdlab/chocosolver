@@ -5,6 +5,7 @@ import gnu.trove.list.array.TIntArrayList;
 import gnu.trove.map.hash.TIntObjectHashMap;
 import gnu.trove.map.hash.TObjectIntHashMap;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -70,7 +71,14 @@ public class DisjointSets<V> {
         }
     }
 
+    public boolean isEmpty() {
+        return nodes.isEmpty();
+    }
+
     public Collection<Set<V>> connectedComponents() {
+        if (nodes.isEmpty()) {
+            return Collections.emptySet();
+        }
         TIntObjectHashMap<Set<V>> components = new TIntObjectHashMap<>();
         TObjectIntIterator<V> iter = nodes.iterator();
         for (int i = nodes.size(); i-- > 0;) {

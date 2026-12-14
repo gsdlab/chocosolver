@@ -11,8 +11,26 @@ import org.junit.Test;
  */
 public class ToIrTest {
 
+    @Test(timeout = 10000)
+    public void longBooleanShorthandMatchesExplicitPresence() {
+        String declarations = "Root { P { Q { Leaf {\n  a ? {}\n  b ? {}\n";
+        List<String> visible = List.of("Root", "P", "Q", "Leaf", "a", "b");
+        for (String op : List.of(" || ", " && ", " => ")) {
+            var names = java.util.stream.IntStream.range(0, 80)
+                    .mapToObj(i -> visible.get(i % visible.size())).toList();
+            String shorthand = String.join(op, names);
+            String spelledOut = String.join(op, names.stream().map(n -> "some " + n).toList());
+            assertEquals(explicit(declarations + "[" + spelledOut + "] } } } }"),
+                    explicit(declarations + "[" + shorthand + "] } } } }", ToIr.LetMode.CAPTURE));
+        }
+    }
+
     private static String explicit(String source) {
-        ToIr.Result result = ToIr.toIr(source);
+        return explicit(source, ToIr.LetMode.SUBSTITUTE);
+    }
+
+    private static String explicit(String source, ToIr.LetMode mode) {
+        ToIr.Result result = ToIr.toIr(source, mode);
         assertEquals(List.of(), result.diagnostics());
         return ExplicitPrinter.print(result.model());
     }

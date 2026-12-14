@@ -17,8 +17,12 @@ final class SlotAllocator {
     final Slot root;
     final boolean temporal;
     final Set<Integer> staticIds = new HashSet<>();
-    private final Map<Ir.ClaferDecl, List<Ir.ClaferDecl>> hierarchies = new HashMap<>();
-    private final Map<Ir.ClaferDecl, List<Slot>> extents = new HashMap<>();
+    private final Map<Ir.ClaferDecl, List<Ir.ClaferDecl>> hierarchies = new IdentityHashMap<>();
+    private final Map<Ir.ClaferDecl, List<Slot>> extents = new IdentityHashMap<>();
+    private final Map<Ir.ClaferDecl, Integer> declOrder = new IdentityHashMap<>();
+    private final Map<String, List<Ir.ClaferDecl>> declaredChildren = new HashMap<>();
+    private final Map<Ir.ClaferDecl, List<Ir.ClaferDecl>> concreteChildrenCache = new IdentityHashMap<>();
+    private final List<List<Slot>> childrenById = new ArrayList<>();
     private final Context ctx;
     private final int maxSlots;
     private final int state;
@@ -53,6 +57,7 @@ final class SlotAllocator {
             }
         }
         root = new Slot(0, null, null, ctx.mkTrue(), null, Kind.OBJECT);
+        childrenById.add(new ArrayList<>());
         allocate(root, new HashMap<>());
     }
 
@@ -61,22 +66,28 @@ final class SlotAllocator {
             if (element instanceof Ir.ClaferDecl d) {
                 declarations.put(d.name().text(), d);
                 parents.put(d.name().text(), parent);
+                declOrder.put(d, declOrder.size());
+                declaredChildren.computeIfAbsent(parent == null ? "" : parent, k -> new ArrayList<>()).add(d);
                 collect(d.elements(), d.name().text());
             }
         }
     }
 
     boolean isA(Ir.ClaferDecl concrete, Ir.ClaferDecl type) {
-        return hierarchy(concrete).contains(type);
+        if (concrete == type) return true;
+        for (Ir.ClaferDecl ancestor : hierarchy(concrete)) if (ancestor == type) return true;
+        return false;
     }
 
     List<Ir.ClaferDecl> hierarchy(Ir.ClaferDecl d) {
         return hierarchies.computeIfAbsent(d, this::buildHierarchy);
     }
     private List<Ir.ClaferDecl> buildHierarchy(Ir.ClaferDecl d) {
+        if (d.superName().isEmpty()) return List.of(d);
         List<Ir.ClaferDecl> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
         while (d != null) {
-            if (out.contains(d)) throw new UnsupportedModel(d.span(), "cyclic inheritance");
+            if (!seen.add(d.name().text())) throw new UnsupportedModel(d.span(), "cyclic inheritance");
             out.add(d);
             d = d.superName().map(n -> declarations.get(n.text())).orElse(null);
         }
@@ -105,13 +116,41 @@ final class SlotAllocator {
                 : parent != root && isA(parent.declaration(), declarations.get(declared));
     }
 
+    private List<Ir.ClaferDecl> concreteChildren(Slot parent) {
+        if (parent == root) {
+            List<Ir.ClaferDecl> top = declaredChildren.getOrDefault("", List.of());
+            List<Ir.ClaferDecl> out = new ArrayList<>();
+            for (Ir.ClaferDecl d : top) if (!d.isAbstract()) out.add(d);
+            return out;
+        }
+        return concreteChildrenCache.computeIfAbsent(parent.declaration(), decl -> {
+            List<Ir.ClaferDecl> h = hierarchy(decl);
+            if (h.size() == 1) {
+                List<Ir.ClaferDecl> direct = declaredChildren.get(decl.name().text());
+                if (direct == null) return List.of();
+                List<Ir.ClaferDecl> out = new ArrayList<>(direct.size());
+                for (Ir.ClaferDecl d : direct) if (!d.isAbstract()) out.add(d);
+                return out;
+            }
+            List<Ir.ClaferDecl> out = new ArrayList<>();
+            for (Ir.ClaferDecl ancestor : h) {
+                List<Ir.ClaferDecl> direct = declaredChildren.get(ancestor.name().text());
+                if (direct != null) for (Ir.ClaferDecl d : direct) if (!d.isAbstract()) out.add(d);
+            }
+            if (out.size() > 1) out.sort(Comparator.comparingInt(declOrder::get));
+            return out;
+        });
+    }
+
     private void allocate(Slot parent, Map<String, Integer> path) {
         EncodingBudget.check();
-        for (Ir.ClaferDecl d : declarations.values()) {
-            if (d.isAbstract() || !under(d, parent)) continue;
+        List<Slot> parentChildren = childrenById.get(parent.id());
+        for (Ir.ClaferDecl d : concreteChildren(parent)) {
             String uid = d.name().text();
-            if (path.getOrDefault(uid, 0) >= scopes.getOrDefault(uid, 1L)) continue;
-            long size = scopes.getOrDefault(uid, 1L);
+            int depthCount = path.getOrDefault(uid, 0);
+            long scope = scopes.getOrDefault(uid, 1L);
+            if (depthCount >= scope) continue;
+            long size = scope;
             // Temporal multiplicities bound simultaneous population, not identities over the trace.
             if (!temporal && !d.card().isUnbounded()) size = Math.min(size, d.card().high());
             if (size > maxSlots - slots.size()) throw slotLimit(d, size);
@@ -134,9 +173,14 @@ final class SlotAllocator {
                 Slot slot = new Slot(id, d, parent, original == null ? ctx.mkBoolConst("alive!" + id + suffix) : original.alive(),
                         original == null ? value : original.reference(), kind);
                 slots.add(slot);
-                Map<String, Integer> next = new HashMap<>(path);
-                next.merge(uid, 1, Integer::sum);
-                allocate(slot, next);
+                childrenById.add(new ArrayList<>());
+                parentChildren.add(slot);
+                for (Ir.ClaferDecl ancestor : hierarchy(d))
+                    extents.computeIfAbsent(ancestor, k -> new ArrayList<>(1)).add(slot);
+                path.put(uid, depthCount + 1);
+                allocate(slot, path);
+                if (depthCount == 0) path.remove(uid);
+                else path.put(uid, depthCount);
             }
         }
     }
@@ -148,7 +192,16 @@ final class SlotAllocator {
                 + " candidate slots (maxSlots=" + maxSlots + "). Raise --z3-max-slots or lower the scopes.");
     }
 
+    List<Slot> childrenOf(Slot parent) {
+        return childrenById.get(parent.id());
+    }
+
+    List<Slot> validParents(Ir.ClaferDecl d) {
+        String declared = parents.get(d.name().text());
+        return declared == null ? List.of(root) : extent(declarations.get(declared));
+    }
+
     List<Slot> extent(Ir.ClaferDecl d) {
-        return extents.computeIfAbsent(d, key -> slots.stream().filter(s -> isA(s.declaration(), key)).toList());
+        return extents.getOrDefault(d, List.of());
     }
 }

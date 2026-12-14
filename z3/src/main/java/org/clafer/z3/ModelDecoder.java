@@ -21,7 +21,7 @@ final class ModelDecoder {
 
     private List<Clafer> children(Model model, Slot parent) {
         List<Clafer> out = new ArrayList<>();
-        for (Slot s : slots.slots) if (s.parent() == parent && model.eval(s.alive(), true).isTrue())
+        for (Slot s : slots.childrenOf(parent)) if (model.eval(s.alive(), true).isTrue())
             out.add(new Clafer(id(s), s.declaration().name().text(), value(model, s), children(model, s)));
         return out;
     }

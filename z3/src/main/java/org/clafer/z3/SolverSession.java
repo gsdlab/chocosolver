@@ -11,19 +11,33 @@ import org.clafer.frontend.SourceSpan;
 
 /** Owns all native objects and keeps enumeration separate from assertion checking. */
 final class SolverSession implements AutoCloseable {
+    private record Tracked(String name, BoolExpr condition) {}
     final Context context = new Context();
-    final Solver base = context.mkSolver();
     final Solver enumeration = context.mkSolver();
     final Z3Options options;
+    private Solver base;
+    private final List<Tracked> tracked = new ArrayList<>();
     private final Map<String, Z3Backend.CoreItem> sources = new LinkedHashMap<>();
 
     SolverSession(Z3Options options) {
         this.options = options;
+        enumeration.setParameters(solverParameters());
+    }
+
+    private Params solverParameters() {
         Params params = context.mkParams();
         params.add("timeout", options.timeoutMillis());
         params.add("rlimit", options.resourceLimit());
-        base.setParameters(params);
-        enumeration.setParameters(params);
+        return params;
+    }
+
+    Solver base() {
+        if (base == null) {
+            base = context.mkSolver();
+            base.setParameters(solverParameters());
+            for (Tracked t : tracked) base.assertAndTrack(t.condition(), context.mkBoolConst(t.name()));
+        }
+        return base;
     }
 
     Params optimizationParameters() {
@@ -42,9 +56,11 @@ final class SolverSession implements AutoCloseable {
 
     void track(BoolExpr condition, SourceSpan span, Optional<Ir.Origin> origin, String description) {
         EncodingBudget.check();
+        if (condition.isTrue()) return;
         String name = "constraint!" + sources.size();
         sources.put(name, new Z3Backend.CoreItem(span, origin, description));
-        base.assertAndTrack(condition, context.mkBoolConst(name));
+        tracked.add(new Tracked(name, condition));
+        if (base != null) base.assertAndTrack(condition, context.mkBoolConst(name));
         enumeration.add(condition);
     }
 
@@ -53,9 +69,10 @@ final class SolverSession implements AutoCloseable {
     }
 
     List<Z3Backend.CoreItem> unsatCore() {
-        if (sat(base)) return List.of();
+        Solver b = base();
+        if (sat(b)) return List.of();
         List<Z3Backend.CoreItem> out = new ArrayList<>();
-        for (BoolExpr label : base.getUnsatCore()) out.add(sources.get(label.toString()));
+        for (BoolExpr label : b.getUnsatCore()) out.add(sources.get(label.toString()));
         return List.copyOf(out);
     }
 
