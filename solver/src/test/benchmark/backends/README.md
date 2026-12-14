@@ -32,6 +32,9 @@ AADL search changes and their regression controls.
 The [Choco setup follow-up](choco-domain-addition.md) checks the fragmented-domain
 addition regression and repeated case-study controls.
 
+The [Choco quantifier correction](choco-disjoint-quantifiers.md) explains the
+tax-rules discrepancy and provides a minimal reproducer.
+
 The [original December measurements](results-2026-12-12.md) and
 [Alloy correction](alloy-follow-up.md) are historical experiments. The latest
 comparison supersedes overlapping backend timings; the earlier reports preserve

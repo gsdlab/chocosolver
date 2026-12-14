@@ -110,7 +110,8 @@ all states. Repeated states with different futures are not collapsed.
 
 The selected controls do not prove that every workload is regression-free. Dense
 integer search and temporal encoding remain optimization opportunities. The
-pre-existing Choco tax-rules discrepancy described in the earlier report remains
-unresolved and excluded from rankings. Automatic selection changes only for static
+pre-existing Choco tax-rules discrepancy was subsequently resolved by the
+[empty disjoint domain correction](choco-disjoint-quantifiers.md); the historical
+comparison still excludes it from rankings. Automatic selection changes only for static
 real/double models that Choco cannot encode; shared static models still use Choco
 and temporal models still use Alloy unless a backend is selected explicitly.

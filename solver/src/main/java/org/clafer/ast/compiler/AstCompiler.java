@@ -2016,6 +2016,11 @@ public class AstCompiler {
         private Triple<AstLocal, IrIntExpr, IrBoolExpr>[][] compileDecl(AstDecl decl) {
             IrExpr body = compile(decl.getBody());
             if (body instanceof IrIntExpr) {
+                // A scalar is a singleton domain: multiple disjoint locals have
+                // no bindings, just as they would over an undersized set.
+                if (decl.isDisjoint() && decl.getLocals().length > 1) {
+                    return new Triple[][]{};
+                }
                 IrIntExpr intBody = (IrIntExpr) body;
                 @SuppressWarnings("unchecked")
                 Triple<AstLocal, IrIntExpr, IrBoolExpr>[] labeledPermutation = new Triple[decl.getLocals().length];
@@ -2048,7 +2053,7 @@ public class AstCompiler {
                 }
                 module.addConstraint(boolChannel(Pair.mapSnd(members), setBody));
                 if (decl.isDisjoint() && members.length < decl.getLocals().length) {
-                    return null;
+                    return new Triple[][]{};
                 }
                 Pair<IrIntExpr, IrBoolExpr>[][] sequence = decl.isDisjoint() ? Util.permutations(members,
                         decl.getLocals().length) : Util.sequence(members, decl.getLocals().length);
@@ -2077,10 +2082,6 @@ public class AstCompiler {
             Triple<AstLocal, IrIntExpr, IrBoolExpr>[][][] compiledDecls = new Triple[decls.length][][];
             for (int i = 0; i < compiledDecls.length; i++) {
                 compiledDecls[i] = compileDecl(decls[i]);
-                if (compiledDecls[i] == null) {
-                    // UNSAT
-                    return False;
-                }
             }
             compiledDecls = Util.sequence(compiledDecls);
 
