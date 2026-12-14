@@ -178,6 +178,10 @@ public final class AlloyGenerator {
     private static void subexpressions(PExp p, Map<Object, SourceSpan> spans) {
         spans.putIfAbsent(p.pid(), p.inPos());
         switch (p.exp()) {
+            case Mirror.ILet l -> {
+                subexpressions(l.value(), spans);
+                subexpressions(l.body(), spans);
+            }
             case IDeclPExp d -> {
                 d.oDecls().forEach(x -> subexpressions(x.body(), spans));
                 subexpressions(d.bpexp(), spans);

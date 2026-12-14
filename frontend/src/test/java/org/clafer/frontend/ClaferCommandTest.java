@@ -219,4 +219,19 @@ public class ClaferCommandTest {
         assertEquals("m.des", ClaferCommand.dropExtension("m.des.cfr"));
         assertEquals("", ClaferCommand.dropExtension(""));
     }
+    @Test public void temporalCaptureDoesNotFallBackToHaskellSubstitution() throws IOException {
+        String path = model("capture.cfr", "v -> integer\n[ let old = v.dref in X (old = 1) ]\n");
+        Run result = run("-m", "alloy", path);
+        assertEquals(result.out(), 0, result.code());
+        assertTrue(read(path.replace(".cfr", ".als")).contains("capture_"));
+        assertFalse(result.out(), result.out().contains("clafer -m"));
+    }
+
+    @Test public void unsupportedCaptureDoesNotFallBackToSubstitution() throws IOException {
+        String path = model("capture-product.cfr", "v -> integer = 1\n[ let old = v in product old = 1 ]\n");
+        Run result = run("-m", "alloy", path);
+        assertEquals(result.out(), 1, result.code());
+        assertTrue(result.out(), result.out().contains("would change let semantics"));
+    }
+
 }

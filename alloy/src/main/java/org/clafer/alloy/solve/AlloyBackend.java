@@ -27,6 +27,8 @@ import org.clafer.alloy.solve.Constraints.UpperCardinalityConstraint;
 import org.clafer.alloy.solve.Constraints.UserConstraint;
 import org.clafer.frontend.Symbols.ClaferSymbol;
 import org.clafer.frontend.ToIr;
+import org.clafer.frontend.Core;
+import org.clafer.frontend.Ir;
 import org.clafer.ig.Backend;
 import org.clafer.ig.JsonGenerator;
 import org.clafer.ig.Repl;
@@ -87,6 +89,9 @@ public final class AlloyBackend implements Backend {
     private final Map<String, AlloySession.SigInfo> sigMap = new TreeMap<>();
     private final Map<String, Integer> scopes = new TreeMap<>();
     private int globalScope;
+    private int maxTraceLength;
+    private boolean capturedLets;
+    private Map<String, Long> captureScopes;
 
     /**
      * Loads the model, as claferIG's {@code load} does.
@@ -104,8 +109,9 @@ public final class AlloyBackend implements Backend {
 
     private void load() throws Exception {
         ir = loader.load();
-        translation = AlloyGenerator.translate(ir.model(), ir.scopes().orElseThrow().clafers(),
-                ir.model().options().traceLength().orElse(10));
+        maxTraceLength = ir.model().options().traceLength().orElse(10);
+        capturedLets = containsLet(ir.model());
+        translation = AlloyGenerator.translate(ir.model(), ir.scopes().orElseThrow().clafers(), maxTraceLength);
         // the integer range of the options (--maxint, --minint) raises the bitwidth
         int bw = bitwidth;
         var o = ir.files().options();
@@ -154,6 +160,11 @@ public final class AlloyBackend implements Backend {
             setScopeCommand(s.label(), s.startingScope().orElse(1));
         }
         setBitwidth(bw);
+        captureScopes = new HashMap<>(ir.scopes().orElseThrow().clafers());
+    }
+
+    private static boolean containsLet(Ir.Node node) {
+        return node instanceof Ir.Call c && c.isLet() || Core.children(node).stream().anyMatch(AlloyBackend::containsLet);
     }
 
     private String alloyName(String uid) {
@@ -552,7 +563,32 @@ public final class AlloyBackend implements Backend {
     }
 
     private void solve() throws Err {
+        if (capturedLets) refreshCaptureScopes();
         session.resolve();
+    }
+
+    /** Capture tuples are bounded by scopes, so REPL and scope-file changes recompile them. */
+    private void refreshCaptureScopes() throws Err {
+        Map<String, Long> effective = new LinkedHashMap<>();
+        for (ClaferSymbol c : ir.names().clafers()) {
+            effective.put(c.uid(), (long) valueOfScope(sigOfUID(c.uid())));
+        }
+        if (effective.equals(captureScopes)) return;
+        try {
+            translation = AlloyGenerator.translate(ir.model(), effective, maxTraceLength);
+        } catch (AlloyGenerator.UnsupportedModel e) {
+            throw new edu.mit.csail.sdg.alloy4.ErrorFatal(e.getMessage(), e);
+        }
+        Map<String, Integer> saved = new TreeMap<>(scopes);
+        AlloySession.Loaded loaded = session.load(translation.code());
+        sigMap.clear();
+        loaded.sigs().forEach(s -> sigMap.put(s.label(), s));
+        session.setGlobalScope(globalScope);
+        for (var entry : saved.entrySet()) setScopeCommand(entry.getKey(), entry.getValue());
+        setBitwidth(bitwidth);
+        session.setMaxTraceLength(maxTraceLength);
+        constraints = Constraints.parseConstraints(ir.files(), claferInfos, translation.mapping());
+        captureScopes = effective;
     }
 
     @Override
@@ -705,6 +741,7 @@ public final class AlloyBackend implements Backend {
                 } else if (n < 1) {
                     io.out().println("The trace length must be at least 1.");
                 } else {
+                    maxTraceLength = n;
                     session.setMaxTraceLength(n);
                     solve();
                     io.out().println("The maximum trace length is " + n + ".");

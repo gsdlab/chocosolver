@@ -355,16 +355,26 @@ sets, including empty sets, and remain defined only when the RHS is defined,
 even if the body never uses it. The body retains the original attachment and
 source sign.
 
-Existing `ToIr` entry points, Choco, and Alloy retain substitution. Java callers
-select capture explicitly with `ToIr.toIr(source, ToIr.LetMode.CAPTURE)` or the
-corresponding `read`/`ModelFiles` overload. Passing an already substituted IR to
-`Z3Backend` retains that IR's meaning. The additive explicit form
-`let(name, value, body)` uses `Ir.Call`; its name binds only in the body. It
-round-trips through the explicit parser/printer and core lowering. Choco and
-Alloy reject retained bindings rather than silently changing their meaning.
-Temporal substitution and erased unused undefined bindings remain intentional
-differences from Alloy, as documented in the formalization's
-[temporal-let comparison disposition](https://github.com/kbak/clafer-semantics/blob/main/docs/sources.md#temporal-let-substitution).
+All Java source paths now retain bindings by default, including the language
+server, Choco, Alloy, and automatic backend selection. Choco evaluates static
+bindings in their lexical environment. Alloy freezes values with finite tuples
+of atom variables, with padding for empty sets; the encoding is regenerated when
+solver scopes change. This implements the [capture decision](https://github.com/gsdlab/clafer/issues/132).
+Capture tests compare static results across all three backends and temporal
+results and witnesses between Z3 and Alloy.
+
+`ToIr.LetMode.SUBSTITUTE` is an explicit legacy compatibility option, never a
+backend default. Passing already substituted IR to `Z3Backend` retains that IR's
+meaning. The explicit form `let(name, value, body)` uses `Ir.Call`; its name binds
+only in the body and round-trips through the parser, printer and core lowering.
+Scope hints expand bindings only in the same-state syntactic forms understood by
+the scope analyzer; they do not evaluate temporal captures by substitution.
+
+Existing primitive restrictions still apply: Alloy uses bounded integers and
+literal string IDs; Choco retains its scalar string operations and extraction
+rules. Z3 distinguishes undefined assertions from false assertions, whereas
+Choco and Alloy report either as a failed assertion. The shared integer fragment
+requires defined RHS values even for unused bindings and under Boolean operators.
 
 The Lean behavioral qualification does not cover decimal, real, binary64 or
 string computation. Those encodings have executable regression tests here;

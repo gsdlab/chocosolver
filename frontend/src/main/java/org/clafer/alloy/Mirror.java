@@ -64,7 +64,7 @@ final class Mirror {
         }
     }
 
-    sealed interface IExp permits IClaferId, IFunExp, IDeclPExp, IInt {
+    sealed interface IExp permits IClaferId, IFunExp, IDeclPExp, IInt, ILet {
     }
 
     /**
@@ -105,6 +105,8 @@ final class Mirror {
             decls = List.copyOf(decls);
         }
     }
+
+    record ILet(String name, PExp value, PExp body) implements IExp {}
 
     record IInt(long value) implements IExp {
     }

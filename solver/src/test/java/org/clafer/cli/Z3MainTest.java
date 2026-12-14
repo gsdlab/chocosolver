@@ -23,6 +23,17 @@ public class Z3MainTest {
         Run timeout = z3(file, "--z3-encoding-timeout", "1", "-n", "1");
         assertNotEquals(0, timeout.status()); timeout.contains("inconclusive").contains("encoding timeout");
     }
+    @Test public void alloyAndAutoCaptureTemporalValues() throws Exception {
+        Path file = model("v -> integer\n[ initially (v = 1 && X (v = 2)) ]\n"
+                + "[ initially (let old = v.dref in X (old = 1)) ]\n");
+        z3(file, "--tl", "2", "-n", "1").success().contains("Generated 1 trace(s)");
+        for (String backend : List.of("alloy", "auto"))
+            run("", "--backend", backend, "--file", file.toString(), "-n", "1")
+                    .success().contains("Generated 1 trace(s)");
+        file = model("A\n[ let old = 1 in X (old = 1) ]\n");
+        run("", "--backend", "alloy", "--file", file.toString(), "-n", "1").success();
+    }
+
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
     private record Run(int status, String output) {
         Run success() { assertEquals(output, 0, status); return this; }
@@ -237,26 +248,26 @@ public class Z3MainTest {
         assertNotEquals(objective.output(), 0, objective.status()); objective.contains("temporal objectives");
     }
 
-    @Test public void z3CapturesLetsWhileDefaultAndAlloyKeepSubstitution() throws Exception {
+    @Test public void allBackendsCaptureLetsAndKeepStrictBindingDefinedness() throws Exception {
         Path file = model("//# OPTIONS --tl=2\nv -> integer\n[ initially (v = 1 && X (v = 2)) ]\n"
                 + "[ initially (let old = v.dref in X (old = 1)) ]\n");
         z3(file, "-n", "1").success().contains("Generated 1 trace(s)");
-        run("", "--file", file.toString(), "-n", "1").success().contains("Generated 0 trace(s)");
-        run("", "--backend", "alloy", "--file", file.toString(), "-n", "1")
-                .success().contains("Generated 0 trace(s)");
+        for (String backend : List.of("auto", "alloy")) {
+            run("", "--backend", backend, "--file", file.toString(), "-n", "1")
+                    .success().contains("Generated 1 trace(s)");
+        }
         run("n\nr\nn\nq\n", "--backend", "z3", "--file", file.toString(), "--repl")
                 .success().contains("Loop back to state").contains("Reloaded.");
         file = model("[ let bad = 1 / 0 in 1 = 1 ]\n");
         z3(file, "-n", "1").success().contains("Generated 0 instance(s)");
-        run("", "--file", file.toString(), "-n", "1").success().contains("Generated 1 instance(s)");
+        run("", "--file", file.toString(), "-n", "1").success().contains("Generated 0 instance(s)");
     }
 
-    @Test public void explicitLetUsesZ3AndIsRejectedByChoco() throws Exception {
+    @Test public void explicitLetWorksInZ3AndChoco() throws Exception {
         Path file = model("//# OPTIONS --explicit\n[let(old, 2, old = 2)]\n");
         z3(file, "-n", "1").success().contains("Generated 1 instance(s)");
-        Run rejected = run("", "--backend", "choco", "--file", file.toString(), "-n", "1");
-        assertNotEquals(rejected.output(), 0, rejected.status());
-        rejected.contains("Choco does not support evaluated let bindings");
+        run("", "--backend", "choco", "--file", file.toString(), "-n", "1")
+                .success().contains("Generated 1 instance(s)");
     }
 
 
@@ -270,4 +281,23 @@ public class Z3MainTest {
         assertEquals(repl.output(), 1, repl.output().split("Loop back to state", -1).length - 1);
         repl.contains("No more traces");
     }
+    @Test public void automaticValidationAndSavingKeepCapture() throws Exception {
+        Path file = model("//# OPTIONS --tl=2\nv -> integer\n"
+                + "[ initially (v = 1 && X v = 2) ]\n"
+                + "[ initially (let old = v.dref in X old = 1) ]\n"
+                + "assert [ initially (let old = v.dref in X old = 1) ]\n");
+        Run checked = run("", "--backend", "auto", "--file", file.toString(), "-v").success();
+        assertFalse(checked.output(), checked.output().contains("Haskell"));
+        checked.contains("0 with a counterexample");
+        run("", "--backend", "auto", "--file", file.toString(), "--all", "-n", "1").success();
+        assertTrue(Files.exists(Path.of(file + ".1.data")));
+    }
+
+    @Test public void unusedInvalidBindingCannotDisappearThroughFallback() throws Exception {
+        Path file = model("[ let unused = missing in 1 = 1 ]\n");
+        Run rejected = run("", "--backend", "choco", "--file", file.toString(), "-n", "1");
+        assertNotEquals(rejected.output(), 0, rejected.status());
+        rejected.contains("Cannot fall back automatically").contains("missing");
+    }
+
 }

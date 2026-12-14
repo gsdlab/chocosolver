@@ -418,6 +418,10 @@ public final class ClaferCommand {
         return 0;
     }
 
+    private static boolean containsLet(Ir.Node node) {
+        return node instanceof Ir.Call c && c.isLet() || Core.children(node).stream().anyMatch(ClaferCommand::containsLet);
+    }
+
     private static boolean isOwnMode(List<String> modes) {
         return modes.equals(List.of("clafer")) || modes.equals(List.of("alloy"));
     }
@@ -437,6 +441,10 @@ public final class ClaferCommand {
             code = AlloyGenerator.generate(result.model(), result.scopes().orElseThrow().clafers(),
                     options.traceLength().orElse(10), keepUnused, false);
         } catch (AlloyGenerator.UnsupportedModel e) {
+            if (containsLet(result.model())) {
+                return error(e.getMessage() + ". The Alloy generator cannot translate this model; "
+                        + "forwarding it to the substitution-based compiler would change let semantics.");
+            }
             return forward(args, e.getMessage() + ", which the Alloy generator does not translate");
         }
         String stats = "";

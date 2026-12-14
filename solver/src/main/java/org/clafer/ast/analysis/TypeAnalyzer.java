@@ -549,7 +549,7 @@ public class TypeAnalyzer implements Analyzer {
 
         private TypedExpr<AstSetExpr> visit(AstCard ast) {
             TypedExpr<AstSetExpr> set = typeCheck(ast.set());
-            if (set.getType().isPrimitive()) {
+            if (set.getType().isPrimitive() && !set.getType().isInt() && !set.getType().isDecimal()) {
                 throw new TypeException("Cannot |" + set.getType() + "|");
             }
             return put(IntType, card(set.getExpr()));

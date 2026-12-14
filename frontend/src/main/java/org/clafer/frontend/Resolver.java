@@ -1971,6 +1971,12 @@ final class Resolver {
         SourceSpan pos = p.span();
         E e = p.exp();
         switch (e) {
+            case Fun f when f.op().equals("!") && f.args().size() == 1
+                    && f.args().getFirst().exp() instanceof Fun a && a.op().equals("$presence") -> {
+                return liftError(cx, f.args().getFirst(), body -> List.of(typed(p, Prim.TBoolean,
+                        body.exp() instanceof Q q && q.quant() == Ir.Quantifier.SOME && q.decls().isEmpty()
+                        ? new Q(Ir.Quantifier.NO, List.of(), q.body()) : new Fun("!", List.of(body)))));
+            }
             case Fun f when f.op().equals("$presence") -> {
                 // A set and its implicit `some` alternative coerce to the same
                 // presence expression. Keep the first identical derivation before
@@ -3085,7 +3091,12 @@ final class Resolver {
         return "the expression";
     }
 
-    /** Expand bindings only for syntactic scope/cardinality hints, never for evaluation. */
+    /**
+     * Expand bindings only for syntactic scope/cardinality hints, never for evaluation.
+     * ScopeAnalysis inspects top-level cardinalities and conjunctions, not temporal
+     * operands or quantified bodies. CAPTURED identifiers distinguish these uses
+     * from a quantifier that shadows the same spelling.
+     */
     static P scopeExpression(P p) { return scopeExpression(p, Map.of()); }
 
     private static P scopeExpression(P p, Map<String, P> locals) {

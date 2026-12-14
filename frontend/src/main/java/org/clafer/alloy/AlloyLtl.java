@@ -33,6 +33,7 @@ import org.clafer.alloy.Mirror.IElement;
 import org.clafer.alloy.Mirror.IExp;
 import org.clafer.alloy.Mirror.IFunExp;
 import org.clafer.alloy.Mirror.IInt;
+import org.clafer.alloy.Mirror.ILet;
 import org.clafer.alloy.Mirror.IType;
 import org.clafer.alloy.Mirror.Interval;
 import org.clafer.alloy.Mirror.PExp;
@@ -118,6 +119,7 @@ final class AlloyLtl {
         }
         parts.add(tl + " steps");
         String forScopes = "for 1 but " + String.join(", ", parts);
+        new AlloyLet(map, scopes).lower(root);
         AlloyLtl genEnv = new AlloyLtl(validate, map, clafers, forScopes, statics, staticRefs, literals);
         List<Concat> cs = new ArrayList<>();
         for (IClafer c : nested) {
@@ -895,8 +897,8 @@ final class AlloyLtl {
 
     static boolean hasTemporal(PExp p) {
         return switch (p.exp()) {
-            case IFunExp f -> f.op().equals(iFinally) || f.op().equals(iWeakPrevious) || ltlOps.contains(f.op())
-                    || f.exps().stream().anyMatch(AlloyLtl::hasTemporal);
+            case IFunExp f -> !f.op().equals("$value") && (f.op().equals(iFinally) || f.op().equals(iWeakPrevious) || ltlOps.contains(f.op())
+                    || f.exps().stream().anyMatch(AlloyLtl::hasTemporal));
             case IDeclPExp d -> hasTemporal(d.bpexp());
             default -> false;
         };
@@ -954,6 +956,7 @@ final class AlloyLtl {
             case IFunExp f -> {
                 return genIFunExp(p.pid(), resPath, transformExp(f));
             }
+            case ILet ignored -> throw new IllegalStateException("Unlowered let capture");
             case IInt i -> {
                 return cs(Long.toString(i.value()));
             }
@@ -1017,6 +1020,10 @@ final class AlloyLtl {
         String op = f.op();
         List<PExp> exps = f.exps();
         IrTrace trace = new IrPExp(pid);
+        if (op.equals("$value")) return brArg(genPExp(resPath, exps.getFirst()));
+        if (op.equals("$comprehension")) return cconcat(cs("{"), genPExp2(resPath, exps.get(0)),
+                cs(" : "), genPExp2(resPath, exps.get(1)), cs(" | "), genPExp(resPath, exps.get(2)), cs("}"));
+        if (op.equals("$guard")) return genIFunExp(pid, resPath, new IFunExp(iImpl, exps));
         if (op.equals("min") && exps.size() == 1) {
             return cat(trace, List.of(cs("min["), genPExp2(resPath, exps.get(0)), cs("]")));
         }
