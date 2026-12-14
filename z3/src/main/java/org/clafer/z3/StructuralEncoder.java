@@ -65,7 +65,11 @@ final class StructuralEncoder {
                     .filter(Ir.RefDecl::isSet).toList();
             boolean checkKeys = !keys.isEmpty() && !(d.isAbstract() && slots.parents.get(d.name().text()) == null);
             for (Slot parent : validParents) {
-                List<Slot> local = validParents.size() == 1 ? extent : byParent.getOrDefault(parent, List.of());
+                // A subtype may be declared under a different parent. Even with one
+                // valid parent, its global extent is not necessarily the local extent.
+                List<Slot> local = validParents.size() == 1
+                        ? extent.stream().filter(s -> s.parent() == parent).toList()
+                        : byParent.getOrDefault(parent, List.of());
                 bound(local, d.card(), parent.alive(), d, "multiplicity");
                 if (!d.isAbstract() && !slots.temporal && local.size() > 1) {
                     List<Slot> direct = local.stream().filter(s -> s.declaration() == d).toList();
@@ -126,11 +130,11 @@ final class StructuralEncoder {
             for (int i = 0; i < members.size(); i++) neg[i] = ctx.mkNot(members.get(i).alive());
             return neg.length == 1 ? neg[0] : ctx.mkAnd(neg);
         }
-        if (high == 1) {
-            if (members.size() == 2)
-                return ctx.mkNot(ctx.mkAnd(members.get(0).alive(), members.get(1).alive()));
-            return ctx.mkAtMost(aliveArray(members), 1);
-        }
+        if (high == 1 && members.size() == 2)
+            return ctx.mkNot(ctx.mkAnd(members.get(0).alive(), members.get(1).alive()));
+        // Keep larger bounds in the arithmetic theory used by model cardinalities.
+        // Mixing native pseudo-Boolean at-most clauses into that encoding can
+        // make repeated checks with instance-blocking clauses much more expensive.
         return ctx.mkLe(count(members), ctx.mkInt(high));
     }
 
