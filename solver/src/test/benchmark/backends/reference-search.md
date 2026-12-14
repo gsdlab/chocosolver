@@ -129,3 +129,10 @@ release reproduces this.
 The differential fixture states the already-implied distinctness constraint
 explicitly; a separate Z3 regression checks the original source and its four
 valid instances. This Choco behavior is not changed by the performance patch.
+
+## Bounded-enumeration follow-up
+
+The review found slower, more variable enumeration on `scopes.cfr` after this
+change. The [follow-up comparison and fix](scopes-stability.md) measures the
+release before and after #80, simplifies inactive-reference handling in static
+search, and checks that the AADL improvement is retained.
