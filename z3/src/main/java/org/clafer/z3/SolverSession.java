@@ -55,13 +55,18 @@ final class SolverSession implements AutoCloseable {
     }
 
     void track(BoolExpr condition, SourceSpan span, Optional<Ir.Origin> origin, String description) {
+        track(condition, condition, span, origin, description);
+    }
+
+    /** A canonical search restriction may replace a clause; checks and cores keep the original. */
+    void track(BoolExpr condition, BoolExpr searchCondition, SourceSpan span, Optional<Ir.Origin> origin, String description) {
         EncodingBudget.check();
         if (condition.isTrue()) return;
         String name = "constraint!" + sources.size();
         sources.put(name, new Z3Backend.CoreItem(span, origin, description));
         tracked.add(new Tracked(name, condition));
         if (base != null) base.assertAndTrack(condition, context.mkBoolConst(name));
-        enumeration.add(condition);
+        enumeration.add(searchCondition);
     }
 
     boolean sat(Solver solver) { return sat(solver, options.timeoutMillis()); }

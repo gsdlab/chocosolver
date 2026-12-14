@@ -243,6 +243,18 @@ effective groups and inherited constraints are encoded over these extents.
 
 `StructuralEncoder` tracks source constraints, scope/cardinality/group bounds,
 reference obligations and structural clauses for unsat-core reporting.
+Object-reference uniqueness uses one `Distinct` expression per sibling group:
+active references contain positive target IDs, and each inactive reference gets
+its own negative padding value. This is equivalent to pairwise uniqueness over
+live siblings; arbitrary values in absent references remain unobservable.
+
+For static leaf reference heads with no incoming references or subtypes,
+search orders the live targets directly. Existing prefix presence plus strict
+adjacent ordering enforces set uniqueness; bag targets use non-strict ordering.
+These restrictions choose representatives under renaming and retain every
+isomorphism class. References with children or observable identities, temporal
+pools, and explicit object tables retain the general search encoding. Assertions
+and source-mapped cores always keep the unordered uniqueness domain.
 `ExpressionEncoder` expands finite quantifiers and carries definedness separately
 from guarded values. It supports navigation, dereference, parent, cardinality,
 sum/product, extrema, Boolean connectives, conditionals, equality/inclusion,
