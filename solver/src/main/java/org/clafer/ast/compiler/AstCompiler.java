@@ -129,6 +129,7 @@ import static org.clafer.ir.Irs.True;
 import static org.clafer.ir.Irs.Zero;
 import static org.clafer.ir.Irs.acyclic;
 import static org.clafer.ir.Irs.add;
+import static org.clafer.ir.Irs.allDifferent;
 import static org.clafer.ir.Irs.and;
 import static org.clafer.ir.Irs.array;
 import static org.clafer.ir.Irs.bool;
@@ -609,7 +610,7 @@ public class AstCompiler {
         IrBoolExpr[] members = memberships.get(clafer);
 
         // Two ids a and b are in the same partition if symmetry breaking guarantees
-        // that ref[a] and ref[b] ard different.
+        // that ref[a] and ref[b] are different when they are live siblings.
         DisjointSets<Integer> refPartitions = null;
         // If the Clafer either needs children or reference to be introduce symmetry.
         if (fullSymmetryBreaking && scope > 1
@@ -626,6 +627,7 @@ public class AstCompiler {
             List<Pair<AstClafer, Integer>> offsets = analysis.getHierarcyOffsets(clafer);
             Collections.reverse(offsets);
             boolean[] breakableRefIds = new boolean[childIndices.length];
+            boolean[] referenceOnlyIndices = new boolean[childIndices.length];
             for (int i = 0; i < childIndices.length; i++) {
                 List<IrIntExpr> childIndex = new ArrayList<>();
                 for (Pair<AstClafer, Integer> offset : offsets) {
@@ -633,6 +635,7 @@ public class AstCompiler {
                         childIndex.addAll(Arrays.asList(indices.get(child)[i + offset.getSnd()]));
                     }
                 }
+                int referenceStart = childIndex.size();
                 if (ref != null && analysis.isBreakableRef(ref)) {
                     breakableRefIds[i] = analysis.isBreakableRefId(ref, i + refOffset);
                     if (ref.getTargetType() instanceof AstStringClafer) {
@@ -654,6 +657,7 @@ public class AstCompiler {
                                         : Zero);
                     }
                 }
+                int referenceEnd = childIndex.size();
                 if (analysis.isInheritedBreakableTarget(clafer)) {
                     for (Pair<AstClafer, Integer> hierarchy : analysis.getHierarcyIds(clafer, i)) {
                         for (AstRef sourceRef : analysis.getBreakableTarget(hierarchy.getFst())) {
@@ -668,6 +672,7 @@ public class AstCompiler {
                         }
                     }
                 }
+                referenceOnlyIndices[i] = referenceStart == 0 && referenceEnd == childIndex.size();
                 childIndices[i] = childIndex.toArray(new IrIntExpr[childIndex.size()]);
             }
             for (int i = 0; i < weight.length; i++) {
@@ -767,7 +772,11 @@ public class AstCompiler {
                 for (int i = 0; i < parents.length - 1; i++) {
                     if (ref != null && analysis.isBreakableRef(ref) && ref.isUnique()) {
                         assert childIndices[i + 1].length == childIndices[i].length;
-                        if (breakableRefIds[i]) {
+                        // Strict ordering implies distinct references only if no
+                        // child shape or incoming-reference count can distinguish
+                        // the rows instead. Both rows must contain their actual ref.
+                        if (breakableRefIds[i] && breakableRefIds[i + 1]
+                                && referenceOnlyIndices[i] && referenceOnlyIndices[i + 1]) {
                             if (refPartitions == null) {
                                 refPartitions = new DisjointSets<>();
                             }
@@ -803,12 +812,21 @@ public class AstCompiler {
                 IrIntVar[] refs = refPointers.get(clafer);
                 if (ref.isUnique()) {
                     if (getCard(clafer).getHigh() > 1) {
-                        for (int i = 0; i < refs.length - 1; i++) {
-                            for (int j = i + 1; j < refs.length; j++) {
-                                if (refPartitions == null || !refPartitions.connected(i, j)) {
-                                    module.addConstraint(
-                                            implies(and(members[i], greaterThanEqual(parents[i], parents[j])),
-                                                    notEqual(refs[i], refs[j])));
+                        if (!tar.isPrimitive() && refs.length > 2 && siblingSet.length == 1
+                                && Arrays.stream(members).allMatch(member -> member.getDomain().isTrue())
+                                && (refPartitions == null || !refPartitions.connected(0, refs.length - 1))) {
+                            // Every head is live under the same parent: one global
+                            // key constraint avoids a quadratic set of pairwise checks.
+                            // Keep wide primitive domains on the guarded pairwise path.
+                            module.addConstraint(allDifferent(refs));
+                        } else {
+                            for (int i = 0; i < refs.length - 1; i++) {
+                                for (int j = i + 1; j < refs.length; j++) {
+                                    if (refPartitions == null || !refPartitions.connected(i, j)) {
+                                        module.addConstraint(
+                                                implies(and(members[i], greaterThanEqual(parents[i], parents[j])),
+                                                        notEqual(refs[i], refs[j])));
+                                    }
                                 }
                             }
                         }
