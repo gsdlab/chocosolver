@@ -85,8 +85,14 @@ public final class Frontend {
      */
     public static JavascriptFile readWithJava(File file, List<String> imports, ModelFiles.ImportOptions restrictions)
             throws ModelException {
+        return readWithJava(file, imports, restrictions, null);
+    }
+
+    private static JavascriptFile readWithJava(File file, List<String> imports,
+            ModelFiles.ImportOptions restrictions, PrintStream warnings) throws ModelException {
         ModelFiles files = ModelFiles.read(file.getPath(), imports, p -> Optional.empty(), restrictions);
         ToIr.Result ir = ToIr.toIr(files);
+        if (warnings != null) reportWarnings(ir, warnings);
         List<String> errors = ir.messages();
         if (errors.isEmpty()) {
             ToAst.Result built = ToAst.toAst(ir.model());
@@ -127,7 +133,7 @@ public final class Frontend {
         }
         List<String> errors;
         try {
-            return readWithJava(file, imports, restrictions(options));
+            return readWithJava(file, imports, restrictions(options), System.err);
         } catch (ModelException e) {
             errors = List.of(e.getMessage());
         } catch (RuntimeException e) {
@@ -147,6 +153,10 @@ public final class Frontend {
         }
         out.println("Solving the Haskell compiler's output.");
         return compiled;
+    }
+
+    static void reportWarnings(ToIr.Result ir, PrintStream out) {
+        ir.warnings().forEach(w -> out.println("Warning: " + ir.files().format(w)));
     }
 
     /**

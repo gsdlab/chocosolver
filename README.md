@@ -54,6 +54,21 @@ Binary distributions of the release 0.5.4 of Clafer Tools can be downloaded from
 
 It is the module `lsp/` (the artifact `clafer-language-server`), built on [Eclipse LSP4J](https://github.com/eclipse-lsp4j/lsp4j); `mvn package` writes `lsp/target/clafer-language-server-0.6.0-jar-with-dependencies.jar`, and `make install` copies it as `clafer-ls.jar`, with the launcher `clafer-ls`.
 
+### Union and arithmetic precedence
+
+Union (`,` or `++`) binds tighter than arithmetic (`+`, `-`, `*`, `/`, `%`).
+For example, `1 + 1, 3` means `1 + (1 ++ 3)`, whose integer value is 5.
+Write `(1 + 1), 3` for the set containing 2 and 3.
+Similarly, write `("a" + "x"), ("b" + "x")` for a set of concatenated strings.
+Without those parentheses, `"a" + "x", "b" + "x"` concatenates a set;
+Z3's strict definedness requires each concatenation operand to have one value.
+
+The Java frontend warns when an arithmetic operand is an unparenthesized union.
+`clafersg` prints these warnings on stderr, and the language server reports them
+as warnings at the union operator. Parenthesizing the union explicitly also
+silences the warning when that grouping is intended. Parsing and solver
+semantics are unchanged.
+
 ### Installation from the source code
 
 ## Prerequisites

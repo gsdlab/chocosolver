@@ -103,12 +103,14 @@ final class Temporal {
         AlloyBackend.Loader loader = () -> {
             if (!loaded[0]) {
                 loaded[0] = true;
+                Frontend.reportWarnings(first, System.err);
                 return first;
             }
             ToIr.Result ir = load(file, options);
             if (!ir.messages().isEmpty()) {
                 throw new IllegalArgumentException(String.join("\n", ir.messages()));
             }
+            Frontend.reportWarnings(ir, System.err);
             return ir;
         };
         // the integer range of the command line (--maxint, --minint) raises the bitwidth, as the model's does

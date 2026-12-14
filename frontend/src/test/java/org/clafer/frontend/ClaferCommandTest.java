@@ -40,6 +40,13 @@ public class ClaferCommandTest {
         assertTrue(stub.setExecutable(true));
     }
 
+    @Test public void explicitGenerationReportsPrecedenceWithoutRejectingTheModel() throws IOException {
+        String path = model("precedence.cfr", "A\n[ 1+1,3 = 5 ]\n");
+        Run result = run("-m", "clafer", path);
+        assertEquals(result.out(), 0, result.code());
+        assertTrue(result.out(), result.out().contains("',' binds tighter than '+'"));
+    }
+
     private record Run(int code, String out) {
     }
 

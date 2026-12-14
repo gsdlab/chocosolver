@@ -50,9 +50,15 @@ public final class ToIr {
      * @param files the files of the model, whose lines the diagnostics are in
      * @param names what the names refer to, for the language server, or
      * {@link Names#None} if the model has errors before the resolver
+     * @param warnings non-fatal source diagnostics, separate from errors and {@link Result#messages()}
      */
     public record Result(Ir.Model model, List<Diagnostic> diagnostics, List<String> errors, Optional<Scopes> scopes,
-            ModelFiles files, Names names) {
+            ModelFiles files, Names names, List<Diagnostic> warnings) {
+
+        public Result(Ir.Model model, List<Diagnostic> diagnostics, List<String> errors, Optional<Scopes> scopes,
+                ModelFiles files, Names names) {
+            this(model, diagnostics, errors, scopes, files, names, List.of());
+        }
 
         /**
          * @return the errors without a position if there are any, else the
@@ -123,6 +129,12 @@ public final class ToIr {
         }
         String source = files.text();
         ClaferParser.Result parsed = ClaferParser.parse(source);
+        Result result = toIr(files, mode, parsed);
+        return new Result(result.model(), result.diagnostics(), result.errors(), result.scopes(),
+                files, result.names(), parsed.warnings());
+    }
+
+    private static Result toIr(ModelFiles files, LetMode mode, ClaferParser.Result parsed) {
         if (!parsed.diagnostics().isEmpty()) {
             return failed(parsed.diagnostics(), files);
         }

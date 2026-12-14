@@ -67,6 +67,10 @@ final class Warnings {
                 }
             }
         }
+        for (Diagnostic warning : result.warnings()) {
+            out.append("Warning: ").append(at(files, warning.span())).append(": ")
+                    .append(warning.message()).append('\n');
+        }
         return out.toString();
     }
 

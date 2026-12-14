@@ -81,7 +81,7 @@ final class Z3Cli {
                 source.simpleScopes(), source.imports(), source.others());
         return new ToIr.Result(input.model(), input.diagnostics(), input.errors(),
                 Optional.of(new Scopes(scopes, initial.intLow(), initial.intHigh(), initial.stringLength(), digits)),
-                new ModelFiles(files.files(), resolved, files.errors()), input.names());
+                new ModelFiles(files.files(), resolved, files.errors()), input.names(), input.warnings());
     }
 
     private static Map<String, List<String>> paths(Ir.Node node, List<String> parent, Map<String, List<String>> paths) {
@@ -134,7 +134,11 @@ final class Z3Cli {
                 options.has("json") || options.has("useuids"), options.has("addtypes"), improvements,
                 options.has("tl") ? (Integer) options.valueOf("tl") : 0, policy,
                 options.has("z3-encoding-timeout") ? (Integer) options.valueOf("z3-encoding-timeout") : 0);
-        try (var backend = new Z3Backend(() -> read(file, options), file.getName(), limits)) {
+        try (var backend = new Z3Backend(() -> {
+            ToIr.Result input = read(file, options);
+            Frontend.reportWarnings(input, System.err);
+            return input;
+        }, file.getName(), limits)) {
             Integer limit = enumerationLimit(backend, options);
             Repl.Io io = new Repl.Io(new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)), out, System.err);
             if (options.has("v")) {
