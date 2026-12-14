@@ -198,7 +198,7 @@ public class Z3MainTest {
         Path file = model("A 2\n  B\n");
         Run small = z3(file, "--z3-max-slots", "2", "-n", "1");
         assertNotEquals(0, small.status());
-        small.contains("Z3 allocation for").contains("needs at least").contains("maxSlots=2").contains("--z3-max-slots");
+        small.contains("Z3 allocation needs").contains("Largest contributors").contains("maxSlots=2").contains("--z3-max-slots");
         assertFalse(small.output(), small.output().contains("milestone"));
         z3(file, "--z3-max-slots", "4", "-n", "1").success().contains("Generated 1 instance(s)");
         z3(file, "--z3-max-slots", "0").contains("must be positive");

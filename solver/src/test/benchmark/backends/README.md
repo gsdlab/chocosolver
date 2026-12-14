@@ -21,6 +21,9 @@ and temporal review fixes. It preserves the earlier patched-Alloy comparison.
 The [string-enumeration follow-up](string-enumeration.md) measures literal-key
 symmetry, complete string permutation counts, and the older string-heavy control.
 
+The [allocation follow-up](allocation-bounds.md) checks structural candidate
+bounds, the AADL case study, timeout diagnostics, and performance controls.
+
 The [Choco setup follow-up](choco-domain-addition.md) checks the fragmented-domain
 addition regression and repeated case-study controls.
 
