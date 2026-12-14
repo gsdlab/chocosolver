@@ -18,6 +18,9 @@ The [review-fix follow-up](review-fixes.md) checks distinct optimal-instance cou
 from the published case studies and measures before/after controls for the static
 and temporal review fixes. It preserves the earlier patched-Alloy comparison.
 
+The [string-enumeration follow-up](string-enumeration.md) measures literal-key
+symmetry, complete string permutation counts, and the older string-heavy control.
+
 The [original December measurements](results-2026-12-12.md) and
 [Alloy correction](alloy-follow-up.md) are historical experiments. The latest
 comparison supersedes overlapping backend timings; the earlier reports preserve

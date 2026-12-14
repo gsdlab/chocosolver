@@ -28,6 +28,17 @@ public class Z3EnumerationRegressionTest {
         assertEquals(3, count("A 2\n  v -> integer\n  [ v >= 0 && v <= 1 ]\n"));
         assertEquals(3, count("A 2\n  s -> string\n  [ s = \"a\" || s = \"b\" ]\n"));
     }
+    @Test(timeout = 15000) public void literalStringPermutationsAreExhaustedWithoutFactorialSearch() throws Exception {
+        String values = "\"a\", \"b\", \"c\", \"d\", \"e\", \"f\", \"g\", \"h\"";
+        String model = "A 8\n  s -> string\n[ A.s = " + values + " ]\n";
+        assertEquals(1, count(model));
+        assertEquals(1, count(model + "x -> integer = 0\n<< minimize x >>\n"));
+    }
+    @Test public void stringKeysPreserveNonliteralValuesAndEscapes() throws Exception {
+        assertEquals(3, count("A 2\n  s -> string\n  [ s = \"a\" + \"x\" || s = \"b\" + \"x\" ]\n"));
+        assertEquals(3, count("A 2\n  s -> string\n  [ s = \"\\n\" || s = \"é\" ]\n"));
+        assertEquals(3, count("A 2\n  s -> string\n  [ s = \"a\" || s = \"a\" + \"x\" ]\n"));
+    }
     @Test public void referenceGraphsPreserveEveryNonisomorphicSolution() throws Exception {
         assertEquals(3, count("N ->> N 2\n"));
         assertEquals(7, count("N ->> N 3\n"));
