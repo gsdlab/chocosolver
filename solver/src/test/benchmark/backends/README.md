@@ -14,6 +14,9 @@ Z3 wins the measured 256-variable Boolean case and longer temporal cycles; Choco
 wins the dense integer and complete-front workloads. These are workload-specific
 results.
 
+The [Z3 enumeration follow-up](z3-enumeration-regression.md) investigates the
+cardinality-encoding regression and records repeated enumeration and broader controls.
+
 The [review-fix follow-up](review-fixes.md) checks distinct optimal-instance counts
 from the published case studies and measures before/after controls for the static
 and temporal review fixes. It preserves the earlier patched-Alloy comparison.

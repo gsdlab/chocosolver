@@ -119,6 +119,49 @@ public class Z3StaticTest {
             assertNull(b.nextInstance());
         }
     }
+    @Test public void wideAtMostOneGroupsEnumerateEveryChoiceUnderAnOptionalParent() throws Exception {
+        for (int low : List.of(0, 1)) {
+            String source = low + "..1 P 0..1 { "
+                    + "0..* a 0..1 {} 0..* b 0..1 {} 0..* c 0..1 {} "
+                    + "0..* d 0..1 {} 0..* e 0..1 {} }";
+            Set<Set<String>> actual = new HashSet<>();
+            try (var backend = explicit(source, Map.of("P", 1L, "a", 1L, "b", 1L, "c", 1L, "d", 1L, "e", 1L))) {
+                for (int i = 0; i < 7; i++) {
+                    var instance = backend.nextInstance();
+                    if (instance == null) break;
+                    Set<String> names = new HashSet<>();
+                    instance.model().traverse().forEach(c -> names.add(c.uid()));
+                    assertTrue("duplicate configuration", actual.add(names));
+                }
+                assertNull(backend.nextInstance());
+            }
+            Set<Set<String>> expected = new HashSet<>();
+            expected.add(Set.of());
+            if (low == 0) expected.add(Set.of("P"));
+            for (String child : List.of("a", "b", "c", "d", "e")) expected.add(Set.of("P", child));
+            assertEquals(expected, actual);
+        }
+    }
+
+    @Test public void nestedSubtypesDoNotCountAgainstTheRootParentsMultiplicity() throws Exception {
+        String source = """
+                0..* A 0..1 {}
+                0..* P 1..1 { 0..* B : A 2..2 {} }
+                """;
+        try (var backend = explicit(source, Map.of("A", 3L, "P", 1L, "B", 2L))) {
+            Set<Integer> sizes = new HashSet<>();
+            for (int i = 0; i < 2; i++) {
+                var instance = backend.nextInstance();
+                assertNotNull(instance);
+                var parent = instance.model().topLevel().stream().filter(c -> c.uid().equals("P")).findFirst().orElseThrow();
+                assertEquals(2, parent.children().size());
+                sizes.add(instance.model().traverse().size());
+            }
+            assertEquals(Set.of(3, 4), sizes);
+            assertNull(backend.nextInstance());
+        }
+    }
+
     @Test public void recursiveContainmentUsesTheFiniteIdentityScopes() throws Exception {
         String source = """
                 abstract 0..* N 0..* { 0..* child : N 0..1 {} }
