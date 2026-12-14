@@ -107,9 +107,13 @@ final class All {
         private int counter = 1;
 
         Saver(File inputFile, OptionSet options, Function<String, JsonGenerator.Info> infos) {
+            this(inputFile, options, infos, options.has("n") ? (Integer) options.valueOf("n") : null);
+        }
+
+        Saver(File inputFile, OptionSet options, Function<String, JsonGenerator.Info> infos, Integer max) {
             this.modelFileName = inputFile.getPath();
             this.saveDir = options.has("savedir") ? (String) options.valueOf("savedir") : null;
-            this.max = options.has("n") ? (Integer) options.valueOf("n") : null;
+            this.max = max;
             this.json = options.has("json");
             this.dot = options.has("dot");
             this.infos = infos;

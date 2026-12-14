@@ -25,7 +25,7 @@ public class Main
                 accepts( "all", "Save the instances, or the traces of a temporal model, to <model>.1.data, <model>.2.data, ... (at most -n of them), as claferIG's --all: with the scopes of the model's .cfr-scope file, if it exists, otherwise with the given global scope (default 1)." )
                     .withOptionalArg().ofType( Integer.class ).defaultsTo( 1 ).describedAs( "global scope" );
                 accepts( "addtypes", "Add the super clafer of each clafer to the prettified output (the default output always has them)." );
-                accepts("backend", "Solver: auto (Choco for static, Alloy for temporal), choco, alloy, or z3.")
+                accepts("backend", "Solver: auto (Choco for static, Z3 for static real/double, Alloy for temporal), choco, alloy, or z3.")
                     .withRequiredArg().defaultsTo("auto").describedAs("auto|choco|alloy|z3");
                 accepts( "dataFile", "Text file to store time (in seconds) to find each instance.").withRequiredArg()
                         .ofType( File.class ).describedAs("text file");
@@ -62,6 +62,9 @@ public class Main
                 accepts( "time", "Time how long it takes to find all instances (and print if it is turned on");
                 accepts("timeout", "Z3 timeout per solver check, in milliseconds (optimization defaults to 10000).")
                     .withRequiredArg().ofType(Integer.class);
+                accepts("z3-max-slots", "Maximum Z3 candidate slots (default 10000); raise this or lower scopes for larger models.")
+                    .withRequiredArg().ofType(Integer.class);
+                accepts("z3-enumerate-all", "Explicitly allow exhaustive Z3 enumeration, even when primitive domains may be infinite.");
                 accepts("z3-improvement-limit", "Maximum guided Pareto improvements before reporting inconclusive (default 256).")
                     .withRequiredArg().ofType(Integer.class);
                 acceptsAll( java.util.List.of( "useuids", "u" ), "Name the instances by the UIDs of their clafers and their numbers (e.g., Car__name$1), as claferIG's --useuids." );
@@ -127,8 +130,13 @@ public class Main
             usageError("unknown backend " + backend + "; choose auto, choco, alloy, or z3");
             return;
         }
-        if (!backend.equals("z3") && (options.has("timeout") || options.has("z3-improvement-limit"))) {
-            usageError("--timeout and --z3-improvement-limit require --backend z3");
+        if (backend.equals("auto") && Z3Cli.numericHint(inputFile, options)) {
+            backend = "z3";
+            System.out.println("Solving with Z3 (the static model has real or double values)...");
+        }
+        if (!backend.equals("z3") && (options.has("timeout") || options.has("z3-improvement-limit")
+                || options.has("z3-max-slots") || options.has("z3-enumerate-all"))) {
+            usageError("--timeout and --z3-* options require the Z3 backend");
             return;
         }
         if (backend.equals("z3") || backend.equals("alloy")) {
@@ -191,7 +199,7 @@ public class Main
         catch(Frontend.ModelException e) {
             // the errors of a .cfr model, with their positions
             System.out.println(e.getMessage());
-            if (backend.equals("auto") && Z3Cli.numericHint(inputFile, options))
+            if (Z3Cli.numericHint(inputFile, options))
                 System.out.println("For static models with real or double values, use --backend z3.");
             System.exit(1);
             return;
@@ -201,7 +209,7 @@ public class Main
                 throw e;
             // the errors of an explicit model, with their positions
             System.out.println(e.getMessage());
-            if (backend.equals("auto") && Z3Cli.numericHint(inputFile, options))
+            if (Z3Cli.numericHint(inputFile, options))
                 System.out.println("For static models with real or double values, use --backend z3.");
             System.exit(1);
             return;

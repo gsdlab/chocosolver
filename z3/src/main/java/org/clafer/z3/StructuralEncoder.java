@@ -102,9 +102,11 @@ final class StructuralEncoder {
                 case Ir.Constraint c -> {
                     List<Slot> contexts = attachment == null ? List.of(slots.root) : slots.extent(attachment);
                     for (Slot self : contexts) {
+                        expressions.beginConstraint();
                         var value = expressions.evaluate(c.exp(), new ExpressionEncoder.Environment(self, Map.of()));
-                        session.track(ctx.mkImplies(self.alive(), ctx.mkAnd(value.defined(), expressions.truth(value))),
-                                c.span(), c.origin(), "constraint");
+                        if (!value.defined().isTrue()) session.track(ctx.mkImplies(self.alive(), value.defined()),
+                                c.span(), c.origin(), expressions.definednessDescription());
+                        session.track(ctx.mkImplies(self.alive(), expressions.truth(value)), c.span(), c.origin(), "constraint");
                     }
                 }
                 case Ir.RootBlock r -> constraints(new ArrayList<Ir.Element>(r.constraints()), null);

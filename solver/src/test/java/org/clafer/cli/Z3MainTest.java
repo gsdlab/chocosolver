@@ -129,9 +129,11 @@ public class Z3MainTest {
         run("", "--file", file.toString(), "--backend", "choco").contains("Choco does not solve temporal");
     }
 
-    @Test public void numericDefaultFailuresSuggestZ3AndUnknownIsNotExhaustion() throws Exception {
+    @Test public void numericAutoSelectionAndUnknownIsNotExhaustion() throws Exception {
         Path file = model("x -> real\n[ x * x = 2 ]\n");
-        Run hint = run("", "--file", file.toString(), "-n", "1");
+        run("", "--file", file.toString(), "-n", "1").success().contains("Solving with Z3")
+                .contains("Generated 1 instance(s)");
+        Run hint = run("", "--backend", "choco", "--file", file.toString(), "-n", "1");
         assertNotEquals(hint.output(), 0, hint.status());
         hint.contains("use --backend z3");
         file = model("x -> real\n[ x > 0 ]\n<< minimize x >>\n");
@@ -141,5 +143,69 @@ public class Z3MainTest {
         assertFalse(inconclusive.output(), inconclusive.output().contains("Generated"));
         z3(file, "-n", "0").success().contains("Generated 0 Pareto-optimal instance(s)");
         run("", "--file", file.toString(), "--backend", "other").contains("unknown backend");
+    }
+
+    @Test public void unboundedEnumerationHasAnExplicitOutputBudget() throws Exception {
+        Path file = model("x -> integer\n[ x > 0 ]\n");
+        z3(file, "--noprint").success().contains("limiting output to 100").contains("Generated 100 instance(s)");
+        z3(file, "-n", "3", "--noprint").success().contains("Generated 3 instance(s)");
+        Path saved = temporary.getRoot().toPath().resolve("bounded-output");
+        z3(file, "--all", "--savedir", saved.toString()).success().contains("limiting output to 100");
+        try (var files = Files.list(saved)) { assertEquals(100, files.count()); }
+        file = model("x -> integer\n[ x >= 0 && x <= 2 ]\n");
+        Run explicit = z3(file, "--z3-enumerate-all").success().contains("Generated 3 instance(s)");
+        assertFalse(explicit.output(), explicit.output().contains("limiting output"));
+        z3(file, "--minint", "0", "--maxint", "2").success().contains("Generated 3 instance(s)");
+        z3(file, "-n", "-1").contains("must be nonnegative");
+        file = model("x -> real\n[ x > 0 && x < 1 ]\n");
+        z3(file, "--noprint").success().contains("Generated 100 instance(s)");
+        file = model("s -> string\n");
+        z3(file, "--noprint").success().contains("Generated 100 instance(s)");
+    }
+
+    @Test public void autoNumericRoutingIncludesImportedDeclarations() throws Exception {
+        Path imported = Files.writeString(temporary.getRoot().toPath().resolve("numbers.cfr"), "r -> real = 0.5\n");
+        Path file = model("A\n");
+        run("", "--file", file.toString(), "--import", imported.toString(), "-n", "1")
+                .success().contains("Solving with Z3").contains("Generated 1 instance(s)");
+    }
+
+    @Test public void autoNumericRoutingCoversDoubleObjectivesAndMixedNumbers() throws Exception {
+        for (String source : List.of("A\n[ 0.5e0 > 0.0e0 ]\n", "d -> double = 0.5e0\n", "r -> real\n[ r * 3 = 1 ]\n<< minimize r >>\n",
+                "d -> decimal = 0.15\nr -> real\n[ r = d ]\n")) {
+            Path file = model(source);
+            run("", "--file", file.toString(), "-n", "1", "--json").success().contains("Solving with Z3");
+            run("", "--file", file.toString(), "-n", "1", "--search", "PreferSmallerInstances")
+                    .contains("--search configures Choco");
+            run("", "--file", file.toString(), "-n", "1", "--timeout", "1000", "--z3-max-slots", "100")
+                    .success().contains("Solving with Z3");
+        }
+        Path file = model("r -> real = 1\nassert [ r = 1 ]\n");
+        run("", "--file", file.toString(), "-v").success().contains("Assertion holds");
+        run("q\n", "--file", file.toString(), "--repl").success().contains("ClaferZ3IG>");
+    }
+
+    @Test public void allocationErrorsExplainTheDeclarationAndUserLimit() throws Exception {
+        Path file = model("A 2\n  B\n");
+        Run small = z3(file, "--z3-max-slots", "2", "-n", "1");
+        assertNotEquals(0, small.status());
+        small.contains("Z3 allocation for").contains("needs at least").contains("maxSlots=2").contains("--z3-max-slots");
+        assertFalse(small.output(), small.output().contains("milestone"));
+        z3(file, "--z3-max-slots", "4", "-n", "1").success().contains("Generated 1 instance(s)");
+        z3(file, "--z3-max-slots", "0").contains("must be positive");
+    }
+
+    @Test public void strictDefinednessExplainsOptionalDoubleAndStringExtraction() throws Exception {
+        for (String attribute : List.of("d -> double", "s -> string")) {
+            String expression = attribute.startsWith("d") ? "A.d > 0.5e0" : "A.s + \"x\" = \"yx\"";
+            Path file = model("A ?\n  " + attribute + "\n[ some A => " + expression + " ]\n[ no A ]\n");
+            z3(file, "-n", "1").success().contains("Generated 0 instance(s)")
+                    .contains("definedness of constraint").contains("extraction at")
+                    .contains("requires exactly one distinct value").contains("attach the constraint inside");
+        }
+        Path file = model("A ?\n  d -> double\n  [ d > 0.5e0 ]\n[ no A ]\n");
+        z3(file, "-n", "1").success().contains("Generated 1 instance(s)");
+        file = model("A ?\n  n -> integer\n[ some A => A.n > 3 ]\n[ no A ]\n");
+        z3(file, "-n", "1").success().contains("Generated 1 instance(s)");
     }
 }
