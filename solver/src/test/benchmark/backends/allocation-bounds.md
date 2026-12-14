@@ -36,6 +36,10 @@ retains a clearly labeled incremental lower bound. Pareto eligibility checking
 also avoids redundant native-wrapper work and cooperates with the encoding deadline;
 the supported arithmetic fragment and optimality certification are unchanged.
 
+The [reference-search follow-up](reference-search.md) measures the subsequent
+search improvements against the current release. Its AADL timings supersede the
+historical search diagnostics below.
+
 ## AADL search
 
 The source is the pinned

@@ -29,6 +29,15 @@ final class SymmetryBreaking {
             for (Slot slot : siblings) {
                 Slot before = previous.put(slot.declaration(), slot);
                 if (before == null) continue;
+                if (slots.interchangeableReferenceLeaves(slot.declaration())) {
+                    boolean unique = slots.hierarchy(slot.declaration()).stream().flatMap(d -> d.ref().stream())
+                            .anyMatch(Ir.RefDecl::isSet);
+                    // Set-reference leaves already have strict adjacent ordering in the
+                    // structural search encoding. Bags permit repeated target values.
+                    if (!unique) session.enumeration.add(ctx.mkImplies(ctx.mkAnd(before.alive(), slot.alive()),
+                            ctx.mkLe((IntExpr) before.reference(), (IntExpr) slot.reference())));
+                    continue;
+                }
                 Map<Integer, Integer> permutation = new LinkedHashMap<>();
                 swap(before, slot, children, permutation);
                 List<Expr<?>> left = new ArrayList<>(), right = new ArrayList<>();

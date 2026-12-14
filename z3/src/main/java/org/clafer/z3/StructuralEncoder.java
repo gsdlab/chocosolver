@@ -85,13 +85,39 @@ final class StructuralEncoder {
                         if (target != null) track(ctx.mkLe(count(local), count(slots.extent(target))),
                                 d, "set reference target capacity");
                     }
-                    for (Ir.RefDecl key : keys) for (int i = 0; i < local.size(); i++) for (int j = i + 1; j < local.size(); j++) {
-                        Slot a = local.get(i), b = local.get(j);
+                    for (Ir.RefDecl key : keys) {
                         SlotAllocator.Kind kind = SlotAllocator.kind(key.target().text());
-                        track(ctx.mkImplies(ctx.mkAnd(a.alive(), b.alive()), ctx.mkNot(ctx.mkEq(
-                                expressions.numbers.convert(expressions.numbers.scalar(a.kind(), a.reference()), kind).value(),
-                                expressions.numbers.convert(expressions.numbers.scalar(b.kind(), b.reference()), kind).value()))),
-                                d, "set reference uniqueness");
+                        if (kind == SlotAllocator.Kind.OBJECT) {
+                            // Live object references are positive slot IDs. Distinct negative
+                            // padding values make inactive slots irrelevant to uniqueness.
+                            Expr<?>[] values = new Expr<?>[local.size()];
+                            for (int i = 0; i < local.size(); i++) {
+                                Slot slot = local.get(i);
+                                values[i] = ctx.mkITE(slot.alive(), (IntExpr) slot.reference(), ctx.mkInt(-slot.id()));
+                            }
+                            if (values.length > 1) {
+                                BoolExpr distinct = ctx.mkDistinct(values);
+                                if (slots.interchangeableReferenceLeaves(d)) {
+                                    List<BoolExpr> ordered = new ArrayList<>();
+                                    for (int i = 1; i < local.size(); i++) {
+                                        Slot a = local.get(i - 1), b = local.get(i);
+                                        ordered.add(ctx.mkImplies(ctx.mkAnd(a.alive(), b.alive()),
+                                                ctx.mkLt((IntExpr) a.reference(), (IntExpr) b.reference())));
+                                    }
+                                    // Presence is a prefix for concrete static siblings. Sorting
+                                    // interchangeable leaf targets therefore enforces uniqueness
+                                    // with adjacent comparisons, retaining every isomorphism class.
+                                    session.track(distinct, ctx.mkAnd(ordered.toArray(BoolExpr[]::new)),
+                                            d.span(), d.origin(), "set reference uniqueness");
+                                } else track(distinct, d, "set reference uniqueness");
+                            }
+                        } else for (int i = 0; i < local.size(); i++) for (int j = i + 1; j < local.size(); j++) {
+                            Slot a = local.get(i), b = local.get(j);
+                            track(ctx.mkImplies(ctx.mkAnd(a.alive(), b.alive()), ctx.mkNot(ctx.mkEq(
+                                    expressions.numbers.convert(expressions.numbers.scalar(a.kind(), a.reference()), kind).value(),
+                                    expressions.numbers.convert(expressions.numbers.scalar(b.kind(), b.reference()), kind).value()))),
+                                    d, "set reference uniqueness");
+                        }
                     }
                 }
             }

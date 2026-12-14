@@ -26,6 +26,7 @@ final class SlotAllocator {
     private final Map<Ir.ClaferDecl, List<Ir.ClaferDecl>> concreteChildrenCache = new IdentityHashMap<>();
     private final List<List<Slot>> childrenById = new ArrayList<>();
     private final Map<Ir.ClaferDecl, Long> capacities = new IdentityHashMap<>();
+    private final Map<Ir.ClaferDecl, Boolean> referenceLeaves = new IdentityHashMap<>();
     private final Context ctx;
     private final int maxSlots;
     private final int state;
@@ -102,6 +103,25 @@ final class SlotAllocator {
     Ir.RefDecl reference(Ir.ClaferDecl d) {
         for (Ir.ClaferDecl type : hierarchy(d)) if (type.ref().isPresent()) return type.ref().get();
         return null;
+    }
+
+    /** Sibling reference heads whose only observable data are presence and target. */
+    boolean interchangeableReferenceLeaves(Ir.ClaferDecl d) {
+        return referenceLeaves.computeIfAbsent(d, declaration -> {
+            if (temporal || fixedIdentities || declaration.isAbstract()) return false;
+            Ir.RefDecl ref = reference(declaration);
+            if (ref == null || kind(ref.target().text()) != Kind.OBJECT || !concreteChildren(declaration).isEmpty())
+                return false;
+            for (Ir.ClaferDecl source : declarations.values()) {
+                // An extent mixing declaration types cannot be freely reordered.
+                if (source != declaration && isA(source, declaration)) return false;
+                Ir.RefDecl incoming = reference(source);
+                if (incoming == null || kind(incoming.target().text()) != Kind.OBJECT) continue;
+                Ir.ClaferDecl target = declarations.get(incoming.target().text());
+                if (target != null && isA(declaration, target)) return false;
+            }
+            return true;
+        });
     }
 
     static Kind kind(String target) {
