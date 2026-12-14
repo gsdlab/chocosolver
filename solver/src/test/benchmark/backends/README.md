@@ -21,6 +21,9 @@ The [review-fix follow-up](review-fixes.md) checks distinct optimal-instance cou
 from the published case studies and measures before/after controls for the static
 and temporal review fixes. It preserves the earlier patched-Alloy comparison.
 
+The [WSAP conformance check](wsap-conformance.md) explains why Choco emits 226
+optimal instances while Z3 emits 86, and independently checks the same 86 allocations.
+
 The [string-enumeration follow-up](string-enumeration.md) measures literal-key
 symmetry, complete string permutation counts, and the older string-heavy control.
 
