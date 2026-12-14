@@ -111,7 +111,7 @@ public class IrQuickTest extends Suite {
                         module);
             }
             try {
-                Set<Object> solutions = new HashSet<>();
+                Set<SolutionKey> solutions = new HashSet<>();
                 try {
                     IrBoolExpr irConstraint = (IrBoolExpr) testMethod.invokeExplosively(target, irArgs);
                     irConstraint = positive ? irConstraint : irConstraint.negate();
@@ -126,7 +126,7 @@ public class IrQuickTest extends Suite {
 
                     randomizeStrategy(irSolver);
                     while (irSolver.solve()) {
-                        solutions.add(TestReflection.value(irSolutionMap, irArgs));
+                        solutions.add(new SolutionKey(TestReflection.value(irSolutionMap, irArgs)));
                     }
                 } catch (UnsatisfiableException e) {
                     // Do nothing.
@@ -150,7 +150,7 @@ public class IrQuickTest extends Suite {
                     randomizeStrategy(solver);
                     while (solver.solve()) {
                         Object solution = TestReflection.value(args);
-                        if (!solutions.remove(solution)) {
+                        if (!solutions.remove(new SolutionKey(solution))) {
                             fail("Missing" + (positive ? " " : " negative ") + "solution " + solution + "\nfrom " + Arrays.deepToString(irArgs));
                         }
                     }
