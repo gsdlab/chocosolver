@@ -15,14 +15,15 @@ import java.lang.annotation.Target;
 public @interface ArcConsistent {
 
     /**
-     * @return {@code} true if isEntailed will return UNDEFINED if there exists
-     * a satisfying and unsatisfying complete solution, {@code false} otherwise
+     * @return {@code true} if an UNDEFINED entailment result guarantees that
+     * a satisfying assignment exists. This promise applies to the positive
+     * constraint, and to its opposite only when {@link #opposite()} is true.
      */
     boolean entailed() default false;
 
     /**
-     * @return {@code true} if the opposite constraint is also arc-consistent,
-     * {@code false} otherwise
+     * @return {@code true} if the opposite constraint also has the declared
+     * arc-consistency and entailment guarantees, {@code false} otherwise
      */
     boolean opposite() default false;
 }

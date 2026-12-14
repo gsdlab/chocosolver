@@ -254,6 +254,10 @@ public class ConstraintQuickTest extends Suite {
                         parameters[i].getType(),
                         model);
             }
+            evaluate(model, args, positive);
+        }
+
+        void evaluate(Model model, Object[] args, boolean positive) throws Throwable {
             try {
                 String s = Arrays.toString(args);
                 Constraint constraint = (Constraint) testMethod.invokeExplosively(target, args);
@@ -280,7 +284,8 @@ public class ConstraintQuickTest extends Suite {
                     } while (solver.solve() && solutions++ < 10);
                 } else if (ESat.TRUE.equals(entailed)) {
                     fail("Expected at least one solution for " + constraint);
-                } else if (consistent != null && consistent.entailed()) {
+                } else if (consistent != null && consistent.entailed()
+                        && (positive || consistent.opposite())) {
                     fail("Entailment is unknown and expected at least one solution for " + constraint);
                 }
             } catch (AssumptionViolatedException e) {
