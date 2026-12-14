@@ -218,14 +218,19 @@ public static InstanceClafer getInstanceValueByName(InstanceClafer[] topClafers,
      */
     public static Scope resolveScopes(File inputFile, JavascriptFile javascriptFile, OptionSet options) throws IOException {
         File scopeFile = scopeFile(inputFile, options);
-        if (scopeFile == null)
-            return resolveScopes(javascriptFile, options);
-        if (!scopeFile.exists())
-            throw new FileNotFoundException("The scope file does not exist: " + scopeFile.getPath());
-        System.out.println("Using the scopes from " + scopeFile.getPath());
-        ScopeFile file = ScopeFile.parse(Files.readString(scopeFile.toPath()), scopeFile.getPath());
-        return resolveScopes(file.applyTo(javascriptFile.getScope(), javascriptFile.getModel()),
-                javascriptFile.hasIntRange() || file.hasIntRange(), options);
+        Scope scope;
+        if (scopeFile == null) {
+            scope = resolveScopes(javascriptFile, options);
+        } else {
+            if (!scopeFile.exists())
+                throw new FileNotFoundException("The scope file does not exist: " + scopeFile.getPath());
+            System.out.println("Using the scopes from " + scopeFile.getPath());
+            ScopeFile file = ScopeFile.parse(Files.readString(scopeFile.toPath()), scopeFile.getPath());
+            scope = resolveScopes(file.applyTo(javascriptFile.getScope(), javascriptFile.getModel()),
+                    javascriptFile.hasIntRange() || file.hasIntRange(), options);
+        }
+        StringAlphabetWarnings.report(javascriptFile, scope, System.err);
+        return scope;
     }
 
     /**
