@@ -1590,6 +1590,11 @@ public class AstCompiler {
                 return new StringSet(new IrBoolExpr[]{True}, new IrStringExpr[]{string});
             }
 
+            StringSet union(StringSet other) {
+                return new StringSet(Util.concat(new IrBoolExpr[][]{members, other.members}),
+                        Util.concat(new IrStringExpr[][]{strings, other.strings}));
+            }
+
             /*
              * Every string of this set is in the other set.
              */
@@ -1607,15 +1612,20 @@ public class AstCompiler {
         }
 
         /*
-         * The operand of a comparison: a set of strings if it is the join of a string
-         * reference over a set that can have more than one element, otherwise as compiled.
+         * Comparisons retain the membership conditions of string-reference sets and
+         * their unions. In particular an empty optional reference is not the empty string.
          */
         private Object compileComparand(AstSetExpr ast) {
+            if (ast instanceof AstUnion union && getCommonSupertype(ast).arity() == 1
+                    && getCommonSupertype(ast).getClaferType() instanceof AstStringClafer) {
+                return asStringSet(compileComparand(union.left()))
+                        .union(asStringSet(compileComparand(union.right())));
+            }
             if (ast instanceof AstJoinRef joinRef) {
                 AstRef ref = getCommonSupertype(joinRef.deref()).getClaferType().getRef();
                 if (ref != null && ref.getTargetType() instanceof AstStringClafer) {
                     IrExpr $deref = compile(joinRef.deref());
-                    if ($deref instanceof IrSetExpr $setDeref && $setDeref.getCard().getHighBound() != 1) {
+                    if ($deref instanceof IrSetExpr $setDeref) {
                         IrStringExpr[] refs = refStrings.get(ref.getSourceType());
                         int[] env = $setDeref.getEnv().getValues();
                         IrBoolExpr[] members = new IrBoolExpr[env.length];
@@ -1874,6 +1884,11 @@ public class AstCompiler {
         }
 
         private IrExpr visit(AstUnion ast) {
+            if (getCommonSupertype(ast).arity() == 1
+                    && getCommonSupertype(ast).getClaferType() instanceof AstStringClafer) {
+                throw new AstException("Choco supports unions of strings in equality and membership comparisons; "
+                        + "this operation requires a single string. Parenthesize each concatenation before forming its union.");
+            }
             IrExpr left = compile(ast.left());
             IrExpr right = compile(ast.right());
 
