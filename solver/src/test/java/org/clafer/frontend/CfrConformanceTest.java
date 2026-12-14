@@ -86,7 +86,9 @@ public class CfrConformanceTest {
             fail(name + " is a negative model, which the Java frontend accepts");
         }
         assumeTrue(jsFile().isFile());
-        JavascriptFile js = Javascript.readModel(jsFile());
+        // Generated fixtures contain the legacy source-quote bug; correct their
+        // literal inputs before comparing full solutions, never their outputs.
+        JavascriptFile js = LegacyChocoFixtures.read(jsFile());
         // the scope that chocosolver solves the Choco output with: without intRange, -128..127
         Scope jsScope = js.hasIntRange() ? js.getScope()
                 : js.getScope().toBuilder().intLow(-128).intHigh(127).toScope();
