@@ -62,6 +62,19 @@ directive selects the existing explicit parser. JavaScript input, Choco escapes,
 `--useuids`, `--addtypes`, `--output`, `--noprint`, `--time` and `--dataFile` work in
 batch mode. As in the existing CLI, `--json` takes precedence over `--noprint`.
 
+Static allocation uses inherited global scopes and the target scope of injective
+object references to avoid candidates that cannot be alive. A reference to an
+empty target allocates no candidates, including for bag references. Bag references
+to nonempty targets retain their multiplicity domain. These reductions do not
+lower the requested global scopes. Temporal identities and explicit object-table
+positions retain their original allocation layout.
+
+When acyclic containment exceeds `--z3-max-slots`, the error reports the exact
+candidate total and its largest declaration contributors before allocating native
+variables. Recursive containment retains an incremental lower-bound diagnostic.
+The limit counts candidate identities, which can exceed the global population
+scope because candidates have fixed parents.
+
 Scopes start from frontend inference (1 for explicit declarations without a scope
 file). A global `--scope`, the scope file's `defaultScope`, or `--all`'s global
 scope when there is no scope file replaces these defaults. Explicit `lpqName`
@@ -130,7 +143,7 @@ Native bounds alone are insufficient to certify an optimum: see Z3's
 [arithmetic optimization](https://microsoft.github.io/z3guide/docs/optimization/arithmeticaloptimization/)
 and [Pareto priority](https://microsoft.github.io/z3guide/docs/optimization/combiningobjectives/).
 Optimization checks default to a 10-second timeout each, with at most 256 guided
-improvements per vector. Use `--timeout` and `--z3-improvement-limit`, or
+improvements per vector. Use `--timeout` (milliseconds per solver check) and `--z3-improvement-limit`, or
 `Z3Options`, to adjust those limits. A zero timeout uses this optimization default
 and leaves ordinary feasibility checks without a timeout. Exhausting either limit
 raises `Inconclusive`; it does not claim infeasibility, optimality, or completion.

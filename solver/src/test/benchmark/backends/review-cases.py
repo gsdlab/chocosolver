@@ -1,4 +1,4 @@
-"""Reproduce the complete optimal-instance counts reported in Z3 issue #59.
+"""Reproduce the complete optimal-instance counts reported in Z3 issues #59 and #66.
 
 Reads a local ClaferCaseStudies checkout; published model sources are not vendored.
 """
@@ -24,6 +24,7 @@ CASES = {
     "tsap": ("PlainClafer/PreviousWork/Other/CaseStudy2.DataCenterResourceAllocation/optimization_tsap.cfr", 1),
     "ssap": ("PlainClafer/PreviousWork/Other/CaseStudy2.DataCenterResourceAllocation/optimization_ssap.cfr", 2),
     "isap": ("PlainClafer/PreviousWork/Other/CaseStudy2.DataCenterResourceAllocation/optimization_isap.cfr", 192),
+    "aadl": ("PlainClafer/PreviousWork/Other/AADLToClafer/AADL_Complete.cfr", 7),
     "two-window": ("PlainClafer/PreviousWork/MurashkinThesis/final_paper_version_two_window_opt.cfr", 5),
 }
 
@@ -36,7 +37,15 @@ def main():
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--timeout", type=float, default=120)
     parser.add_argument("--java", default=str(Path(os.environ.get("JAVA_HOME", "/usr")) / "bin/java"))
+    parser.add_argument("--filter", default=".*", help="Regular expression selecting case names")
+    parser.add_argument("--backends", default="z3,choco")
+    parser.add_argument("--solver-timeout", type=int, default=0, help="Z3 timeout per check in milliseconds; zero keeps the default")
+    parser.add_argument("--z3-max-slots", type=int, help="Override the Z3 candidate allocation limit")
     args = parser.parse_args()
+    cases = {name: case for name, case in CASES.items() if re.search(args.filter, name)}
+    backends = args.backends.split(",")
+    if not cases or not backends or set(backends) - {"z3", "choco"}: parser.error("Select cases and z3/choco backends")
+    if args.solver_timeout < 0 or args.z3_max_slots is not None and args.z3_max_slots < 1: parser.error("Invalid Z3 limit")
     if args.repeats < 1 or args.timeout <= 0: parser.error("Repeats and timeout must be positive")
     jar = args.jar or next((REPO / "solver/target").glob("clafersg-*-jar-with-dependencies.jar"))
     root = args.output.resolve()
@@ -45,11 +54,11 @@ def main():
     revision = subprocess.check_output(["git", "-C", str(args.source), "rev-parse", "HEAD"], text=True).strip()
     if revision != REVISION: parser.error("Use the documented ClaferCaseStudies revision " + REVISION)
     sources = {}
-    for name, (relative, expected) in CASES.items():
+    for name, (relative, expected) in cases.items():
         original = args.source / relative
         source = original.read_text(encoding="utf-8-sig")
         # Only migrate legacy primitive-reference syntax. Keep object inheritance.
-        source = re.sub(r"(?<!:)\s:\s*(integer|int|real|double|decimal|string)\b", r" -> \1", source)
+        source = re.sub(r"(?<!:)[ \t]*:[ \t]*(integer|int|real|double|decimal|string)\b", r" -> \1", source)
         (root / (name + ".cfr")).write_text(source, encoding="utf-8")
         scope = Path(str(original) + "-scope")
         if scope.exists(): (root / (name + ".cfr-scope")).write_bytes(scope.read_bytes())
@@ -58,16 +67,21 @@ def main():
                              adaptation="legacy primitive references use arrows; scope files retained")
     environment = dict(platform=platform.platform(), java=subprocess.run([args.java, "-version"], capture_output=True, text=True).stderr,
                        jar_sha256=hashlib.sha256(jar.read_bytes()).hexdigest(), sources=sources,
-                       repeats=args.repeats, timeout_seconds=args.timeout, heap="4g", stack="32m",
+                       repeats=args.repeats, timeout_seconds=args.timeout, solver_timeout_ms=args.solver_timeout,
+                       z3_max_slots=args.z3_max_slots, heap="4g", stack="32m",
                        timing="sequential randomized fresh JVMs; startup, frontend, encoding and complete enumeration")
     (root / "environment.json").write_text(json.dumps(environment, indent=2))
-    trials = [(name, backend, repeat) for name in CASES for backend in ("z3", "choco") for repeat in range(args.repeats)]
+    trials = [(name, backend, repeat) for name in cases for backend in backends for repeat in range(args.repeats)]
     random.Random(1701).shuffle(trials)
     rows = []
     for name, backend, repeat in trials:
         command = [args.java, "-Xmx4g", "-Xss32m", "--enable-native-access=ALL-UNNAMED", "-jar", str(jar.resolve()),
                    "--backend", backend, "--file", str(root / (name + ".cfr")), "--moo", "--noprint"]
-        if backend == "z3": command.append("--z3-enumerate-all")
+        progress = root / f"{name}-{backend}-{repeat}.instances.csv"
+        if backend == "z3":
+            command.extend(["--z3-enumerate-all", "--dataFile", str(progress)])
+            if args.solver_timeout: command.extend(["--timeout", str(args.solver_timeout)])
+            if args.z3_max_slots: command.extend(["--z3-max-slots", str(args.z3_max_slots)])
         log = root / f"{name}-{backend}-{repeat}.log"
         start = time.monotonic()
         with log.open("w") as output:
@@ -77,17 +91,21 @@ def main():
         seconds = time.monotonic() - start
         match = re.search(r"Generated (?:all )?(\d+) (?:Pareto-optimal|optimal) instance", log.read_text())
         count = int(match[1]) if match else None
+        observations = [line.split(",") for line in progress.read_text().splitlines()] if progress.exists() else []
+        observed = int(observations[-1][1]) if observations else 0 if progress.exists() else count
         valid = status == 0 and count == CASES[name][1]
         row = dict(model=name, backend=backend, repeat=repeat, seconds=round(seconds, 3),
-                   count=count, expected=CASES[name][1], valid=valid, status=status)
+                   count=count, observed_count=observed, expected=CASES[name][1], valid=valid, status=status,
+                   search_first_seconds=float(observations[0][0]) if observations else None,
+                   search_last_seconds=float(observations[-1][0]) if observations else None)
         rows.append(row)
         with (root / "raw.jsonl").open("a") as output: output.write(json.dumps(row) + "\n")
         print(json.dumps(row), flush=True)
     with (root / "summary.csv").open("w", newline="") as output:
         writer = csv.DictWriter(output, fieldnames=["model", "backend", "trials", "valid", "count", "median_seconds"])
         writer.writeheader()
-        for name in CASES:
-            for backend in ("z3", "choco"):
+        for name in cases:
+            for backend in backends:
                 group = [r for r in rows if r["model"] == name and r["backend"] == backend]
                 valid = all(r["valid"] for r in group)
                 writer.writerow(dict(model=name, backend=backend, trials=len(group), valid=valid,

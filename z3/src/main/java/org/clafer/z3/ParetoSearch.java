@@ -82,7 +82,7 @@ final class ParetoSearch {
             } catch (Z3Exception unsupported) { nativeSearch = null; }
         }
         if (candidate == null) {
-            if (!session.sat(remaining)) { exhausted = true; return false; }
+            if (!session.satOptimization(remaining)) { exhausted = true; return false; }
             candidate = remaining.getModel();
         }
         // Strict improvements retain every previous no-worse bound. The check is always against
@@ -92,7 +92,7 @@ final class ParetoSearch {
             dominators.push();
             try {
                 dominators.add(dominates(vector));
-                if (!session.sat(dominators)) {
+                if (!session.satOptimization(dominators)) {
                     List<Value> copied = new ArrayList<>();
                     for (int i = 0; i < objectives.size(); i++)
                         copied.add(decoder.value(candidate, objectives.get(i).scalar().kind(), vector[i]));
@@ -120,7 +120,7 @@ final class ParetoSearch {
     }
 
     Model nextInBatch() {
-        if (ties == null || !session.sat(ties)) return null;
+        if (ties == null || !session.satOptimization(ties)) return null;
         Model model = ties.getModel();
         ties.add(ctx.mkNot(assignment.apply(model)));
         return model;
@@ -158,18 +158,32 @@ final class ParetoSearch {
 
     /** Conservative eligibility: arbitrary Boolean combinations of linear integer/real arithmetic. */
     private static boolean linear(List<Expr<?>> roots) {
-        Set<Expr<?>> seen = new HashSet<>();
+        Set<Integer> seen = new HashSet<>();
         Deque<Expr<?>> pending = new ArrayDeque<>(roots);
         while (!pending.isEmpty()) {
             Expr<?> e = pending.pop();
-            if (!seen.add(e)) continue;
-            if (!(e.getSort() instanceof BoolSort || e.getSort() instanceof IntSort || e.getSort() instanceof RealSort))
+            if (!seen.add(e.getId())) continue;
+            if ((seen.size() & 255) == 0) EncodingBudget.check();
+            // The Java wrappers already identify these sorts. Avoid repeatedly
+            // creating native sort/declaration wrappers for each node in the DAG.
+            if (!(e instanceof BoolExpr || e instanceof ArithExpr<?>) || e instanceof Quantifier)
                 return false;
-            if (e.isQuantifier() || e.getFuncDecl().getDeclKind() == com.microsoft.z3.enumerations.Z3_decl_kind.Z3_OP_POWER
-                    || e.isModulus() || e.isRemainder()) return false;
+            var kind = e.getFuncDecl().getDeclKind();
+            switch (kind) {
+                case Z3_OP_POWER, Z3_OP_MOD, Z3_OP_REM -> { return false; }
+                default -> { }
+            }
             Expr<?>[] args = e.getArgs();
-            if (e.isMul() && Arrays.stream(args).filter(a -> !a.isNumeral()).count() > 1) return false;
-            if ((e.isDiv() || e.isIDiv()) && (args.length != 2 || !args[1].isNumeral())) return false;
+            switch (kind) {
+                case Z3_OP_MUL -> {
+                    int variables = 0;
+                    for (Expr<?> arg : args) if (!arg.isNumeral() && ++variables > 1) return false;
+                }
+                case Z3_OP_DIV, Z3_OP_IDIV -> {
+                    if (args.length != 2 || !args[1].isNumeral()) return false;
+                }
+                default -> { }
+            }
             Collections.addAll(pending, args);
         }
         return true;

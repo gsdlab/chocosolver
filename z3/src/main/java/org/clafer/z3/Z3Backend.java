@@ -104,7 +104,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
                         ref, d.card().low(), d.card().high()));
             }
             naming = new Sugarer.Naming(names, UnaryOperator.identity(), options.useUids(), options.addTypes(), Map.of());
-            instances = new InstanceIsomorphism(SymmetryBreaking.fixedIdentities(lowered));
+            instances = new InstanceIsomorphism(allocated.fixedIdentities);
             number = 0;
         } catch (Throwable error) { fresh.close(); throw error; }
     }
