@@ -23,6 +23,8 @@ public class Z3DistinctConformanceTest {
                 "N ->> N 2\n", "N ->> N 3\n", "N ->> N 4\n", "A 2\n  r -> A\n",
                 "r ->> A 2\nA 0..2\n  B ?\n",
                 "A 2\n  s -> string\n  [ s = \"a\" || s = \"b\" ]\n",
+                "A 2\n  s -> string\n  [ s = \"a\" + \"x\" || s = \"b\" + \"x\" ]\n",
+                "A 2\n  s -> string\n  v -> integer\n  [ s = \"aa\" || s = \"ab\" ]\n  [ v = 0 || v = 1 ]\n",
                 "abstract T\n  B ?\nA : T 2\n")) {
             var input = ToIr.toIr(source);
             assertEquals(input.messages().toString(), List.of(), input.messages());

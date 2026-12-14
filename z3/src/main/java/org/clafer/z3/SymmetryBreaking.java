@@ -4,6 +4,7 @@ import com.microsoft.z3.*;
 import java.util.*;
 import org.clafer.frontend.Core;
 import org.clafer.frontend.Ir;
+import org.clafer.frontend.Lexer;
 import org.clafer.z3.SlotAllocator.Slot;
 
 /** Lex-leader constraints for actual slot automorphisms, including incoming object references. */
@@ -18,6 +19,7 @@ final class SymmetryBreaking {
         // Explicit object tables name particular allocated atoms; those are not interchangeable.
         if (fixedIdentities(model)) return;
         Context ctx = session.context;
+        StringKeys strings = new StringKeys(ctx, slots, model);
         // Slot/declaration record hashes recursively visit parent and declaration
         // trees. Stable slot IDs avoid repeatedly hashing a large feature model.
         Map<Integer, List<Slot>> children = new LinkedHashMap<>();
@@ -42,10 +44,7 @@ final class SymmetryBreaking {
                 // the atoms being swapped in allocation order.
                 for (Slot source : slots.slots) {
                     Slot moved = slots.slots.get(permutation.getOrDefault(source.id(), source.id()) - 1);
-                    // String lexicographic constraints can dominate an otherwise easy
-                    // search. Omit these coordinates; exact graph comparison still
-                    // removes every duplicate, including string-valued permutations.
-                    if (source.reference() == null || source.kind() == SlotAllocator.Kind.STRING) continue;
+                    if (source.reference() == null) continue;
                     if (source == moved && source.kind() != SlotAllocator.Kind.OBJECT) continue;
                     Expr<?> value = moved.reference();
                     if (source.kind() == SlotAllocator.Kind.OBJECT) {
@@ -56,8 +55,8 @@ final class SymmetryBreaking {
                         for (Slot s : affected) value = ctx.mkITE(ctx.mkEq(moved.reference(), ctx.mkInt(s.id())),
                                 ctx.mkInt(permutation.get(s.id())), (Expr) value);
                     }
-                    left.add(observable(ctx, source.alive(), source.reference()));
-                    right.add(observable(ctx, moved.alive(), value));
+                    left.add(observable(ctx, source.alive(), strings.key(source, source.reference())));
+                    right.add(observable(ctx, moved.alive(), strings.key(moved, value)));
                 }
                 // Large incoming-reference permutations can make reciprocal graphs
                 // harder to solve than the original problem. This is only a search
@@ -72,6 +71,40 @@ final class SymmetryBreaking {
                 // Search-only: assertions and source-mapped cores retain the original domain.
                 session.enumeration.add(le);
             }
+        }
+    }
+
+    /** A deterministic preorder, not a restriction to the literals appearing in the model. */
+    private static final class StringKeys {
+        private final Context ctx;
+        private final List<SeqExpr<CharSort>> literals = new ArrayList<>();
+        private final Map<Integer, Expr<?>> keys = new HashMap<>();
+
+        StringKeys(Context ctx, SlotAllocator slots, Ir.Model model) {
+            this.ctx = ctx;
+            if (slots.slots.stream().noneMatch(s -> s.kind() == SlotAllocator.Kind.STRING)) return;
+            Set<String> values = new LinkedHashSet<>();
+            collect(model, values);
+            values.forEach(value -> literals.add(ExpressionEncoder.stringLiteral(ctx, value)));
+        }
+
+        private void collect(Ir.Node node, Set<String> values) {
+            if (node instanceof Ir.StringLit literal) values.add(Lexer.unescape(literal.text()));
+            for (Ir.Node child : Core.children(node)) collect(child, values);
+        }
+
+        Expr<?> key(Slot slot, Expr<?> value) {
+            if (slot.kind() != SlotAllocator.Kind.STRING) return value;
+            // Integer keys avoid the expensive general string ordering theory. Known
+            // literals have distinct ranks; every other string shares a final bucket.
+            // This does not bound strings or collapse values: exact graph comparison
+            // still removes any duplicates left within that bucket.
+            return keys.computeIfAbsent(slot.id(), ignored -> {
+                Expr<?> rank = ctx.mkInt(literals.size());
+                for (int i = literals.size() - 1; i >= 0; i--)
+                    rank = ctx.mkITE(ctx.mkEq(value, literals.get(i)), ctx.mkInt(i), (Expr) rank);
+                return rank;
+            });
         }
     }
 

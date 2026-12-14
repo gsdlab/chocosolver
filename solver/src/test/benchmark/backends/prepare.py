@@ -123,6 +123,13 @@ def main():
         add(f'permutation-{n}', source, ('z3', 'choco', 'alloy'), bits=8, family='permutation')
         if n == 8:
             add('enumerate-permutation-8', source, mode='enumerate', bits=8, family='enumeration')
+    for n in (4, 8, 12):
+        values = ', '.join(f'"value-{i:02d}"' for i in range(n))
+        source = f'A {n}\n  s -> string\n[ A.s = {values} ]\n'
+        add(f'enumerate-strings-{n}', source, mode='enumerate', family='string-enumeration')
+    original = args.clafer / 'test/positive/oclBench_b1.cfr'
+    add('corpus-string-relations', f'//# OPTIONS --import="{original.resolve().as_posix()}"\n',
+        family='string-relations', origin='https://github.com/gsdlab/clafer/blob/6ca00eae77186514f344f2317b45441d37b5b069/test/positive/oclBench_b1.cfr')
     for n in (4, 8, 12, 24, 48):
         for extra in (0, 1):
             source = f'Hole {n}\nPigeon -> Hole {n + extra}\n'

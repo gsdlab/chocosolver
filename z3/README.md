@@ -443,6 +443,14 @@ isomorphism check removes residual duplicates; matching degree/color summaries a
 is insufficient. Explicit object constant tables pin slot identities, so their identities
 are retained. Assertions and unsat cores use the original feasible domain.
 
+String coordinates use integer ranks for literals appearing in the model. This avoids
+factorial enumeration of literal-valued sibling permutations without adding general
+string lexicographic comparisons, which can slow mixed string/reference models.
+Strings outside the literal list remain allowed and share a fallback rank; exact graph
+comparison still handles remaining duplicates. This is a search optimization, not a
+finite string domain or a guarantee of efficient enumeration for every string model.
+
+
 The CLI automatically selects Z3 for static real/double models that Choco cannot encode.
 Explicit Choco selection still reports the capability error. Z3 integer, real, decimal
 and string semantics do not acquire implicit finite bounds. Potentially very large or

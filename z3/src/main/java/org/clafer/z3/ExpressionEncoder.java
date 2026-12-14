@@ -191,7 +191,7 @@ final class ExpressionEncoder {
             case DecimalLit e -> single(DECIMAL, ctx.mkInt(new BigDecimal(e.text())
                     .movePointRight(numbers.digits).toBigIntegerExact().toString()), ctx.mkTrue());
             case DoubleLit e -> single(DOUBLE, ctx.mkFP(Double.parseDouble(e.text()), ctx.mkFPSort64()), ctx.mkTrue());
-            case StringLit e -> single(STRING, stringLiteral(Lexer.unescape(e.text())), ctx.mkTrue());
+            case StringLit e -> single(STRING, stringLiteral(ctx, Lexer.unescape(e.text())), ctx.mkTrue());
             case NoClafer e -> empty(objectType(null));
             case Join e -> compose(temporal != null && e.left() instanceof This ? identity(env.self())
                     : evaluate(e.left(), env, relation), evaluate(e.right(), env, true));
@@ -744,7 +744,7 @@ final class ExpressionEncoder {
         };
     }
     private Expr<SeqSort<CharSort>> string(Expr<?> value) { return (Expr<SeqSort<CharSort>>) value; }
-    private SeqExpr<CharSort> stringLiteral(String value) {
+    static SeqExpr<CharSort> stringLiteral(Context ctx, String value) {
         StringBuilder encoded = new StringBuilder();
         value.codePoints().forEach(code -> encoded.append("\\u{").append(Integer.toHexString(code)).append('}'));
         return ctx.mkString(encoded.toString());
