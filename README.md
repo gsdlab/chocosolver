@@ -708,8 +708,13 @@ For the Alloy backend, the constraint can be satisfied, depending on the set bit
 Why? In the default bitwidth of 4, the number succeeding 7 is -8. Hence 5 + 5 is translated to 5 -> 6 -> 7 -> -8 -> -7 -> -6, hence the constraint is true.
 For any other bitwidth, the constraint is false.
 Overflow can be a problem for low bitwidths when dealing with arithmetic (in the new Alloy there's an option which prevents overflows).
-This backend can also suffer from overflow.
-It essentially, in regards to overflow, has a fixed bitwidth of 32.
+Choco uses bounded 32-bit integers. Addition now reports an explicit range error
+if its inferred bounds or constant offset cannot be represented, instead of
+wrapping them around. These bounds are computed from the initial integer scope,
+so a large `--maxint` can trigger this error even when other constraints eventually
+restrict the references to small values. Use tighter `--minint`/`--maxint` bounds
+or `--backend z3` in that case. This check applies to addition; it does not provide
+a general overflow guarantee for every arithmetic operation.
 
 ## Possible Future Work?
 

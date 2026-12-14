@@ -228,13 +228,18 @@ public class Main
             return;
         }
 
-        if (options.has("v"))
-            Validate.runValidate(inputFile, javascriptFile, options, outStream);
-        else if (options.has("all"))
-            All.runStatic(inputFile, javascriptFile, options);
-        else if (options.has("repl"))
-            REPL.runREPL(inputFile, javascriptFile, options);
-        else
-            Normal.runNormal(inputFile, javascriptFile, options, outStream);
+        try {
+            if (options.has("v"))
+                Validate.runValidate(inputFile, javascriptFile, options, outStream);
+            else if (options.has("all"))
+                All.runStatic(inputFile, javascriptFile, options);
+            else if (options.has("repl"))
+                REPL.runREPL(inputFile, javascriptFile, options);
+            else
+                Normal.runNormal(inputFile, javascriptFile, options, outStream);
+        } catch (org.clafer.common.IntegerRangeException e) {
+            System.err.println(e.getMessage());
+            System.exit(1);
+        }
     }
 }
