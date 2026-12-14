@@ -43,8 +43,13 @@ public final class ClaferParser {
      * @param comments the comments and escapes, in order
      * @param diagnostics the errors of the lexer, the layout and the parser,
      * in order
+     * @param warnings non-fatal diagnostics about implicit operator grouping
      */
-    public record Result(Model model, List<Token> comments, List<Diagnostic> diagnostics) {
+    public record Result(Model model, List<Token> comments, List<Diagnostic> diagnostics,
+            List<Diagnostic> warnings) {
+        public Result(Model model, List<Token> comments, List<Diagnostic> diagnostics) {
+            this(model, comments, diagnostics, List.of());
+        }
     }
 
     private static final class ParseError extends RuntimeException {
@@ -85,6 +90,10 @@ public final class ClaferParser {
     private final List<Token> tokens;
     private int pos = 0;
     private final List<Diagnostic> diagnostics = new ArrayList<>();
+    private final List<Diagnostic> warnings = new ArrayList<>();
+    // Parentheses are deliberately absent from Syntax. Remember them only while parsing.
+    private final Set<Exp> parenthesized = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private final Map<Exp, SourceSpan> unionOperators = new java.util.IdentityHashMap<>();
 
     private ClaferParser(List<Token> tokens) {
         this.tokens = tokens;
@@ -109,7 +118,9 @@ public final class ClaferParser {
         sorted.sort((a, b) -> a.span().line() != b.span().line()
                 ? Integer.compare(a.span().line(), b.span().line())
                 : Integer.compare(a.span().column(), b.span().column()));
-        return new Result(model, lexed.others(), Collections.unmodifiableList(sorted));
+        parser.warnings.sort(java.util.Comparator.comparingInt((Diagnostic d) -> d.span().line())
+                .thenComparingInt(d -> d.span().column()));
+        return new Result(model, lexed.others(), Collections.unmodifiableList(sorted), List.copyOf(parser.warnings));
     }
 
     // ------------------------------------------------------------------
@@ -838,6 +849,8 @@ public final class ClaferParser {
             BinaryOp op = at("+") ? BinaryOp.Add : BinaryOp.Sub;
             pos++;
             Exp right = exp18();
+            warnUnionOperand(left, op);
+            warnUnionOperand(right, op);
             left = new Binary(join(left, right), op, left, right);
         }
         return left;
@@ -849,9 +862,24 @@ public final class ClaferParser {
             BinaryOp op = at("*") ? BinaryOp.Mul : at("/") ? BinaryOp.Div : BinaryOp.Rem;
             pos++;
             Exp right = exp19();
+            warnUnionOperand(left, op);
+            warnUnionOperand(right, op);
             left = new Binary(join(left, right), op, left, right);
         }
         return left;
+    }
+
+    private void warnUnionOperand(Exp operand, BinaryOp arithmetic) {
+        if (operand instanceof Binary union
+                && (union.op() == BinaryOp.Union || union.op() == BinaryOp.UnionCom)
+                && !parenthesized.contains(operand)) {
+            warnings.add(new Diagnostic(unionOperators.get(union), "'" + union.op().syntax()
+                    + "' binds tighter than '" + arithmetic.syntax()
+                    + "'; add parentheses to make the intended grouping explicit."
+                    + (arithmetic == BinaryOp.Add
+                            ? " For a set of sums or concatenations, parenthesize each sum or concatenation."
+                            : " For a set of arithmetic results, parenthesize each calculation.")));
+        }
     }
 
     private Exp exp19() {
@@ -900,9 +928,10 @@ public final class ClaferParser {
         Exp left = exp24();
         while (at("++") || at(",")) {
             BinaryOp op = at("++") ? BinaryOp.Union : BinaryOp.UnionCom;
-            pos++;
+            Token operator = take();
             Exp right = exp24();
             left = new Binary(join(left, right), op, left, right);
+            unionOperators.put(left, operator.span());
         }
         return left;
     }
@@ -966,6 +995,7 @@ public final class ClaferParser {
                     pos++;
                     Exp e = exp();
                     expect(")");
+                    parenthesized.add(e);
                     return e;
                 }
                 throw error(t, "Expected an expression but found " + show(t));

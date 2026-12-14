@@ -64,6 +64,11 @@ public record Analysis(String text, Positions positions, ClaferParser.Result par
             for (Diagnostic d : result.diagnostics()) {
                 diagnostics.add(toLsp(d, files, path, positions));
             }
+            for (Diagnostic w : result.warnings()) {
+                var diagnostic = toLsp(w, files, path, positions);
+                diagnostic.setSeverity(DiagnosticSeverity.Warning);
+                diagnostics.add(diagnostic);
+            }
         }
         Index index = new Index(uri, path, positions, parsed.model(),
                 files.errors().isEmpty() ? Optional.of(files) : Optional.empty(),
