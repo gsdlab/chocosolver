@@ -21,6 +21,9 @@ and temporal review fixes. It preserves the earlier patched-Alloy comparison.
 The [string-enumeration follow-up](string-enumeration.md) measures literal-key
 symmetry, complete string permutation counts, and the older string-heavy control.
 
+The [Z3 enumeration follow-up](z3-enumeration-regression.md) investigates the
+cardinality-encoding regression and records repeated enumeration and broader controls.
+
 The [original December measurements](results-2026-12-12.md) and
 [Alloy correction](alloy-follow-up.md) are historical experiments. The latest
 comparison supersedes overlapping backend timings; the earlier reports preserve

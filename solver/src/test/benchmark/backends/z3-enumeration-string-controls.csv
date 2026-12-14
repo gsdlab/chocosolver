@@ -1,0 +1,13 @@
+version,id,repeat,status,wall_ms,solutions,exhausted
+release,enumerate-strings-12,2,SAT,830.4954449995421,1,True
+release,enumerate-strings-12,0,SAT,831.1441440018825,1,True
+release,enumerate-strings-12,1,SAT,805.3625879983883,1,True
+release,corpus-string-relations,1,SAT,654.9085909791756,1,False
+release,corpus-string-relations,2,SAT,654.696720011998,1,False
+release,corpus-string-relations,0,SAT,654.353538993746,1,False
+fixed,enumerate-strings-12,2,SAT,805.5606030102354,1,True
+fixed,enumerate-strings-12,0,SAT,805.6736970029306,1,True
+fixed,enumerate-strings-12,1,SAT,830.8890309999697,1,True
+fixed,corpus-string-relations,1,SAT,654.76380000473,1,False
+fixed,corpus-string-relations,2,SAT,654.657535982551,1,False
+fixed,corpus-string-relations,0,SAT,654.4219279894605,1,False
