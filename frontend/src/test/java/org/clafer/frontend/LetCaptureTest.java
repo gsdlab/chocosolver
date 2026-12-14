@@ -30,9 +30,9 @@ public class LetCaptureTest {
         assertEquals(legacy.model(), capture.model());
         assertEquals(legacy.scopes(), substitute.scopes());
         assertEquals(legacy.scopes(), capture.scopes());
-        assertFalse(ExplicitPrinter.print(substitute.model()).contains("let("));
+        assertFalse(ExplicitPrinter.print(substitute.model()).contains("let "));
         String printed = ExplicitPrinter.print(capture.model());
-        assertTrue(printed, printed.contains("let(old, A,"));
+        assertTrue(printed, printed.contains("let old = A in"));
         assertTrue(printed, printed.contains("1 / 0"));
     }
 

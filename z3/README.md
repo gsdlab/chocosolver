@@ -383,8 +383,9 @@ results and witnesses between Z3 and Alloy.
 
 `ToIr.LetMode.SUBSTITUTE` is an explicit legacy compatibility option, never a
 backend default. Passing already substituted IR to `Z3Backend` retains that IR's
-meaning. The explicit form `let(name, value, body)` uses `Ir.Call`; its name binds
-only in the body and round-trips through the parser, printer and core lowering.
+meaning. Explicit models print `let name = value in body`; the earlier
+`let(name, value, body)` spelling is still accepted. Both use `Ir.Call`, with the
+name bound only in the body, and retain capture through parsing and core lowering.
 Scope hints expand bindings only in the same-state syntactic forms understood by
 the scope analyzer; they do not evaluate temporal captures by substitution.
 

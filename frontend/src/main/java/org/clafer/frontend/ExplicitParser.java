@@ -650,12 +650,22 @@ public final class ExplicitParser {
     }
 
     /**
-     * expr := quantified | if | pattern | temporal | anchor | unary
+     * expr := let | quantified | if | pattern | temporal | anchor | unary
      * | operand [must ... | transition | (op operand)*]
      */
     private Exp parseExpr(int end) {
         Token t = at(end);
         if (t.kind() == TokenKind.WORD) {
+            if (t.isWord("let") && pos + 2 < end && tokens.get(pos + 1).kind() == TokenKind.WORD
+                    && tokens.get(pos + 2).isSymbol("=")) {
+                pos++;
+                Name local = typeName(take(end));
+                expect(end, "=");
+                Exp value = parseOperand(end);
+                expectWord(end, "in");
+                Exp body = parseExpr(end);
+                return new Call(from(t), "let", List.of(new NameExp(local.span(), local.text()), value, body));
+            }
             if (Quantifiers.containsKey(t.text()) && operandFollows(end)) {
                 return parseQuantified(end);
             }
