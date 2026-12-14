@@ -633,6 +633,11 @@ public class Domain {
         if (other.isConstant()) {
             return offset(other.getLowBound());
         }
+        // Addition is commutative. Shift the larger region array fewer times,
+        // avoiding repeated growing unions for fragmented partial sums.
+        if (bounds.length > other.bounds.length) {
+            return other.add(this);
+        }
         Domain sum = null;
         for (int i = 0; i < bounds.length; i += 2) {
             int[] newBounds = new int[other.bounds.length];

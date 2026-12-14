@@ -24,6 +24,9 @@ symmetry, complete string permutation counts, and the older string-heavy control
 The [allocation follow-up](allocation-bounds.md) checks structural candidate
 bounds, the AADL case study, timeout diagnostics, and performance controls.
 
+The [Choco setup follow-up](choco-domain-addition.md) checks the fragmented-domain
+addition regression and repeated case-study controls.
+
 The [original December measurements](results-2026-12-12.md) and
 [Alloy correction](alloy-follow-up.md) are historical experiments. The latest
 comparison supersedes overlapping backend timings; the earlier reports preserve
