@@ -127,6 +127,7 @@ def main():
         values = ', '.join(f'"value-{i:02d}"' for i in range(n))
         source = f'A {n}\n  s -> string\n[ A.s = {values} ]\n'
         add(f'enumerate-strings-{n}', source, mode='enumerate', family='string-enumeration')
+        jobs[-1]['expected_count'] = 1
     original = args.clafer / 'test/positive/oclBench_b1.cfr'
     add('corpus-string-relations', f'//# OPTIONS --import="{original.resolve().as_posix()}"\n',
         family='string-relations', origin='https://github.com/gsdlab/clafer/blob/6ca00eae77186514f344f2317b45441d37b5b069/test/positive/oclBench_b1.cfr')

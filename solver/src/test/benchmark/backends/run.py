@@ -158,6 +158,9 @@ def main():
         if not statuses: unresolved.append(job['id'])
         if len(statuses) > 1: issues.append(job['id'] + ': SAT/UNSAT disagreement')
         if job['expected'] and statuses - {job['expected']}: issues.append(job['id'] + ': known result violated')
+        if 'expected_count' in job and any(r['status'] in {'SAT', 'UNSAT'}
+                and (not r.get('exhausted') or r.get('solutions') != job['expected_count']) for r in group):
+            issues.append(job['id'] + ': known exhaustive instance count violated')
         complete = [r for r in group if r.get('exhausted') and r.get('vectors')]
         if job['mode'] == 'pareto' and len({json.dumps(sorted(r['vectors'])) for r in complete}) > 1:
             issues.append(job['id'] + ': complete Pareto fronts disagree')
