@@ -31,6 +31,9 @@ AADL search changes and their regression controls.
 
 The [Choco setup follow-up](choco-domain-addition.md) checks the fragmented-domain
 addition regression and repeated case-study controls.
+The [Choco reference-uniqueness follow-up](choco-reference-uniqueness.md) checks
+set keys with child structure and incoming references, including repeated
+case-study and generated-size performance controls.
 
 The [original December measurements](results-2026-12-12.md) and
 [Alloy correction](alloy-follow-up.md) are historical experiments. The latest
