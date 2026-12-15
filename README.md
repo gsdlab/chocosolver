@@ -620,7 +620,8 @@ Also, check the `eXecute` permission on the `jar` file.
 Comments, string literals and backend escape blocks accept Unicode. Names keep
 the existing ASCII and Latin-1 letter rules. In the full-language frontend, source
 columns count Unicode code points, with tabs expanded to stops every eight
-columns; editor ranges use UTF-16.
+columns; editor ranges use UTF-16. Constraint labels and unsat-core text use the
+same code-point columns, including text after emoji and tabs.
 
 The Java frontend decodes string literals before solving: `"a" + "x"` has the
 value `ax`, `""` is empty, and `\"`, `\\`, `\n` and `\t` denote characters.
@@ -636,7 +637,10 @@ same value produce one warning per model load. The warning does not change the
 alphabet or reject the model: a constant-only comparison or an unused branch may
 still be satisfiable. Adjust `chars` if the literal must be stored in a string
 reference. Z3 strings are not restricted to Choco's alphabet and do not produce
-this warning.
+this warning. Choco counts string length and alphabet bounds in UTF-16 code
+units: an emoji uses two units, and both must fit the configured alphabet.
+Alloy maps string literals to integer IDs and preserves their Unicode spelling
+when displaying solutions; these literals are not constrained by Choco's alphabet.
 
 ## Decimals
 
