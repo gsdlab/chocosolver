@@ -51,6 +51,24 @@ public class AlloySourceMappingTest {
         assertCompleteMappings(output);
     }
 
+    @Test public void rawEscapesAndGeneratedExpressionsKeepDistinctSpans() throws Exception {
+        String source = "A\n  x -> integer\n  y -> integer\n  [ this.y = x ]\n"
+                + "[alloy|\n// ) ] ( are comment text\nfact Keep { some A }\n|]\n";
+        var model = ToIr.toIr(source);
+        assertEquals(List.of(), model.messages());
+        var escapes = AlloyGenerator.escapes(source);
+        var output = AlloyGenerator.compile(model.model(), model.scopes().orElseThrow().clafers(),
+                10, false, false, escapes);
+        var raw = output.sourceMapping().stream().filter(m -> m.kind().equals("AlloyEscape"))
+                .findFirst().orElseThrow();
+        assertEquals(escapes.getFirst().code(), excerpt(output.code(), raw));
+        assertEquals(escapes.getFirst().source(), raw.source());
+        assertTrue(output.mapping().contains(raw));
+        assertTrue(excerpts(output.code(), output.sourceMapping(), new SourceSpan(4, 5, 4, 11))
+                .contains("((self_.@r_y).@y_ref)"));
+        assertCompleteMappings(output);
+    }
+
     @Test public void completeMappingsCoverTheSupportedCorpus() throws Exception {
         Path positive = ClaferParserConformanceTest.clafer().toPath().resolve("test/positive");
         assumeTrue("Clafer conformance corpus available", Files.isDirectory(positive));
@@ -63,7 +81,8 @@ public class AlloySourceMappingTest {
                 try {
                     for (boolean keep : List.of(false, true)) {
                         assertCompleteMappings(AlloyGenerator.compile(model.model(), model.scopes().orElseThrow().clafers(),
-                                model.model().options().traceLength().orElse(10), keep, false));
+                                model.model().options().traceLength().orElse(10), keep, false,
+                                AlloyGenerator.escapes(model.files().text())));
                     }
                 } catch (AlloyGenerator.UnsupportedModel ignored) {
                     // Decimal/real references and products are outside Alloy's supported input.

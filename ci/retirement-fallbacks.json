@@ -1,17 +1,5 @@
 [
   {
-    "id": "compiler-alloy-escapes",
-    "tool": "claferc",
-    "args": [
-      "-m",
-      "alloy",
-      "model.cfr"
-    ],
-    "model": "A\n[alloy|fact { some A }|]\n",
-    "reason": "Raw Alloy escapes are forwarded.",
-    "action": "Port raw Alloy insertion and retain source mapping."
-  },
-  {
     "id": "compiler-flatten-inheritance",
     "tool": "claferc",
     "args": [
