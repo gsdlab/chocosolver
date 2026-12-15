@@ -103,6 +103,11 @@ public class Z3BackendTest {
         unsat("d -> double\nr -> real\n[ d != d && r = d ]\n");
     }
 
+    @Test public void unicodeStringsFromFullSyntaxReachTheSolverUnchanged() throws Exception {
+        assertEquals(new StringValue("zażółć 日本語 e\u0301 😀"),
+                value("s -> string = \"zażółć 日本語 e\u0301 😀\" // ż😀\n"));
+    }
+
     @Test public void stringsAreUnboundedAndConcatenated() throws Exception {
         // These string operators belong to the frontend's explicit IR parser, not its rich source grammar.
         String source = """
