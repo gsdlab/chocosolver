@@ -1,0 +1,525 @@
+{
+  "iModule": {
+    "_mDecls": [
+      {
+        "_iClafer": {
+          "_card": [
+            2,
+            2
+          ],
+          "_elements": [
+            {
+              "_iClafer": {
+                "_card": [
+                  1,
+                  1
+                ],
+                "_elements": [],
+                "_gcard": {
+                  "_interval": [
+                    0,
+                    -1
+                  ],
+                  "_isKeyword": false
+                },
+                "_glCard": [
+                  2,
+                  2
+                ],
+                "_ident": "n",
+                "_modifiers": {
+                  "_abstract": false,
+                  "_enum": false,
+                  "_final": false,
+                  "_finalReferences": [],
+                  "_initial": false
+                },
+                "_parentUID": "A",
+                "_reference": {
+                  "_isSet": true,
+                  "_ref": {
+                    "_exp": {
+                      "_binding": {
+                        "contents": "integer",
+                        "tag": "GlobalBind"
+                      },
+                      "_isTop": true,
+                      "_modName": "",
+                      "_sident": "integer",
+                      "tag": "IClaferId"
+                    },
+                    "_iType": {
+                      "tag": "TInteger"
+                    }
+                  },
+                  "_refModifiers": []
+                },
+                "_super": null,
+                "_uid": "n"
+              },
+              "tag": "IEClafer"
+            }
+          ],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            2,
+            2
+          ],
+          "_ident": "A",
+          "_modifiers": {
+            "_abstract": false,
+            "_enum": false,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "root",
+          "_reference": null,
+          "_super": null,
+          "_uid": "A"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_cpexp": {
+          "_exp": {
+            "_letBody": {
+              "_exp": {
+                "_bpexp": {
+                  "_exp": {
+                    "_exps": [
+                      {
+                        "_exp": {
+                          "_binding": {
+                            "contents": "a",
+                            "tag": "LocalBind"
+                          },
+                          "_isTop": true,
+                          "_modName": "",
+                          "_sident": "a",
+                          "tag": "IClaferId"
+                        },
+                        "_iType": {
+                          "_hi": [
+                            "A"
+                          ],
+                          "tag": "TClafer"
+                        }
+                      },
+                      {
+                        "_exp": {
+                          "_binding": {
+                            "contents": "old",
+                            "tag": "CapturedBind"
+                          },
+                          "_isTop": true,
+                          "_modName": "",
+                          "_sident": "old",
+                          "tag": "IClaferId"
+                        },
+                        "_iType": {
+                          "_hi": [
+                            "A"
+                          ],
+                          "tag": "TClafer"
+                        }
+                      }
+                    ],
+                    "_op": "in",
+                    "tag": "IFunExp"
+                  },
+                  "_iType": {
+                    "tag": "TBoolean"
+                  }
+                },
+                "_oDecls": [
+                  {
+                    "_body": {
+                      "_exp": {
+                        "_binding": {
+                          "contents": "old",
+                          "tag": "CapturedBind"
+                        },
+                        "_isTop": true,
+                        "_modName": "",
+                        "_sident": "old",
+                        "tag": "IClaferId"
+                      },
+                      "_iType": {
+                        "_hi": [
+                          "A"
+                        ],
+                        "tag": "TClafer"
+                      }
+                    },
+                    "_decls": [
+                      "a"
+                    ],
+                    "_isDisj": false
+                  }
+                ],
+                "_quant": "IAll",
+                "tag": "IDeclPExp"
+              },
+              "_iType": {
+                "tag": "TBoolean"
+              }
+            },
+            "_letName": "old",
+            "_letValue": {
+              "_exp": {
+                "_binding": {
+                  "contents": "A",
+                  "tag": "GlobalBind"
+                },
+                "_isTop": true,
+                "_modName": "",
+                "_sident": "A",
+                "tag": "IClaferId"
+              },
+              "_iType": {
+                "_hi": [
+                  "A"
+                ],
+                "tag": "TClafer"
+              }
+            },
+            "tag": "ILet"
+          },
+          "_iType": {
+            "tag": "TBoolean"
+          }
+        },
+        "_isHard": true,
+        "tag": "IEConstraint"
+      },
+      {
+        "_cpexp": {
+          "_exp": {
+            "_letBody": {
+              "_exp": {
+                "_letBody": {
+                  "_exp": {
+                    "_bpexp": {
+                      "_exp": {
+                        "_binding": {
+                          "contents": "old",
+                          "tag": "CapturedBind"
+                        },
+                        "_isTop": true,
+                        "_modName": "",
+                        "_sident": "old",
+                        "tag": "IClaferId"
+                      },
+                      "_iType": {
+                        "_hi": [
+                          "noclafer"
+                        ],
+                        "tag": "TClafer"
+                      }
+                    },
+                    "_oDecls": [],
+                    "_quant": "INo",
+                    "tag": "IDeclPExp"
+                  },
+                  "_iType": {
+                    "tag": "TBoolean"
+                  }
+                },
+                "_letName": "old",
+                "_letValue": {
+                  "_exp": {
+                    "_binding": {
+                      "contents": "noclafer",
+                      "tag": "GlobalBind"
+                    },
+                    "_isTop": true,
+                    "_modName": "",
+                    "_sident": "noclafer",
+                    "tag": "IClaferId"
+                  },
+                  "_iType": {
+                    "_hi": [
+                      "noclafer"
+                    ],
+                    "tag": "TClafer"
+                  }
+                },
+                "tag": "ILet"
+              },
+              "_iType": {
+                "tag": "TBoolean"
+              }
+            },
+            "_letName": "old",
+            "_letValue": {
+              "_exp": {
+                "_binding": {
+                  "contents": "A",
+                  "tag": "GlobalBind"
+                },
+                "_isTop": true,
+                "_modName": "",
+                "_sident": "A",
+                "tag": "IClaferId"
+              },
+              "_iType": {
+                "_hi": [
+                  "A"
+                ],
+                "tag": "TClafer"
+              }
+            },
+            "tag": "ILet"
+          },
+          "_iType": {
+            "tag": "TBoolean"
+          }
+        },
+        "_isHard": true,
+        "tag": "IEConstraint"
+      },
+      {
+        "_cpexp": {
+          "_exp": {
+            "_letBody": {
+              "_exp": {
+                "_binding": {
+                  "contents": "ok",
+                  "tag": "CapturedBind"
+                },
+                "_isTop": true,
+                "_modName": "",
+                "_sident": "ok",
+                "tag": "IClaferId"
+              },
+              "_iType": {
+                "tag": "TBoolean"
+              }
+            },
+            "_letName": "ok",
+            "_letValue": {
+              "_exp": {
+                "_exps": [
+                  {
+                    "_exp": {
+                      "_iint": 1,
+                      "tag": "IInt"
+                    },
+                    "_iType": {
+                      "tag": "TInteger"
+                    }
+                  },
+                  {
+                    "_exp": {
+                      "_iint": 1,
+                      "tag": "IInt"
+                    },
+                    "_iType": {
+                      "tag": "TInteger"
+                    }
+                  }
+                ],
+                "_op": "=",
+                "tag": "IFunExp"
+              },
+              "_iType": {
+                "tag": "TBoolean"
+              }
+            },
+            "tag": "ILet"
+          },
+          "_iType": {
+            "tag": "TBoolean"
+          }
+        },
+        "_isHard": true,
+        "tag": "IEConstraint"
+      },
+      {
+        "_cpexp": {
+          "_exp": {
+            "_bpexp": {
+              "_exp": {
+                "_letBody": {
+                  "_exp": {
+                    "_exps": [
+                      {
+                        "_exp": {
+                          "_binding": {
+                            "contents": "n",
+                            "tag": "CapturedBind"
+                          },
+                          "_isTop": true,
+                          "_modName": "",
+                          "_sident": "n",
+                          "tag": "IClaferId"
+                        },
+                        "_iType": {
+                          "_hi": [
+                            "n"
+                          ],
+                          "tag": "TClafer"
+                        }
+                      },
+                      {
+                        "_exp": {
+                          "_exps": [
+                            {
+                              "_exp": {
+                                "_binding": {
+                                  "contents": "a",
+                                  "tag": "LocalBind"
+                                },
+                                "_isTop": true,
+                                "_modName": "",
+                                "_sident": "a",
+                                "tag": "IClaferId"
+                              },
+                              "_iType": {
+                                "_hi": [
+                                  "A"
+                                ],
+                                "tag": "TClafer"
+                              }
+                            },
+                            {
+                              "_exp": {
+                                "_binding": {
+                                  "contents": "n",
+                                  "tag": "GlobalBind"
+                                },
+                                "_isTop": true,
+                                "_modName": "",
+                                "_sident": "n",
+                                "tag": "IClaferId"
+                              },
+                              "_iType": {
+                                "_hi": [
+                                  "n"
+                                ],
+                                "tag": "TClafer"
+                              }
+                            }
+                          ],
+                          "_op": ".",
+                          "tag": "IFunExp"
+                        },
+                        "_iType": {
+                          "_hi": [
+                            "n"
+                          ],
+                          "tag": "TClafer"
+                        }
+                      }
+                    ],
+                    "_op": "=",
+                    "tag": "IFunExp"
+                  },
+                  "_iType": {
+                    "tag": "TBoolean"
+                  }
+                },
+                "_letName": "n",
+                "_letValue": {
+                  "_exp": {
+                    "_exps": [
+                      {
+                        "_exp": {
+                          "_binding": {
+                            "contents": "a",
+                            "tag": "LocalBind"
+                          },
+                          "_isTop": true,
+                          "_modName": "",
+                          "_sident": "a",
+                          "tag": "IClaferId"
+                        },
+                        "_iType": {
+                          "_hi": [
+                            "A"
+                          ],
+                          "tag": "TClafer"
+                        }
+                      },
+                      {
+                        "_exp": {
+                          "_binding": {
+                            "contents": "n",
+                            "tag": "GlobalBind"
+                          },
+                          "_isTop": false,
+                          "_modName": "",
+                          "_sident": "n",
+                          "tag": "IClaferId"
+                        },
+                        "_iType": {
+                          "_hi": [
+                            "n"
+                          ],
+                          "tag": "TClafer"
+                        }
+                      }
+                    ],
+                    "_op": ".",
+                    "tag": "IFunExp"
+                  },
+                  "_iType": {
+                    "_hi": [
+                      "n"
+                    ],
+                    "tag": "TClafer"
+                  }
+                },
+                "tag": "ILet"
+              },
+              "_iType": {
+                "tag": "TBoolean"
+              }
+            },
+            "_oDecls": [
+              {
+                "_body": {
+                  "_exp": {
+                    "_binding": {
+                      "contents": "A",
+                      "tag": "GlobalBind"
+                    },
+                    "_isTop": true,
+                    "_modName": "",
+                    "_sident": "A",
+                    "tag": "IClaferId"
+                  },
+                  "_iType": {
+                    "_hi": [
+                      "A"
+                    ],
+                    "tag": "TClafer"
+                  }
+                },
+                "_decls": [
+                  "a"
+                ],
+                "_isDisj": false
+              }
+            ],
+            "_quant": "IAll",
+            "tag": "IDeclPExp"
+          },
+          "_iType": {
+            "tag": "TBoolean"
+          }
+        },
+        "_isHard": false,
+        "tag": "IEConstraint"
+      }
+    ],
+    "_mName": ""
+  }
+}

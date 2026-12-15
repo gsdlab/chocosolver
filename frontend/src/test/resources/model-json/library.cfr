@@ -1,0 +1,2 @@
+abstract Parent
+  child -> integer

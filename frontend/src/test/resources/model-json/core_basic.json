@@ -1,0 +1,243 @@
+{
+  "iModule": {
+    "_mDecls": [
+      {
+        "_iClafer": {
+          "_card": [
+            0,
+            -1
+          ],
+          "_elements": [],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            0,
+            -1
+          ],
+          "_ident": "Feature",
+          "_modifiers": {
+            "_abstract": true,
+            "_enum": false,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "clafer",
+          "_reference": null,
+          "_super": null,
+          "_uid": "Feature"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_iClafer": {
+          "_card": [
+            0,
+            1
+          ],
+          "_elements": [],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            0,
+            1
+          ],
+          "_ident": "A",
+          "_modifiers": {
+            "_abstract": false,
+            "_enum": false,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "root",
+          "_reference": null,
+          "_super": {
+            "_exp": {
+              "_binding": {
+                "contents": "Feature",
+                "tag": "GlobalBind"
+              },
+              "_isTop": true,
+              "_modName": "",
+              "_sident": "Feature",
+              "tag": "IClaferId"
+            },
+            "_iType": {
+              "_hi": [
+                "Feature"
+              ],
+              "tag": "TClafer"
+            }
+          },
+          "_uid": "A"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_iClafer": {
+          "_card": [
+            0,
+            1
+          ],
+          "_elements": [],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            0,
+            1
+          ],
+          "_ident": "B",
+          "_modifiers": {
+            "_abstract": false,
+            "_enum": false,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "root",
+          "_reference": null,
+          "_super": {
+            "_exp": {
+              "_binding": {
+                "contents": "Feature",
+                "tag": "GlobalBind"
+              },
+              "_isTop": true,
+              "_modName": "",
+              "_sident": "Feature",
+              "tag": "IClaferId"
+            },
+            "_iType": {
+              "_hi": [
+                "Feature"
+              ],
+              "tag": "TClafer"
+            }
+          },
+          "_uid": "B"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_cpexp": {
+          "_exp": {
+            "_exps": [
+              {
+                "_exp": {
+                  "_bpexp": {
+                    "_exp": {
+                      "_binding": {
+                        "contents": "A",
+                        "tag": "GlobalBind"
+                      },
+                      "_isTop": true,
+                      "_modName": "",
+                      "_sident": "A",
+                      "tag": "IClaferId"
+                    },
+                    "_iType": {
+                      "_hi": [
+                        "A"
+                      ],
+                      "tag": "TClafer"
+                    }
+                  },
+                  "_oDecls": [],
+                  "_quant": "ISome",
+                  "tag": "IDeclPExp"
+                },
+                "_iType": {
+                  "tag": "TBoolean"
+                }
+              },
+              {
+                "_exp": {
+                  "_bpexp": {
+                    "_exp": {
+                      "_binding": {
+                        "contents": "B",
+                        "tag": "GlobalBind"
+                      },
+                      "_isTop": true,
+                      "_modName": "",
+                      "_sident": "B",
+                      "tag": "IClaferId"
+                    },
+                    "_iType": {
+                      "_hi": [
+                        "B"
+                      ],
+                      "tag": "TClafer"
+                    }
+                  },
+                  "_oDecls": [],
+                  "_quant": "INo",
+                  "tag": "IDeclPExp"
+                },
+                "_iType": {
+                  "tag": "TBoolean"
+                }
+              }
+            ],
+            "_op": "=>",
+            "tag": "IFunExp"
+          },
+          "_iType": {
+            "tag": "TBoolean"
+          }
+        },
+        "_isHard": true,
+        "tag": "IEConstraint"
+      },
+      {
+        "_cpexp": {
+          "_exp": {
+            "_bpexp": {
+              "_exp": {
+                "_binding": {
+                  "contents": "A",
+                  "tag": "GlobalBind"
+                },
+                "_isTop": true,
+                "_modName": "",
+                "_sident": "A",
+                "tag": "IClaferId"
+              },
+              "_iType": {
+                "_hi": [
+                  "A"
+                ],
+                "tag": "TClafer"
+              }
+            },
+            "_oDecls": [],
+            "_quant": "ILone",
+            "tag": "IDeclPExp"
+          },
+          "_iType": {
+            "tag": "TBoolean"
+          }
+        },
+        "_isHard": false,
+        "tag": "IEConstraint"
+      }
+    ],
+    "_mName": ""
+  }
+}

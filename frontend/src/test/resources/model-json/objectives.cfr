@@ -1,0 +1,5 @@
+A *
+weight -> integer 2..3
+literals -> 1,2,3
+<< minimize sum weight >>
+<< maximize #A >>

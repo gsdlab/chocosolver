@@ -1,0 +1,719 @@
+{
+  "iModule": {
+    "_mDecls": [
+      {
+        "_iClafer": {
+          "_card": [
+            1,
+            1
+          ],
+          "_elements": [
+            {
+              "_cpexp": {
+                "_exp": {
+                  "_exps": [
+                    {
+                      "_exp": {
+                        "_exps": [
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "contents": "count",
+                                "tag": "GlobalBind"
+                              },
+                              "_isTop": true,
+                              "_modName": "",
+                              "_sident": "count",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_hi": [
+                                "count"
+                              ],
+                              "tag": "TClafer"
+                            }
+                          },
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "tag": "NoBind"
+                              },
+                              "_isTop": true,
+                              "_modName": "",
+                              "_sident": "dref",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_so": {
+                                "_hi": [
+                                  "count"
+                                ],
+                                "tag": "TClafer"
+                              },
+                              "_ta": {
+                                "tag": "TInteger"
+                              },
+                              "tag": "TMap"
+                            }
+                          }
+                        ],
+                        "_op": ".",
+                        "tag": "IFunExp"
+                      },
+                      "_iType": {
+                        "_so": {
+                          "_hi": [
+                            "count"
+                          ],
+                          "tag": "TClafer"
+                        },
+                        "_ta": {
+                          "tag": "TInteger"
+                        },
+                        "tag": "TMap"
+                      }
+                    },
+                    {
+                      "_exp": {
+                        "_iint": 4294967296,
+                        "tag": "IInt"
+                      },
+                      "_iType": {
+                        "tag": "TInteger"
+                      }
+                    }
+                  ],
+                  "_op": "=",
+                  "tag": "IFunExp"
+                },
+                "_iType": {
+                  "tag": "TBoolean"
+                }
+              },
+              "_isConstant": true,
+              "_isExplicitClock": false,
+              "_isSetInit": false,
+              "tag": "IEInitializer"
+            }
+          ],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            1,
+            1
+          ],
+          "_ident": "count",
+          "_modifiers": {
+            "_abstract": false,
+            "_enum": false,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "root",
+          "_reference": {
+            "_isSet": true,
+            "_ref": {
+              "_exp": {
+                "_binding": {
+                  "contents": "integer",
+                  "tag": "GlobalBind"
+                },
+                "_isTop": true,
+                "_modName": "",
+                "_sident": "integer",
+                "tag": "IClaferId"
+              },
+              "_iType": {
+                "tag": "TInteger"
+              }
+            },
+            "_refModifiers": []
+          },
+          "_super": null,
+          "_uid": "count"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_iClafer": {
+          "_card": [
+            1,
+            1
+          ],
+          "_elements": [
+            {
+              "_cpexp": {
+                "_exp": {
+                  "_exps": [
+                    {
+                      "_exp": {
+                        "_exps": [
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "contents": "price",
+                                "tag": "GlobalBind"
+                              },
+                              "_isTop": true,
+                              "_modName": "",
+                              "_sident": "price",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_hi": [
+                                "price"
+                              ],
+                              "tag": "TClafer"
+                            }
+                          },
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "tag": "NoBind"
+                              },
+                              "_isTop": true,
+                              "_modName": "",
+                              "_sident": "dref",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_so": {
+                                "_hi": [
+                                  "price"
+                                ],
+                                "tag": "TClafer"
+                              },
+                              "_ta": {
+                                "tag": "TDecimal"
+                              },
+                              "tag": "TMap"
+                            }
+                          }
+                        ],
+                        "_op": ".",
+                        "tag": "IFunExp"
+                      },
+                      "_iType": {
+                        "_so": {
+                          "_hi": [
+                            "price"
+                          ],
+                          "tag": "TClafer"
+                        },
+                        "_ta": {
+                          "tag": "TDecimal"
+                        },
+                        "tag": "TMap"
+                      }
+                    },
+                    {
+                      "_exp": {
+                        "_idecimal": "0.15",
+                        "tag": "IDecimal"
+                      },
+                      "_iType": {
+                        "tag": "TDecimal"
+                      }
+                    }
+                  ],
+                  "_op": "=",
+                  "tag": "IFunExp"
+                },
+                "_iType": {
+                  "tag": "TBoolean"
+                }
+              },
+              "_isConstant": true,
+              "_isExplicitClock": false,
+              "_isSetInit": false,
+              "tag": "IEInitializer"
+            }
+          ],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            1,
+            1
+          ],
+          "_ident": "price",
+          "_modifiers": {
+            "_abstract": false,
+            "_enum": false,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "root",
+          "_reference": {
+            "_isSet": true,
+            "_ref": {
+              "_exp": {
+                "_binding": {
+                  "contents": "decimal",
+                  "tag": "GlobalBind"
+                },
+                "_isTop": true,
+                "_modName": "",
+                "_sident": "decimal",
+                "tag": "IClaferId"
+              },
+              "_iType": {
+                "tag": "TDecimal"
+              }
+            },
+            "_refModifiers": []
+          },
+          "_super": null,
+          "_uid": "price"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_iClafer": {
+          "_card": [
+            1,
+            1
+          ],
+          "_elements": [
+            {
+              "_cpexp": {
+                "_exp": {
+                  "_exps": [
+                    {
+                      "_exp": {
+                        "_exps": [
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "contents": "ratio",
+                                "tag": "GlobalBind"
+                              },
+                              "_isTop": true,
+                              "_modName": "",
+                              "_sident": "ratio",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_hi": [
+                                "ratio"
+                              ],
+                              "tag": "TClafer"
+                            }
+                          },
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "tag": "NoBind"
+                              },
+                              "_isTop": true,
+                              "_modName": "",
+                              "_sident": "dref",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_so": {
+                                "_hi": [
+                                  "ratio"
+                                ],
+                                "tag": "TClafer"
+                              },
+                              "_ta": {
+                                "tag": "TDouble"
+                              },
+                              "tag": "TMap"
+                            }
+                          }
+                        ],
+                        "_op": ".",
+                        "tag": "IFunExp"
+                      },
+                      "_iType": {
+                        "_so": {
+                          "_hi": [
+                            "ratio"
+                          ],
+                          "tag": "TClafer"
+                        },
+                        "_ta": {
+                          "tag": "TDouble"
+                        },
+                        "tag": "TMap"
+                      }
+                    },
+                    {
+                      "_exp": {
+                        "_idouble": 1.25,
+                        "tag": "IDouble"
+                      },
+                      "_iType": {
+                        "tag": "TDouble"
+                      }
+                    }
+                  ],
+                  "_op": "=",
+                  "tag": "IFunExp"
+                },
+                "_iType": {
+                  "tag": "TBoolean"
+                }
+              },
+              "_isConstant": true,
+              "_isExplicitClock": false,
+              "_isSetInit": false,
+              "tag": "IEInitializer"
+            }
+          ],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            1,
+            1
+          ],
+          "_ident": "ratio",
+          "_modifiers": {
+            "_abstract": false,
+            "_enum": false,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "root",
+          "_reference": {
+            "_isSet": true,
+            "_ref": {
+              "_exp": {
+                "_binding": {
+                  "contents": "double",
+                  "tag": "GlobalBind"
+                },
+                "_isTop": true,
+                "_modName": "",
+                "_sident": "double",
+                "tag": "IClaferId"
+              },
+              "_iType": {
+                "tag": "TDouble"
+              }
+            },
+            "_refModifiers": []
+          },
+          "_super": null,
+          "_uid": "ratio"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_iClafer": {
+          "_card": [
+            1,
+            1
+          ],
+          "_elements": [],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            1,
+            1
+          ],
+          "_ident": "exact",
+          "_modifiers": {
+            "_abstract": false,
+            "_enum": false,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "root",
+          "_reference": {
+            "_isSet": true,
+            "_ref": {
+              "_exp": {
+                "_binding": {
+                  "contents": "real",
+                  "tag": "GlobalBind"
+                },
+                "_isTop": true,
+                "_modName": "",
+                "_sident": "real",
+                "tag": "IClaferId"
+              },
+              "_iType": {
+                "tag": "TReal"
+              }
+            },
+            "_refModifiers": []
+          },
+          "_super": null,
+          "_uid": "exact"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_iClafer": {
+          "_card": [
+            1,
+            1
+          ],
+          "_elements": [
+            {
+              "_cpexp": {
+                "_exp": {
+                  "_exps": [
+                    {
+                      "_exp": {
+                        "_exps": [
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "contents": "text",
+                                "tag": "GlobalBind"
+                              },
+                              "_isTop": true,
+                              "_modName": "",
+                              "_sident": "text",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_hi": [
+                                "text"
+                              ],
+                              "tag": "TClafer"
+                            }
+                          },
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "tag": "NoBind"
+                              },
+                              "_isTop": true,
+                              "_modName": "",
+                              "_sident": "dref",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_so": {
+                                "_hi": [
+                                  "text"
+                                ],
+                                "tag": "TClafer"
+                              },
+                              "_ta": {
+                                "tag": "TString"
+                              },
+                              "tag": "TMap"
+                            }
+                          }
+                        ],
+                        "_op": ".",
+                        "tag": "IFunExp"
+                      },
+                      "_iType": {
+                        "_so": {
+                          "_hi": [
+                            "text"
+                          ],
+                          "tag": "TClafer"
+                        },
+                        "_ta": {
+                          "tag": "TString"
+                        },
+                        "tag": "TMap"
+                      }
+                    },
+                    {
+                      "_exp": {
+                        "_istr": "\"café\\n\\\"quoted\\\"\\\\path\"",
+                        "tag": "IStr"
+                      },
+                      "_iType": {
+                        "tag": "TString"
+                      }
+                    }
+                  ],
+                  "_op": "=",
+                  "tag": "IFunExp"
+                },
+                "_iType": {
+                  "tag": "TBoolean"
+                }
+              },
+              "_isConstant": true,
+              "_isExplicitClock": false,
+              "_isSetInit": false,
+              "tag": "IEInitializer"
+            }
+          ],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            1,
+            1
+          ],
+          "_ident": "text",
+          "_modifiers": {
+            "_abstract": false,
+            "_enum": false,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "root",
+          "_reference": {
+            "_isSet": true,
+            "_ref": {
+              "_exp": {
+                "_binding": {
+                  "contents": "string",
+                  "tag": "GlobalBind"
+                },
+                "_isTop": true,
+                "_modName": "",
+                "_sident": "string",
+                "tag": "IClaferId"
+              },
+              "_iType": {
+                "tag": "TString"
+              }
+            },
+            "_refModifiers": []
+          },
+          "_super": null,
+          "_uid": "text"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_cpexp": {
+          "_exp": {
+            "_exps": [
+              {
+                "_exp": {
+                  "_exps": [
+                    {
+                      "_exp": {
+                        "_exps": [
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "contents": "exact",
+                                "tag": "GlobalBind"
+                              },
+                              "_isTop": true,
+                              "_modName": "",
+                              "_sident": "exact",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_hi": [
+                                "exact"
+                              ],
+                              "tag": "TClafer"
+                            }
+                          },
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "tag": "NoBind"
+                              },
+                              "_isTop": true,
+                              "_modName": "",
+                              "_sident": "dref",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_so": {
+                                "_hi": [
+                                  "exact"
+                                ],
+                                "tag": "TClafer"
+                              },
+                              "_ta": {
+                                "tag": "TReal"
+                              },
+                              "tag": "TMap"
+                            }
+                          }
+                        ],
+                        "_op": ".",
+                        "tag": "IFunExp"
+                      },
+                      "_iType": {
+                        "_so": {
+                          "_hi": [
+                            "exact"
+                          ],
+                          "tag": "TClafer"
+                        },
+                        "_ta": {
+                          "tag": "TReal"
+                        },
+                        "tag": "TMap"
+                      }
+                    },
+                    {
+                      "_exp": {
+                        "_iint": 3,
+                        "tag": "IInt"
+                      },
+                      "_iType": {
+                        "tag": "TInteger"
+                      }
+                    }
+                  ],
+                  "_op": "*",
+                  "tag": "IFunExp"
+                },
+                "_iType": {
+                  "tag": "TReal"
+                }
+              },
+              {
+                "_exp": {
+                  "_iint": 1,
+                  "tag": "IInt"
+                },
+                "_iType": {
+                  "tag": "TInteger"
+                }
+              }
+            ],
+            "_op": "=",
+            "tag": "IFunExp"
+          },
+          "_iType": {
+            "tag": "TBoolean"
+          }
+        },
+        "_isHard": true,
+        "tag": "IEConstraint"
+      }
+    ],
+    "_mName": ""
+  }
+}

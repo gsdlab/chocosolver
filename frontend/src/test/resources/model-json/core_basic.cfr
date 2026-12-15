@@ -1,0 +1,5 @@
+abstract Feature
+A : Feature ?
+B : Feature ?
+[ some A => no B ]
+assert [ lone A ]

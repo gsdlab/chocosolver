@@ -1,0 +1,3 @@
+//# OPTIONS --import=library.cfr
+A : Parent
+[ let n = A.child in n = 3 ]

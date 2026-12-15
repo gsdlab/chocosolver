@@ -1,0 +1,9 @@
+enum Color = red | blue
+abstract xor Base
+  left ?
+  right ?
+abstract Derived : Base
+Root 2
+  choice : Derived
+  color -> Color
+[ some Root.choice ]
