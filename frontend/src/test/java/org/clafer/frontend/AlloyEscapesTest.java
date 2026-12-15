@@ -67,6 +67,34 @@ public class AlloyEscapesTest {
         assertEquals(result.output(), 0, result.code());
         assertTrue(result.output(), result.output().contains("fact Raw { some A }\npred show"));
     }
+    @Test public void escapeMappingsPreserveLeadingAndTrailingBracketsAndNormalizeCrlf() throws Exception {
+        String source = "A\n[alloy|open util/ordering[A]|]\n[alloy|(some A)|]\n[alloy|[]|]\n";
+        ToIr.Result ir = ToIr.toIr(source);
+        assertTrue(ir.messages().toString(), ir.messages().isEmpty());
+        var escapes = AlloyGenerator.escapes(source);
+        var generated = AlloyGenerator.compile(ir.model(), ir.scopes().orElseThrow().clafers(), 10,
+                false, false, escapes);
+        var mapped = generated.mapping().stream().filter(m -> m.kind().equals("AlloyEscape"))
+                .sorted(Comparator.comparing(AlloyGenerator.SourceMapping::id)).toList();
+        assertEquals(escapes.size(), mapped.size());
+        for (int i = 0; i < escapes.size(); i++) {
+            var m = mapped.get(i);
+            assertEquals(escapes.get(i).code(), slice(generated.code(), m.line(), m.column(), m.endLine(), m.endColumn()));
+            assertEquals(escapes.get(i).source(), m.source());
+        }
+
+        String crlf = "A\r\n[alloy|\r\nfact Raw { some A }\r\n|]\r\n";
+        ToIr.Result crlfIr = ToIr.toIr(crlf);
+        assertTrue(crlfIr.messages().toString(), crlfIr.messages().isEmpty());
+        var crlfEscapes = AlloyGenerator.escapes(crlf);
+        var crlfGenerated = AlloyGenerator.compile(crlfIr.model(), crlfIr.scopes().orElseThrow().clafers(), 10,
+                false, false, crlfEscapes);
+        assertFalse(crlfGenerated.code().contains("\r"));
+        var crlfRaw = crlfGenerated.mapping().stream().filter(m -> m.kind().equals("AlloyEscape")).findFirst().orElseThrow();
+        assertEquals("\nfact Raw { some A }\n", slice(crlfGenerated.code(),
+                crlfRaw.line(), crlfRaw.column(), crlfRaw.endLine(), crlfRaw.endColumn()));
+        assertEquals(new SourceSpan(2, 8, 4, 1), crlfRaw.source());
+    }
     @Test public void unclosedEscapeIsASourceDiagnostic() {
         Run result = run("A\n[alloy|fact { some A }\n", "-m", "alloy", "-so");
         assertEquals(result.output(), 1, result.code());

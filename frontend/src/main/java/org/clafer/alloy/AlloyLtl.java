@@ -1341,9 +1341,13 @@ final class AlloyLtl {
                 for (Concat n : k.nodes()) {
                     mapLineCol2(n, lineCol, mapping);
                 }
-                String flat = flatten(c);
-                long raiseStart = countLeading("([", flat);
-                long deductEnd = -countLeading(")]", new StringBuilder(flat).reverse().toString());
+                long raiseStart = 0;
+                long deductEnd = 0;
+                if (!(k.srcPos() instanceof Concat.EscapeTrace)) {
+                    String flat = flatten(c);
+                    raiseStart = countLeading("([", flat);
+                    deductEnd = -countLeading(")]", new StringBuilder(flat).reverse().toString());
+                }
                 // the compiler conses each mapping onto the front
                 mapping.add(0, Map.entry(new Span(startLine, startCol + raiseStart, lineCol[0], lineCol[1] + deductEnd),
                         k.srcPos()));

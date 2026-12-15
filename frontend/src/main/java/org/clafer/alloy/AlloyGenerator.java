@@ -37,7 +37,7 @@ public final class AlloyGenerator {
     public static List<Escape> escapes(String source) {
         return org.clafer.frontend.ClaferLexer.lex(source).others().stream()
                 .filter(t -> t.kind() == org.clafer.frontend.TokenKind.ESCAPE && t.text().startsWith("[alloy|"))
-                .map(t -> new Escape(t.text().substring(7, t.text().length() - 2),
+                .map(t -> new Escape(t.text().substring(7, t.text().length() - 2).replace("\r\n", "\n"),
                         new SourceSpan(t.span().line(), t.span().column() + 7,
                                 t.span().endLine(), t.span().endColumn() - 2)))
                 .toList();
