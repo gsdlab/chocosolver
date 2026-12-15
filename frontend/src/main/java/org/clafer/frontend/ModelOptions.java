@@ -101,7 +101,7 @@ public record ModelOptions(boolean core, OptionalInt traceLength, OptionalLong m
      * The options that the frontend reads by their short names.
      */
     private static final java.util.Map<String, String> Aliases = java.util.Map.of("--check-duplicates", "-c",
-            "--skip-resolver", "-f", "--no-layout", "-l", "--new-layout", "--nl", "--afm", "--check-afm");
+            "--flatten-inheritance", "-i", "--skip-resolver", "-f", "--no-layout", "-l", "--new-layout", "--nl", "--afm", "--check-afm");
 
     /**
      * @return {@code --explicit}: the model is an explicit model, whose

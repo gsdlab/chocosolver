@@ -87,6 +87,19 @@ class Suite:
                 "Numeric version must retain the build date and omit the tool name")
         self.run("compiler-uppercase-html", "claferc", ["-m", "HTML", "-so"],
                  source="A\n", contains=('id="A"',))
+        _, flattened = self.run("compiler-flatten-inheritance", "claferc",
+                                ["-i", "-m", "clafer", "-m", "json", "-m", "alloy", "-as", "model.cfr"],
+                                files={"model.cfr": "abstract A\n  child ?\n  [some child]\nB : A\nC : A\n"})
+        explicit = (flattened / "model.des.cfr").read_text(encoding="utf-8")
+        require("B : A" not in explicit and "some this.child__2" in explicit and "some this.child__3" in explicit,
+                "Flattening lost inherited constraints or did not expand the hierarchy")
+        require("child__2" in (flattened / "model.json").read_text(encoding="utf-8"), "JSON lost inherited members")
+        mappings = json.loads((flattened / "model.map.json").read_text(encoding="utf-8"))["mappings"]
+        require(any(m["source"] for m in mappings), "Flattened Alloy lost source positions")
+        for bound, expected in (("1", "0"), ("?", "1")):
+            self.run("solver-flatten-" + expected, "clafersg", ["--backend", "choco", "--file", "model.cfr", "-n", "1"],
+                     files={"model.cfr": "//# OPTIONS -i\nabstract A\n  child " + bound + "\n  [no child]\nB : A\n"},
+                     contains=("Generated " + expected + " instance(s)",))
         source = "//# OPTIONS --import=lib.cfr\nA : Base\n[ some A.child ]\n"
         files = {"lib.cfr": "abstract Base\n  child ?\n", "model.cfr": source}
         run, work = self.run("combined-imports", "claferc",
