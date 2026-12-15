@@ -1,6 +1,7 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* Accept Unicode in comments, strings and backend escapes, preserving code-point source positions and UTF-16 editor ranges. Identifier rules remain unchanged. Constraint labels retain complete Unicode text and tab alignment for Alloy and REPL diagnostics.
 * Keep reference-uniqueness regression checks reliable on slower CI runners by separating test cases and normalizing duplicate instances outside the search budget.
 * Run macOS CI on standard Intel runners while hosted ARM runner capacity is constrained; ARM coverage can be restored when capacity recovers.
 * Document the Z3 cardinality-encoding latency trade-off from [#75](https://github.com/gsdlab/chocosolver/pull/75) and repeated release controls for driver optimization, doorLocks, and driverPowerWindow.
