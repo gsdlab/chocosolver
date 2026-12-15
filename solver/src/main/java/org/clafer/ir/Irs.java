@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.PrimitiveIterator;
 import org.clafer.common.UnsatisfiableException;
+import org.clafer.common.IntegerRangeException;
 import org.clafer.common.Util;
 import org.clafer.domain.Domain;
 import static org.clafer.domain.Domain.constantDomain;
@@ -1245,22 +1246,26 @@ public class Irs {
     }
 
     public static IrIntExpr add(IrIntExpr... addends) {
-        int constants = 0;
+        long constantSum = 0;
         List<IrIntExpr> filter = new ArrayList<>(addends.length);
         for (IrIntExpr addend : addends) {
             if (addend instanceof IrAdd) {
                 IrAdd add = (IrAdd) addend;
                 // Invariant: No nested IrAdd or constants
                 filter.addAll(Arrays.asList(add.getAddends()));
-                constants += add.getOffset();
+                constantSum += add.getOffset();
             } else {
                 if (addend.isConstant()) {
-                    constants += addend.getLowBound();
+                    constantSum += addend.getLowBound();
                 } else {
                     filter.add(addend);
                 }
             }
         }
+        if (constantSum < Integer.MIN_VALUE || constantSum >= Integer.MAX_VALUE) {
+            throw new IntegerRangeException("integer addition constant offset", constantSum, constantSum);
+        }
+        int constants = (int) constantSum;
         if (filter.isEmpty()) {
             return constant(constants);
         }

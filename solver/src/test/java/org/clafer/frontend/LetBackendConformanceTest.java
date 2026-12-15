@@ -13,8 +13,19 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class LetBackendConformanceTest {
+    private static ToIr.Result read(String source) {
+        if (!source.startsWith("//# OPTIONS --explicit")) return ToIr.toIr(source);
+        var parsed = ExplicitParser.parse(source);
+        assertEquals(source, List.of(), parsed.diagnostics());
+        // Infer bounds from the canonical source, but solve the explicit parser's IR.
+        var bounds = ToIr.toIr(ExplicitPrinter.print(parsed.model(), false));
+        assertEquals(source, List.of(), bounds.messages());
+        return new ToIr.Result(parsed.model(), List.of(), List.of(), bounds.scopes(),
+                ModelFiles.of("model.cfr", source), Names.None);
+    }
+
     private static void staticSat(String source, boolean expected) throws Exception {
-        var input = ToIr.toIr(source);
+        var input = read(source);
         assertEquals(source, List.of(), input.messages());
         var ast = ToAst.toAst(input.model());
         assertEquals(source, List.of(), ast.diagnostics());
@@ -30,7 +41,7 @@ public class LetBackendConformanceTest {
     }
 
     private static void temporalSat(String source, int length, boolean expected) throws Exception {
-        var input = ToIr.toIr(source);
+        var input = read(source);
         assertEquals(source, List.of(), input.messages());
         var translation = AlloyGenerator.translate(input.model(), input.scopes().orElseThrow().clafers(), length);
         assertEquals(source + "\n" + translation.code(), expected,
@@ -43,6 +54,24 @@ public class LetBackendConformanceTest {
                     translation.code() + Z3TemporalConformanceTest.pin(input.model(), translation, trace),
                     4, length).next().isPresent());
         }
+    }
+
+    @Test public void explicitLetSpellingsKeepStaticDefinednessAndTemporalCapture() throws Exception {
+        String header = "//# OPTIONS --explicit\n";
+        for (String expression : List.of("let x = 1 in let x = (x + 1) in x = 2",
+                "let(x, 1, let(x, x + 1, x = 2))")) {
+            staticSat(header + "[" + expression + "]\n", true);
+        }
+        for (String expression : List.of("let unused = (1 / 0) in 1 = 1", "let(unused, 1 / 0, 1 = 1)")) {
+            staticSat(header + "[" + expression + "]\n", false);
+        }
+        String transition = header + "0..* v -> int 1..1 {}\n"
+                + "[initially ((v.dref = 1) && (X (v.dref = 2)))]\n";
+        for (String expression : List.of("let old = v.dref in X (old = 1)",
+                "let(old, v.dref, X (old = 1))")) {
+            temporalSat(transition + "[initially (" + expression + ")]\n", 2, true);
+        }
+        temporalSat(transition + "[initially (let old = v.dref in X (old = 2))]\n", 2, false);
     }
 
     @Test public void temporalValuesAndIdentitiesAreCapturedAtTheBindingState() throws Exception {

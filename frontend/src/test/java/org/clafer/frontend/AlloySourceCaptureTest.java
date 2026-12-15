@@ -26,7 +26,7 @@ public class AlloySourceCaptureTest {
             var result = read(source);
             assertEquals(source, List.of(), result.messages());
             assertEquals(ToIr.toIr(source).model(), result.model());
-            assertTrue(ExplicitPrinter.print(result.model()).contains("let("));
+            assertTrue(ExplicitPrinter.print(result.model()).contains("let "));
         }
     }
 }
