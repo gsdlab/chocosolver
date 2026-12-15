@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: gsdlab/clafer
-          ref: 5d4901a563832caddb648af3516fe7f792c1acc7
+          ref: 160d8512936e6fa20afc4f85b53a4f17b891f344
           path: clafer
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
