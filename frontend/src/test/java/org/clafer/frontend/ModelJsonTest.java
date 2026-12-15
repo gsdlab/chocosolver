@@ -51,6 +51,15 @@ public class ModelJsonTest {
         assertTrue(result.out(), result.out().contains("\"file\":" + ClaferCommand.json(file.toString())
                 + ",\"start\":{\"line\":2,\"column\":1}"));
     }
+    @Test public void jsonEscapesRawControlCharactersInStrings() {
+        Run result = run("s -> string = \"line1\n\tline2\"\n", "-m", "json", "-so");
+        assertEquals(result.out(), 0, result.code());
+        String json = result.out().strip();
+        assertEquals(json, 1, json.lines().count());
+        assertFalse(json, json.contains("\t"));
+        assertTrue(json, json.contains("\"_istr\":\"\\\"line1\\n\\tline2\\\"\""));
+        assertEquals("\"\\b\\f\\n\\r\\t\\u0000\\\"\\\\\"", ClaferCommand.json("\b\f\n\r\t\0\"\\"));
+    }
     @Test public void coreModelsWorkNativelyButLoweringRequestsStillForwardAtomically() throws Exception {
         Run result = run("A ?\n[ no A ]\n", "-m", "json", "--core", "-so");
         assertEquals(result.out(), 0, result.code());
