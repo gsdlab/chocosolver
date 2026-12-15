@@ -26,6 +26,12 @@ honored individually. CLI loading also honors integer ranges explicitly supplied
 by a `.cfr-scope` file, with individual CLI endpoints taking precedence. Setting
 only `--maxint` does not invent a lower bound, and vice versa.
 
+Automatic retry after a Choco addition-range error deliberately preserves the
+integer reference domain of the original Choco request. In that case, both
+endpoints are carried over, including Choco's inferred lower endpoint for
+`--maxint`. Reloading an interactive model rereads its companion scope file.
+Explicit `--backend z3` retains the endpoint policy above.
+
 ## CLI
 
 Temporal optimization uses the same certified Pareto search as static models.
@@ -377,8 +383,9 @@ results and witnesses between Z3 and Alloy.
 
 `ToIr.LetMode.SUBSTITUTE` is an explicit legacy compatibility option, never a
 backend default. Passing already substituted IR to `Z3Backend` retains that IR's
-meaning. The explicit form `let(name, value, body)` uses `Ir.Call`; its name binds
-only in the body and round-trips through the parser, printer and core lowering.
+meaning. Explicit models print `let name = value in body`; the earlier
+`let(name, value, body)` spelling is still accepted. Both use `Ir.Call`, with the
+name bound only in the body, and retain capture through parsing and core lowering.
 Scope hints expand bindings only in the same-state syntactic forms understood by
 the scope analyzer; they do not evaluate temporal captures by substitution.
 

@@ -44,7 +44,12 @@ import org.clafer.scope.Scope;
 public class REPL {
 
     public static void runREPL(File inputFile, JavascriptFile javascriptFile, OptionSet options) throws Exception {
+        runREPL(inputFile, javascriptFile, options, () -> {});
+    }
+
+    static void runREPL(File inputFile, JavascriptFile javascriptFile, OptionSet options, Runnable started) throws Exception {
         ChocoBackend backend = new ChocoBackend(inputFile, javascriptFile, options);
+        backend.started = started;
         new Repl(backend, new Repl.Io(new BufferedReader(new InputStreamReader(System.in)), System.out, System.err),
                 options.has("diff"), view(options)).run();
     }
@@ -109,6 +114,7 @@ public class REPL {
         private final boolean addTypes;
         // claferIG's names of the instances (--useuids, --json), or null
         private IgNames igNames;
+        private Runnable started = () -> {};
         private int instanceID = 0; // id of an instance generated previously
 
         ChocoBackend(File inputFile, JavascriptFile javascriptFile, OptionSet options) throws IOException {
@@ -151,6 +157,7 @@ public class REPL {
             solver = objectives.length == 0
                     ? ClaferCompiler.compile(model, scope, compilerOption)
                     : ClaferCompiler.compile(model, scope, objectives, compilerOption);
+            started.run();
             io.out().println("Type 'help' for the list of available REPL commands");
         }
 
