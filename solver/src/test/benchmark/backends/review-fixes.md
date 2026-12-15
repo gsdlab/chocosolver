@@ -15,23 +15,32 @@ These models come from the pinned
 [ClaferCaseStudies sources](https://github.com/gsdlab/ClaferCaseStudies/tree/034a07892a29803a94289f1b51491fd467a340c0/PlainClafer/PreviousWork).
 The runner migrates legacy primitive-reference colons to arrows and retains each
 model's integer bounds and companion scope file. Both backends enumerate all
-optimal instances, with printing disabled.
+optimal instances, with printing disabled. Output counts are reported separately;
+they need not equal the number of distinct instances.
 
-| Model | Distinct optimal instances (both) | Z3 (s) | Choco (s) |
-|---|---:|---:|---:|
-| Driver | 6 | 9.083 | 5.124 |
-| Presentation | 3 | 3.020 | 7.879 |
-| Data-center TSAP | 1 | 0.665 | 0.615 |
-| Data-center SSAP | 2 | 0.715 | 0.565 |
-| Data-center ISAP | 192 | 1.717 | 0.865 |
-| Two windows | 5 | 7.278 | 2.469 |
+| Model | Z3 outputs | Choco outputs | Z3 (s) | Choco (s) |
+|---|---:|---:|---:|---:|
+| Driver | 6 | 6 | 9.083 | 5.124 |
+| Presentation | 3 | 3 | 3.020 | 7.879 |
+| Data-center TSAP | 1 | 1 | 0.665 | 0.615 |
+| Data-center SSAP | 2 | 2 | 0.715 | 0.565 |
+| Data-center ISAP | 192 | 192 | 1.717 | 0.865 |
+| Two windows | 5 | 5 | 7.278 | 2.469 |
+| Data-center WSAP (follow-up) | 86 | 226 | 1.567 | 0.966 |
 
 Times are medians of three sequential, randomized, fresh-JVM trials on the same
 Ryzen 9 9950X3D2 / WSL2 host, using Java 21, a 4 GiB heap and a 32 MiB stack.
 They include startup, frontend, encoding and complete enumeration. The host was
 not reserved exclusively. No test suite ran concurrently with these trials.
-The deadline was 120 seconds per trial. Counts are the reported expected counts
-from [issue #59](https://github.com/gsdlab/chocosolver/issues/59).
+The deadline was 120 seconds per trial. The original rows use the reported expected counts
+from [issue #59](https://github.com/gsdlab/chocosolver/issues/59). WSAP was added
+later on `release-0-6-1` at `8776196a`, with the same measurement settings;
+[its measurements](wsap-conformance.csv) are separate from the historical rows.
+
+WSAP is covered by a [separate conformance check](wsap-conformance.md): Z3 emits
+86 optimal instances and Choco emits 226, all at `total_free = 1`. Independent
+assignment enumeration and decoded-witness checks show that these represent the
+same 86 distinct allocations; Choco retains renamed copies of identical services.
 
 The old Z3 output counts included duplicates, so a shorter complete-enumeration
 run does not by itself measure a solver speedup: the requested result contract
