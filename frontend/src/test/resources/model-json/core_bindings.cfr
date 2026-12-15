@@ -1,0 +1,13 @@
+//# OPTIONS --tl=4
+P ?
+  n -> integer
+  x ->> integer 0..2 := each (let old = n in old)
+  y ->> integer 0..2 := together 1, 2
+  z -> integer := (if X some n then 1 else 2)
+  [ !(initially (let old = n in old = n)) ]
+  [ (initially some n) <=> (finally some n) ]
+  [ (initially some n) xor (finally some n) ]
+  [ if initially some n then finally some n else initially no n ]
+  [ no v : n | initially (v = n) ]
+  [ one v : n | !(initially (let old = v in old = n)) ]
+[ initially (let x = P in x = P) ]

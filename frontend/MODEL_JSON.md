@@ -27,13 +27,19 @@ expressions retain their source construct's location where the old compiler may
 emit `null`. Consequently, expression IDs and span values are not byte-for-byte
 compatibility promises.
 
-`--core` works natively when the model is already core. If rich constructs need
-lowering, the complete request is still forwarded to Haskell before any artifacts
-are written. This preserves the existing core-JSON interface used by consumers
-such as the semantics explorer. It requires the matching compiler version.
-The remaining port is to preserve typed expression metadata through core
-lowering, including initializers, temporal anchors, enums and provenance; it
-must not export an unlowered rich model under `--core`.
+`--core` lowers rich constructs natively while preserving typed expressions and
+resolved bindings: initializers and their clocks, enums, temporal modifiers,
+patterns, transitions, signed anchors and top-level abstract bounds. Assertions
+and objectives keep their original nesting. Existing core models remain core.
+
+With `--core --record-provenance`, generated declarations carry `_cOrigin` and
+generated constraints carry `_eOrigin`, each with `_construct` and `_originPos`.
+Origins refer to the original source files, including imports. Origin fields are
+omitted without that option; `--record-provenance` does not change rich JSON.
+The typed lowering follows the same compiler revision's `Intermediate/Core.hs`,
+`Initializers.hs`, `Finality.hs` and `AbstractMultiplicity.hs`. The explicit IR
+lowerer serves the solver/printer path; this export keeps the richer typed tree
+needed by consumers such as the semantics explorer.
 
 ## Compatibility checks
 
@@ -45,6 +51,7 @@ including imports and tabs, and that every reported span lies within its file.
 The packaged compiler checks run in CI without a Haskell executable.
 
 The live positive compiler corpus is also useful when changing this exporter:
-compare parsed JSON after excluding `_pid`, `_inPos` and `_cinPos`, then review
-source-location differences separately. Keep core-lowering requests in the
-fallback tests until their typed lowering is ported.
+compare parsed JSON after excluding `_pid`, `_inPos`, `_cinPos` and `_originPos`,
+then review source-location differences separately. Core fixtures also compare
+provenance construct names, generated types and bindings, including inherited
+reference targets, guarded lets and every behavioral pattern scope.

@@ -1,0 +1,14 @@
+//# OPTIONS --tl=4
+enum Color = red | blue
+abstract Base
+abstract Mid : Base
+abstract Target : Mid
+concrete : Target
+abstract Ref -> Target
+Parent ?
+  initial final Child ?
+  finalref inherited : Ref ?
+  finaltarget selected -> Target *
+abstract Bounded 2..4
+Bound : Bounded 2
+finalref guarded -> integer ? = (let value = 1 in value)

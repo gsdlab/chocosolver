@@ -40,8 +40,7 @@ import org.clafer.alloy.AlloyGenerator;
  * <p>
  * Unsupported requests are forwarded to {@code clafer} on the path, with the same
  * arguments: a model that the Alloy generator does not translate (e.g., with a
- * decimal or an {@code [alloy| |]} escape), {@code -m choco}, core JSON that
- * requires rich constructs to be lowered, and the options
+ * decimal or an {@code [alloy| |]} escape), {@code -m choco}, and the options
  * that the Java side does not implement (e.g., {@code -i}, {@code -v},
  * {@code -c}, {@code --check-afm}, {@code -l}), and any argument that it
  * does not read, so that
@@ -407,8 +406,6 @@ public final class ClaferCommand {
             out.print(d.message() + "\n");
             return 1;
         }
-        if (modes.contains("json") && options.core() && !Core.richNodes(result.model()).isEmpty())
-            return forward(args, "core model JSON requiring rich-construct lowering", stdinText);
         if (modes.size() > 1 || modes.contains("json")) {
             return combined(args, result, modes, rendering, console, noStats, metaData, provenance, file, stdinText, resolved[0]);
         }
@@ -531,7 +528,7 @@ public final class ClaferCommand {
                         options.traceLength().orElse(10), keepUnused, false);
                 outputs.put("als", noStats ? code : "/*\n" + stats + "*/\n" + code);
             }
-            if (modes.contains("json")) outputs.put("json", ModelJson.generate(resolved, files));
+            if (modes.contains("json")) outputs.put("json", ModelJson.generate(resolved, files, provenance));
             String explicitExtension = options.core() ? "core.cfr" : "des.cfr";
             if (modes.contains("clafer")) {
                 Ir.Model model = result.model();

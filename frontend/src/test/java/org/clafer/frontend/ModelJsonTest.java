@@ -60,15 +60,31 @@ public class ModelJsonTest {
         assertTrue(json, json.contains("\"_istr\":\"\\\"line1\\n\\tline2\\\"\""));
         assertEquals("\"\\b\\f\\n\\r\\t\\u0000\\\"\\\\\"", ClaferCommand.json("\b\f\n\r\t\0\"\\"));
     }
-    @Test public void coreModelsWorkNativelyButLoweringRequestsStillForwardAtomically() throws Exception {
+    @Test public void coreLoweringWorksWithoutHaskellAndCombinesWithPresentation() throws Exception {
         Run result = run("A ?\n[ no A ]\n", "-m", "json", "--core", "-so");
         assertEquals(result.out(), 0, result.code());
         assertTrue(result.out(), result.out().contains("\"iModule\""));
         Path file = Files.writeString(temporary.getRoot().toPath().resolve("rich.cfr"), "final A\n");
         result = run("", "-m", "json", "-m", "html", "--core", file.toString());
-        assertNotEquals(0, result.code());
-        assertTrue(result.out(), result.out().contains("core model JSON requiring rich-construct lowering"));
-        assertFalse(Files.exists(file.resolveSibling("rich.json")));
-        assertFalse(Files.exists(file.resolveSibling("rich.html")));
+        assertEquals(result.out(), 0, result.code());
+        assertTrue(Files.exists(file.resolveSibling("rich.html")));
+        String json = Files.readString(file.resolveSibling("rich.json"));
+        assertTrue(json, json.contains("\"_final\":false"));
+        assertFalse(json, json.contains("_eOrigin"));
+        assertTrue(json, json.contains("\"_op\":\"X\""));
+    }
+
+    @Test public void provenanceIsOptInAndPointsIntoImportedSource() throws Exception {
+        Path library = Files.writeString(temporary.getRoot().toPath().resolve("lib.cfr"), "enum T = a | b\nfinal item -> T\n");
+        Path model = Files.writeString(temporary.getRoot().toPath().resolve("model.cfr"), "//# OPTIONS --import=lib.cfr\nA\n");
+        Run result = run("", "-m", "json", "--core", "--record-provenance", "-so", model.toString());
+        assertEquals(result.out(), 0, result.code());
+        assertTrue(result.out(), result.out().contains("\"_cOrigin\":{\"_construct\":\"enum\""));
+        assertTrue(result.out(), result.out().contains("\"_eOrigin\":{\"_construct\":\"final\""));
+        assertTrue(result.out(), result.out().contains("\"_originPos\":{\"file\":" + ClaferCommand.json(library.toString())
+                + ",\"start\":{\"line\":2,\"column\":1}"));
+        result = run("final A\n", "-m", "json", "--record-provenance", "-so");
+        assertEquals(result.out(), 0, result.code());
+        assertFalse(result.out(), result.out().contains("_eOrigin"));
     }
 }
