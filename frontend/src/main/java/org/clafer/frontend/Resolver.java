@@ -481,6 +481,17 @@ final class Resolver {
      * the compiler's {@code IEConstraint}s, which the scope analysis reads.
      */
     final List<P> constraints = new ArrayList<>();
+    // Model JSON needs the typed expressions before conversion to the explicit IR.
+    boolean exportExpressions;
+    final Map<Syntax.Node, P> exportedExpressions = new IdentityHashMap<>();
+
+    private P export(Syntax.Node source, P expression) {
+        if (exportExpressions) exportedExpressions.put(source, expression);
+        return expression;
+    }
+
+    P exportedReference(ClaferSymbol symbol) { return referenceExp(of(symbol)); }
+
     /**
      * The errors of the per-instance initializers of the abstract clafers
      * whose values may have more than one element
@@ -2356,7 +2367,7 @@ final class Resolver {
                 throw new Abort(typed.span(), "A constraint requires an expression of type 'TBoolean' but got '"
                         + showType(typed) + "'");
             }
-            return gen(constraintAfterRoot(root(c, typed, true)));
+            return gen(export(exps.get(0), constraintAfterRoot(root(c, typed, true))));
         });
     }
 
@@ -2381,6 +2392,7 @@ final class Resolver {
             P named = resolvePExp(elementEnv(c), goal);
             P typed = resolveTPExp(new Ctx(c, null, List.of()), named).get(0);
             P rooted = root(c, typed, false);
+            export(g, rooted);
             return gen(((Fun) rooted.exp()).args().get(0));
         });
     }
@@ -2412,6 +2424,7 @@ final class Resolver {
                         + " together, write ':= together': abstract " + c.ident + " -> ... := together ..."));
             }
             P rooted = root(context == root ? null : context, typed, true);
+            export(clafer.declaration(), rooted);
             return gen(((Fun) rooted.exp()).args().get(1));
         });
     }
@@ -2588,7 +2601,7 @@ final class Resolver {
                 throw new Abort(typed.span(), "A constraint requires an expression of type 'TBoolean' but got '"
                         + showType(typed) + "'");
             }
-            return gen(constraintAfterRoot(root(c, typed, true)));
+            return gen(export(t, constraintAfterRoot(root(c, typed, true))));
         });
     }
 

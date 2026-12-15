@@ -1,0 +1,6 @@
+count -> integer = 4294967296
+price -> decimal = 0.15
+ratio -> double = 1.25e0
+exact -> real
+text -> string = "café\n\"quoted\"\\path"
+[ exact * 3 = 1 ]

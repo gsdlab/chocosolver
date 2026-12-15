@@ -152,7 +152,7 @@ public class ClaferCommandTest {
     public void testForwarded() throws IOException {
         String m = model("f.cfr", "A\n");
         List<List<String>> forwarded = new ArrayList<>();
-        for (String mode : List.of("json", "choco")) {
+        for (String mode : List.of("choco")) {
             forwarded.add(List.of("-m", mode, m));
         }
         forwarded.add(List.of("-m", "alloy", "-m", "alloyltl", m));
@@ -172,7 +172,7 @@ public class ClaferCommandTest {
                     run(args.toArray(String[]::new)));
         }
         // a mode of the model's options, which the command line's overrides, and an import of a URL in it
-        String json = model("g.cfr", "//# OPTIONS -m json\nA\n");
+        String json = model("g.cfr", "//# OPTIONS -m choco\nA\n");
         assertEquals(new Run(3, "clafer " + json + "\n"), run(json));
         assertEquals(0, run("-m", "clafer", "-s", json).code());
         assertTrue(new File(folder.getRoot(), "g.des.cfr").isFile());
@@ -205,10 +205,10 @@ public class ClaferCommandTest {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         int code = new ClaferCommand(new ByteArrayInputStream(new byte[0]),
                 new PrintStream(bytes, true, StandardCharsets.UTF_8), folder.getRoot() + "/missing")
-                .run(List.of("-m", "json", m));
+                .run(List.of("-m", "choco", m));
         assertEquals(1, code);
         assertTrue(bytes.toString(), bytes.toString().startsWith("\nError...\nThe Java frontend does not implement"
-                + " the mode json, which needs the compiler " + folder.getRoot() + "/missing, but it cannot be run"));
+                + " the mode choco, which needs the compiler " + folder.getRoot() + "/missing, but it cannot be run"));
     }
 
     @Test

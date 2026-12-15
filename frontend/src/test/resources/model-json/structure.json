@@ -1,0 +1,492 @@
+{
+  "iModule": {
+    "_mDecls": [
+      {
+        "_iClafer": {
+          "_card": [
+            0,
+            -1
+          ],
+          "_elements": [],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            0,
+            -1
+          ],
+          "_ident": "Color",
+          "_modifiers": {
+            "_abstract": true,
+            "_enum": true,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "clafer",
+          "_reference": null,
+          "_super": null,
+          "_uid": "Color"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_iClafer": {
+          "_card": [
+            1,
+            1
+          ],
+          "_elements": [],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            1,
+            1
+          ],
+          "_ident": "red",
+          "_modifiers": {
+            "_abstract": false,
+            "_enum": true,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "root",
+          "_reference": null,
+          "_super": {
+            "_exp": {
+              "_binding": {
+                "contents": "Color",
+                "tag": "GlobalBind"
+              },
+              "_isTop": true,
+              "_modName": "",
+              "_sident": "Color",
+              "tag": "IClaferId"
+            },
+            "_iType": {
+              "_hi": [
+                "Color"
+              ],
+              "tag": "TClafer"
+            }
+          },
+          "_uid": "red"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_iClafer": {
+          "_card": [
+            1,
+            1
+          ],
+          "_elements": [],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            1,
+            1
+          ],
+          "_ident": "blue",
+          "_modifiers": {
+            "_abstract": false,
+            "_enum": true,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "root",
+          "_reference": null,
+          "_super": {
+            "_exp": {
+              "_binding": {
+                "contents": "Color",
+                "tag": "GlobalBind"
+              },
+              "_isTop": true,
+              "_modName": "",
+              "_sident": "Color",
+              "tag": "IClaferId"
+            },
+            "_iType": {
+              "_hi": [
+                "Color"
+              ],
+              "tag": "TClafer"
+            }
+          },
+          "_uid": "blue"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_iClafer": {
+          "_card": [
+            0,
+            -1
+          ],
+          "_elements": [
+            {
+              "_iClafer": {
+                "_card": [
+                  0,
+                  1
+                ],
+                "_elements": [],
+                "_gcard": {
+                  "_interval": [
+                    0,
+                    -1
+                  ],
+                  "_isKeyword": false
+                },
+                "_glCard": [
+                  0,
+                  -1
+                ],
+                "_ident": "left",
+                "_modifiers": {
+                  "_abstract": false,
+                  "_enum": false,
+                  "_final": false,
+                  "_finalReferences": [],
+                  "_initial": false
+                },
+                "_parentUID": "Base",
+                "_reference": null,
+                "_super": null,
+                "_uid": "left"
+              },
+              "tag": "IEClafer"
+            },
+            {
+              "_iClafer": {
+                "_card": [
+                  0,
+                  1
+                ],
+                "_elements": [],
+                "_gcard": {
+                  "_interval": [
+                    0,
+                    -1
+                  ],
+                  "_isKeyword": false
+                },
+                "_glCard": [
+                  0,
+                  -1
+                ],
+                "_ident": "right",
+                "_modifiers": {
+                  "_abstract": false,
+                  "_enum": false,
+                  "_final": false,
+                  "_finalReferences": [],
+                  "_initial": false
+                },
+                "_parentUID": "Base",
+                "_reference": null,
+                "_super": null,
+                "_uid": "right"
+              },
+              "tag": "IEClafer"
+            }
+          ],
+          "_gcard": {
+            "_interval": [
+              1,
+              1
+            ],
+            "_isKeyword": true
+          },
+          "_glCard": [
+            0,
+            -1
+          ],
+          "_ident": "Base",
+          "_modifiers": {
+            "_abstract": true,
+            "_enum": false,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "clafer",
+          "_reference": null,
+          "_super": null,
+          "_uid": "Base"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_iClafer": {
+          "_card": [
+            0,
+            -1
+          ],
+          "_elements": [],
+          "_gcard": {
+            "_interval": [
+              1,
+              1
+            ],
+            "_isKeyword": true
+          },
+          "_glCard": [
+            0,
+            -1
+          ],
+          "_ident": "Derived",
+          "_modifiers": {
+            "_abstract": true,
+            "_enum": false,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "clafer",
+          "_reference": null,
+          "_super": {
+            "_exp": {
+              "_binding": {
+                "contents": "Base",
+                "tag": "GlobalBind"
+              },
+              "_isTop": true,
+              "_modName": "",
+              "_sident": "Base",
+              "tag": "IClaferId"
+            },
+            "_iType": {
+              "_hi": [
+                "Base"
+              ],
+              "tag": "TClafer"
+            }
+          },
+          "_uid": "Derived"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_iClafer": {
+          "_card": [
+            2,
+            2
+          ],
+          "_elements": [
+            {
+              "_iClafer": {
+                "_card": [
+                  1,
+                  1
+                ],
+                "_elements": [],
+                "_gcard": {
+                  "_interval": [
+                    1,
+                    1
+                  ],
+                  "_isKeyword": true
+                },
+                "_glCard": [
+                  2,
+                  2
+                ],
+                "_ident": "choice",
+                "_modifiers": {
+                  "_abstract": false,
+                  "_enum": false,
+                  "_final": false,
+                  "_finalReferences": [],
+                  "_initial": false
+                },
+                "_parentUID": "Root",
+                "_reference": null,
+                "_super": {
+                  "_exp": {
+                    "_binding": {
+                      "contents": "Derived",
+                      "tag": "GlobalBind"
+                    },
+                    "_isTop": true,
+                    "_modName": "",
+                    "_sident": "Derived",
+                    "tag": "IClaferId"
+                  },
+                  "_iType": {
+                    "_hi": [
+                      "Derived"
+                    ],
+                    "tag": "TClafer"
+                  }
+                },
+                "_uid": "choice"
+              },
+              "tag": "IEClafer"
+            },
+            {
+              "_iClafer": {
+                "_card": [
+                  1,
+                  1
+                ],
+                "_elements": [],
+                "_gcard": {
+                  "_interval": [
+                    0,
+                    -1
+                  ],
+                  "_isKeyword": false
+                },
+                "_glCard": [
+                  2,
+                  2
+                ],
+                "_ident": "color",
+                "_modifiers": {
+                  "_abstract": false,
+                  "_enum": false,
+                  "_final": false,
+                  "_finalReferences": [],
+                  "_initial": false
+                },
+                "_parentUID": "Root",
+                "_reference": {
+                  "_isSet": true,
+                  "_ref": {
+                    "_exp": {
+                      "_binding": {
+                        "contents": "Color",
+                        "tag": "GlobalBind"
+                      },
+                      "_isTop": true,
+                      "_modName": "",
+                      "_sident": "Color",
+                      "tag": "IClaferId"
+                    },
+                    "_iType": {
+                      "_hi": [
+                        "Color"
+                      ],
+                      "tag": "TClafer"
+                    }
+                  },
+                  "_refModifiers": []
+                },
+                "_super": null,
+                "_uid": "color"
+              },
+              "tag": "IEClafer"
+            }
+          ],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            2,
+            2
+          ],
+          "_ident": "Root",
+          "_modifiers": {
+            "_abstract": false,
+            "_enum": false,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "root",
+          "_reference": null,
+          "_super": null,
+          "_uid": "Root"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_cpexp": {
+          "_exp": {
+            "_bpexp": {
+              "_exp": {
+                "_exps": [
+                  {
+                    "_exp": {
+                      "_binding": {
+                        "contents": "Root",
+                        "tag": "GlobalBind"
+                      },
+                      "_isTop": true,
+                      "_modName": "",
+                      "_sident": "Root",
+                      "tag": "IClaferId"
+                    },
+                    "_iType": {
+                      "_hi": [
+                        "Root"
+                      ],
+                      "tag": "TClafer"
+                    }
+                  },
+                  {
+                    "_exp": {
+                      "_binding": {
+                        "contents": "choice",
+                        "tag": "GlobalBind"
+                      },
+                      "_isTop": false,
+                      "_modName": "",
+                      "_sident": "choice",
+                      "tag": "IClaferId"
+                    },
+                    "_iType": {
+                      "_hi": [
+                        "choice"
+                      ],
+                      "tag": "TClafer"
+                    }
+                  }
+                ],
+                "_op": ".",
+                "tag": "IFunExp"
+              },
+              "_iType": {
+                "_hi": [
+                  "choice"
+                ],
+                "tag": "TClafer"
+              }
+            },
+            "_oDecls": [],
+            "_quant": "ISome",
+            "tag": "IDeclPExp"
+          },
+          "_iType": {
+            "tag": "TBoolean"
+          }
+        },
+        "_isHard": true,
+        "tag": "IEConstraint"
+      }
+    ],
+    "_mName": ""
+  }
+}

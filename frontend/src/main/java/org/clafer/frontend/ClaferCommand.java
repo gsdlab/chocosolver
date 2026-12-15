@@ -34,12 +34,14 @@ import org.clafer.alloy.AlloyGenerator;
  * <p>
  * HTML and simplified/CVL model diagrams are generated natively by
  * {@link HtmlGenerator} and {@link ModelGraph}. {@code --wiki} provides their
- * versioned JSON interface for a page's fragments.
+ * versioned JSON interface for a page's fragments. {@code -m json} writes the
+ * typed model JSON, retaining nested assertions, initializers and captured bindings.
+ * Native modes can be combined in one invocation.
  * <p>
  * Unsupported requests are forwarded to {@code clafer} on the path, with the same
  * arguments: a model that the Alloy generator does not translate (e.g., with a
- * decimal or an {@code [alloy| |]} escape), the other modes ({@code -m choco},
- * {@code json}), mixtures of presentation and other modes, the options
+ * decimal or an {@code [alloy| |]} escape), {@code -m choco}, core JSON that
+ * requires rich constructs to be lowered, and the options
  * that the Java side does not implement (e.g., {@code -i}, {@code -v},
  * {@code -c}, {@code --check-afm}, {@code -l}), and any argument that it
  * does not read, so that
@@ -346,7 +348,7 @@ public final class ClaferCommand {
         if (!isOwnMode(modes)) {
             return forward(args, "the mode " + String.join(", ", modes), stdinText);
         }
-        if (!rendering.isEmpty() && modes.stream().noneMatch(Set.of("html", "graph", "cvlgraph")::contains)) {
+        if (!rendering.isEmpty() && !modes.contains("json") && modes.stream().noneMatch(Set.of("html", "graph", "cvlgraph")::contains)) {
             return forward(args, "HTML rendering options with another mode", stdinText);
         }
         boolean alloy = modes.contains("alloy");
@@ -383,7 +385,9 @@ public final class ClaferCommand {
                 cli.decimalDigits().isPresent() ? cli.decimalDigits() : o.decimalDigits(),
                 simple, o.imports(), Set.copyOf(others));
         files = new ModelFiles(files.files(), options, files.errors());
-        ToIr.Result result = ToIr.toIr(files);
+        ToIr.ResolvedModel[] resolved = new ToIr.ResolvedModel[1];
+        ToIr.Result result = ToIr.toIr(files, ToIr.LetMode.CAPTURE,
+                modes.contains("json") ? model -> resolved[0] = model : null);
         if (isPresentation(modes) || !result.messages().isEmpty() && modes.contains("html")) {
             return presentation(result, modes, rendering, console, noStats, metaData, file);
         }
@@ -400,8 +404,10 @@ public final class ClaferCommand {
             out.print(d.message() + "\n");
             return 1;
         }
-        if (modes.size() > 1) {
-            return combined(args, result, modes, rendering, console, noStats, metaData, provenance, file, stdinText);
+        if (modes.contains("json") && options.core() && !Core.richNodes(result.model()).isEmpty())
+            return forward(args, "core model JSON requiring rich-construct lowering", stdinText);
+        if (modes.size() > 1 || modes.contains("json")) {
+            return combined(args, result, modes, rendering, console, noStats, metaData, provenance, file, stdinText, resolved[0]);
         }
         Ir.Model model = result.model();
         if (alloy) {
@@ -448,7 +454,7 @@ public final class ClaferCommand {
 
     private static boolean isOwnMode(List<String> modes) {
         return !modes.isEmpty()
-                && modes.stream().allMatch(Set.of("clafer", "alloy", "html", "graph", "cvlgraph")::contains);
+                && modes.stream().allMatch(Set.of("clafer", "alloy", "json", "html", "graph", "cvlgraph")::contains);
     }
 
     private static boolean isPresentation(List<String> modes) {
@@ -503,7 +509,7 @@ public final class ClaferCommand {
     /** Generate every requested artifact before writing, so fallback cannot leave a partial Java result. */
     private int combined(List<String> args, ToIr.Result result, List<String> modes, Set<String> rendering,
             boolean console, boolean noStats, boolean metaData, boolean provenance, String file,
-            Optional<String> stdin) {
+            Optional<String> stdin, ToIr.ResolvedModel resolved) {
         ModelFiles files = result.files();
         ModelOptions options = files.options();
         String base = dropExtension(file.isEmpty() ? "" : ModelFiles.localName(file));
@@ -521,6 +527,7 @@ public final class ClaferCommand {
                         options.traceLength().orElse(10), keepUnused, false);
                 outputs.put("als", noStats ? code : "/*\n" + stats + "*/\n" + code);
             }
+            if (modes.contains("json")) outputs.put("json", ModelJson.generate(resolved, files));
             String explicitExtension = options.core() ? "core.cfr" : "des.cfr";
             if (modes.contains("clafer")) {
                 Ir.Model model = result.model();
@@ -726,7 +733,7 @@ public final class ClaferCommand {
         return pretty.toString();
     }
 
-    private static String json(String s) {
+    static String json(String s) {
         StringBuilder sb = new StringBuilder("\"");
         for (char ch : s.toCharArray()) {
             switch (ch) {
@@ -809,7 +816,9 @@ public final class ClaferCommand {
                  --self-contained     Include the document header and stylesheet.
                  --add-comments       Preserve source comments and HTML directives.
                  --add-graph          Render GRAPH/CVLGRAPH/SUMMARY directives with Graphviz (dot).
-                                      Repeat -m to combine explicit, Alloy, HTML and diagram outputs.
+                                      Repeat -m to combine JSON, explicit, Alloy, HTML and diagram outputs.
+              -m json                 The typed rich model, written to FILE.json. Core JSON that
+                                      needs rich constructs lowered is forwarded to clafer.
               -m clafer               The explicit model, written to FILE.des.cfr.
                  --core               The explicit core model, written to FILE.core.cfr.
                  --record-provenance  With --core, the provenance comments of the lowered constructs.
