@@ -15,7 +15,7 @@ Alloy syntax/type errors inside a complete block are checked by Alloy, through
 if Alloy would reject it, as the Haskell generator does.
 
 Escapes work with stdin, imported files, combined output modes and
-`clafersg --backend alloy`. The Alloy backend retains them when regenerating
+`clafersg --backend alloy` for temporal models. The Alloy backend retains them when regenerating
 captured-let expressions after scope changes. Raw commands retain their order;
 the backend's existing first-command selection is unchanged.
 

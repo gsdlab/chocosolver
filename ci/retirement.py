@@ -138,7 +138,7 @@ class Suite:
         require(any(m["kind"] == "AlloyEscape" for m in json.loads((work / "model.map.json").read_text())["mappings"]),
                 "Raw Alloy lost source mapping")
         self.run("solver-alloy-escapes", "clafersg", ["--backend", "alloy", "--file", "model.cfr", "-n", "1"],
-                 files={"model.cfr": "A\n[alloy|fact Raw { no A }|]\n"}, contains=("Generated 0 instance(s)",))
+                 files={"model.cfr": "A\n[ G some A ]\n[alloy|fact Raw { no A }|]\n"}, contains=("Generated 0 trace(s)",))
         self.run("z3-unsat", "clafersg", ["--backend", "z3", "--file", "model.cfr", "-n", "1"],
                  files={"model.cfr": "A\n[ no A ]\n"}, contains=("Generated 0 instance(s)",))
         if os.name != "nt":
