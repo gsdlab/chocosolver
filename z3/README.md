@@ -81,12 +81,19 @@ variables. Recursive containment retains an incremental lower-bound diagnostic.
 The limit counts candidate identities, which can exceed the global population
 scope because candidates have fixed parents.
 
-Scopes start from frontend inference (1 for explicit declarations without a scope
-file). A global `--scope`, the scope file's `defaultScope`, or `--all`'s global
-scope when there is no scope file replaces these defaults. Explicit `lpqName`
-entries in the scope file then override the global scope; exact UIDs take
-precedence over qualified or suffix names. `--scope-file` selects a file;
-otherwise `model.cfr-scope` beside `model.cfr` is used. `--decimal-digits` overrides
+Full-language models retain the frontend's inferred per-declaration scopes,
+just as in Choco: `A 3` still has scope 3 with `--scope 1`, and `A 2..3` retains
+both cardinalities. Global defaults do not replace these individual bounds,
+including the frontend's default bound for unbounded declarations.
+
+Explicit models start with scope 1 per declaration. `--scope` replaces that
+default, taking precedence over the scope file's `defaultScope`; `--all` supplies
+a default only when there is no scope file or `--scope`. For either input format,
+explicit `lpqName` entries in the scope file override inferred or default bounds;
+exact UIDs take precedence over qualified or suffix names. These named bounds
+can deliberately exclude instances required by a declaration's cardinality.
+`--scope-file` selects a file; otherwise `model.cfr-scope` beside `model.cfr` is
+used. `--decimal-digits` overrides
 the file's `decimalDigits`, then the model's inferred scale. Excess precision in
 a decimal literal is an error, not a rounding operation.
 

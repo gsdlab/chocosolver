@@ -37,8 +37,9 @@ final class Z3Cli {
 
     private static ToIr.Result read(File file, OptionSet options, ModelFiles files, boolean chocoRange) throws Exception {
         if (!files.errors().isEmpty()) throw new IllegalArgumentException(String.join("\n", files.errors()));
+        boolean explicit = Utils.isExplicitModel(file, options);
         ToIr.Result input;
-        if (Utils.isExplicitModel(file, options)) {
+        if (explicit) {
             var parsed = ExplicitParser.parse(files.text());
             Map<String, Long> scopes = new LinkedHashMap<>();
             paths(parsed.model(), List.of(), new LinkedHashMap<>()).keySet().forEach(uid -> scopes.put(uid, 1L));
@@ -57,7 +58,9 @@ final class Z3Cli {
                 : options.has("all") ? (Integer) options.valueOf("all") : null;
         if (global != null) {
             if (global < 0) throw new IllegalArgumentException("Scope must be nonnegative");
-            scopes.replaceAll((uid, old) -> global.longValue());
+            // Frontend-inferred scopes are per-declaration bounds, just as in Choco.
+            // Only explicit input starts with synthetic defaults to replace.
+            if (explicit) scopes.replaceAll((uid, old) -> global.longValue());
         }
         if (scopeFile != null) {
             Map<String, List<String>> paths = new LinkedHashMap<>();
@@ -89,7 +92,7 @@ final class Z3Cli {
             // endpoint for --maxint. Recompute on reload instead of freezing old scopes.
             Scope original = Scope.builder().intLow(Math.toIntExact(range == null ? initial.intLow() : range[0]))
                     .intHigh(Math.toIntExact(range == null ? initial.intHigh() : range[1])).toScope();
-            Scope effective = Utils.resolveScopes(original, !Utils.isExplicitModel(file, options) || range != null, options);
+            Scope effective = Utils.resolveScopes(original, !explicit || range != null, options);
             min = OptionalLong.of(effective.getIntLow());
             max = OptionalLong.of(effective.getIntHigh());
         }
