@@ -15,7 +15,11 @@ Combined explicit output retains its separate `.des.cfr-scope` or `.core.cfr-sco
 * `.map.json` is a versioned direct source map. `version` is `1`; `mappings` contains
   `kind`, `id`, `group`, `uid`, `alloy` and `source`. `alloy` has one-based `start`
   and exclusive `end` line/column positions in the actual `.als` artifact,
-  including its statistics comment. `source` has the original `file`, `start`
+  including its statistics comment. Expression spans cover complete generated
+  expressions, including their enclosing grouping parentheses. Unlike `.map`,
+  they do not trim brackets from either end independently; a span can be used
+  directly for highlighting or reading the generated expression. Cardinality
+  traces likewise retain their complete generated region. `source` has the original `file`, `start`
   and `end`, including imported files; it is `null` for synthetic code with no
   source location. Cardinalities name the source `uid`; expressions have `uid: null`.
 

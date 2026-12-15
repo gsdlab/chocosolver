@@ -22,7 +22,7 @@ final class AlloyMetadata {
         return "[" + String.join(",", entries) + "]";
     }
 
-    /** JSON positions address the actual .als artifact, including its optional statistics prefix. */
+    /** Complete generated spans in the actual .als artifact, including its optional statistics prefix. */
     static String sources(List<SourceMapping> mappings, ToIr.Result model, String prefix) {
         long offset = prefix.chars().filter(c -> c == '\n').count();
         Map<String, SourceSpan> declarations = new HashMap<>();
