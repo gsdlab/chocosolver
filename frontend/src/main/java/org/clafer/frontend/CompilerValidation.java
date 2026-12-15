@@ -44,10 +44,13 @@ final class CompilerValidation {
         try {
             Path input = directory.resolve("model.als"), output = directory.resolve("validator.log");
             Files.writeString(input, code, StandardCharsets.UTF_8);
-            String executable = System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java";
+            boolean windows = System.getProperty("os.name").startsWith("Windows");
+            String executable = windows ? "java.exe" : "java";
+            // java.exe expands unquoted wildcard arguments even without a shell.
+            String allCommands = windows ? "\"*\"" : "*";
             String java = Path.of(System.getProperty("java.home"), "bin", executable).toString();
             process = new ProcessBuilder(java, "--enable-native-access=ALL-UNNAMED", "-jar", jar.toString(),
-                    "exec", "-c", "*", "-t", "table", "-o", "-", input.toString())
+                    "exec", "-c", allCommands, "-t", "table", "-o", "-", input.toString())
                     .redirectErrorStream(true).redirectOutput(output.toFile()).start();
             if (!process.waitFor(300, TimeUnit.SECONDS)) throw new IOException("Alloy validation timed out");
             if (process.exitValue() != 0) {

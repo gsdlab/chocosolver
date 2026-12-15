@@ -53,7 +53,11 @@ public class NativeCompilerCliTest {
             Run result = run(source, args.toArray(String[]::new));
             assertEquals(result.output(), 0, result.code());
             assertTrue(result.output(), result.output().contains("iModule"));
+            if (core) assertTrue(result.output(), result.output().contains("<stdin>"));
         }
+        Run standalone = run(source, "-m", "clafer", "--core", "--record-provenance", "-so");
+        assertEquals(standalone.output(), 0, standalone.code());
+        assertTrue(standalone.output(), standalone.output().contains("<stdin>"));
     }
     @Test public void selectingExplicitOutputDoesNotRequireHtmlOptionsToBeRemoved() {
         Run result = run("//# OPTIONS --add-comments --self-contained --add-graph\nA\n",
