@@ -106,13 +106,18 @@ public final class ClaferParser {
      * @return its tree, comments and errors
      */
     public static Result parse(String source) {
+        return parse(source, ModelOptions.of(source).noLayout());
+    }
+
+    /** Parse explicit braces without interpreting indentation when --no-layout is set. */
+    public static Result parse(String source, boolean noLayout) {
         ClaferLexer.Result lexed = ClaferLexer.lex(source);
-        Layout.Result laid = Layout.resolve(lexed);
+        Layout.Result laid = noLayout ? new Layout.Result(lexed.tokens(), List.of()) : Layout.resolve(lexed);
         ClaferParser parser = new ClaferParser(laid.tokens());
         parser.diagnostics.addAll(lexed.diagnostics());
         parser.diagnostics.addAll(laid.diagnostics());
         Model model = parser.model();
-        sameLineClafers(model.declarations().stream()
+        if (!noLayout) sameLineClafers(model.declarations().stream()
                 .filter(d -> d instanceof Element).map(d -> (Element) d).toList(), parser.diagnostics);
         List<Diagnostic> sorted = new ArrayList<>(parser.diagnostics);
         sorted.sort((a, b) -> a.span().line() != b.span().line()

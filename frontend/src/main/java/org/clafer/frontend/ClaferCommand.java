@@ -41,8 +41,7 @@ import org.clafer.alloy.AlloyGenerator;
  * Unsupported requests are forwarded to {@code clafer} on the path, with the same
  * arguments: a model that the Alloy generator does not translate (e.g., with a
  * decimal or an {@code [alloy| |]} escape), {@code -m choco}, and the options
- * that the Java side does not implement (e.g., {@code -i}, {@code -v},
- * {@code -c}, {@code --check-afm}, {@code -l}), and any argument that it
+ * that the Java side does not implement (e.g., {@code -i}, {@code --nl}), and any argument that it
  * does not read, so that
  * the compiler gives its own message for it. The executable is
  * {@link ClaferExecutable#find()}: {@code -Dclafer.executable}, or {@code clafer} next to
@@ -86,7 +85,8 @@ public final class ClaferCommand {
      * they are
      */
     record Args(List<String> modes, boolean console, boolean skipResolver, boolean explicit, boolean core,
-            boolean provenance, boolean noStats, boolean metaData, boolean mapping, boolean keepUnused, boolean noLayout, boolean checks,
+            boolean provenance, boolean noStats, boolean metaData, boolean mapping, boolean keepUnused, boolean noLayout,
+            boolean checkDuplicates, boolean checkAfm, boolean validate, String toolDir,
             OptionalInt traceLength, Optional<Boolean> simpleScopes, OptionalLong minInt, OptionalLong maxInt,
             Optional<Integer> decimalDigits, List<String> imports, List<String> files, boolean help,
             boolean version, List<String> importRoots, boolean publicImports, Optional<String> importBase,
@@ -104,6 +104,7 @@ public final class ClaferCommand {
             Map.entry("--record-provenance", "provenance"),
             Map.entry("--keep-unused", "k"), Map.entry("-k", "k"),
             Map.entry("--no-stats", "s"), Map.entry("-s", "s"),
+            Map.entry("--validate", "validate"), Map.entry("-v", "validate"),
             Map.entry("--alloy-mapping", "mapping"), Map.entry("-a", "mapping"),
             Map.entry("--meta-data", "meta"), Map.entry("--public-imports", "public"),
             Map.entry("--no-layout", "l"), Map.entry("-l", "l"),
@@ -125,14 +126,13 @@ public final class ClaferCommand {
             Map.entry("--minint", "minint"), Map.entry("--maxint", "maxint"),
             Map.entry("--decimal-digits", "digits"), Map.entry("--import", "import"),
             Map.entry("--import-root", "root"), Map.entry("--import-base", "base"),
-            Map.entry("--timeout-analysis", "timeout"));
+            Map.entry("--timeout-analysis", "timeout"), Map.entry("--tooldir", "tooldir"));
 
     /**
      * Reads the arguments. An argument that the Java side does not read
      * sets {@link Args#forward}.
      *
-     * @param inFile whether they are the options of a model file, where
-     * {@code -c} and {@code --check-afm} are read, as the frontend checks them
+     * @param inFile whether these are the options of a model file
      */
     static Args parse(List<String> args, boolean inFile) {
         List<String> modes = new ArrayList<>();
@@ -147,6 +147,7 @@ public final class ClaferCommand {
         List<String> roots = new ArrayList<>();
         Optional<String> base = Optional.empty();
         Optional<String> forward = Optional.empty();
+        String toolDir = ".";
         boolean onlyFiles = false;
         for (int i = 0; i < args.size() && forward.isEmpty(); i++) {
             String arg = args.get(i);
@@ -226,13 +227,7 @@ public final class ClaferCommand {
                         case "timeout" -> Integer.parseInt(value);
                         case "root" -> roots.add(value);
                         case "base" -> base = Optional.of(value);
-                        case "c", "afm" -> {
-                            if (inFile) {
-                                flags.add(key);
-                            } else {
-                                forward = Optional.of("the option " + arg);
-                            }
-                        }
+                        case "tooldir" -> toolDir = value;
                         default -> flags.add(key);
                     }
                 } catch (NumberFormatException e) {
@@ -245,7 +240,8 @@ public final class ClaferCommand {
         }
         return new Args(List.copyOf(modes), flags.contains("o"), flags.contains("f"), flags.contains("explicit"),
                 flags.contains("core"), flags.contains("provenance"), flags.contains("s"), flags.contains("meta"),
-                flags.contains("mapping"), flags.contains("k"), flags.contains("l"), flags.contains("c") || flags.contains("afm"), tl, simple, minInt, maxInt,
+                flags.contains("mapping"), flags.contains("k"), flags.contains("l"), flags.contains("c"), flags.contains("afm"),
+                flags.contains("validate"), toolDir, tl, simple, minInt, maxInt,
                 digits, List.copyOf(imports), List.copyOf(files), flags.contains("help"), flags.contains("version"),
                 List.copyOf(roots), flags.contains("public"), base, forward,
                 flags.stream().filter(f -> Set.of("self-contained", "add-comments", "add-graph", "show-references").contains(f))
@@ -319,6 +315,8 @@ public final class ClaferCommand {
         boolean noStats = cli.noStats();
         boolean metaData = cli.metaData();
         boolean mapping = cli.mapping();
+        boolean validate = cli.validate();
+        String toolDir = cli.toolDir();
         boolean keepUnused = cli.keepUnused();
         boolean explicit = cli.explicit();
         boolean noLayout = cli.noLayout();
@@ -343,6 +341,8 @@ public final class ClaferCommand {
                 noStats |= a.noStats();
                 metaData |= a.metaData();
                 mapping |= a.mapping();
+                validate |= a.validate();
+                if (cli.toolDir().equals(".")) toolDir = a.toolDir();
                 rendering.addAll(a.rendering());
             }
         }
@@ -352,20 +352,17 @@ public final class ClaferCommand {
         if (!isOwnMode(modes)) {
             return forward(args, "the mode " + String.join(", ", modes), stdinText);
         }
-        if (!rendering.isEmpty() && !modes.contains("json") && modes.stream().noneMatch(Set.of("html", "graph", "cvlgraph")::contains)) {
-            return forward(args, "HTML rendering options with another mode", stdinText);
-        }
         boolean alloy = modes.contains("alloy");
         if (alloy && ClaferLexer.lex(files.text()).others().stream()
                 .anyMatch(t -> t.kind() == TokenKind.ESCAPE && t.text().startsWith("[alloy|"))) {
             return forward(args, "an [alloy| |] escape", stdinText);
         }
-        if (noLayout && !explicit) {
-            return forward(args, "-l", stdinText);
-        }
         ModelOptions o = files.options();
         Set<String> others = new LinkedHashSet<>(o.others());
         if (keepUnused) others.add("-k");
+        if (noLayout) others.add("-l");
+        if (cli.checkDuplicates()) others.add("-c");
+        if (cli.checkAfm()) others.add("--check-afm");
         boolean simple = o.simpleScopes();
         if (cli.simpleScopes().isPresent() && !cli.simpleScopes().get()) {
             simple = false;
@@ -390,7 +387,7 @@ public final class ClaferCommand {
         ToIr.ResolvedModel[] resolved = new ToIr.ResolvedModel[1];
         ToIr.Result result = ToIr.toIr(files, ToIr.LetMode.CAPTURE,
                 modes.contains("json") ? model -> resolved[0] = model : null);
-        if (isPresentation(modes) && !mapping || !result.messages().isEmpty() && modes.contains("html")) {
+        if ((isPresentation(modes) && !mapping && !validate) || (!result.messages().isEmpty() && modes.contains("html"))) {
             return presentation(result, modes, rendering, console, noStats, metaData, file);
         }
         if (!result.errors().isEmpty()) {
@@ -399,15 +396,16 @@ public final class ClaferCommand {
         }
         if (!result.diagnostics().isEmpty()) {
             Diagnostic d = result.diagnostics().get(0);
-            boolean parse = !ClaferParser.parse(files.text()).diagnostics().isEmpty();
+            boolean parse = !ClaferParser.parse(files.text(), files.options().noLayout()).diagnostics().isEmpty();
             ModelFiles.Position p = files.position(d.span().line());
             String at = p.path() + ":" + p.line() + ":" + d.span().column();
             out.print("\n" + (parse ? "Parse failed at " : "Compile error at ") + at + "...\n");
             out.print(d.message() + "\n");
             return 1;
         }
-        if (modes.size() > 1 || modes.contains("json") || mapping || alloy && metaData) {
-            return combined(args, result, modes, rendering, console, noStats, metaData, mapping, provenance, file, stdinText, resolved[0]);
+        if (modes.size() > 1 || modes.contains("json") || mapping || validate || alloy && metaData) {
+            return combined(args, result, modes, rendering, console, noStats, metaData, mapping, provenance,
+                    validate, toolDir, file, stdinText, resolved[0]);
         }
         Ir.Model model = result.model();
         if (alloy) {
@@ -426,7 +424,7 @@ public final class ClaferCommand {
             code = ExplicitPrinter.print(model, false);
         }
         if (!noStats) {
-            Syntax.Model source = ClaferParser.parse(files.text()).model();
+            Syntax.Model source = ClaferParser.parse(files.text(), files.options().noLayout()).model();
             out.print(Statistics.of(result) + Warnings.of(result, source, options.skipResolver()) + "\n");
         }
         String base = dropExtension(file.isEmpty() ? "" : ModelFiles.localName(file));
@@ -508,7 +506,8 @@ public final class ClaferCommand {
 
     /** Generate every requested artifact before writing, so fallback cannot leave a partial Java result. */
     private int combined(List<String> args, ToIr.Result result, List<String> modes, Set<String> rendering,
-            boolean console, boolean noStats, boolean metaData, boolean mapping, boolean provenance, String file,
+            boolean console, boolean noStats, boolean metaData, boolean mapping, boolean provenance,
+            boolean validate, String toolDir, String file,
             Optional<String> stdin, ToIr.ResolvedModel resolved) {
         ModelFiles files = result.files();
         ModelOptions options = files.options();
@@ -516,7 +515,7 @@ public final class ClaferCommand {
         String name = base.isEmpty() ? "model" : Path.of(base).getFileName().toString();
         String stats = Statistics.of(result)
                 + (modes.contains("alloy") ? largeScopes(result, files) : "")
-                + Warnings.of(result, ClaferParser.parse(files.text()).model(), options.skipResolver());
+                + Warnings.of(result, ClaferParser.parse(files.text(), files.options().noLayout()).model(), options.skipResolver());
         Map<String, String> outputs = new java.util.LinkedHashMap<>();
         Map<String, String> sidecars = new java.util.LinkedHashMap<>();
         try {
@@ -525,7 +524,7 @@ public final class ClaferCommand {
                 boolean keepUnused = options.others().contains("-k") || options.others().contains("--keep-unused")
                         || args.contains("-k") || args.contains("--keep-unused");
                 AlloyGenerator.CompilerOutput generated = AlloyGenerator.compile(result.model(), result.scopes().orElseThrow().clafers(),
-                        options.traceLength().orElse(10), keepUnused, false);
+                        options.traceLength().orElse(10), keepUnused, validate);
                 String prefix = noStats ? "" : "/*\n" + stats + "*/\n";
                 outputs.put("als", prefix + generated.code());
                 if (metaData) sidecars.put("cfr-scope", AlloyMetadata.scopes(generated.scopes()));
@@ -547,6 +546,7 @@ public final class ClaferCommand {
             }
             outputs.putAll(presentationOutputs(result, modes, rendering, name, stats));
             if (mapping && !modes.contains("alloy")) sidecars.put("map", "[]");
+            if (validate) CompilerValidation.validate(outputs, Path.of(toolDir));
             if (!noStats) out.print(stats + "\n");
             for (var entry : outputs.entrySet()) {
                 if (console) out.print(entry.getValue() + "\n");
@@ -599,7 +599,7 @@ public final class ClaferCommand {
         }
         String stats = "";
         if (!noStats) {
-            Syntax.Model source = ClaferParser.parse(files.text()).model();
+            Syntax.Model source = ClaferParser.parse(files.text(), files.options().noLayout()).model();
             stats = Statistics.of(result) + largeScopes(result, files)
                     + Warnings.of(result, source, options.skipResolver());
             out.print(stats + "\n");
@@ -826,16 +826,20 @@ public final class ClaferCommand {
                  --add-comments       Preserve source comments and HTML directives.
                  --add-graph          Render GRAPH/CVLGRAPH/SUMMARY directives with Graphviz (dot).
                                       Repeat -m to combine JSON, explicit, Alloy, HTML and diagram outputs.
-              -m json                 The typed rich model, written to FILE.json. Core JSON that
-                                      needs rich constructs lowered is forwarded to clafer.
+              -m json                 The typed model, written to FILE.json; --core lowers rich constructs.
               -m clafer               The explicit model, written to FILE.des.cfr.
-                 --core               The explicit core model, written to FILE.core.cfr.
-                 --record-provenance  With --core, the provenance comments of the lowered constructs.
+                 --core               The core model, written to FILE.core.cfr or FILE.json.
+                 --record-provenance  With --core, source origins in explicit comments and JSON.
               -a --alloy-mapping      Write Alloy traces (FILE.map) and source locations (FILE.map.json).
                  --meta-data          The name map (FILE.cfr-map), Alloy scopes (FILE.cfr-scope),
                                       and explicit scopes (FILE.des.cfr-scope or FILE.core.cfr-scope).
               -o --console-output     Print the output instead of writing it.
               -s --no-stats           Don't print the statistics.
+              -c --check-duplicates   Reject duplicate declaration names.
+                 --check-afm          Check attributed feature model cardinalities.
+              -l --no-layout          Read explicit braces; indentation does not create blocks.
+              -v --validate           Validate generated outputs before writing them.
+                 --tooldir=DIR        Directory containing alloy6.2.0.jar for Alloy validation.
               -f --skip-resolver      The names are the UIDs.
                  --explicit           The model is an explicit model: -f -l --ss=none.
                  --ss=none|simple     The scope strategy.
