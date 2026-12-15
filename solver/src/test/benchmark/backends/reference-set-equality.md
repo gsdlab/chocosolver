@@ -149,3 +149,65 @@ nonlinear fronts, strict objective definedness, and temporal policies.
 Choco independently accepts every returned AADL instance at latency 10, with the
 original scopes, and Z3 proves exhaustion after seven instances. This validation
 also uses Z3's unchanged default optimization timeout.
+
+## Optimize startup and completion follow-up
+
+The measurements above describe #95. This follow-up compares directly against
+that implementation, with the same AADL source, scopes, integer bounds and
+10-second budget per solver check.
+
+For static models with object references, native Optimize now uses its
+incremental mode. This avoids the eager variable elimination and bounded-integer
+conversion in [Z3's Optimize preprocessing](https://github.com/Z3Prover/z3/blob/master/src/opt/opt_context.cpp),
+which can turn reference equalities into expensive bit-vector searches. Numeric-only,
+Boolean-only and temporal models retain their existing preprocessing. Applying
+alternative preprocessing globally slowed a Boolean control; mixed reference
+and arithmetic controls were also checked before choosing this mode.
+
+A separate change avoids searching for another objective vector after a single
+objective has been independently certified. With one scalar objective, an UNSAT
+dominance query excludes every strictly better value, so all attained optima have
+the certified value. Enumeration still visits its tied instances, or lets the
+caller skip them explicitly. Multiple-objective search, strict definedness and
+unbounded/unattained-objective handling retain their existing behavior. Instance
+order can change.
+
+The comparison uses three sequential fresh Java 21 processes per build and case,
+with randomized case/build order, a 4 GiB heap and 32 MiB stack on the same WSL2
+host. First-instance time starts at search and includes certification; complete-run
+time includes startup, encoding, enumeration and shutdown. Local builds and tests
+do not overlap these timing runs.
+
+| Measurement | Before (s) | After (s) |
+|---|---:|---:|
+| AADL, first certified optimum | 16.249 | 9.144 |
+| aadl, complete enumeration | 28.026 | 19.756 |
+| driver, complete enumeration | 1.567 | 1.567 |
+| two-window, complete enumeration | 4.824 | 4.824 |
+| presentation, complete enumeration | 0.966 | 1.016 |
+| isap, complete enumeration | 1.216 | 1.066 |
+| ssap, complete enumeration | 0.565 | 0.565 |
+| tsap, complete enumeration | 0.615 | 0.615 |
+
+Every published case retained its complete optimal-instance count. AADL still
+returns seven instances at latency 10. Peak resident memory is approximately
+3 GiB on both builds. The final version also avoids the extra memory use
+observed in an earlier preprocessing-only candidate. Differences of about
+0.05 seconds on the smaller cases are comparable to process startup variation
+and the runner's polling granularity.
+
+Repeated controls retain the complete generated Pareto fronts, objective vectors,
+and temporal-policy results. Boolean knapsack, binary-integer knapsack and mixed
+reference/knapsack controls are checked against independently computed optima;
+these request the first optimal instance rather than exhaustive tie enumeration.
+The larger Boolean knapsack cases remain inconclusive on both builds at the
+existing budget. Broader spot checks cover the Linux model, strings, permutations,
+published Pareto models and satisfiable/unsatisfiable temporal bounds. No significant
+slowdown was observed in these selected controls; this is not a universal claim
+about solver heuristics.
+
+Full regression verification and packaged-backend checks pass. New regression
+checks cover reference choices and their complete ties, large integer bounds
+with and without references, and completing or skipping a single-objective batch.
+Independent Choco validation also checks each decoded AADL witness against the
+original constraints and scopes.
