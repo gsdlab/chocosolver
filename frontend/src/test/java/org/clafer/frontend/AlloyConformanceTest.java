@@ -146,8 +146,6 @@ public class AlloyConformanceTest {
         String hsOut = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assumeTrue("clafer finishes", p.waitFor(300, TimeUnit.SECONDS));
         Outcome expected = outcome(hs, p.exitValue(), hsOut);
-        if (name.equals("let_binding.cfr"))
-            expected = new Outcome(expected.code(), expected.out(), LetCaptureTest.golden(".als"));
 
         File java = copy("java");
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
