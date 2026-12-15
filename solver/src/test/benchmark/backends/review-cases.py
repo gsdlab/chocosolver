@@ -24,6 +24,8 @@ CASES = {
     "tsap": ("PlainClafer/PreviousWork/Other/CaseStudy2.DataCenterResourceAllocation/optimization_tsap.cfr", 1),
     "ssap": ("PlainClafer/PreviousWork/Other/CaseStudy2.DataCenterResourceAllocation/optimization_ssap.cfr", 2),
     "isap": ("PlainClafer/PreviousWork/Other/CaseStudy2.DataCenterResourceAllocation/optimization_isap.cfr", 192),
+    "wsap": ("PlainClafer/PreviousWork/Other/CaseStudy2.DataCenterResourceAllocation/optimization_wsap.cfr",
+             {"z3": 86, "choco": 226}),
     "aadl": ("PlainClafer/PreviousWork/Other/AADLToClafer/AADL_Complete.cfr", 7),
     "two-window": ("PlainClafer/PreviousWork/MurashkinThesis/final_paper_version_two_window_opt.cfr", 5),
 }
@@ -93,9 +95,11 @@ def main():
         count = int(match[1]) if match else None
         observations = [line.split(",") for line in progress.read_text().splitlines()] if progress.exists() else []
         observed = int(observations[-1][1]) if observations else 0 if progress.exists() else count
-        valid = status == 0 and count == CASES[name][1]
+        counts = CASES[name][1]
+        expected = counts[backend] if isinstance(counts, dict) else counts
+        valid = status == 0 and count == expected
         row = dict(model=name, backend=backend, repeat=repeat, seconds=round(seconds, 3),
-                   count=count, observed_count=observed, expected=CASES[name][1], valid=valid, status=status,
+                   count=count, observed_count=observed, expected=expected, valid=valid, status=status,
                    search_first_seconds=float(observations[0][0]) if observations else None,
                    search_last_seconds=float(observations[-1][0]) if observations else None)
         rows.append(row)
@@ -109,7 +113,7 @@ def main():
                 group = [r for r in rows if r["model"] == name and r["backend"] == backend]
                 valid = all(r["valid"] for r in group)
                 writer.writerow(dict(model=name, backend=backend, trials=len(group), valid=valid,
-                                     count=CASES[name][1] if valid else "", median_seconds=round(statistics.median(r["seconds"] for r in group), 3)))
+                                     count=group[0]["expected"] if valid else "", median_seconds=round(statistics.median(r["seconds"] for r in group), 3)))
     if not all(row["valid"] for row in rows): raise SystemExit("An optimal-instance count was not reproduced; inspect the retained results")
 
 

@@ -35,3 +35,22 @@ The same three-round comparison also requested 300 doorLocks instances. All tria
 | fixed | 7.179 | 3.362 | 88.9 |
 
 The fix removes the setup penalty while preserving later-instance throughput. Individual measurements are in `choco-domain-addition-throughput.csv`.
+
+## Large sum bounds follow-up
+
+[Issue #81](https://github.com/gsdlab/chocosolver/issues/81) exposed overflow in the backward bounds calculation for addition. The correction uses wider intermediate arithmetic, intersects before converting back to integer bounds, and rejects additions whose initial bounds or constant offset cannot be represented. The fragmented-domain optimization above remains in place.
+
+The same pinned case studies were compared against `release-0-6-1` at `cae5433b`, using three fresh JVM trials per cell. Versions alternated between rounds, model order was shuffled, and trials ran sequentially after all builds and tests finished. The environment, source adaptation, scopes, heap and stack settings match those described above. These are median whole-process seconds:
+
+| Workload | Before the bounds fix | With the bounds fix |
+| --- | ---: | ---: |
+| doorLocks, first instance | 3.923 | 3.822 |
+| powerWindow, first instance | 2.970 | 2.920 |
+| driverPowerWindow, first instance | 1.717 | 1.717 |
+| driver, first optimum | 4.673 | 4.723 |
+| AADL_Complete, first optimum | 2.269 | 2.269 |
+| doorLocks, 300 instances | 7.229 | 7.179 |
+| driver, complete Pareto front | 5.074 | 5.074 |
+| AADL_Complete, complete Pareto front | 2.269 | 2.269 |
+
+All trials preserved the requested or exhausted result counts: doorLocks reached 300 instances, and driver/AADL exhausted their six/seven optima respectively. No material slowdown appeared in these controls; the small timing increases overlap the observed ranges. This checks these workloads, not every possible model. Individual measurements are in [choco-sum-bounds.csv](choco-sum-bounds.csv).

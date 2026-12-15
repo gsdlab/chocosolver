@@ -2,7 +2,7 @@
 
 # chocosolver
 
-##### v0.6.0
+##### v0.6.1
 
 An instance generator and multi-objective optimizer backend for [Clafer](http://clafer.org) using the Choco 6.0.2 constraint programming library. There are two ways to use the project:
 programmatically via the Java API or via the command-line interface (CLI).
@@ -13,7 +13,7 @@ Temporal optimization requires an explicit initial-state or worst-case policy.
 Z3 supports unbounded integers, exact reals, binary64 doubles and native strings;
 its native libraries are bundled with the Maven dependency.
 
-The API documentation (javadoc) of all the Java tools of Clafer 0.6.0, `org.clafer` (clafersg, claferc and clafer-ls), is at [gsdlab.github.io/chocosolver](https://gsdlab.github.io/chocosolver/).
+The API documentation (javadoc) of all the Java tools of Clafer 0.6.1, `org.clafer` (clafersg, claferc and clafer-ls), is at [gsdlab.github.io/chocosolver](https://gsdlab.github.io/chocosolver/).
 
 The CLI is used by
 [ClaferIDE](https://github.com/gsdlab/ClaferIDE),
@@ -52,7 +52,7 @@ Binary distributions of the release 0.5.4 of Clafer Tools can be downloaded from
 * completion of the names in scope, and after a `.` of the children of a path,
 * rename of a clafer or a local, refused for a name that is reserved or already taken.
 
-It is the module `lsp/` (the artifact `clafer-language-server`), built on [Eclipse LSP4J](https://github.com/eclipse-lsp4j/lsp4j); `mvn package` writes `lsp/target/clafer-language-server-0.6.0-jar-with-dependencies.jar`, and `make install` copies it as `clafer-ls.jar`, with the launcher `clafer-ls`.
+It is the module `lsp/` (the artifact `clafer-language-server`), built on [Eclipse LSP4J](https://github.com/eclipse-lsp4j/lsp4j); `mvn package` writes `lsp/target/clafer-language-server-0.6.1-jar-with-dependencies.jar`, and `make install` copies it as `clafer-ls.jar`, with the launcher `clafer-ls`.
 
 ### Union and arithmetic precedence
 
@@ -101,13 +101,13 @@ Include the following XML snippet in your POM to use the API in your Maven proje
 <dependency>
     <groupId>org.clafer</groupId>
     <artifactId>clafersg</artifactId>
-    <version>0.6.0</version>
+    <version>0.6.1</version>
 </dependency>
 ```
 
-The CLI is installed to `solver/target/clafersg-0.6.0-jar-with-dependencies.jar`;
+The CLI is installed to `solver/target/clafersg-0.6.1-jar-with-dependencies.jar`;
 however, in the Clafer Tools binary distribution it is called `clafersg.jar`, with its launcher `clafersg`, the Clafer solution generator
-(`chocosolver`, its old name, is deprecated: Clafer Tools 0.6.0 no longer installs it, nor `chocosolver.jar`). The language server is `lsp/target/clafer-language-server-0.6.0-jar-with-dependencies.jar`, called `clafer-ls.jar` there.
+(`chocosolver`, its old name, is deprecated: Clafer Tools 0.6.0 no longer installs it, nor `chocosolver.jar`). The language server is `lsp/target/clafer-language-server-0.6.1-jar-with-dependencies.jar`, called `clafer-ls.jar` there.
 
 You can deploy the files the same way as in Clafer Tools binary distribution by executing
 
@@ -223,7 +223,14 @@ clafersg takes claferIG's `--useuids`, `--json`, `--all`, `--savedir` and `--dot
 Select `--backend z3` to solve static or temporal models containing `real` and `double`.
 The default `--backend auto` selects Z3 for static models whose only Choco capability
 errors concern `real` or `double`, and announces that choice. Other static models use
-Choco, and temporal models use Alloy. Explicit `--backend choco` gives
+Choco, and temporal models use Alloy. If Choco cannot represent an addition
+within the requested integer bounds, `auto` retries Java-loaded `.cfr` input with
+Z3 and announces the switch on stderr. It preserves Choco's effective integer
+reference bounds, including the lower endpoint inferred from `--maxint`. The
+retry also supports objectives, assertions, saved instances, and REPL startup;
+an active REPL keeps its backend. Explicit `--backend choco`, JavaScript input,
+and `--haskell-frontend` retain the range error. Choco-only `--search` options
+are rejected if a switch to Z3 is needed. Explicit `--backend choco` gives
 a Z3 hint when a static model fails only because Choco cannot solve these types.
 `--backend choco` explicitly selects static Choco solving; `--backend alloy`
 selects the existing temporal Alloy backend for rich `.cfr` input. Z3 supports
@@ -617,7 +624,14 @@ JSON. Java and JavaScript callers pass the string value directly to `constant`.
 
 Choco's length and character bounds still apply. Its default alphabet is printable
 ASCII; a scope-file entry such as `{"chars": [1, 255]}` admits Latin-1 characters,
-including newline and tab. Z3 strings are not restricted to Choco's alphabet.
+including newline and tab. When a decoded literal contains characters outside
+that range, the Choco CLI warns on stderr, naming the escaped literal and the
+effective `chars` bounds after scope-file overrides. Repeated occurrences of the
+same value produce one warning per model load. The warning does not change the
+alphabet or reject the model: a constant-only comparison or an unused branch may
+still be satisfiable. Adjust `chars` if the literal must be stored in a string
+reference. Z3 strings are not restricted to Choco's alphabet and do not produce
+this warning.
 
 ## Decimals
 
@@ -675,6 +689,10 @@ identity and reads its reference in the next state. Empty sets and lexical
 shadowing follow the same rule. See the [capture decision](https://github.com/gsdlab/clafer/issues/132)
 and [formal capture contract](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-formulas.md#let-capture-and-substitution).
 
+Explicit models use the same `let name = value in body` spelling. Parenthesize
+a compound value, as in `let n = (x + y) in n > 0`. The earlier explicit
+`let(name, value, body)` spelling remains accepted with the same semantics.
+
 Z3 and Alloy support temporal capture; Choco supports static capture. An unused
 binding still requires a defined RHS: `[ let bad = 1 / 0 in 1 = 1 ]` has no
 instance on any backend. Ordinary negation, disjunction and implication cannot
@@ -708,8 +726,15 @@ For the Alloy backend, the constraint can be satisfied, depending on the set bit
 Why? In the default bitwidth of 4, the number succeeding 7 is -8. Hence 5 + 5 is translated to 5 -> 6 -> 7 -> -8 -> -7 -> -6, hence the constraint is true.
 For any other bitwidth, the constraint is false.
 Overflow can be a problem for low bitwidths when dealing with arithmetic (in the new Alloy there's an option which prevents overflows).
-This backend can also suffer from overflow.
-It essentially, in regards to overflow, has a fixed bitwidth of 32.
+Choco uses bounded 32-bit integers. Addition now reports an explicit range error
+if its inferred bounds or constant offset cannot be represented, instead of
+wrapping them around. These bounds are computed from the initial integer scope,
+so a large `--maxint` can trigger this error even when other constraints eventually
+restrict the references to small values. The default `auto` mode retries with Z3
+as described above. With explicit Choco selection, use tighter
+`--minint`/`--maxint` bounds or select `--backend z3`. This check applies to
+addition; it does not provide
+a general overflow guarantee for every arithmetic operation.
 
 ## Possible Future Work?
 

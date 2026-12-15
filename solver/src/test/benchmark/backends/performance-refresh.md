@@ -1,5 +1,15 @@
 # Backend performance after the frontend and solver changes
 
+**Alloy build used in the main comparison:** Alloy 6.2.0 with the parser and
+Pardinus patches from [Alloy PR #355](https://github.com/AlloyTools/org.alloytools.alloy/pull/355),
+plus a locally built Release MiniSat library. These columns do not measure stock
+Alloy 6.2.0, which remains the dependency used by normal Maven builds. The
+[native-library comparison](#native-minisat-sensitivity) separates the bundled
+and local MiniSat results; both use the patched Alloy code. For a stock-versus-patched
+comparison on the archived Linux model, see the
+[matched release comparison](../../../../../alloy/patches/results.md#matched-linux-release-comparison),
+whose different timing boundary is described there.
+
 The [review-fix follow-up](review-fixes.md) records the later enumeration fixes,
 published case-study counts, and before/after regression measurements.
 
@@ -47,7 +57,7 @@ length, not Alloy's default search through all lengths up to the bound. The
 cycle workloads have independently known SAT/UNSAT outcomes at their period and
 one state below it.
 
-| Workload | Z3 | Choco | Alloy static | Alloy temporal |
+| Workload | Z3 | Choco | Patched Alloy static | Patched Alloy temporal |
 | --- | ---: | ---: | ---: | ---: |
 | Planted Boolean model, 256 variables | 0.71 s | 8.94 s | 1.96 s | 2.17 s |
 | Dissertation eShop (`REAL-FM-4`) | 0.55 s | 0.58 s | 1.11 s | 1.31 s |
@@ -141,14 +151,14 @@ Alloy/temporal regression checks used for this comparison.
 ## Correctness and remaining work
 
 The existing test suite passes. Generated expected outcomes and completed Pareto
-fronts agree. The benchmark nevertheless found one unresolved cross-backend
-conformance discrepancy: **eShopTaxRulesDead is SAT in Z3 and both Alloy encodings,
-but UNSAT in Choco**. The declaration scopes agree. Both the old and new Choco
-builds return UNSAT, including with basic optimization and symmetry settings,
-when using the current fast frontend. The complete preserved older frontend/Choco
-pipeline also returns UNSAT under the same bounds. This predates the performance
-commit; its root cause has not been isolated. The model is excluded from performance rankings,
-and the agreement check deliberately continues to flag it.
+fronts agree. The historical benchmark found a cross-backend
+conformance discrepancy: **eShopTaxRulesDead was SAT in Z3 and both Alloy encodings,
+but UNSAT in Choco** under matching declaration scopes. This was traced to Choco
+incorrectly treating an empty disjoint quantifier domain as false, including for
+`all`. The [quantifier follow-up](choco-disjoint-quantifiers.md) gives a minimal
+reproducer and the correction; Choco now accepts the original model under the
+same bounds. The historical measurements remain unchanged, and this model stays
+excluded from those performance rankings.
 
 The dense 64-variable integer model reaches Z3 search after about 0.55 seconds
 of frontend and encoding. Separate 10-second solver probes with the default
@@ -170,8 +180,7 @@ integer search. Choco's planted Boolean case spends about 8.2 seconds searching,
 while Z3 spends about 0.02 seconds there. A backend choice should follow the
 constraint structure and required capabilities, not feature count alone.
 
-The next development priorities are to isolate the Choco tax-rules discrepancy,
-address Z3's dense integer search, and reduce temporal encoding cost. Keep the
-current backend defaults for the shared static fragment until a broader workload
+The remaining development priorities include Z3's dense integer search and
+reducing temporal encoding cost. Keep the current backend defaults for the shared static fragment until a broader workload
 justifies changing them. Static real/double models now select Z3 because Choco
 does not support those types; the follow-up explains that capability choice.

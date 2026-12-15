@@ -1,3 +1,7 @@
+# chocosolver version 0.6.1, unreleased
+
+* Minor release with Clafer 0.6.1.
+
 # chocosolver version 0.6.0, Nov 29, 2026
 
 * Major release with Clafer 0.6.0.
