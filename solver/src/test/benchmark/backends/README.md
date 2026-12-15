@@ -31,6 +31,8 @@ The [allocation follow-up](allocation-bounds.md) checks structural candidate
 bounds, the AADL case study, timeout diagnostics, and performance controls.
 The [reference-search follow-up](reference-search.md) measures the subsequent
 AADL search changes and their regression controls.
+The [scopes enumeration follow-up](scopes-stability.md) investigates the runtime
+variability reported after those changes and compares the fix with both baselines.
 
 The [Choco setup follow-up](choco-domain-addition.md) checks the fragmented-domain
 addition regression and repeated case-study controls.

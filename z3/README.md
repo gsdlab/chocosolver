@@ -261,6 +261,14 @@ These restrictions choose representatives under renaming and retain every
 isomorphism class. References with children or observable identities, temporal
 pools, and explicit object tables retain the general search encoding. Assertions
 and source-mapped cores always keep the unordered uniqueness domain.
+
+For other static groups of set references to objects, search fixes absent heads to distinct
+negative internal values and applies `Distinct` to the reference variables
+directly. This avoids conditional arguments without changing observable values
+or ordering live targets. Assertions and cores keep absent values unconstrained;
+temporal frames keep the guarded encoding because references can be shared
+across frames. See the [scopes enumeration comparison](../solver/src/test/benchmark/backends/scopes-stability.md).
+
 `ExpressionEncoder` expands finite quantifiers and carries definedness separately
 from guarded values. It supports navigation, dereference, parent, cardinality,
 sum/product, extrema, Boolean connectives, conditionals, equality/inclusion,

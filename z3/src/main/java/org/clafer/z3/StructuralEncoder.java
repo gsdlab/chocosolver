@@ -109,6 +109,22 @@ final class StructuralEncoder {
                                     // with adjacent comparisons, retaining every isomorphism class.
                                     session.track(distinct, ctx.mkAnd(ordered.toArray(BoolExpr[]::new)),
                                             d.span(), d.origin(), "set reference uniqueness");
+                                } else if (!slots.temporal) {
+                                    // Inactive references are unobservable. Fix them only in
+                                    // static search so Distinct can use plain variables instead
+                                    // of conditional terms. Checks and cores retain free values;
+                                    // temporal frames may share references and keep their old path.
+                                    List<BoolExpr> canonical = new ArrayList<>();
+                                    Expr<?>[] references = new Expr<?>[local.size()];
+                                    for (int i = 0; i < local.size(); i++) {
+                                        Slot slot = local.get(i);
+                                        references[i] = slot.reference();
+                                        canonical.add(ctx.mkImplies(ctx.mkNot(slot.alive()),
+                                                ctx.mkEq(slot.reference(), ctx.mkInt(-slot.id()))));
+                                    }
+                                    canonical.add(ctx.mkDistinct(references));
+                                    session.track(distinct, ctx.mkAnd(canonical.toArray(BoolExpr[]::new)),
+                                            d.span(), d.origin(), "set reference uniqueness");
                                 } else track(distinct, d, "set reference uniqueness");
                             }
                         } else for (int i = 0; i < local.size(); i++) for (int j = i + 1; j < local.size(); j++) {
