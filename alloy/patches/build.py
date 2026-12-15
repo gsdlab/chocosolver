@@ -38,7 +38,7 @@ def replace_classes(original, destination, classes, prefixes):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--jar', type=Path, default=REPO / 'solver/target/clafersg-0.6.0-jar-with-dependencies.jar')
+    parser.add_argument('--jar', type=Path, default=REPO / 'solver/target/clafersg-0.6.1-jar-with-dependencies.jar')
     parser.add_argument('--sources', type=Path, required=True, help='Cache of the pinned Maven source JARs')
     parser.add_argument('--fetch', action='store_true', help='Fetch missing source JARs from Maven Central')
     parser.add_argument('--output', type=Path, required=True, help='Fresh output directory')
