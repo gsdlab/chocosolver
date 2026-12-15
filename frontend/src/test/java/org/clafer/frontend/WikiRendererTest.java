@@ -1,0 +1,60 @@
+package org.clafer.frontend;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import static org.junit.Assert.*;
+import org.junit.Test;
+
+public class WikiRendererTest {
+    @Test public void oneCompilationResolvesForwardReferencesBetweenPageBlocks() {
+        WikiRenderer.Result result = WikiRenderer.render("a : A\n//# FRAGMENT\nabstract A\n");
+        assertTrue(result.errors().toString(), result.ok());
+        assertEquals(2, result.fragments().size());
+        assertTrue(result.fragments().get(0).contains("href=\"#A\""));
+        assertTrue(result.fragments().get(1).contains("id=\"A\""));
+        assertTrue(result.graph().contains("\"a\" -> \"A\""));
+        assertFalse(result.statistics().isEmpty());
+        assertTrue(result.document().startsWith("<!DOCTYPE html>"));
+    }
+
+    @Test public void errorsHaveStructuredPositionsAndKeepAllPageBlocks() {
+        WikiRenderer.Result result = WikiRenderer.render("A\n//# FRAGMENT\n[ missing ]\n//# FRAGMENT\n");
+        assertFalse(result.ok());
+        assertEquals(3, result.fragments().size());
+        assertEquals(3, result.diagnostics().get(0).span().line());
+        assertTrue(result.fragments().get(1).contains("class=\"error\""));
+        assertEquals("", result.graph());
+        assertEquals("", result.cvlgraph());
+    }
+
+    @Test public void importsAreReportedAndNeverRead() {
+        WikiRenderer.Result result = WikiRenderer.render("//# OPTIONS --import=/does/not/exist.cfr\nA\n");
+        assertFalse(result.ok());
+        assertTrue(result.errors().get(0).contains("imports are not read"));
+    }
+
+    @Test public void protocolQuotesControlCharacters() {
+        assertEquals("\"a\\n\\r\\t\\u0000\\\"\\\\\"", WikiRenderer.quote("a\n\r\t\0\"\\"));
+    }
+
+    @Test public void cliEmitsOnlyProtocolWithoutFallback() {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        int code = new ClaferCommand(new ByteArrayInputStream("A\n".getBytes(StandardCharsets.UTF_8)),
+                new PrintStream(bytes, true, StandardCharsets.UTF_8), "missing-haskell-compiler").run(List.of("--wiki"));
+        String json = bytes.toString(StandardCharsets.UTF_8);
+        assertEquals(0, code);
+        assertTrue(json, json.startsWith("{\"version\":1,\"ok\":true,"));
+        assertEquals(1, json.lines().count());
+    }
+
+    @Test public void invalidCliModelStillReturnsJson() {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        int code = new ClaferCommand(new ByteArrayInputStream("[ missing ]\n".getBytes(StandardCharsets.UTF_8)),
+                new PrintStream(bytes, true, StandardCharsets.UTF_8), "missing-haskell-compiler").run(List.of("--wiki"));
+        assertEquals(1, code);
+        assertTrue(bytes.toString(StandardCharsets.UTF_8).startsWith("{\"version\":1,\"ok\":false,"));
+    }
+}

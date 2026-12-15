@@ -32,10 +32,14 @@ import org.clafer.alloy.AlloyGenerator;
  * scope file and the map of names ({@code P.cfr-map}), with the compiler's
  * file names, statistics and errors.
  * <p>
- * Everything else is forwarded to {@code clafer} on the path, with the same
+ * HTML and simplified/CVL model diagrams are generated natively by
+ * {@link HtmlGenerator} and {@link ModelGraph}. {@code --wiki} provides their
+ * versioned JSON interface for a page's fragments.
+ * <p>
+ * Unsupported requests are forwarded to {@code clafer} on the path, with the same
  * arguments: a model that the Alloy generator does not translate (e.g., with a
  * decimal or an {@code [alloy| |]} escape), the other modes ({@code -m choco},
- * {@code json}, {@code html}, {@code graph}, {@code cvlgraph}), the options
+ * {@code json}), mixtures of presentation and other modes, the options
  * that the Java side does not implement (e.g., {@code -i}, {@code -v},
  * {@code -c}, {@code --check-afm}, {@code -l}), and any argument that it
  * does not read, so that
@@ -85,7 +89,7 @@ public final class ClaferCommand {
             OptionalInt traceLength, Optional<Boolean> simpleScopes, OptionalLong minInt, OptionalLong maxInt,
             Optional<Integer> decimalDigits, List<String> imports, List<String> files, boolean help,
             boolean version, List<String> importRoots, boolean publicImports, Optional<String> importBase,
-            Optional<String> forward) {
+            Optional<String> forward, Set<String> rendering) {
     }
 
     /**
@@ -104,7 +108,10 @@ public final class ClaferCommand {
             Map.entry("--check-duplicates", "c"), Map.entry("-c", "c"),
             Map.entry("--check-afm", "afm"), Map.entry("--afm", "afm"),
             Map.entry("--help", "help"), Map.entry("-?", "help"),
-            Map.entry("--version", "version"), Map.entry("-V", "version"));
+            Map.entry("--version", "version"), Map.entry("-V", "version"),
+            Map.entry("--self-contained", "self-contained"), Map.entry("--add-comments", "add-comments"),
+            Map.entry("--add-graph", "add-graph"), Map.entry("--show-references", "show-references"),
+            Map.entry("--sr", "show-references"));
 
     /**
      * The options with a value that the Java side reads.
@@ -238,7 +245,9 @@ public final class ClaferCommand {
                 flags.contains("core"), flags.contains("provenance"), flags.contains("s"), flags.contains("meta"),
                 flags.contains("l"), flags.contains("c") || flags.contains("afm"), tl, simple, minInt, maxInt,
                 digits, List.copyOf(imports), List.copyOf(files), flags.contains("help"), flags.contains("version"),
-                List.copyOf(roots), flags.contains("public"), base, forward);
+                List.copyOf(roots), flags.contains("public"), base, forward,
+                flags.stream().filter(f -> Set.of("self-contained", "add-comments", "add-graph", "show-references").contains(f))
+                        .collect(java.util.stream.Collectors.toUnmodifiableSet()));
     }
 
     /**
@@ -264,6 +273,10 @@ public final class ClaferCommand {
      * @return the exit code
      */
     public int run(List<String> args) {
+        if (args.contains("--wiki")) {
+            if (!args.equals(List.of("--wiki"))) return error("--wiki reads a complete model from stdin and takes no other arguments");
+            return WikiRenderer.run(in, out);
+        }
         Args cli = parse(args, false);
         if (cli.forward().isPresent()) {
             return forward(args, cli.forward().get());
@@ -305,6 +318,7 @@ public final class ClaferCommand {
         boolean metaData = cli.metaData();
         boolean explicit = cli.explicit();
         boolean noLayout = cli.noLayout();
+        Set<String> rendering = new LinkedHashSet<>(cli.rendering());
         ModelFiles.ModelFile root = files.files().get(files.files().size() - 1);
         List<String> fileModes = new ArrayList<>();
         for (ModelFiles.ModelFile f : files.files()) {
@@ -323,6 +337,7 @@ public final class ClaferCommand {
                 provenance |= a.provenance();
                 noStats |= a.noStats();
                 metaData |= a.metaData();
+                rendering.addAll(a.rendering());
             }
         }
         if (modes.isEmpty()) {
@@ -330,6 +345,9 @@ public final class ClaferCommand {
         }
         if (!isOwnMode(modes)) {
             return forward(args, "the mode " + String.join(", ", modes));
+        }
+        if (!rendering.isEmpty() && !isPresentation(modes)) {
+            return forward(args, "HTML rendering options with another mode");
         }
         boolean alloy = modes.equals(List.of("alloy"));
         if (alloy && ClaferLexer.lex(files.text()).others().stream()
@@ -366,6 +384,9 @@ public final class ClaferCommand {
                 simple, o.imports(), Set.copyOf(others));
         files = new ModelFiles(files.files(), options, files.errors());
         ToIr.Result result = ToIr.toIr(files);
+        if (isPresentation(modes)) {
+            return presentation(result, modes, rendering, console, noStats, metaData, file);
+        }
         if (!result.errors().isEmpty()) {
             // a ClaferErr of the compiler, after a blank line, unlike the errors of reading the files
             return error("\n" + result.errors().get(0));
@@ -423,7 +444,54 @@ public final class ClaferCommand {
     }
 
     private static boolean isOwnMode(List<String> modes) {
-        return modes.equals(List.of("clafer")) || modes.equals(List.of("alloy"));
+        return modes.equals(List.of("clafer")) || modes.equals(List.of("alloy")) || isPresentation(modes);
+    }
+
+    private static boolean isPresentation(List<String> modes) {
+        return !modes.isEmpty() && modes.stream().allMatch(Set.of("html", "graph", "cvlgraph")::contains);
+    }
+
+    private int presentation(ToIr.Result result, List<String> modes, Set<String> options,
+            boolean console, boolean noStats, boolean metaData, String file) {
+        boolean success = result.messages().isEmpty();
+        String base = dropExtension(file.isEmpty() ? "" : ModelFiles.localName(file));
+        String name = base.isEmpty() ? "model" : Path.of(base).getFileName().toString();
+        try {
+            Map<String, String> outputs = new java.util.LinkedHashMap<>();
+            String stats = success ? Statistics.of(result) : "";
+            String graph = success && (modes.contains("graph") || options.contains("add-graph"))
+                    ? ModelGraph.simple(result, name, options.contains("show-references")) : "";
+            if (modes.contains("html")) {
+                String code = HtmlGenerator.render(result, options.contains("add-comments"));
+                String svg = success && options.contains("add-graph")
+                        && (code.contains("<!-- # GRAPH /-->") || code.contains("<!-- # SUMMARY /-->"))
+                        ? Graphviz.svg(graph) : "";
+                String cvl = success && options.contains("add-graph") && code.contains("<!-- # CVLGRAPH /-->")
+                        ? Graphviz.svg(ModelGraph.cvl(result, name)) : "";
+                code = htmlDirectives(code, stats, svg, cvl);
+                if (options.contains("self-contained")) code = HtmlGenerator.document(code);
+                outputs.put("html", code);
+            }
+            if (success && modes.contains("graph")) outputs.put("dot", graph);
+            if (success && modes.contains("cvlgraph")) outputs.put("cvl.dot", ModelGraph.cvl(result, name));
+            if (!noStats && success) out.print(stats + "\n");
+            for (var entry : outputs.entrySet()) {
+                if (console) out.print(entry.getValue() + "\n");
+                else write(base + "." + entry.getKey(), entry.getValue());
+            }
+            if (metaData && success) write(base + ".cfr-map", nameMap(result.names()));
+        } catch (IOException e) {
+            return error(e.getMessage());
+        }
+        if (!success) result.messages().forEach(out::println);
+        out.flush();
+        return success ? 0 : 1;
+    }
+
+    static String htmlDirectives(String html, String stats, String svg, String cvl) {
+        String statistics = "<pre class=\"statistics\">" + HtmlGenerator.escape(stats) + "</pre>";
+        return html.replace("<!-- # STATS /-->", statistics).replace("<!-- # GRAPH /-->", svg)
+                .replace("<!-- # SUMMARY /-->", svg + statistics).replace("<!-- # CVLGRAPH /-->", cvl);
     }
 
     /**
@@ -649,11 +717,21 @@ public final class ClaferCommand {
     private static final String Help = """
             claferc [OPTIONS] [FILE]
 
-            The Clafer compiler's 'clafer -m clafer' and 'clafer -m alloy' in Java.
+            The Clafer compiler in Java: explicit models, Alloy, HTML and model diagrams.
 
               -m alloy                The Alloy 6 model, static or temporal, written to FILE.als (the
                                       default mode; a model with a construct that it does not translate
-                                      and the other modes are forwarded to clafer).
+                                      is forwarded to clafer).
+                 --wiki               Read page fragments from stdin and return versioned JSON
+                                      (HTML, DOT, statistics and diagnostics), without Haskell.
+              -m graph                The simplified model diagram, written to FILE.dot.
+              -m cvlgraph             The CVL model diagram, written to FILE.cvl.dot.
+                 --sr                 Show reference edges in simplified diagrams.
+              -m html                 The source model as linked HTML, written to FILE.html.
+                 --self-contained     Include the document header and stylesheet.
+                 --add-comments       Preserve source comments and HTML directives.
+                 --add-graph          Render GRAPH/CVLGRAPH/SUMMARY directives with Graphviz (dot).
+                                      HTML, graph and cvlgraph modes can be combined.
               -m clafer               The explicit model, written to FILE.des.cfr.
                  --core               The explicit core model, written to FILE.core.cfr.
                  --record-provenance  With --core, the provenance comments of the lowered constructs.

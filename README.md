@@ -69,6 +69,19 @@ as warnings at the union operator. Parenthesizing the union explicitly also
 silences the warning when that grouping is intended. Parsing and solver
 semantics are unchanged.
 
+### HTML and model diagrams
+
+`claferc -m html --self-contained --add-comments model.cfr` writes linked,
+styled source to `model.html`. `-m graph` writes a simplified model diagram to
+`model.dot`; `-m cvlgraph` writes the CVL diagram to `model.cvl.dot`. These three
+modes can be combined and run entirely in Java. Graphviz is needed only when
+rendering DOT to an image or embedding diagrams with `--add-graph`.
+
+The `claferc --wiki` interface provides HTML fragments, diagrams, statistics and
+diagnostics to ClaferWiki without a Haskell compiler dependency. See
+[the presentation interface](frontend/PRESENTATION.md) for options, the protocol
+and compatibility details.
+
 ### Installation from the source code
 
 ## Prerequisites
