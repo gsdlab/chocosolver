@@ -689,6 +689,10 @@ identity and reads its reference in the next state. Empty sets and lexical
 shadowing follow the same rule. See the [capture decision](https://github.com/gsdlab/clafer/issues/132)
 and [formal capture contract](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-formulas.md#let-capture-and-substitution).
 
+Explicit models use the same `let name = value in body` spelling. Parenthesize
+a compound value, as in `let n = (x + y) in n > 0`. The earlier explicit
+`let(name, value, body)` spelling remains accepted with the same semantics.
+
 Z3 and Alloy support temporal capture; Choco supports static capture. An unused
 binding still requires a defined RHS: `[ let bad = 1 / 0 in 1 = 1 ]` has no
 instance on any backend. Ordinary negation, disjunction and implication cannot
