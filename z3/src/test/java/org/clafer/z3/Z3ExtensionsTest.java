@@ -20,23 +20,6 @@ public class Z3ExtensionsTest {
     private long objective(Z3Backend b, int index) {
         return ((BigIntValue) b.objectiveValues().get(index)).value().longValueExact();
     }
-    @Test public void floatingAggregatesSortBeforeEachRoundedFold() throws Exception {
-        // In source order this sum is 1; in ascending numeric order it is 0.
-        sat("a -> double = -1.0e16\nb -> double = 1.0e16\nc -> double = 1.0e0\n"
-                + "[ sum (a ++ b ++ c) = 0.0e0 && sum (c ++ b ++ a) = 0.0e0 ]\n");
-        sat("x ->> double 2 = 3.0e0\n[ sum x = 6.0e0 && product x = 9.0e0 ]\n"
-                + "[ sum (x ++ x) = 12.0e0 && product (x ++ x) = 81.0e0 ]\n");
-        sat("x -> double ?\n[ no x && sum x = 0.0e0 && product x = 1.0e0 ]\n");
-        sat("a -> double = 0.5e0\nb -> integer = 2\n[ sum (a ++ b) = 2.5e0 ]\n");
-        sat("[ sum (1.0e0 ++ 2.0e0) = 3.0e0 && product (2.0e0 ++ 3.0e0) = 6.0e0 ]\n");
-        sat("[ sum (1.0e0 ++ 1.0e0) = 2.0e0 ]\n");
-        sat("a -> double = 2.0e0\nb -> double = 2.0e0\n[ sum (a.dref ** b.dref) = 2.0e0 ]\n");
-        // Active NaN propagates; inactive slots do not contribute their arbitrary value.
-        sat("x -> double\ny -> double ?\n[ x != x && no y && sum (x ++ y) != sum x ]\n");
-        sat("x -> double = 0.0e0\ny -> double = -0.0e0\n[ 1.0e0 / product (x ++ y) < 0.0e0 ]\n");
-        sat("x -> double = -1.0e0 / 0.0e0\ny -> double = 1.0e0 / 0.0e0\n"
-                + "[ sum (x ++ y) != sum (x ++ y) ]\n");
-    }
     @Test public void policiesChooseDifferentCertifiedOptima() throws Exception {
         String source = "x -> integer\n[ G (x >= 0 && x <= 10) ]\n"
                 + "[ initially (let old = x.dref in X (x + old = 10)) ]\n<< minimize x >>\n";

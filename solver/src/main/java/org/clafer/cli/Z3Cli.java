@@ -40,11 +40,9 @@ final class Z3Cli {
         ToIr.Result input;
         if (Utils.isExplicitModel(file, options)) {
             var parsed = ExplicitParser.parse(files.text());
-            Map<String, Long> scopes = new LinkedHashMap<>();
-            paths(parsed.model(), List.of(), new LinkedHashMap<>()).keySet().forEach(uid -> scopes.put(uid, 1L));
             long digits = files.options().decimalDigits().orElse(decimalDigits(parsed.model()));
             input = new ToIr.Result(parsed.model(), parsed.diagnostics(), List.of(),
-                    Optional.of(new Scopes(scopes, -128, 127, 16, digits)), files, Names.None);
+                    Optional.of(new Scopes(Map.of(), -128, 127, 16, digits)), files, Names.None);
         } else input = ToIr.toIr(files, ToIr.LetMode.CAPTURE);
         if (!input.messages().isEmpty()) throw new IllegalArgumentException(String.join("\n", input.messages()));
 
@@ -57,8 +55,12 @@ final class Z3Cli {
                 : options.has("all") ? (Integer) options.valueOf("all") : null;
         if (global != null) {
             if (global < 0) throw new IllegalArgumentException("Scope must be nonnegative");
-            scopes.replaceAll((uid, old) -> global.longValue());
         }
+        // Compiler-inferred and scope-file entries are per-declaration bounds.
+        // A global default must not replace them (e.g. A 3 with --scope 2).
+        long defaultScope = global == null ? 1 : global.longValue();
+        paths(input.model(), List.of(), new LinkedHashMap<>()).keySet()
+                .forEach(uid -> scopes.putIfAbsent(uid, defaultScope));
         if (scopeFile != null) {
             Map<String, List<String>> paths = new LinkedHashMap<>();
             for (var c : input.names().clafers()) {
