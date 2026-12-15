@@ -2,8 +2,9 @@
 
 * Minor release with Clafer 0.6.1.
 * Accept Unicode in comments, strings and backend escapes, preserving code-point source positions and UTF-16 editor ranges. Identifier rules remain unchanged. Constraint labels retain complete Unicode text and tab alignment for Alloy and REPL diagnostics.
-* CI uses an Intel macOS runner while hosted ARM capacity prevents jobs from starting.
-* Keep reference-uniqueness checks reliable on slower CI runners by separating model cases and normalizing duplicate instances after search. Binary64 aggregate cases also run independently with bounded solver budgets; expected results are unchanged.
+* Stabilize reference-uniqueness and binary64 aggregate regression checks on slower CI runners: give cases independent, bounded budgets and avoid repeated canonical comparisons during Choco search. The expected semantic results are unchanged.
+* Run normal CI on Linux, Windows and Apple Silicon macOS. Intel macOS compatibility checks are available through the manual workflow option.
+* Z3 preserves frontend-inferred declaration scopes when a global scope is supplied, matching Choco. For example, `A 3` remains satisfiable with `--scope 1`; named scope-file bounds still override inference ([#99](https://github.com/gsdlab/chocosolver/issues/99)).
 
 # chocosolver version 0.6.0, Nov 29, 2026
 
