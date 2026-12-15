@@ -2,7 +2,7 @@
 
 # chocosolver
 
-##### v0.6.0
+##### v0.6.1
 
 An instance generator and multi-objective optimizer backend for [Clafer](http://clafer.org) using the Choco 6.0.2 constraint programming library. There are two ways to use the project:
 programmatically via the Java API or via the command-line interface (CLI).
@@ -13,7 +13,7 @@ Temporal optimization requires an explicit initial-state or worst-case policy.
 Z3 supports unbounded integers, exact reals, binary64 doubles and native strings;
 its native libraries are bundled with the Maven dependency.
 
-The API documentation (javadoc) of all the Java tools of Clafer 0.6.0, `org.clafer` (clafersg, claferc and clafer-ls), is at [gsdlab.github.io/chocosolver](https://gsdlab.github.io/chocosolver/).
+The API documentation (javadoc) of all the Java tools of Clafer 0.6.1, `org.clafer` (clafersg, claferc and clafer-ls), is at [gsdlab.github.io/chocosolver](https://gsdlab.github.io/chocosolver/).
 
 The CLI is used by
 [ClaferIDE](https://github.com/gsdlab/ClaferIDE),
@@ -52,7 +52,7 @@ Binary distributions of the release 0.5.4 of Clafer Tools can be downloaded from
 * completion of the names in scope, and after a `.` of the children of a path,
 * rename of a clafer or a local, refused for a name that is reserved or already taken.
 
-It is the module `lsp/` (the artifact `clafer-language-server`), built on [Eclipse LSP4J](https://github.com/eclipse-lsp4j/lsp4j); `mvn package` writes `lsp/target/clafer-language-server-0.6.0-jar-with-dependencies.jar`, and `make install` copies it as `clafer-ls.jar`, with the launcher `clafer-ls`.
+It is the module `lsp/` (the artifact `clafer-language-server`), built on [Eclipse LSP4J](https://github.com/eclipse-lsp4j/lsp4j); `mvn package` writes `lsp/target/clafer-language-server-0.6.1-jar-with-dependencies.jar`, and `make install` copies it as `clafer-ls.jar`, with the launcher `clafer-ls`.
 
 ### Union and arithmetic precedence
 
@@ -114,13 +114,13 @@ Include the following XML snippet in your POM to use the API in your Maven proje
 <dependency>
     <groupId>org.clafer</groupId>
     <artifactId>clafersg</artifactId>
-    <version>0.6.0</version>
+    <version>0.6.1</version>
 </dependency>
 ```
 
-The CLI is installed to `solver/target/clafersg-0.6.0-jar-with-dependencies.jar`;
+The CLI is installed to `solver/target/clafersg-0.6.1-jar-with-dependencies.jar`;
 however, in the Clafer Tools binary distribution it is called `clafersg.jar`, with its launcher `clafersg`, the Clafer solution generator
-(`chocosolver`, its old name, is deprecated: Clafer Tools 0.6.0 no longer installs it, nor `chocosolver.jar`). The language server is `lsp/target/clafer-language-server-0.6.0-jar-with-dependencies.jar`, called `clafer-ls.jar` there.
+(`chocosolver`, its old name, is deprecated: Clafer Tools 0.6.0 no longer installs it, nor `chocosolver.jar`). The language server is `lsp/target/clafer-language-server-0.6.1-jar-with-dependencies.jar`, called `clafer-ls.jar` there.
 
 You can deploy the files the same way as in Clafer Tools binary distribution by executing
 

@@ -1,0 +1,3 @@
+model,build,whole_seconds,search_first_seconds,search_last_seconds,instances,complete
+aadl,before,101.389,51.212918994,88.299463708,7,True
+aadl,after,51.127,36.841188491,43.8420162,7,True

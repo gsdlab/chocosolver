@@ -129,3 +129,13 @@ Z3 performance patch left that Choco behavior unchanged. The subsequent
 [reference-uniqueness correction](choco-reference-uniqueness.md) restores the
 missing key checks. The differential fixture now checks the original source
 and its four valid instances without an extra distinctness constraint.
+
+## Bounded-enumeration follow-up
+
+The review found slower, more variable enumeration on `scopes.cfr` after this
+change. The [follow-up comparison and fix](scopes-stability.md) measures the
+release before and after #80, simplifies inactive-reference handling in static
+search, and checks that the AADL improvement is retained.
+
+The [certified-witness follow-up](certified-witnesses.md) measures a later
+first-result improvement while retaining these scope and feasibility limits.
