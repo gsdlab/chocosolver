@@ -363,6 +363,9 @@ public final class ClaferCommand {
         if (noLayout && !explicit) {
             return forward(args, "-l", stdinText);
         }
+        if (file.isEmpty() && metaData) {
+            return error("--meta-data requires an input file");
+        }
         ModelOptions o = files.options();
         Set<String> others = new LinkedHashSet<>(o.others());
         if (keepUnused) others.add("-k");
@@ -418,7 +421,7 @@ public final class ClaferCommand {
         if (options.core()) {
             Function<SourceSpan, Ir.Position> position = span -> {
                 ModelFiles.Position p = theFiles.position(span.line());
-                return new Ir.Position(Path.of(p.path()).getFileName().toString(), p.line(), span.column());
+                return new Ir.Position(sourceName(p.path()), p.line(), span.column());
             };
             Ir.Model lowered = ToCore.toCore(model, position, clocklessValues(files.text()));
             code = ExplicitPrinter.print(lowered, provenance);
@@ -492,12 +495,13 @@ public final class ClaferCommand {
                 ? ModelGraph.simple(result, name, options.contains("show-references")) : "";
         if (modes.contains("html")) {
             String code = HtmlGenerator.render(result, options.contains("add-comments"));
-            String svg = success && options.contains("add-graph")
+            boolean addGraph = success && options.contains("add-graph");
+            String svg = addGraph
                     && (code.contains("<!-- # GRAPH /-->") || code.contains("<!-- # SUMMARY /-->"))
                     ? Graphviz.svg(graph) : "";
-            String cvl = success && options.contains("add-graph") && code.contains("<!-- # CVLGRAPH /-->")
+            String cvl = addGraph && code.contains("<!-- # CVLGRAPH /-->")
                     ? Graphviz.svg(ModelGraph.cvl(result, name)) : "";
-            code = htmlDirectives(code, stats, svg, cvl);
+            code = htmlDirectives(code, stats, addGraph, svg, cvl);
             if (options.contains("self-contained")) code = HtmlGenerator.document(code);
             outputs.put("html", code);
         }
@@ -540,7 +544,7 @@ public final class ClaferCommand {
                 Ir.Model model = result.model();
                 if (options.core()) model = ToCore.toCore(model, span -> {
                     ModelFiles.Position position = files.position(span.line());
-                    return new Ir.Position(Path.of(position.path()).getFileName().toString(),
+                    return new Ir.Position(sourceName(position.path()),
                             position.line(), span.column());
                 }, clocklessValues(files.text()));
                 outputs.put(explicitExtension, ExplicitPrinter.print(model, options.core() && provenance));
@@ -561,7 +565,7 @@ public final class ClaferCommand {
         } catch (AlloyGenerator.UnsupportedModel e) {
             if (containsLet(result.model())) return error(e.getMessage()
                     + ". The Alloy generator cannot translate this model; "
-                    + "forwarding it to the substitution-based compiler would change let semantics.");
+                    + "forwarding it to an older external compiler would change let semantics.");
             return forward(args, e.getMessage() + ", which the Alloy generator does not translate", stdin);
         } catch (IOException e) {
             return error(e.getMessage());
@@ -570,10 +574,15 @@ public final class ClaferCommand {
         return 0;
     }
 
-    static String htmlDirectives(String html, String stats, String svg, String cvl) {
+    static String htmlDirectives(String html, String stats, boolean addGraph, String svg, String cvl) {
         String statistics = "<pre class=\"statistics\">" + HtmlGenerator.escape(stats) + "</pre>";
-        return html.replace("<!-- # STATS /-->", statistics).replace("<!-- # GRAPH /-->", svg)
-                .replace("<!-- # SUMMARY /-->", svg + statistics).replace("<!-- # CVLGRAPH /-->", cvl);
+        html = html.replace("<!-- # STATS /-->", statistics);
+        if (addGraph) {
+            html = html.replace("<!-- # GRAPH /-->", svg)
+                    .replace("<!-- # SUMMARY /-->", svg + statistics)
+                    .replace("<!-- # CVLGRAPH /-->", cvl);
+        }
+        return html;
     }
 
     /**
@@ -593,7 +602,7 @@ public final class ClaferCommand {
         } catch (AlloyGenerator.UnsupportedModel e) {
             if (containsLet(result.model())) {
                 return error(e.getMessage() + ". The Alloy generator cannot translate this model; "
-                        + "forwarding it to the substitution-based compiler would change let semantics.");
+                        + "forwarding it to an older external compiler would change let semantics.");
             }
             return forward(args, e.getMessage() + ", which the Alloy generator does not translate");
         }
@@ -672,6 +681,11 @@ public final class ClaferCommand {
         return 1;
     }
 
+    private static String sourceName(String path) {
+        if (path.equals(ModelFiles.Stdin)) return path;
+        return Path.of(ModelFiles.localName(path)).getFileName().toString();
+    }
+
     /**
      * {@code System.FilePath.dropExtension}: the path without the extension
      * of its file name.
@@ -748,7 +762,15 @@ public final class ClaferCommand {
             switch (ch) {
                 case '"' -> sb.append("\\\"");
                 case '\\' -> sb.append("\\\\");
-                default -> sb.append(ch);
+                case '\b' -> sb.append("\\b");
+                case '\f' -> sb.append("\\f");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\t' -> sb.append("\\t");
+                default -> {
+                    if (ch < 0x20) sb.append(String.format("\\u%04x", (int) ch));
+                    else sb.append(ch);
+                }
             }
         }
         return sb.append('"').toString();
