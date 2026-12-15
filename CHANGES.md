@@ -1,6 +1,7 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* `claferc -m json --core` now lowers rich constructs without the Haskell compiler, preserving types, captured bindings, nested assertions and objectives. `--record-provenance` records the originating construct and source location, including imported files. Core JSON can be combined with the other native output modes.
 
 # chocosolver version 0.6.0, Nov 29, 2026
 

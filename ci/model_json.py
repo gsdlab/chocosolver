@@ -10,7 +10,7 @@ import sys
 def semantic(value):
     if isinstance(value, dict):
         return {key: semantic(item) for key, item in value.items()
-                if key not in ("_pid", "_inPos", "_cinPos")}
+                if key not in ("_pid", "_inPos", "_cinPos", "_originPos")}
     if isinstance(value, list):
         return [semantic(item) for item in value]
     return value
@@ -47,8 +47,8 @@ def verify(root):
     for fixture in fixtures:
         command = [java, "-Dclafer.executable=unavailable-compiler", "-jar", str(jars[0].resolve()),
                    "-m", "json", "-so"]
-        if fixture.stem == "core_basic":
-            command += ["--core"]
+        if fixture.stem.startswith("core_"):
+            command += ["--core", "--record-provenance"]
         command += [str(fixture.with_suffix(".cfr"))]
         run = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", timeout=60)
         assert run.returncode == 0, fixture.name + "\n" + run.stdout + run.stderr
