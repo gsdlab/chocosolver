@@ -366,6 +366,9 @@ public final class ClaferCommand {
         if (file.isEmpty() && metaData) {
             return error("--meta-data requires an input file");
         }
+        if (file.isEmpty() && mapping) {
+            return error("--alloy-mapping requires an input file");
+        }
         ModelOptions o = files.options();
         Set<String> others = new LinkedHashSet<>(o.others());
         if (keepUnused) others.add("-k");
