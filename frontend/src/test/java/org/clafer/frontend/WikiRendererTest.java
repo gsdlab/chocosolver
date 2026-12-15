@@ -28,6 +28,16 @@ public class WikiRendererTest {
         assertTrue(result.fragments().get(1).contains("class=\"error\""));
         assertEquals("", result.graph());
         assertEquals("", result.cvlgraph());
+
+        WikiRenderer.Result crlf = WikiRenderer.render("A\r\n//# FRAGMENT\r\n[ missing ]\r\n//# FRAGMENT\r\n");
+        assertFalse(crlf.ok());
+        assertEquals(3, crlf.fragments().size());
+    }
+
+    @Test public void indentedOrTrailingSpaceFragmentCommentsDoNotSplitPageBlocks() {
+        WikiRenderer.Result result = WikiRenderer.render("A\n  //# FRAGMENT\n  x ?\n//# FRAGMENT   \n//# FRAGMENT\nB\n");
+        assertTrue(result.errors().toString(), result.ok());
+        assertEquals(2, result.fragments().size());
     }
 
     @Test public void windowsLineEndingsPreserveFragmentsOnSuccessAndFailure() {

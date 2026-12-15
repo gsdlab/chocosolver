@@ -92,6 +92,13 @@ public class NativeCompilerCliTest {
         assertTrue(failure.output(), failure.output().contains("validator rejected model"));
         assertFalse(failure.output(), failure.output().contains("unavailable-haskell"));
     }
+    @Test public void explicitCliDotToolDirIsPreservedAndFileToolDirIsRejected() {
+        assertEquals(Optional.empty(), ClaferCommand.parse(List.of(), false).toolDir());
+        assertEquals(Optional.of("."), ClaferCommand.parse(List.of("--tooldir=."), false).toolDir());
+        Run inFile = run("//# OPTIONS --tooldir=.\nA\n", "-m", "alloy", "-vso");
+        assertEquals(1, inFile.code());
+        assertTrue(inFile.output(), inFile.output().contains("only be given on the command line"));
+    }
     private static void validator(Path directory, boolean reject) throws Exception {
         String source = "public class Validator { public static void main(String[] args) throws Exception {"
                 + "if (!args[0].equals(\"exec\") || !args[2].equals(\"*\")) throw new Exception(\"arguments\");"
