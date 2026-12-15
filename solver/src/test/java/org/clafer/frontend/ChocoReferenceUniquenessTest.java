@@ -79,20 +79,26 @@ public class ChocoReferenceUniquenessTest {
                 }
             }
             solver.limitTime(30000);
-            Set<String> instances = new HashSet<>();
+            Set<ClaferModel> labeledInstances = new HashSet<>();
             int count = 0;
             try {
                 while (solver.find()) {
                     assertTrue(source + "\n" + option, ++count < 100000);
                     var roots = solver.instance().getTopClafers();
                     checkSiblingKeys(roots, source);
-                    instances.add(Z3DistinctConformanceTest.canonical(new ClaferModel(
-                            Arrays.stream(roots).map(Z3DistinctConformanceTest::raw).toList())));
+                    labeledInstances.add(new ClaferModel(
+                            Arrays.stream(roots).map(Z3DistinctConformanceTest::raw).toList()));
                 }
             } catch (ReachedLimitException e) {
                 throw new AssertionError("Reference uniqueness search timed out:\n" + source + "\n" + option, e);
             }
             if (source.equals(ENUM) && option.isFullSymmetryBreaking()) assertEquals(12, count);
+            // Auxiliary assignments can decode to the exact same labeled model.
+            // Check every solution's keys above, but canonicalize each model once,
+            // after exhausting search so the oracle does not consume its time budget.
+            Set<String> instances = new HashSet<>();
+            for (ClaferModel model : labeledInstances)
+                instances.add(Z3DistinctConformanceTest.canonical(model));
             // Choco can retain isomorphic labelings of anonymous targets even
             // with full symmetry breaking. Compare semantic instances across modes.
             assertEquals(source + "\n" + option, expectedCount, instances.size());
