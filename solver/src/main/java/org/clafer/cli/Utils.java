@@ -184,7 +184,7 @@ public static InstanceClafer getInstanceValueByName(InstanceClafer[] topClafers,
      * @param hasIntRange whether the scope's integers were given, by the model or its scope file;
      * otherwise they are -128..127
      */
-    private static Scope resolveScopes(Scope scope, boolean hasIntRange, OptionSet options) {
+    static Scope resolveScopes(Scope scope, boolean hasIntRange, OptionSet options) {
         if (options.has("scope"))
             scope = scope.toBuilder().defaultScope((int) options.valueOf("scope")).toScope();
 

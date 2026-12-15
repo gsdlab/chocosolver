@@ -8,6 +8,7 @@ import joptsimple.OptionSet;
 import org.clafer.ast.ToAst;
 import org.clafer.frontend.*;
 import org.clafer.ig.*;
+import org.clafer.scope.Scope;
 import org.clafer.scope.ScopeFile;
 import org.clafer.z3.*;
 
@@ -27,6 +28,14 @@ final class Z3Cli {
     }
 
     private static ToIr.Result read(File file, OptionSet options, ModelFiles files) throws Exception {
+        return read(file, options, files, false);
+    }
+
+    static ToIr.Result readFallback(File file, OptionSet options) throws Exception {
+        return read(file, options, files(file, options), true);
+    }
+
+    private static ToIr.Result read(File file, OptionSet options, ModelFiles files, boolean chocoRange) throws Exception {
         if (!files.errors().isEmpty()) throw new IllegalArgumentException(String.join("\n", files.errors()));
         ToIr.Result input;
         if (Utils.isExplicitModel(file, options)) {
@@ -75,6 +84,15 @@ final class Z3Cli {
                 : range != null ? OptionalLong.of(range[0]) : source.minInt();
         OptionalLong max = options.has("maxint") ? OptionalLong.of((Integer) options.valueOf("maxint"))
                 : range != null ? OptionalLong.of(range[1]) : source.maxInt();
+        if (chocoRange) {
+            // Keep Choco's effective reference domain, including its inferred lower
+            // endpoint for --maxint. Recompute on reload instead of freezing old scopes.
+            Scope original = Scope.builder().intLow(Math.toIntExact(range == null ? initial.intLow() : range[0]))
+                    .intHigh(Math.toIntExact(range == null ? initial.intHigh() : range[1])).toScope();
+            Scope effective = Utils.resolveScopes(original, !Utils.isExplicitModel(file, options) || range != null, options);
+            min = OptionalLong.of(effective.getIntLow());
+            max = OptionalLong.of(effective.getIntHigh());
+        }
         if (min.isPresent() && max.isPresent() && min.getAsLong() > max.getAsLong())
             throw new IllegalArgumentException("The integer lower bound exceeds the upper bound");
         var resolved = new ModelOptions(source.core(), source.traceLength(), min, max, source.decimalDigits(),
@@ -115,6 +133,14 @@ final class Z3Cli {
     }
 
     static void run(File file, OptionSet options, PrintStream out) throws Exception {
+        run(file, options, out, false);
+    }
+
+    static void runFallback(File file, OptionSet options, PrintStream out) throws Exception {
+        run(file, options, out, true);
+    }
+
+    private static void run(File file, OptionSet options, PrintStream out, boolean chocoRange) throws Exception {
         if (options.has("search")) throw new IllegalArgumentException("--search configures Choco; it is not supported by Z3");
         if (options.has("tl") && (Integer) options.valueOf("tl") < 1)
             throw new IllegalArgumentException("Trace length must be positive");
@@ -135,7 +161,7 @@ final class Z3Cli {
                 options.has("tl") ? (Integer) options.valueOf("tl") : 0, policy,
                 options.has("z3-encoding-timeout") ? (Integer) options.valueOf("z3-encoding-timeout") : 0);
         try (var backend = new Z3Backend(() -> {
-            ToIr.Result input = read(file, options);
+            ToIr.Result input = chocoRange ? readFallback(file, options) : read(file, options);
             Frontend.reportWarnings(input, System.err);
             return input;
         }, file.getName(), limits)) {
