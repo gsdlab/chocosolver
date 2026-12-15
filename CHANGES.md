@@ -1,6 +1,7 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* Stabilize reference-uniqueness and binary64 aggregate regression checks on slower CI runners: give cases independent, bounded budgets and avoid repeated canonical comparisons during Choco search. The expected semantic results are unchanged.
 * CI uses an Intel macOS runner while hosted ARM capacity prevents jobs from starting.
 * Z3 preserves frontend-inferred declaration scopes when a global scope is supplied, matching Choco. For example, `A 3` remains satisfiable with `--scope 1`; named scope-file bounds still override inference ([#99](https://github.com/gsdlab/chocosolver/issues/99)).
 

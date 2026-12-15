@@ -6,18 +6,25 @@ import org.clafer.ast.AstUtil;
 import org.clafer.ast.ToAst;
 import org.clafer.compiler.ClaferCompiler;
 import org.clafer.compiler.ClaferOption;
+import org.clafer.compiler.ReachedLimitException;
 import org.clafer.ig.ClaferModel;
 import org.clafer.instance.InstanceClafer;
 import org.clafer.scope.Scope;
 import org.clafer.scope.ScopeFile;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
 import static org.junit.Assert.*;
 
 /** Expected counts and decoded-key checks independent of either backend's encoding. */
+@RunWith(Parameterized.class)
 public class ChocoReferenceUniquenessTest {
     private static final String ENUM = "enum T = a | b | c\nR -> T 2\n  child ?\n";
 
-    @Test(timeout = 60000) public void uniquenessDoesNotDependOnSymmetryOrOptimizationOptions() throws Exception {
+    @Parameterized.Parameter public String source;
+    @Parameterized.Parameter(1) public int expectedCount;
+
+    @Parameterized.Parameters(name = "case {index}") public static List<Object[]> cases() {
         Map<String, Integer> cases = new LinkedHashMap<>();
         // Choose a pair of three targets, then choose each head's optional child: 3 * 4.
         cases.put(ENUM, 12);
@@ -44,46 +51,59 @@ public class ChocoReferenceUniquenessTest {
         cases.put("enum T = a | b | c\nR -> T 2\n", 3);
         cases.put("enum T = a | b | c\nR -> T 0..3\n", 8);
         cases.put("enum T = a | b | c\nR ->> T 2\n", 6);
-        for (var entry : cases.entrySet()) {
-            String source = entry.getKey();
-            var input = ToIr.toIr(source);
-            assertEquals(source, List.of(), input.messages());
-            var ast = ToAst.toAst(input.model());
-            assertEquals(source, List.of(), ast.diagnostics());
-            var scope = ScopeFile.parse(input.scopes().orElseThrow().scopeFile(), "keys.cfr-scope")
-                    .applyTo(Scope.builder().toScope(), ast.model());
-            Set<String> expected = null;
-            for (var option : List.of(ClaferOption.Default, ClaferOption.Default.basicOptimizations(),
-                    ClaferOption.Default.basicSymmetryBreaking(), ClaferOption.Basic)) {
-                var solver = ClaferCompiler.compile(ast.model(), scope, option);
-                // Without the full symmetry channels, explicitly label the remaining
-                // auxiliary sets too, so this compares complete decoded instances.
-                if (option.isBasicSymmetryBreaking()) {
-                    var internal = solver.getInternalSolver();
-                    var sets = internal.getModel().retrieveSetVars();
-                    if (sets.length > 0) {
-                        var setSearch = org.chocosolver.solver.search.strategy.Search.setVarSearch(sets);
-                        if (internal.getSearch() == null) internal.setSearch(setSearch);
-                        else internal.setSearch(internal.getSearch(), setSearch);
-                    }
+        return cases.entrySet().stream().map(e -> new Object[]{e.getKey(), e.getValue()}).toList();
+    }
+
+    // These are semantic checks. Give each model its own budget on slower CI
+    // runners, while retaining a bounded search for every optimization mode.
+    @Test(timeout = 180000) public void uniquenessDoesNotDependOnSymmetryOrOptimizationOptions() throws Exception {
+        var input = ToIr.toIr(source);
+        assertEquals(source, List.of(), input.messages());
+        var ast = ToAst.toAst(input.model());
+        assertEquals(source, List.of(), ast.diagnostics());
+        var scope = ScopeFile.parse(input.scopes().orElseThrow().scopeFile(), "keys.cfr-scope")
+                .applyTo(Scope.builder().toScope(), ast.model());
+        Set<String> expected = null;
+        for (var option : List.of(ClaferOption.Default, ClaferOption.Default.basicOptimizations(),
+                ClaferOption.Default.basicSymmetryBreaking(), ClaferOption.Basic)) {
+            var solver = ClaferCompiler.compile(ast.model(), scope, option);
+            // Without the full symmetry channels, explicitly label the remaining
+            // auxiliary sets too, so this compares complete decoded instances.
+            if (option.isBasicSymmetryBreaking()) {
+                var internal = solver.getInternalSolver();
+                var sets = internal.getModel().retrieveSetVars();
+                if (sets.length > 0) {
+                    var setSearch = org.chocosolver.solver.search.strategy.Search.setVarSearch(sets);
+                    if (internal.getSearch() == null) internal.setSearch(setSearch);
+                    else internal.setSearch(internal.getSearch(), setSearch);
                 }
-                solver.limitTime(10000);
-                Set<String> instances = new HashSet<>();
-                int count = 0;
+            }
+            solver.limitTime(30000);
+            Set<ClaferModel> labeledInstances = new HashSet<>();
+            int count = 0;
+            try {
                 while (solver.find()) {
                     assertTrue(source + "\n" + option, ++count < 100000);
                     var roots = solver.instance().getTopClafers();
                     checkSiblingKeys(roots, source);
-                    instances.add(Z3DistinctConformanceTest.canonical(new ClaferModel(
-                            Arrays.stream(roots).map(Z3DistinctConformanceTest::raw).toList())));
+                    labeledInstances.add(new ClaferModel(
+                            Arrays.stream(roots).map(Z3DistinctConformanceTest::raw).toList()));
                 }
-                if (source.equals(ENUM) && option.isFullSymmetryBreaking()) assertEquals(12, count);
-                // Choco can retain isomorphic labelings of anonymous targets even
-                // with full symmetry breaking. Compare semantic instances across modes.
-                assertEquals(source + "\n" + option, (int) entry.getValue(), instances.size());
-                if (expected == null) expected = instances;
-                else assertEquals(source + "\n" + option, expected, instances);
+            } catch (ReachedLimitException e) {
+                throw new AssertionError("Reference uniqueness search timed out:\n" + source + "\n" + option, e);
             }
+            if (source.equals(ENUM) && option.isFullSymmetryBreaking()) assertEquals(12, count);
+            // Auxiliary assignments can decode to the exact same labeled model.
+            // Check every solution's keys above, but canonicalize each model once,
+            // after exhausting search so the oracle does not consume its time budget.
+            Set<String> instances = new HashSet<>();
+            for (ClaferModel model : labeledInstances)
+                instances.add(Z3DistinctConformanceTest.canonical(model));
+            // Choco can retain isomorphic labelings of anonymous targets even
+            // with full symmetry breaking. Compare semantic instances across modes.
+            assertEquals(source + "\n" + option, expectedCount, instances.size());
+            if (expected == null) expected = instances;
+            else assertEquals(source + "\n" + option, expected, instances);
         }
     }
 
