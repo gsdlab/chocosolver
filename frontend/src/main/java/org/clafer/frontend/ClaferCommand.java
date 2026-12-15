@@ -360,6 +360,9 @@ public final class ClaferCommand {
         if (noLayout && !explicit) {
             return forward(args, "-l");
         }
+        if (file.isEmpty() && metaData) {
+            return error("--meta-data requires an input file");
+        }
         ModelOptions o = files.options();
         Set<String> others = new LinkedHashSet<>(o.others());
         boolean simple = o.simpleScopes();
@@ -463,12 +466,13 @@ public final class ClaferCommand {
                     ? ModelGraph.simple(result, name, options.contains("show-references")) : "";
             if (modes.contains("html")) {
                 String code = HtmlGenerator.render(result, options.contains("add-comments"));
-                String svg = success && options.contains("add-graph")
+                boolean addGraph = success && options.contains("add-graph");
+                String svg = addGraph
                         && (code.contains("<!-- # GRAPH /-->") || code.contains("<!-- # SUMMARY /-->"))
                         ? Graphviz.svg(graph) : "";
-                String cvl = success && options.contains("add-graph") && code.contains("<!-- # CVLGRAPH /-->")
+                String cvl = addGraph && code.contains("<!-- # CVLGRAPH /-->")
                         ? Graphviz.svg(ModelGraph.cvl(result, name)) : "";
-                code = htmlDirectives(code, stats, svg, cvl);
+                code = htmlDirectives(code, stats, addGraph, svg, cvl);
                 if (options.contains("self-contained")) code = HtmlGenerator.document(code);
                 outputs.put("html", code);
             }
@@ -488,10 +492,15 @@ public final class ClaferCommand {
         return success ? 0 : 1;
     }
 
-    static String htmlDirectives(String html, String stats, String svg, String cvl) {
+    static String htmlDirectives(String html, String stats, boolean addGraph, String svg, String cvl) {
         String statistics = "<pre class=\"statistics\">" + HtmlGenerator.escape(stats) + "</pre>";
-        return html.replace("<!-- # STATS /-->", statistics).replace("<!-- # GRAPH /-->", svg)
-                .replace("<!-- # SUMMARY /-->", svg + statistics).replace("<!-- # CVLGRAPH /-->", cvl);
+        html = html.replace("<!-- # STATS /-->", statistics);
+        if (addGraph) {
+            html = html.replace("<!-- # GRAPH /-->", svg)
+                    .replace("<!-- # SUMMARY /-->", svg + statistics)
+                    .replace("<!-- # CVLGRAPH /-->", cvl);
+        }
+        return html;
     }
 
     /**
