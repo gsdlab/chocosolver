@@ -28,11 +28,18 @@ final class ParetoSearch {
     ParetoSearch(SolverSession session, ModelDecoder decoder, ExpressionEncoder expressions,
             SlotAllocator slots, List<Ir.Objective> source) {
         this(session, decoder, source, objective -> expressions.scalar(expressions.evaluate(objective.exp(),
-                new ExpressionEncoder.Environment(slots.root, Map.of()))), decoder::assignment);
+                new ExpressionEncoder.Environment(slots.root, Map.of()))), decoder::assignment,
+                slots.slots.stream().anyMatch(s -> s.kind() == SlotAllocator.Kind.OBJECT && s.reference() != null));
     }
 
     ParetoSearch(SolverSession session, ModelDecoder decoder, List<Ir.Objective> source,
             Function<Ir.Objective, NumericEncoding.Scalar> evaluate, Function<Model, BoolExpr> assignment) {
+        this(session, decoder, source, evaluate, assignment, false);
+    }
+
+    private ParetoSearch(SolverSession session, ModelDecoder decoder, List<Ir.Objective> source,
+            Function<Ir.Objective, NumericEncoding.Scalar> evaluate, Function<Model, BoolExpr> assignment,
+            boolean objectReferences) {
         this.session = session; this.ctx = session.context; this.decoder = decoder;
         this.assignment = assignment;
         List<BoolExpr> domain = new ArrayList<>(List.of(session.enumeration.getAssertions()));
@@ -56,6 +63,10 @@ final class ParetoSearch {
                 nativeSearch = ctx.mkOptimize();
                 Params params = session.optimizationParameters();
                 params.add("priority", "pareto");
+                // Preserve static reference equalities for incremental arithmetic
+                // search. Eager Optimize preprocessing can expand them into costly
+                // bit-vector searches. Other models keep the default preprocessing.
+                if (objectReferences) params.add("incremental", true);
                 nativeSearch.setParameters(params);
                 nativeSearch.Add(constraints);
                 for (Objective o : objectives) {
@@ -107,6 +118,9 @@ final class ParetoSearch {
                     for (int i = 0; i < objectives.size(); i++)
                         copied.add(decoder.value(candidate, objectives.get(i).scalar().kind(), vector[i]));
                     values = List.copyOf(copied);
+                    // For one objective, this proof excludes every better vector.
+                    // Enumerate its ties, then stop without another Optimize check.
+                    if (objectives.size() == 1) exhausted = true;
                     // The candidate is feasible and has just been certified nondominated.
                     // Reuse it as the first tie instead of solving the same vector again.
                     firstTie = candidate;
