@@ -16,7 +16,7 @@ final class AlloyMetadata {
     /** Haskell Show's list of (Span, IrTrace), in coordinates before the statistics comment. */
     static String legacy(List<SourceMapping> mappings) {
         List<String> entries = new ArrayList<>();
-        for (SourceMapping m : mappings) entries.add("(Span (Pos " + m.line() + " " + m.column() + ") (Pos "
+        for (SourceMapping m : mappings) if (!m.kind().equals("AlloyEscape")) entries.add("(Span (Pos " + m.line() + " " + m.column() + ") (Pos "
                 + m.endLine() + " " + m.endColumn() + ")," + m.kind() + " {pUid = " + ClaferCommand.json(m.id())
                 + (m.kind().equals("IrPExp") ? "" : ", isGroup = " + (m.group() ? "True" : "False")) + "})");
         return "[" + String.join(",", entries) + "]";

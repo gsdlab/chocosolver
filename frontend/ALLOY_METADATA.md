@@ -31,3 +31,8 @@ Sidecars are files even with console output. Combining Alloy with HTML or other
 native modes preserves the Alloy map instead of overwriting it with an empty
 map from a later output mode. All outputs are prepared before writing; unsupported
 Alloy requests retain whole-request fallback without partial Java artifacts.
+
+Raw `[alloy| ... |]` bodies have `AlloyEscape` entries in `.map.json`, with
+`escapeN` identities local to that output and spans excluding the delimiters.
+The legacy `.map` omits those entries, as Haskell does, while its subsequent
+positions include the inserted text. See [Alloy escapes](ALLOY_ESCAPES.md).

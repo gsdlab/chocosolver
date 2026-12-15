@@ -138,6 +138,13 @@ class Suite:
             run, _ = self.run(name, "clafersg", args, files={"model.cfr": source}, contains=(f"Generated 1 {expected}(s)",))
             values = [json.loads(line) for line in run.stdout.splitlines() if line.startswith("{")]
             require(len(values) == 1 and (("states" in values[0]) == (expected == "trace")), f"{name}: invalid solution JSON")
+        _, work = self.run("compiler-alloy-escapes", "claferc", ["-m", "alloy", "-m", "html", "-as", "model.cfr"],
+                           files={"model.cfr": "A\n[alloy|fact Raw { no A }|]\n"})
+        require("fact Raw { no A }" in (work / "model.als").read_text(encoding="utf-8"), "Raw Alloy was dropped")
+        require(any(m["kind"] == "AlloyEscape" for m in json.loads((work / "model.map.json").read_text(encoding="utf-8"))["mappings"]),
+                "Raw Alloy lost source mapping")
+        self.run("solver-alloy-escapes", "clafersg", ["--backend", "alloy", "--file", "model.cfr", "-n", "1"],
+                 files={"model.cfr": "A\n[ G some A ]\n[alloy|fact Raw { no A }|]\n"}, contains=("Generated 0 trace(s)",))
         self.run("z3-unsat", "clafersg", ["--backend", "z3", "--file", "model.cfr", "-n", "1"],
                  files={"model.cfr": "A\n[ no A ]\n"}, contains=("Generated 0 instance(s)",))
         if os.name != "nt":

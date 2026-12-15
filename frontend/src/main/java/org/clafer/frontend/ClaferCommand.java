@@ -40,7 +40,7 @@ import org.clafer.alloy.AlloyGenerator;
  * <p>
  * Unsupported requests are forwarded to {@code clafer} on the path, with the same
  * arguments: a model that the Alloy generator does not translate (e.g., with a
- * decimal or an {@code [alloy| |]} escape), {@code -m choco}, and the options
+ * decimal), {@code -m choco}, and the options
  * that the Java side does not implement (e.g., {@code -i}, {@code --nl}), and any argument that it
  * does not read, so that
  * the compiler gives its own message for it. The executable is
@@ -353,10 +353,6 @@ public final class ClaferCommand {
             return forward(args, "the mode " + String.join(", ", modes), stdinText);
         }
         boolean alloy = modes.contains("alloy");
-        if (alloy && ClaferLexer.lex(files.text()).others().stream()
-                .anyMatch(t -> t.kind() == TokenKind.ESCAPE && t.text().startsWith("[alloy|"))) {
-            return forward(args, "an [alloy| |] escape", stdinText);
-        }
         if (file.isEmpty() && metaData) {
             return error("--meta-data requires an input file");
         }
@@ -531,7 +527,7 @@ public final class ClaferCommand {
                 boolean keepUnused = options.others().contains("-k") || options.others().contains("--keep-unused")
                         || args.contains("-k") || args.contains("--keep-unused");
                 AlloyGenerator.CompilerOutput generated = AlloyGenerator.compile(result.model(), result.scopes().orElseThrow().clafers(),
-                        options.traceLength().orElse(10), keepUnused, validate);
+                        options.traceLength().orElse(10), keepUnused, validate, AlloyGenerator.escapes(files.text()));
                 String prefix = noStats ? "" : "/*\n" + stats + "*/\n";
                 outputs.put("als", prefix + generated.code());
                 if (metaData) sidecars.put("cfr-scope", AlloyMetadata.scopes(generated.scopes()));
@@ -601,7 +597,7 @@ public final class ClaferCommand {
         String code;
         try {
             code = AlloyGenerator.generate(result.model(), result.scopes().orElseThrow().clafers(),
-                    options.traceLength().orElse(10), keepUnused, false);
+                    options.traceLength().orElse(10), keepUnused, false, AlloyGenerator.escapes(files.text()));
         } catch (AlloyGenerator.UnsupportedModel e) {
             if (containsLet(result.model())) {
                 return error(e.getMessage() + ". The Alloy generator cannot translate this model; "

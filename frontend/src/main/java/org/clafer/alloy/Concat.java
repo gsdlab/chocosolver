@@ -31,7 +31,7 @@ sealed interface Concat permits Concat.CString, Concat.Cat {
     /**
      * Where a chunk comes from, the compiler's {@code IrTrace}.
      */
-    sealed interface IrTrace permits NoTrace, IrPExp, LowerCard, UpperCard, ExactCard {
+    sealed interface IrTrace permits NoTrace, IrPExp, LowerCard, UpperCard, ExactCard, EscapeTrace {
     }
 
     enum NoTrace implements IrTrace {
@@ -43,6 +43,9 @@ sealed interface Concat permits Concat.CString, Concat.Cat {
      */
     record IrPExp(Object pUid) implements IrTrace {
     }
+
+    /** Raw Alloy has a source region, but no Clafer expression identity. */
+    record EscapeTrace(int index, org.clafer.frontend.SourceSpan source) implements IrTrace {}
 
     record LowerCard(String pUid, boolean isGroup) implements IrTrace {
     }
