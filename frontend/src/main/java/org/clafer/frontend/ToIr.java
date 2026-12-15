@@ -134,7 +134,7 @@ public final class ToIr {
                     .toList(), files.errors(), Optional.empty(), files, Names.None);
         }
         String source = files.text();
-        ClaferParser.Result parsed = ClaferParser.parse(source);
+        ClaferParser.Result parsed = ClaferParser.parse(source, files.options().noLayout());
         Result result = toIr(files, mode, parsed, export);
         return new Result(result.model(), result.diagnostics(), result.errors(), result.scopes(),
                 files, result.names(), parsed.warnings());

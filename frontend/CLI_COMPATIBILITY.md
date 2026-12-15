@@ -1,0 +1,42 @@
+# Native compiler CLI compatibility
+
+`claferc` accepts `-c` / `--check-duplicates` and `--check-afm` (also `--afm`)
+on the command line as well as in model options. Checks apply to the complete
+model, including imports. Grouped short options work, e.g. `-cso`.
+Presentation options are harmless when another output mode is selected; a model
+configured for HTML can still compile to explicit or Alloy output natively.
+
+`-l` / `--no-layout` reads braces directly and ignores indentation. It does not
+imply `--skip-resolver`: ordinary authored names still resolve. `--explicit`
+continues to imply no layout, UID names and no scope inference. HTML, graphs,
+JSON and source diagnostics use the same parsing mode.
+
+`-v` / `--validate` validates all prepared outputs before writing artifacts or
+printing model code. This also works for stdin and console output, without
+looking for a stale file from a previous compilation:
+
+* Explicit rich/core models recompile in Java and must reproduce the same
+  explicit model, ignoring provenance comments and normalizing an implicit
+  default trace length when lowering introduces temporal formulas.
+* Simplified/CVL DOT is checked by Graphviz (`dot` on `PATH`).
+* Alloy is checked by `alloy6.2.0.jar` in `--tooldir=DIR` (default `.`), using
+  the current Java runtime. As in the Haskell compiler, this executes the Alloy
+  commands; a counterexample is not a tool failure. Validation fails on a tool
+  error, missing validator or timeout. Arguments are passed directly, including
+  paths containing spaces.
+* JSON and HTML have no external validator, matching the compiler's behavior.
+
+The compatibility reference is
+[ClaferArgs.hs](https://github.com/gsdlab/clafer/blob/5d4901a563832caddb648af3516fe7f792c1acc7/src/Language/Clafer/ClaferArgs.hs)
+and `runValidate` in
+[Language.Clafer](https://github.com/gsdlab/clafer/blob/5d4901a563832caddb648af3516fe7f792c1acc7/src/Language/Clafer.hs).
+Native validation intentionally checks in-memory results before publishing them;
+it does not depend on the Haskell compiler, and graph validation need not save SVG.
+
+## Remaining fallback boundaries
+
+Inheritance flattening (`-i`), the historical experimental layout option (`--nl`),
+legacy Choco JavaScript generation (`-m choco`) and embedded Alloy escapes still
+need separate compatibility decisions or ports. Unsupported Alloy constructs
+and unknown options retain the established fallback/error behavior. These paths
+are not part of the native compatibility guarantee above.

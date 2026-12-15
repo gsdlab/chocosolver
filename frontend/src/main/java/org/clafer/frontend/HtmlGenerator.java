@@ -88,7 +88,7 @@ public final class HtmlGenerator {
     public static String render(ToIr.Result result, boolean comments) {
         if (!result.diagnostics().isEmpty() || !result.errors().isEmpty()) return errors(result);
         HtmlGenerator p = new HtmlGenerator(result, comments);
-        for (Declaration d : ClaferParser.parse(result.files().text()).model().declarations()) p.declaration(d, 0);
+        for (Declaration d : ClaferParser.parse(result.files().text(), result.files().options().noLayout()).model().declarations()) p.declaration(d, 0);
         p.eventsBefore(Integer.MAX_VALUE, Integer.MAX_VALUE);
         return p.out.toString();
     }

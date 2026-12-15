@@ -59,7 +59,7 @@ public final class ModelGraph {
 
     public static String cvl(ToIr.Result model, String name) {
         ModelGraph graph = new ModelGraph(model, name, true);
-        for (Declaration d : ClaferParser.parse(model.files().text()).model().declarations()) graph.cvl(d, null);
+        for (Declaration d : ClaferParser.parse(model.files().text(), model.files().options().noLayout()).model().declarations()) graph.cvl(d, null);
         return graph.dot.append("}\n").toString();
     }
 
