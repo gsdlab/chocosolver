@@ -1,6 +1,7 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* Accept Unicode in comments, strings and backend escapes, preserving code-point source positions and UTF-16 editor ranges. Identifier rules remain unchanged. Constraint labels retain complete Unicode text and tab alignment for Alloy and REPL diagnostics.
 * CI uses an Intel macOS runner while hosted ARM capacity prevents jobs from starting.
 * Keep reference-uniqueness checks reliable on slower CI runners by separating model cases and normalizing duplicate instances after search. Binary64 aggregate cases also run independently with bounded solver budgets; expected results are unchanged.
 
