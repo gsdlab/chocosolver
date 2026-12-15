@@ -123,6 +123,59 @@ public class Z3MainTest {
         z3(file, "--minint", "2", "--maxint", "1").contains("lower bound exceeds");
     }
 
+    @Test public void globalScopeKeepsCompilerInferredBoundsLikeChoco() throws Exception {
+        String[] sources = {"A 3\n", "A 2..3\n", "A 3\nB *\n",
+                "P 2\n  child 3\n", "abstract T\n  child 2\nA : T 3\n"};
+        int[] counts = {1, 2, 2, 1, 1};
+        for (int i = 0; i < sources.length; i++) {
+            Path file = model(sources[i]);
+            for (String global : List.of("1", "2")) {
+                for (String backend : List.of("choco", "z3")) {
+                    run("", "--backend", backend, "--file", file.toString(), "--scope", global, "--noprint")
+                            .success().contains("Generated " + counts[i] + " instance(s)");
+                }
+            }
+        }
+    }
+
+    @Test public void allAndScopeFileDefaultsKeepInferredCardinalities() throws Exception {
+        Path file = model("A 3\nB *\n");
+        Path saved = temporary.getRoot().toPath().resolve("cardinality-saved");
+        z3(file, "--all=2", "--json", "--savedir", saved.toString()).success();
+        try (var files = Files.list(saved)) { assertEquals(2, files.count()); }
+        for (int i = 1; i <= 2; i++) {
+            String json = Files.readString(saved.resolve("model.cfr." + i + ".data"));
+            assertTrue(json, json.contains("\"uid\":\"A$3\""));
+        }
+        Path scope = temporary.getRoot().toPath().resolve("custom.cfr-scope");
+        Files.writeString(scope, "[{\"defaultScope\":1}]");
+        z3(file, "--scope-file", scope.toString(), "--noprint").success().contains("Generated 2 instance(s)");
+        // Named bounds still intentionally restrict the search.
+        Files.writeString(scope, "[{\"defaultScope\":5},{\"lpqName\":\"A\",\"scope\":2}]");
+        z3(file, "--scope-file", scope.toString(), "--scope", "6", "--noprint")
+                .success().contains("Generated 0 instance(s)");
+    }
+
+    @Test public void explicitDeclarationsUseDefaultsUntilGivenTheirOwnScope() throws Exception {
+        Path file = model("//# OPTIONS --explicit\n0..* A 0..* {}\n");
+        z3(file, "--scope", "2", "--noprint").success().contains("Generated 3 instance(s)");
+        z3(file, "--scope", "0", "--noprint").success().contains("Generated 1 instance(s)");
+        Path scope = temporary.getRoot().toPath().resolve("custom.cfr-scope");
+        Files.writeString(scope, "[{\"defaultScope\":3}]");
+        z3(file, "--scope-file", scope.toString(), "--noprint").success().contains("Generated 4 instance(s)");
+        z3(file, "--scope-file", scope.toString(), "--scope", "1", "--noprint")
+                .success().contains("Generated 2 instance(s)");
+        Files.writeString(scope, "[{\"defaultScope\":3},{\"lpqName\":\"A\",\"scope\":1}]");
+        z3(file, "--scope-file", scope.toString(), "--scope", "4", "--noprint")
+                .success().contains("Generated 2 instance(s)");
+    }
+
+    @Test public void temporalScopesKeepInferredCardinalities() throws Exception {
+        Path file = model("A 3\n[ G some A ]\n");
+        z3(file, "--scope", "1", "--tl", "2", "--json", "-n", "1")
+                .success().contains("Generated 1 trace(s)").contains("\"uid\":\"A$3\"");
+    }
+
     @Test public void explicitInputAndDecimalScaleUseSharedParser() throws Exception {
         Path file = model("//# OPTIONS --explicit\n0..* x -> decimal 1..1 {}\n[x.dref = 0.15]\n<< min x.dref >>\n");
         z3(file, "--json").success().contains("\"value\":0.15").contains("Pareto-optimal");
