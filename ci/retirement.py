@@ -1,0 +1,194 @@
+"""Packaged retirement contract: native requests must never start the legacy compiler."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+class Suite:
+    def __init__(self, root, directory):
+        self.root, self.directory = root, directory
+        self.results = []
+        self.bundle = directory / "installed tools"
+        self.bundle.mkdir()
+        self.attempts = directory / "compiler-attempts"
+        self.trap = self.bundle / ("blocked-compiler.cmd" if os.name == "nt" else "blocked-compiler")
+        self.trap.write_text('@echo off\n@echo attempted>>"%CLAFER_RETIREMENT_ATTEMPTS%"\n@exit /b 86\n'
+                             if os.name == "nt" else
+                             '#!/bin/sh\nprintf "attempted\\n" >> "$CLAFER_RETIREMENT_ATTEMPTS"\nexit 86\n',
+                             encoding="utf-8")
+        self.trap.chmod(0o755)
+        self.java = str(Path(os.environ["JAVA_HOME"]) / "bin/java") if "JAVA_HOME" in os.environ else shutil.which("java")
+        require(self.java, "Java is required")
+        self.env = dict(os.environ, CLAFER_RETIREMENT_ATTEMPTS=str(self.attempts))
+        # Also covers the actual installed launchers and the wiki adapter's subprocess.
+        self.env["JAVA_TOOL_OPTIONS"] = f'-Dclafer.executable="{self.trap}"'
+        self.env.pop("JDK_JAVA_OPTIONS", None)
+        self.env.pop("_JAVA_OPTIONS", None)
+        for module, tool in (("frontend", "claferc"), ("solver", "clafersg")):
+            jars = list((root / module / "target").glob("*-jar-with-dependencies.jar"))
+            require(len(jars) == 1, f"Build exactly one packaged {tool} JAR first")
+            shutil.copyfile(jars[0], self.bundle / (tool + ".jar"))
+            shutil.copyfile(root / module / tool, self.bundle / tool)
+            (self.bundle / tool).chmod(0o755)
+
+    def run(self, name, tool, args, source=None, files=None, fallback=False, code=0, contains=(), launcher=False):
+        work = self.directory / name
+        work.mkdir()
+        for path, text in (files or {}).items():
+            target = work / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+        self.attempts.unlink(missing_ok=True)
+        command = ([str(self.bundle / tool)] if launcher else
+                   [self.java, "--enable-native-access=ALL-UNNAMED", "-jar", str(self.bundle / (tool + ".jar"))])
+        run = subprocess.run(command + args, input=source, cwd=work, env=self.env,
+                             capture_output=True, text=True, encoding="utf-8", timeout=120)
+        attempted = self.attempts.exists()
+        output = run.stdout + run.stderr
+        self.results.append({"case": name, "status": "fallback" if attempted else "native", "exit": run.returncode})
+        require(attempted == fallback, f"{name}: unexpected compiler dependency state\n{output}")
+        require(run.returncode != 0 if fallback else run.returncode == code,
+                f"{name}: unexpected process result\n{output}")
+        for value in contains:
+            require(value in output, f"{name}: missing {value!r}\n{output}")
+        if fallback:
+            require(set(p.name for p in work.iterdir()) <= set((files or {}).keys()),
+                    f"{name}: fallback left generated artifacts")
+        return run, work
+
+    def detector_control(self):
+        probe = self.directory / "CompilerProbe.java"
+        probe.write_text('class CompilerProbe { public static void main(String[] args) throws Exception {'
+                         'System.exit(new ProcessBuilder(System.getProperty("clafer.executable")).start().waitFor()); }}',
+                         encoding="utf-8")
+        run = subprocess.run([self.java, str(probe)], env=self.env, capture_output=True, text=True, timeout=60)
+        require(run.returncode == 86 and self.attempts.exists(), "The compiler fallback detector is not working")
+        self.results.append({"case": "detector-control", "status": "blocked", "exit": run.returncode})
+
+    def native(self):
+        source = "//# OPTIONS --import=lib.cfr\nA : Base\n[ some A.child ]\n"
+        files = {"lib.cfr": "abstract Base\n  child ?\n", "model.cfr": source}
+        run, work = self.run("combined-imports", "claferc",
+                            ["-m", "clafer", "-m", "json", "-m", "alloy", "-m", "html", "-m", "graph",
+                             "-m", "cvlgraph", "--meta-data", "-a", "-s", "model.cfr"], files=files)
+        for suffix, fragment in (("des.cfr", "A"), ("als", "pred show"), ("html", 'href="#Base"'),
+                                 ("dot", "digraph"), ("cvl.dot", "digraph"), ("map", "Span (Pos")):
+            require(fragment in (work / ("model." + suffix)).read_text(encoding="utf-8"),
+                    f"combined-imports: invalid {suffix} artifact")
+        require("iModule" in json.loads((work / "model.json").read_text()), "Missing typed model JSON")
+        require(json.loads((work / "model.cfr-map").read_text()), "Missing name metadata")
+        json.loads((work / "model.cfr-scope").read_text())
+        mappings = json.loads((work / "model.map.json").read_text())["mappings"]
+        require({Path(m["source"]["file"]).name for m in mappings if m["source"]} == {"lib.cfr", "model.cfr"},
+                "Source map lost imported source locations")
+        for core in (False, True):
+            args = ["-m", "clafer", "-m", "json", "--validate", "--record-provenance", "-so"]
+            if core:
+                args += ["--core"]
+            self.run("core-stdin" if core else "rich-stdin", "claferc", args,
+                     source="enum T = a | b\nfinalref value -> integer := 1\n",
+                     contains=("iModule", "//# OPTIONS --explicit"))
+        self.run("no-layout", "claferc", ["-m", "clafer", "-lvso"], source="A { B ? }\n", contains=("B 0..1",))
+        self.run("import-diagnostic", "claferc", ["-m", "clafer", "model.cfr"],
+                 files={"model.cfr": "//# OPTIONS --import=lib.cfr\nA\n", "lib.cfr": "[ missing ]\n"},
+                 code=1, contains=("lib.cfr:1:", "missing"))
+        self.run("parse-diagnostic", "claferc", ["-m", "clafer", "-so"], source="A {\n", code=1,
+                 contains=("Parse failed",))
+        self.run("duplicate-diagnostic", "claferc", ["-m", "clafer", "-cso"],
+                 source="P\n  child\nQ\n  child\n", code=1, contains=("Duplicate clafer names",))
+        _, work = self.run("invalid-mixed", "claferc", ["-m", "html", "-m", "alloy", "model.cfr"],
+                           files={"model.cfr": "A : Missing\n"}, code=1)
+        require('class="error"' in (work / "model.html").read_text(), "Missing error HTML")
+        require(not (work / "model.als").exists(), "Invalid model left solver output")
+        for bad in (False, True):
+            source = "A\n//# FRAGMENT\n[ missing ]\n//# FRAGMENT\n" if bad else "a : A\n//# FRAGMENT\nabstract A\n//# FRAGMENT\n"
+            run, _ = self.run("wiki-error" if bad else "wiki-fragments", "claferc", ["--wiki"], source=source, code=int(bad))
+            data = json.loads(run.stdout)
+            require(data["version"] == 1 and data["ok"] == (not bad) and len(data["fragments"]) == 3,
+                    "Wiki protocol or fragment mismatch")
+            if bad:
+                require('class="error"' in data["fragments"][1] and not data["graph"], "Wiki lost diagnostic block")
+            else:
+                require('href="#A"' in data["fragments"][0] and 'id="A"' in data["fragments"][1], "Wiki lost links")
+                require(data["css"] and "<!DOCTYPE html>" in data["document"] and "digraph" in data["graph"], "Wiki download/diagram missing")
+        for name, backend, source, expected in (
+            ("choco-static", "choco", "A\n", "instance"),
+            ("z3-static", "z3", "i -> integer = 4294967296\nr -> real\n[ r * r = 2 && r > 0 ]\n", "instance"),
+            ("alloy-temporal", "alloy", "A ?\n[ G F A ]\n", "trace"),
+            ("z3-temporal", "z3", "v -> integer\n[ initially (v = 1 && X (v = 2)) ]\n", "trace"),
+        ):
+            args = ["--backend", backend, "--file", "model.cfr", "--json", "-n", "1"]
+            if expected == "trace" and backend == "z3":
+                args += ["--tl", "2"]
+            run, _ = self.run(name, "clafersg", args, files={"model.cfr": source}, contains=(f"Generated 1 {expected}(s)",))
+            values = [json.loads(line) for line in run.stdout.splitlines() if line.startswith("{")]
+            require(len(values) == 1 and (("states" in values[0]) == (expected == "trace")), f"{name}: invalid solution JSON")
+        self.run("z3-unsat", "clafersg", ["--backend", "z3", "--file", "model.cfr", "-n", "1"],
+                 files={"model.cfr": "A\n[ no A ]\n"}, contains=("Generated 0 instance(s)",))
+        if os.name != "nt":
+            self.run("compiler-launcher", "claferc", ["-m", "json", "-so"], source="A\n", contains=("iModule",), launcher=True)
+            self.run("solver-launcher", "clafersg", ["--backend", "choco", "--file", "model.cfr", "-n", "1"],
+                     files={"model.cfr": "A\n"}, contains=("Generated 1 instance(s)",), launcher=True)
+
+    def inventory(self):
+        cases = json.loads((self.root / "ci/retirement-fallbacks.json").read_text(encoding="utf-8"))
+        require(len({c["id"] for c in cases}) == len(cases), "Duplicate fallback inventory entries")
+        for case in cases:
+            self.run(case["id"], case["tool"], case["args"], files={"model.cfr": case["model"]},
+                     fallback=True, contains=case.get("contains", ()))
+        return [{"id": c["id"], "reason": c["reason"], "action": c["action"]} for c in cases]
+
+    def wiki_adapter(self, checkout):
+        # Compile the real consumer module, not a reimplementation of its decoder.
+        require(shutil.which("ghc") and shutil.which("dot"), "The wiki integration requires GHC, aeson, async and Graphviz")
+        build = self.directory / "wiki-build"
+        build.mkdir()
+        executable = build / "wiki-retirement"
+        subprocess.run(["ghc", "-v0", "-i" + str(checkout / "src"), "-odir", str(build), "-hidir", str(build),
+                        "-o", str(executable), str(self.root / "ci/WikiRetirement.hs")], check=True, timeout=180)
+        self.attempts.unlink(missing_ok=True)
+        env = dict(self.env, CLAFERC=str(self.bundle / "claferc"))
+        run = subprocess.run([str(executable)], env=env, cwd=build, capture_output=True, text=True, encoding="utf-8", timeout=180)
+        require(run.returncode == 0 and not self.attempts.exists(), "Wiki adapter integration failed\n" + run.stdout + run.stderr)
+        self.results.append({"case": "wiki-adapter", "status": "native", "exit": 0})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--wiki-adapter", type=Path)
+    parser.add_argument("--report", type=Path)
+    parser.add_argument("--require-retired", action="store_true", help="Fail while the inventory still contains compiler dependencies")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="clafer-retirement-") as temporary:
+        suite = Suite(args.root.resolve(), Path(temporary).resolve())
+        # Positive control proves the fallback detector works before trusting native results.
+        suite.detector_control()
+        suite.native()
+        remaining = suite.inventory()
+        if args.wiki_adapter:
+            suite.wiki_adapter(args.wiki_adapter.resolve())
+        report = {"version": 1, "native_checks_passed": True, "retirement_ready": not remaining and args.wiki_adapter is not None,
+                  "remaining_fallbacks": remaining, "wiki_adapter_checked": args.wiki_adapter is not None,
+                  "cases": suite.results}
+        if args.report:
+            args.report.parent.mkdir(parents=True, exist_ok=True)
+            args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        print("Native retirement checks passed; remaining compiler dependencies:")
+        for case in remaining:
+            print(f"  {case['id']}: {case['action']}")
+        require(not args.require_retired or report["retirement_ready"],
+                "Retirement requires an empty fallback inventory and the real wiki adapter check")
+
+
+if __name__ == "__main__":
+    main()
