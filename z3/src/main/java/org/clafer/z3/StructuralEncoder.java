@@ -208,7 +208,8 @@ final class StructuralEncoder {
                         var value = expressions.evaluate(c.exp(), new ExpressionEncoder.Environment(self, Map.of()));
                         if (!value.defined().isTrue()) session.track(guard(self.alive(), value.defined()),
                                 c.span(), c.origin(), expressions.definednessDescription());
-                        session.track(guard(self.alive(), expressions.truth(value)), c.span(), c.origin(), "constraint");
+                        session.track(guard(self.alive(), expressions.truth(value)),
+                                expressions.searchConstraint(value, self.alive()), c.span(), c.origin(), "constraint");
                     }
                 }
                 case Ir.RootBlock r -> constraints(new ArrayList<Ir.Element>(r.constraints()), null);

@@ -2,7 +2,9 @@
 
 This is a partial follow-up to [AADL performance issue #66](https://github.com/gsdlab/chocosolver/issues/66).
 It improves the path from an optimality proof to the first returned instance.
-The harder feasibility search at the default optimization timeout remains open.
+At this revision, feasibility at the default optimization timeout remained open.
+The subsequent [default-timeout follow-up](reference-set-equality.md) records the
+reference encoding and solver reuse that address it.
 
 ## Change and semantic conditions
 
@@ -90,3 +92,6 @@ This does not resolve the initial feasibility bottleneck under the default
 builds remained inconclusive at that budget. AADL still needs the larger budget
 used in the comparison. A first-result improvement is useful for bounded requests and
 interactive use; it does not by itself establish faster complete enumeration.
+
+The subsequent [default-timeout follow-up](reference-set-equality.md) compares against
+this implementation. The measurements above describe the earlier change in isolation.

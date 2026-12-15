@@ -35,6 +35,8 @@ The [scopes enumeration follow-up](scopes-stability.md) investigates the runtime
 variability reported after those changes and compares the fix with both baselines.
 The [certified-witness follow-up](certified-witnesses.md) measures first-result
 latency and complete Pareto enumeration after reusing an already proven optimum.
+The [default-timeout follow-up](reference-set-equality.md) measures direct
+reference-set assignments and reuse of the feasible solver for Pareto ties.
 
 The [Choco setup follow-up](choco-domain-addition.md) checks the fragmented-domain
 addition regression and repeated case-study controls.

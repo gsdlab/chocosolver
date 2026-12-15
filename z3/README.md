@@ -121,12 +121,17 @@ there is no floating-point epsilon approximation.
 
 The next search excludes the certified vector and everything it dominates.
 The feasible model used to certify a vector is returned as its first tied instance.
-A separate solver enumerates the remaining observable assignments, with that first
-assignment already blocked. This avoids searching again before returning a known
-optimum; instance order can change. Skipping a batch discards its unused witness.
+The feasible-search solver enumerates the remaining observable assignments in a
+pushed scope, with that first assignment already blocked. This retains learned
+search state. Advancing or skipping a batch pops its objective equalities and
+instance blockers before adding the cut that excludes that vector. Dominance
+proofs still use a separate solver over the original feasible domain. Instance
+order can change; skipping a batch discards its unused witness.
 These constraints never affect dominance proofs, assertion checks, or the base model.
 See the [first-witness comparison](../solver/src/test/benchmark/backends/certified-witnesses.md)
-for AADL and the other optimization cases.
+for the earlier AADL and optimization measurements, and the
+[default-timeout follow-up](../solver/src/test/benchmark/backends/reference-set-equality.md)
+for the subsequent reference encoding and solver reuse.
 `nextInstance()` streams all ties before advancing to the next vector; the CLI's
 normal and `--all` modes use this interface. Objectives activate optimization
 without needing `--moo`; the existing `--moo` flag is accepted.
@@ -266,6 +271,18 @@ These restrictions choose representatives under renaming and retain every
 isomorphism class. References with children or observable identities, temporal
 pools, and explicit object tables retain the general search encoding. Assertions
 and source-mapped cores always keep the unordered uniqueness domain.
+
+When a complete group of these interchangeable set-reference heads is compared
+with known object identities, search compares each ordered head with the
+corresponding present target. Optional targets are ordered by identity and
+duplicates are combined as set elements. If the equality is required whenever a
+head is present and the target guards depend only on presence, search can also
+define the reference directly, choosing a single arbitrary value for an absent
+head. This allows Z3 to eliminate determined reference variables. Conditional
+and negated equalities do not supply those definitions. The original equality
+and strict definedness remain in the assertion/core domain. Filtered or mixed
+sibling groups, bags, temporal frames, and observable head identities keep their
+general encoding.
 
 For other static groups of set references to objects, search fixes absent heads to distinct
 negative internal values and applies `Distinct` to the reference variables
