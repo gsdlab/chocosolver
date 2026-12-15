@@ -1,6 +1,7 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* CI uses an Intel macOS runner while hosted ARM capacity prevents jobs from starting.
 
 # chocosolver version 0.6.0, Nov 29, 2026
 
