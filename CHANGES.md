@@ -1,6 +1,7 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* Run macOS CI on standard Intel runners while hosted ARM runner capacity is constrained; ARM coverage can be restored when capacity recovers.
 * Document the Z3 cardinality-encoding latency trade-off from [#75](https://github.com/gsdlab/chocosolver/pull/75) and repeated release controls for driver optimization, doorLocks, and driverPowerWindow.
 
 # chocosolver version 0.6.0, Nov 29, 2026
