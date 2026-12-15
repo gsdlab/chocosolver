@@ -217,8 +217,12 @@ public final class ClaferParser {
     private ParseError error(Token at, String message) {
         if (at.kind() == TokenKind.EOF && tokens.size() > 1) {
             Token lastToken = tokens.get(tokens.size() - 2);
-            return new ParseError(new Diagnostic(SourceSpan.at(lastToken.span().line(),
-                    lastToken.span().column() + lastToken.text().codePointCount(0, lastToken.text().length())), message));
+            SourceSpan span = lastToken.span();
+            boolean hasExtent = span.endLine() != span.line() || span.endColumn() != span.column();
+            int line = hasExtent ? span.endLine() : span.line();
+            int column = hasExtent ? span.endColumn()
+                    : span.column() + lastToken.text().codePointCount(0, lastToken.text().length());
+            return new ParseError(new Diagnostic(SourceSpan.at(line, column), message));
         }
         return new ParseError(new Diagnostic(SourceSpan.at(at.span().line(), at.span().column()), message));
     }

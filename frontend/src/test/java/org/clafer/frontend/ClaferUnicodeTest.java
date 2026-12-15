@@ -66,5 +66,12 @@ public class ClaferUnicodeTest {
         Layout.Result layout = Layout.resolve(ClaferLexer.lex("A -> string = \"😀\"\nB\n"));
         assertEquals(SourceSpan.at(1, 19), layout.tokens().stream()
                 .filter(t -> t.kind() == TokenKind.SEPARATOR).findFirst().orElseThrow().span());
+        assertEquals(SourceSpan.at(1, 11),
+                ClaferParser.parse("[ \"a\tb\"").diagnostics().get(0).span());
+        assertEquals(SourceSpan.at(2, 3),
+                ClaferParser.parse("[ \"a\n😀\"").diagnostics().get(0).span());
+        Layout.Result multiline = Layout.resolve(ClaferLexer.lex("A -> string = \"a\n😀\"\nB\n"));
+        assertEquals(SourceSpan.at(2, 4), multiline.tokens().stream()
+                .filter(t -> t.kind() == TokenKind.SEPARATOR).findFirst().orElseThrow().span());
     }
 }
