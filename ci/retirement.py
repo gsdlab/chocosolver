@@ -147,13 +147,13 @@ class Suite:
                      fallback=True, contains=case.get("contains", ()))
         return [{"id": c["id"], "reason": c["reason"], "action": c["action"]} for c in cases]
 
-    def wiki_adapter(self, checkout):
+    def wiki_adapter(self, checkout, ghc):
         # Compile the real consumer module, not a reimplementation of its decoder.
-        require(shutil.which("ghc") and shutil.which("dot"), "The wiki integration requires GHC, aeson, async and Graphviz")
+        require(shutil.which(ghc) and shutil.which("dot"), "The wiki integration requires GHC, aeson, async and Graphviz")
         build = self.directory / "wiki-build"
         build.mkdir()
         executable = build / "wiki-retirement"
-        subprocess.run(["ghc", "-v0", "-i" + str(checkout / "src"), "-odir", str(build), "-hidir", str(build),
+        subprocess.run([ghc, "-v0", "-i" + str(checkout / "src"), "-odir", str(build), "-hidir", str(build),
                         "-o", str(executable), str(self.root / "ci/WikiRetirement.hs")], check=True, timeout=180)
         self.attempts.unlink(missing_ok=True)
         env = dict(self.env, CLAFERC=str(self.bundle / "claferc"))
@@ -166,6 +166,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("--wiki-adapter", type=Path)
+    parser.add_argument("--ghc", default="ghc", help="GHC matching the installed adapter libraries")
     parser.add_argument("--report", type=Path)
     parser.add_argument("--require-retired", action="store_true", help="Fail while the inventory still contains compiler dependencies")
     args = parser.parse_args()
@@ -176,7 +177,7 @@ def main():
         suite.native()
         remaining = suite.inventory()
         if args.wiki_adapter:
-            suite.wiki_adapter(args.wiki_adapter.resolve())
+            suite.wiki_adapter(args.wiki_adapter.resolve(), args.ghc)
         report = {"version": 1, "native_checks_passed": True, "retirement_ready": not remaining and args.wiki_adapter is not None,
                   "remaining_fallbacks": remaining, "wiki_adapter_checked": args.wiki_adapter is not None,
                   "cases": suite.results}
