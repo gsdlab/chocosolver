@@ -1,0 +1,7 @@
+model,backend,repeat,seconds,count,observed_count,expected,valid,status,search_first_seconds,search_last_seconds
+wsap,choco,1,0.966,226,226,226,True,0,,
+wsap,z3,2,1.717,86,86,86,True,0,0.1037581,1.042569945
+wsap,choco,0,0.966,226,226,226,True,0,,
+wsap,choco,2,0.966,226,226,226,True,0,,
+wsap,z3,0,1.567,86,86,86,True,0,0.097884062,0.916509201
+wsap,z3,1,1.567,86,86,86,True,0,0.091563267,0.914874692

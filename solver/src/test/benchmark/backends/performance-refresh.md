@@ -141,14 +141,14 @@ Alloy/temporal regression checks used for this comparison.
 ## Correctness and remaining work
 
 The existing test suite passes. Generated expected outcomes and completed Pareto
-fronts agree. The benchmark nevertheless found one unresolved cross-backend
-conformance discrepancy: **eShopTaxRulesDead is SAT in Z3 and both Alloy encodings,
-but UNSAT in Choco**. The declaration scopes agree. Both the old and new Choco
-builds return UNSAT, including with basic optimization and symmetry settings,
-when using the current fast frontend. The complete preserved older frontend/Choco
-pipeline also returns UNSAT under the same bounds. This predates the performance
-commit; its root cause has not been isolated. The model is excluded from performance rankings,
-and the agreement check deliberately continues to flag it.
+fronts agree. The historical benchmark found a cross-backend
+conformance discrepancy: **eShopTaxRulesDead was SAT in Z3 and both Alloy encodings,
+but UNSAT in Choco** under matching declaration scopes. This was traced to Choco
+incorrectly treating an empty disjoint quantifier domain as false, including for
+`all`. The [quantifier follow-up](choco-disjoint-quantifiers.md) gives a minimal
+reproducer and the correction; Choco now accepts the original model under the
+same bounds. The historical measurements remain unchanged, and this model stays
+excluded from those performance rankings.
 
 The dense 64-variable integer model reaches Z3 search after about 0.55 seconds
 of frontend and encoding. Separate 10-second solver probes with the default
@@ -170,8 +170,7 @@ integer search. Choco's planted Boolean case spends about 8.2 seconds searching,
 while Z3 spends about 0.02 seconds there. A backend choice should follow the
 constraint structure and required capabilities, not feature count alone.
 
-The next development priorities are to isolate the Choco tax-rules discrepancy,
-address Z3's dense integer search, and reduce temporal encoding cost. Keep the
-current backend defaults for the shared static fragment until a broader workload
+The remaining development priorities include Z3's dense integer search and
+reducing temporal encoding cost. Keep the current backend defaults for the shared static fragment until a broader workload
 justifies changing them. Static real/double models now select Z3 because Choco
 does not support those types; the follow-up explains that capability choice.

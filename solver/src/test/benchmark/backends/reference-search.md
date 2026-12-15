@@ -116,7 +116,7 @@ is `total_latency = 10`, and Z3 proves exhaustion. Direct checks ensure
 that absent reference values do not create false conflicts and that assertion
 solving still admits unordered target assignments.
 
-The new child-bearing example also exposes an existing Choco discrepancy:
+The child-bearing example exposed an existing Choco discrepancy:
 
 ```clafer
 enum T = a | b
@@ -124,8 +124,8 @@ R -> T 2
   child ?
 ```
 
-Choco can produce repeated targets when the child shapes differ. The unchanged
-release reproduces this.
-The differential fixture states the already-implied distinctness constraint
-explicitly; a separate Z3 regression checks the original source and its four
-valid instances. This Choco behavior is not changed by the performance patch.
+That release produced repeated targets when the child shapes differed, and the
+Z3 performance patch left that Choco behavior unchanged. The subsequent
+[reference-uniqueness correction](choco-reference-uniqueness.md) restores the
+missing key checks. The differential fixture now checks the original source
+and its four valid instances without an extra distinctness constraint.
