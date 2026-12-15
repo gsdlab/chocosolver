@@ -228,13 +228,30 @@ public class Main
             return;
         }
 
-        if (options.has("v"))
-            Validate.runValidate(inputFile, javascriptFile, options, outStream);
-        else if (options.has("all"))
-            All.runStatic(inputFile, javascriptFile, options);
-        else if (options.has("repl"))
-            REPL.runREPL(inputFile, javascriptFile, options);
-        else
-            Normal.runNormal(inputFile, javascriptFile, options, outStream);
+        // A backend switch must not discard an already-started interactive session.
+        boolean[] fallbackAllowed = {backend.equals("auto") && fileName.endsWith(".cfr")
+                && !options.has("haskell-frontend")};
+        try {
+            if (options.has("v"))
+                Validate.runValidate(inputFile, javascriptFile, options, outStream);
+            else if (options.has("all"))
+                All.runStatic(inputFile, javascriptFile, options);
+            else if (options.has("repl"))
+                REPL.runREPL(inputFile, javascriptFile, options, () -> fallbackAllowed[0] = false);
+            else
+                Normal.runNormal(inputFile, javascriptFile, options, outStream);
+        } catch (org.clafer.common.IntegerRangeException e) {
+            System.err.println(e.getMessage());
+            if (fallbackAllowed[0]) {
+                System.err.println("clafersg: Falling back to Z3 for these integer bounds.");
+                try {
+                    Z3Cli.runFallback(inputFile, options, outStream);
+                    return;
+                } catch (Exception fallback) {
+                    System.err.println("clafersg: " + fallback.getMessage());
+                }
+            }
+            System.exit(1);
+        }
     }
 }

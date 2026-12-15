@@ -223,7 +223,14 @@ clafersg takes claferIG's `--useuids`, `--json`, `--all`, `--savedir` and `--dot
 Select `--backend z3` to solve static or temporal models containing `real` and `double`.
 The default `--backend auto` selects Z3 for static models whose only Choco capability
 errors concern `real` or `double`, and announces that choice. Other static models use
-Choco, and temporal models use Alloy. Explicit `--backend choco` gives
+Choco, and temporal models use Alloy. If Choco cannot represent an addition
+within the requested integer bounds, `auto` retries Java-loaded `.cfr` input with
+Z3 and announces the switch on stderr. It preserves Choco's effective integer
+reference bounds, including the lower endpoint inferred from `--maxint`. The
+retry also supports objectives, assertions, saved instances, and REPL startup;
+an active REPL keeps its backend. Explicit `--backend choco`, JavaScript input,
+and `--haskell-frontend` retain the range error. Choco-only `--search` options
+are rejected if a switch to Z3 is needed. Explicit `--backend choco` gives
 a Z3 hint when a static model fails only because Choco cannot solve these types.
 `--backend choco` explicitly selects static Choco solving; `--backend alloy`
 selects the existing temporal Alloy backend for rich `.cfr` input. Z3 supports
@@ -708,8 +715,15 @@ For the Alloy backend, the constraint can be satisfied, depending on the set bit
 Why? In the default bitwidth of 4, the number succeeding 7 is -8. Hence 5 + 5 is translated to 5 -> 6 -> 7 -> -8 -> -7 -> -6, hence the constraint is true.
 For any other bitwidth, the constraint is false.
 Overflow can be a problem for low bitwidths when dealing with arithmetic (in the new Alloy there's an option which prevents overflows).
-This backend can also suffer from overflow.
-It essentially, in regards to overflow, has a fixed bitwidth of 32.
+Choco uses bounded 32-bit integers. Addition now reports an explicit range error
+if its inferred bounds or constant offset cannot be represented, instead of
+wrapping them around. These bounds are computed from the initial integer scope,
+so a large `--maxint` can trigger this error even when other constraints eventually
+restrict the references to small values. The default `auto` mode retries with Z3
+as described above. With explicit Choco selection, use tighter
+`--minint`/`--maxint` bounds or select `--backend z3`. This check applies to
+addition; it does not provide
+a general overflow guarantee for every arithmetic operation.
 
 ## Possible Future Work?
 

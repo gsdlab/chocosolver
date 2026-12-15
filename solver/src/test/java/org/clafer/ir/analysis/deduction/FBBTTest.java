@@ -1,6 +1,9 @@
 package org.clafer.ir.analysis.deduction;
 
 import org.clafer.domain.Domains;
+import org.clafer.domain.Domain;
+import static org.clafer.ir.Irs.greaterThanEqual;
+import static org.clafer.ir.Irs.lessThanEqual;
 import org.clafer.ir.IrBoolVar;
 import org.clafer.ir.IrIntVar;
 import org.clafer.ir.IrModule;
@@ -98,5 +101,45 @@ public class FBBTTest {
                 greaterThan(i1, 0), greaterThan(i2, 0), module).getFst();
 
         assertEquals(Domains.boundDomain(1, 10), coalesce.get(sum).getDomain());
+    }
+
+    @Test public void wideAdditionDeductionsDoNotOverflowInEitherDirection() {
+        for (boolean lower : new boolean[]{true, false}) {
+            IrModule module = new IrModule();
+            IrIntVar[] terms = new IrIntVar[12];
+            for (int i = 0; i < terms.length; i++) terms[i] = boundInt("x" + i, -100000001, 100000000);
+            module.addConstraint(lower ? greaterThanEqual(add(terms), 0) : lessThanEqual(add(terms), 0));
+            Coalesce result = new FBBT().propagate(module).getFst();
+            for (IrIntVar term : terms) assertEquals(term.getDomain(), result.get(term).getDomain());
+        }
+    }
+
+    @Test public void wideAdditionStillDeducesNecessaryBounds() {
+        for (int target : new int[]{1000000000, -1000000012}) {
+            IrModule module = new IrModule();
+            IrIntVar[] terms = new IrIntVar[12];
+            for (int i = 0; i < terms.length; i++) terms[i] = boundInt("x" + i, -100000001, 100000000);
+            module.addConstraint(equal(add(terms), target));
+            Coalesce result = new FBBT().propagate(module).getFst();
+            Domain expected = target > 0 ? Domains.boundDomain(-100000000, 100000000)
+                    : Domains.boundDomain(-100000001, 99999999);
+            for (IrIntVar term : terms) assertEquals(expected, result.get(term).getDomain());
+        }
+    }
+
+    @Test public void inverseOffsetIntersectsBeforeShiftingAndKeepsHoles() {
+        IrModule module = new IrModule();
+        IrIntVar x = boundInt("x", 0, 10);
+        IrIntVar target = org.clafer.ir.Irs.domainInt("target",
+                Domains.enumDomain(-1500000000, 1000000001, 1000000003));
+        module.addConstraint(equal(add(x, 1000000000), target));
+        assertEquals(Domains.enumDomain(1, 3), new FBBT().propagate(module).getFst().get(x).getDomain());
+    }
+
+    @Test public void inverseMinimumIntegerOffsetUsesLongArithmetic() {
+        IrModule module = new IrModule();
+        IrIntVar x = boundInt("x", 0, 10);
+        module.addConstraint(equal(add(x, Integer.MIN_VALUE), Integer.MIN_VALUE + 3));
+        assertEquals(Domains.constantDomain(3), new FBBT().propagate(module).getFst().get(x).getDomain());
     }
 }
