@@ -35,6 +35,9 @@ The [Choco reference-uniqueness follow-up](choco-reference-uniqueness.md) checks
 set keys with child structure and incoming references, including repeated
 case-study and generated-size performance controls.
 
+The [Choco quantifier correction](choco-disjoint-quantifiers.md) explains the
+tax-rules discrepancy and provides a minimal reproducer.
+
 The [original December measurements](results-2026-12-12.md) and
 [Alloy correction](alloy-follow-up.md) are historical experiments. The latest
 comparison supersedes overlapping backend timings; the earlier reports preserve
