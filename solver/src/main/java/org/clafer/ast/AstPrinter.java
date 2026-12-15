@@ -5,8 +5,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.clafer.assertion.Assertion;
 import org.clafer.objective.Objective;
@@ -274,65 +277,160 @@ public class AstPrinter {
      * @return the expression as text
      */
     public static String print(AstExpr expr) {
-        return switch (expr) {
-            case AstThis e -> "this";
-            case AstGlobal e -> e.type().getName();
-            case AstLocal e -> e.getName();
-            case AstChildRelation e -> e.childType().getName();
-            case AstParentRelation e -> "parent(" + e.parentRelation().getName() + ")";
-            case AstRefRelation e -> "dref(" + e.ref().getSourceType().getName() + ")";
-            case AstConstant e -> constant(e);
-            case AstDecimalConstant e -> e.value().toPlainString();
-            case AstStringConstant e -> string(e.value());
-            case AstJoin e -> operand(e.left()) + "." + step(e.right());
-            case AstJoinParent e -> operand(e.children()) + ".parent";
-            case AstJoinRef e -> operand(e.deref()) + ".dref";
-            case AstNot e -> "!" + operand(e.expr());
-            // -1 is a constant, so the negation of a number is -(1), and of
-            // -1 is -(-1) rather than --1, which reads as the difference --.
-            case AstMinus e -> "-" + (e.expr() instanceof AstConstant || e.expr() instanceof AstDecimalConstant
-                    ? "(" + print(e.expr()) + ")" : operand(e.expr()));
-            case AstCard e -> "#" + operand(e.set());
-            case AstSum e -> "sum " + operand(e.set()) + ".dref";
-            case AstProduct e -> "product " + operand(e.set()) + ".dref";
-            case AstMax e -> "max " + operand(e.set());
-            case AstMin e -> "min " + operand(e.set());
-            case AstLength e -> "length " + operand(e.string());
-            case AstInverse e -> "~" + operand(e.relation());
-            case AstTransitiveClosure e -> (e.reflexive() ? "*" : "^") + operand(e.relation());
-            case AstCompare e -> binary(e.left(), e.op().getSyntax(), e.right());
-            case AstSetTest e -> binary(e.left(), e.op().getSyntax(), e.right());
-            case AstMembership e -> binary(e.member(), e.op().getSyntax(), e.set());
-            case AstMod e -> binary(e.dividend(), "%", e.divisor());
-            case AstUnion e -> binary(e.left(), "++", e.right());
-            case AstDifference e -> binary(e.left(), "--", e.right());
-            case AstIntersection e -> binary(e.left(), "**", e.right());
-            case AstDomainRestriction e -> binary(e.domain(), "<:", e.relation());
-            case AstRangeRestriction e -> binary(e.relation(), ":>", e.range());
-            case AstArithm e -> nary(e.operands(), e.op() == AstArithm.Op.DecimalMul ? "*."
-                    : e.op() == AstArithm.Op.DecimalDiv ? "/." : e.op().getSyntax());
-            case AstBoolArithm e -> nary(e.operands(), e.op().getSyntax());
-            case AstConcat e -> "concat(" + print(e.left()) + ", " + print(e.right()) + ")";
-            case AstPrefix e -> "prefix(" + print(e.prefix()) + ", " + print(e.word()) + ")";
-            case AstSuffix e -> "suffix(" + print(e.suffix()) + ", " + print(e.word()) + ")";
-            case AstConnected e -> "connected(" + print(e.nodes()) + ", " + print(e.relation())
-                    + (e.directed() ? ", directed)" : ", undirected)");
-            case AstUpcast e -> "upcast(" + print(e.base()) + ", " + e.target() + ")";
-            case AstDowncast e -> "downcast(" + print(e.base()) + ", " + e.target() + ")";
-            case AstTernary e -> "if " + operand(e.antecedent()) + " then " + operand(e.consequent())
-                    + " else " + operand(e.alternative());
-            case AstIfThenElse e -> "if " + operand(e.antecedent()) + " then " + operand(e.consequent())
-                    + " else " + operand(e.alternative());
-            case AstQuantify e -> e.quantifier().getSyntax() + " "
-                    + Arrays.stream(e.decls()).map(AstPrinter::decl).collect(Collectors.joining(", "))
-                    + " | " + print(e.body());
-        };
+        ExpressionPrinter printer = new ExpressionPrinter();
+        String printed = printer.print(expr);
+        return printer.prepareNames() ? printer.print(expr) : printed;
     }
 
-    private static String decl(AstDecl decl) {
-        return (decl.isDisjoint() ? "disj " : "")
-                + Arrays.stream(decl.getLocals()).map(AstLocal::getName).collect(Collectors.joining("; "))
-                + " : " + print(decl.getBody());
+    /** Allocate names after seeing the whole expression, without changing its AST. */
+    private static final class ExpressionPrinter {
+        private final Set<String> globals = new HashSet<>(Set.of("this", "noclafer", "if"));
+        private final Set<AstLocal> allLocals = new LinkedHashSet<>();
+        private final Set<AstLocal> boundLocals = new LinkedHashSet<>();
+        private final Map<AstLocal, String> names = new HashMap<>();
+        private final Set<String> reserved = new HashSet<>();
+        private final Set<String> free = new HashSet<>();
+        private boolean rename;
+
+        private String globalName(String name) {
+            globals.add(name);
+            return name;
+        }
+
+        private String localName(AstLocal local) {
+            allLocals.add(local);
+            return names.getOrDefault(local, local.getName());
+        }
+
+        private boolean prepareNames() {
+            reserved.addAll(globals);
+            for (AstLocal local : allLocals) {
+                reserved.add(local.getName());
+                if (!boundLocals.contains(local)) {
+                    free.add(local.getName());
+                }
+            }
+            Set<String> seen = new HashSet<>(globals);
+            seen.addAll(free);
+            for (AstLocal local : boundLocals) {
+                if (!seen.add(local.getName())) {
+                    rename = true;
+                }
+            }
+            return rename;
+        }
+
+        private String bind(AstLocal local) {
+            if (rename) {
+                String original = local.getName();
+                String name = original;
+                if (globals.contains(name) || free.contains(name) || names.containsValue(name)) {
+                    int suffix = 1;
+                    do {
+                        name = original + "_" + suffix++;
+                    } while (reserved.contains(name) || names.containsValue(name));
+                }
+                names.put(local, name);
+            }
+            return localName(local);
+        }
+
+        private String print(AstExpr expr) {
+            return switch (expr) {
+                case AstThis e -> "this";
+                case AstGlobal e -> globalName(e.type().getName());
+                case AstLocal e -> localName(e);
+                case AstChildRelation e -> globalName(e.childType().getName());
+                case AstParentRelation e -> "parent(" + e.parentRelation().getName() + ")";
+                case AstRefRelation e -> "dref(" + e.ref().getSourceType().getName() + ")";
+                case AstConstant e -> constant(e);
+                case AstDecimalConstant e -> e.value().toPlainString();
+                case AstStringConstant e -> string(e.value());
+                case AstJoin e -> operand(e.left()) + "." + step(e.right());
+                case AstJoinParent e -> operand(e.children()) + ".parent";
+                case AstJoinRef e -> operand(e.deref()) + ".dref";
+                case AstNot e -> "!" + operand(e.expr());
+                // -1 is a constant, so the negation of a number is -(1), and of
+                // -1 is -(-1) rather than --1, which reads as the difference --.
+                case AstMinus e -> "-" + (e.expr() instanceof AstConstant || e.expr() instanceof AstDecimalConstant
+                        ? "(" + print(e.expr()) + ")" : operand(e.expr()));
+                case AstCard e -> "#" + operand(e.set());
+                case AstSum e -> "sum " + operand(e.set()) + ".dref";
+                case AstProduct e -> "product " + operand(e.set()) + ".dref";
+                case AstMax e -> "max " + operand(e.set());
+                case AstMin e -> "min " + operand(e.set());
+                case AstLength e -> "length " + operand(e.string());
+                case AstInverse e -> "~" + operand(e.relation());
+                case AstTransitiveClosure e -> (e.reflexive() ? "*" : "^") + operand(e.relation());
+                case AstCompare e -> binary(e.left(), e.op().getSyntax(), e.right());
+                case AstSetTest e -> binary(e.left(), e.op().getSyntax(), e.right());
+                case AstMembership e -> binary(e.member(), e.op().getSyntax(), e.set());
+                case AstMod e -> binary(e.dividend(), "%", e.divisor());
+                case AstUnion e -> binary(e.left(), "++", e.right());
+                case AstDifference e -> binary(e.left(), "--", e.right());
+                case AstIntersection e -> binary(e.left(), "**", e.right());
+                case AstDomainRestriction e -> binary(e.domain(), "<:", e.relation());
+                case AstRangeRestriction e -> binary(e.relation(), ":>", e.range());
+                case AstArithm e -> nary(e.operands(), e.op() == AstArithm.Op.DecimalMul ? "*."
+                        : e.op() == AstArithm.Op.DecimalDiv ? "/." : e.op().getSyntax());
+                case AstBoolArithm e -> nary(e.operands(), e.op().getSyntax());
+                case AstConcat e -> "concat(" + print(e.left()) + ", " + print(e.right()) + ")";
+                case AstPrefix e -> "prefix(" + print(e.prefix()) + ", " + print(e.word()) + ")";
+                case AstSuffix e -> "suffix(" + print(e.suffix()) + ", " + print(e.word()) + ")";
+                case AstConnected e -> "connected(" + print(e.nodes()) + ", " + print(e.relation())
+                        + (e.directed() ? ", directed)" : ", undirected)");
+                case AstUpcast e -> "upcast(" + print(e.base()) + ", " + e.target() + ")";
+                case AstDowncast e -> "downcast(" + print(e.base()) + ", " + e.target() + ")";
+                case AstTernary e -> "if " + operand(e.antecedent()) + " then " + operand(e.consequent())
+                        + " else " + operand(e.alternative());
+                case AstIfThenElse e -> "if " + operand(e.antecedent()) + " then " + operand(e.consequent())
+                        + " else " + operand(e.alternative());
+                case AstQuantify e -> quantified(e);
+            };
+        }
+
+        private String quantified(AstQuantify expr) {
+            Map<AstLocal, String> outer = new HashMap<>(names);
+            try {
+                List<String> declarations = new ArrayList<>();
+                for (AstDecl decl : expr.decls()) {
+                    boundLocals.addAll(Arrays.asList(decl.getLocals()));
+                    // A domain sees previous bindings, never the locals it declares.
+                    String domain = print(decl.getBody());
+                    String locals = Arrays.stream(decl.getLocals()).map(this::bind)
+                            .collect(Collectors.joining("; "));
+                    declarations.add((decl.isDisjoint() ? "disj " : "") + locals + " : " + domain);
+                }
+                return expr.quantifier().getSyntax() + " " + String.join(", ", declarations) + " | " + print(expr.body());
+            } finally {
+                names.clear();
+                names.putAll(outer);
+            }
+        }
+
+        /**
+         * An operand of an operator: navigation binds tighter than any operator,
+         * so only the other compound expressions are parenthesized.
+         */
+        private String operand(AstExpr expr) {
+            return isAtom(expr) || isNavigation(expr) ? print(expr) : "(" + print(expr) + ")";
+        }
+
+        /**
+         * The right of a navigation, parenthesized unless it is an atom.
+         */
+        private String step(AstExpr expr) {
+            return isAtom(expr) ? print(expr) : "(" + print(expr) + ")";
+        }
+
+        private String binary(AstExpr left, String op, AstExpr right) {
+            return operand(left) + " " + op + " " + operand(right);
+        }
+
+        private String nary(AstExpr[] operands, String op) {
+            return Arrays.stream(operands).map(this::operand).collect(Collectors.joining(" " + op + " "));
+        }
+
     }
 
     private static boolean isAtom(AstExpr expr) {
@@ -358,29 +456,6 @@ public class AstPrinter {
 
     private static boolean isNavigation(AstExpr expr) {
         return expr instanceof AstJoin || expr instanceof AstJoinParent || expr instanceof AstJoinRef;
-    }
-
-    /**
-     * An operand of an operator: navigation binds tighter than any operator,
-     * so only the other compound expressions are parenthesized.
-     */
-    private static String operand(AstExpr expr) {
-        return isAtom(expr) || isNavigation(expr) ? print(expr) : "(" + print(expr) + ")";
-    }
-
-    /**
-     * The right of a navigation, parenthesized unless it is an atom.
-     */
-    private static String step(AstExpr expr) {
-        return isAtom(expr) ? print(expr) : "(" + print(expr) + ")";
-    }
-
-    private static String binary(AstExpr left, String op, AstExpr right) {
-        return operand(left) + " " + op + " " + operand(right);
-    }
-
-    private static String nary(AstExpr[] operands, String op) {
-        return Arrays.stream(operands).map(AstPrinter::operand).collect(Collectors.joining(" " + op + " "));
     }
 
     private static String constant(AstConstant constant) {
