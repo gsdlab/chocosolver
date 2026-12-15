@@ -1,6 +1,8 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* Accept Unicode in comments, strings and backend escapes, preserving code-point source positions and UTF-16 editor ranges. Identifier rules remain unchanged. Constraint labels retain complete Unicode text and tab alignment for Alloy and REPL diagnostics.
+* Make binary64 aggregate regression checks independent, with bounded solver budgets suitable for slower CI runners; the checked models and expected results are unchanged.
 * `claferc` handles command-line duplicate/AFM checks, `--no-layout` and `--validate` natively. Explicit output validates by recompiling in Java; diagrams use Graphviz and Alloy uses the validator selected by `--tooldir`. Validation covers prepared outputs, including console output, and failures return an error before artifacts are written.
 * Alloy metadata (`--meta-data`) and source mapping (`-a`) now work without the Haskell compiler, including combined output modes. The legacy `.map` trace format is retained; `.map.json` maps generated Alloy positions directly to original source files, including imports and statistics offsets.
 * `claferc -m json --core` now lowers rich constructs without the Haskell compiler, preserving types, captured bindings, nested assertions and objectives. `--record-provenance` records the originating construct and source location, including imported files. Core JSON can be combined with the other native output modes.
