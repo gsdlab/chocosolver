@@ -71,8 +71,9 @@ public final class HtmlGenerator {
                 events.add(new Event(s.line(), s.column(), "", true));
             } else if (comments) {
                 String html;
-                if (text.startsWith("//#")) {
-                    html = "<!-- " + escape(text.substring(2).trim()).replaceAll("-(?=-)", "- ") + " /-->\n";
+                String directive = text.startsWith("//#") ? text.substring(2).trim() : null;
+                if (directive != null && !directive.equals("# FRAGMENT")) {
+                    html = "<!-- " + escape(directive).replaceAll("-(?=-)", "- ") + " /-->\n";
                 } else {
                     String kind = s.column() == 1 || text.startsWith("/*") ? "standalonecomment" : "inlinecomment";
                     html = "<span class=\"" + kind + "\">" + escape(text).replace("\n", "<br>\n") + "</span>\n";
@@ -296,7 +297,8 @@ public final class HtmlGenerator {
         for (ModelFiles.ModelFile f : result.files().files()) {
             if (!f.path().isEmpty()) out.append("<div class=\"file\">").append(escape(f.path())).append("</div>\n");
             out.append("<pre>\n");
-            for (String text : f.text().split("\n", -1)) {
+            for (String raw : f.text().split("\n", -1)) {
+                String text = raw.endsWith("\r") ? raw.substring(0, raw.length() - 1) : raw;
                 if (isFragment(text)) {
                     out.append("</pre>\n").append(Fragment).append("\n<pre>\n");
                 } else {
@@ -324,8 +326,9 @@ public final class HtmlGenerator {
     private static int columnOffset(String line, int column) {
         int offset = 0, col = 1;
         while (offset < line.length() && col < column) {
-            char c = line.charAt(offset++);
-            col = c == '\t' ? col + 8 - (col - 1) % 8 : col + 1;
+            int cp = line.codePointAt(offset);
+            offset += Character.charCount(cp);
+            col = cp == '\t' ? col + 8 - (col - 1) % 8 : col + 1;
         }
         return offset;
     }

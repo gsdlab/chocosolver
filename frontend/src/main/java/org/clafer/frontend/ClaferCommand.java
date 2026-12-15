@@ -86,7 +86,7 @@ public final class ClaferCommand {
      */
     record Args(List<String> modes, boolean console, boolean skipResolver, boolean explicit, boolean core,
             boolean provenance, boolean noStats, boolean metaData, boolean mapping, boolean keepUnused, boolean noLayout,
-            boolean checkDuplicates, boolean checkAfm, boolean validate, String toolDir,
+            boolean checkDuplicates, boolean checkAfm, boolean validate, Optional<String> toolDir,
             OptionalInt traceLength, Optional<Boolean> simpleScopes, OptionalLong minInt, OptionalLong maxInt,
             Optional<Integer> decimalDigits, List<String> imports, List<String> files, boolean help,
             boolean version, List<String> importRoots, boolean publicImports, Optional<String> importBase,
@@ -147,7 +147,7 @@ public final class ClaferCommand {
         List<String> roots = new ArrayList<>();
         Optional<String> base = Optional.empty();
         Optional<String> forward = Optional.empty();
-        String toolDir = ".";
+        Optional<String> toolDir = Optional.empty();
         boolean onlyFiles = false;
         for (int i = 0; i < args.size() && forward.isEmpty(); i++) {
             String arg = args.get(i);
@@ -227,7 +227,7 @@ public final class ClaferCommand {
                         case "timeout" -> Integer.parseInt(value);
                         case "root" -> roots.add(value);
                         case "base" -> base = Optional.of(value);
-                        case "tooldir" -> toolDir = value;
+                        case "tooldir" -> toolDir = Optional.of(value);
                         default -> flags.add(key);
                     }
                 } catch (NumberFormatException e) {
@@ -316,7 +316,7 @@ public final class ClaferCommand {
         boolean metaData = cli.metaData();
         boolean mapping = cli.mapping();
         boolean validate = cli.validate();
-        String toolDir = cli.toolDir();
+        Optional<String> toolDir = cli.toolDir();
         boolean keepUnused = cli.keepUnused();
         boolean explicit = cli.explicit();
         boolean noLayout = cli.noLayout();
@@ -342,7 +342,7 @@ public final class ClaferCommand {
                 metaData |= a.metaData();
                 mapping |= a.mapping();
                 validate |= a.validate();
-                if (cli.toolDir().equals(".")) toolDir = a.toolDir();
+                if (toolDir.isEmpty()) toolDir = a.toolDir();
                 rendering.addAll(a.rendering());
             }
         }
@@ -353,6 +353,12 @@ public final class ClaferCommand {
             return forward(args, "the mode " + String.join(", ", modes), stdinText);
         }
         boolean alloy = modes.contains("alloy");
+        if (file.isEmpty() && metaData) {
+            return error("--meta-data requires an input file");
+        }
+        if (file.isEmpty() && mapping) {
+            return error("--alloy-mapping requires an input file");
+        }
         ModelOptions o = files.options();
         Set<String> others = new LinkedHashSet<>(o.others());
         if (keepUnused) others.add("-k");
@@ -401,7 +407,7 @@ public final class ClaferCommand {
         }
         if (modes.size() > 1 || modes.contains("json") || mapping || validate || alloy && metaData) {
             return combined(args, result, modes, rendering, console, noStats, metaData, mapping, provenance,
-                    validate, toolDir, file, stdinText, resolved[0]);
+                    validate, toolDir.orElse("."), file, stdinText, resolved[0]);
         }
         Ir.Model model = result.model();
         if (alloy) {
@@ -486,12 +492,13 @@ public final class ClaferCommand {
                 ? ModelGraph.simple(result, name, options.contains("show-references")) : "";
         if (modes.contains("html")) {
             String code = HtmlGenerator.render(result, options.contains("add-comments"));
-            String svg = success && options.contains("add-graph")
+            boolean addGraph = success && options.contains("add-graph");
+            String svg = addGraph
                     && (code.contains("<!-- # GRAPH /-->") || code.contains("<!-- # SUMMARY /-->"))
                     ? Graphviz.svg(graph) : "";
-            String cvl = success && options.contains("add-graph") && code.contains("<!-- # CVLGRAPH /-->")
+            String cvl = addGraph && code.contains("<!-- # CVLGRAPH /-->")
                     ? Graphviz.svg(ModelGraph.cvl(result, name)) : "";
-            code = htmlDirectives(code, stats, svg, cvl);
+            code = htmlDirectives(code, stats, addGraph, svg, cvl);
             if (options.contains("self-contained")) code = HtmlGenerator.document(code);
             outputs.put("html", code);
         }
@@ -557,7 +564,7 @@ public final class ClaferCommand {
         } catch (AlloyGenerator.UnsupportedModel e) {
             if (containsLet(result.model())) return error(e.getMessage()
                     + ". The Alloy generator cannot translate this model; "
-                    + "forwarding it to the substitution-based compiler would change let semantics.");
+                    + "forwarding it to an older external compiler would change let semantics.");
             return forward(args, e.getMessage() + ", which the Alloy generator does not translate", stdin);
         } catch (IOException e) {
             return error(e.getMessage());
@@ -566,10 +573,15 @@ public final class ClaferCommand {
         return 0;
     }
 
-    static String htmlDirectives(String html, String stats, String svg, String cvl) {
+    static String htmlDirectives(String html, String stats, boolean addGraph, String svg, String cvl) {
         String statistics = "<pre class=\"statistics\">" + HtmlGenerator.escape(stats) + "</pre>";
-        return html.replace("<!-- # STATS /-->", statistics).replace("<!-- # GRAPH /-->", svg)
-                .replace("<!-- # SUMMARY /-->", svg + statistics).replace("<!-- # CVLGRAPH /-->", cvl);
+        html = html.replace("<!-- # STATS /-->", statistics);
+        if (addGraph) {
+            html = html.replace("<!-- # GRAPH /-->", svg)
+                    .replace("<!-- # SUMMARY /-->", svg + statistics)
+                    .replace("<!-- # CVLGRAPH /-->", cvl);
+        }
+        return html;
     }
 
     /**
@@ -589,7 +601,7 @@ public final class ClaferCommand {
         } catch (AlloyGenerator.UnsupportedModel e) {
             if (containsLet(result.model())) {
                 return error(e.getMessage() + ". The Alloy generator cannot translate this model; "
-                        + "forwarding it to the substitution-based compiler would change let semantics.");
+                        + "forwarding it to an older external compiler would change let semantics.");
             }
             return forward(args, e.getMessage() + ", which the Alloy generator does not translate");
         }
@@ -749,7 +761,15 @@ public final class ClaferCommand {
             switch (ch) {
                 case '"' -> sb.append("\\\"");
                 case '\\' -> sb.append("\\\\");
-                default -> sb.append(ch);
+                case '\b' -> sb.append("\\b");
+                case '\f' -> sb.append("\\f");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\t' -> sb.append("\\t");
+                default -> {
+                    if (ch < 0x20) sb.append(String.format("\\u%04x", (int) ch));
+                    else sb.append(ch);
+                }
             }
         }
         return sb.append('"').toString();

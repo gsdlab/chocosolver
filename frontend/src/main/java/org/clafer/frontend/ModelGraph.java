@@ -200,8 +200,9 @@ public final class ModelGraph {
     private static int offset(String line, int column) {
         int index = 0, col = 1;
         while (index < line.length() && col < column) {
-            char c = line.charAt(index++);
-            col = c == '\t' ? col + 8 - (col - 1) % 8 : col + 1;
+            int cp = line.codePointAt(index);
+            index += Character.charCount(cp);
+            col = cp == '\t' ? col + 8 - (col - 1) % 8 : col + 1;
         }
         return index;
     }

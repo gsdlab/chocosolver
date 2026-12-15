@@ -49,4 +49,16 @@ public class AlloyMetadataTest {
         var output = AlloyGenerator.compile(model.model(), model.scopes().orElseThrow().clafers(), 10, false, false);
         assertTrue(output.mapping().stream().anyMatch(m -> m.group() && m.uid().equals("A")));
     }
+    @Test public void stdinSidecarOptionsRequireAnInputFile() {
+        for (String flag : List.of("--meta-data", "-a")) {
+            var output = new ByteArrayOutputStream();
+            int code = new ClaferCommand(new ByteArrayInputStream("A\n".getBytes(StandardCharsets.UTF_8)),
+                    new PrintStream(output, true, StandardCharsets.UTF_8),
+                    temporary.getRoot().toPath().resolve("unavailable-compiler").toString())
+                    .run(List.of("-m", "alloy", flag, "-s"));
+            assertEquals(1, code);
+            assertTrue(output.toString(StandardCharsets.UTF_8),
+                    output.toString(StandardCharsets.UTF_8).contains("requires an input file"));
+        }
+    }
 }
