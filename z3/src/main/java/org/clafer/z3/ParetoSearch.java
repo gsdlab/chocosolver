@@ -20,6 +20,7 @@ final class ParetoSearch {
     private Optimize nativeSearch;
     private Solver ties;
     private Model firstTie;
+    private BoolExpr batchCut;
     private List<Value> values = List.of();
     private boolean exhausted;
     private long generation;
@@ -70,6 +71,13 @@ final class ParetoSearch {
 
     /** Skip any remaining ties and find the next certified objective vector. */
     boolean advance() {
+        if (ties != null) {
+            // Discard this batch's equalities and instance blockers before excluding
+            // its objective vector. Later dominance proofs still use their own solver.
+            ties.pop();
+            remaining.add(batchCut);
+            batchCut = null;
+        }
         ties = null;
         firstTie = null;
         ++generation;
@@ -102,11 +110,14 @@ final class ParetoSearch {
                     // The candidate is feasible and has just been certified nondominated.
                     // Reuse it as the first tie instead of solving the same vector again.
                     firstTie = candidate;
-                    ties = session.optimizationSolver(constraints);
+                    // Keep the feasible search's learned state. Previous front cuts
+                    // cannot exclude a tie at this newly certified objective vector.
+                    ties = remaining;
+                    ties.push();
                     for (int i = 0; i < vector.length; i++)
                         ties.add(ctx.mkEq(objectives.get(i).scalar().value(), vector[i]));
                     BoolExpr cut = improves(vector);
-                    remaining.add(cut);
+                    batchCut = cut;
                     if (nativeSearch != null) {
                         try { nativeSearch.Add(cut); }
                         catch (Z3Exception unsupported) { nativeSearch = null; }

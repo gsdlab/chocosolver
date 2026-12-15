@@ -33,6 +33,23 @@ public class Z3OptimizationTest {
             assertNull(b.nextInstance());
         }
     }
+    @Test public void guidedFrontsAndTiesDoNotLeakBatchRestrictions() throws Exception {
+        try (var b = backend("x -> integer\nA ?\n[ x >= 0 && x <= 2 ]\n"
+                + "<< minimize x * x >>\n<< maximize x * x >>\n")) {
+            Set<Long> front = new HashSet<>();
+            Z3Backend.ParetoBatch batch;
+            while ((batch = b.nextParetoBatch()) != null) {
+                long value = integer(batch.values().getFirst());
+                assertEquals(value, integer(batch.values().getLast()));
+                assertTrue(front.add(value));
+                int ties = 0;
+                while (batch.nextInstance() != null) assertTrue(++ties <= 2);
+                assertEquals(2, ties);
+            }
+            assertEquals(Set.of(0L, 1L, 4L), front);
+            assertNull(b.nextInstance());
+        }
+    }
     @Test public void scalarDecimalAndRationalOptimaAreExact() throws Exception {
         try (var b = backend("x -> decimal\ny -> real\n[ x >= 0.15 && x <= 0.20 && y * 3 >= 1 ]\n"
                 + "<< minimize x >>\n<< minimize y >>\n")) {
