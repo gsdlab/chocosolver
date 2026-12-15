@@ -92,4 +92,12 @@ public class CombinedOutputsTest {
         assertEquals(run.out(), 0, run.code());
         assertEquals(input, run.out());
     }
+    @Test public void stdinCoreProvenanceWorksAndMetadataRequiresAnInputFile() {
+        Run core = nativeRun("final A\n", "-m", "clafer", "-m", "html", "--core", "--record-provenance", "-s");
+        assertEquals(core.out(), 0, core.code());
+        assertTrue(core.out(), core.out().contains("<stdin>"));
+        Run meta = nativeRun("A\n", "-m", "clafer", "-m", "html", "--meta-data", "-s");
+        assertEquals(1, meta.code());
+        assertTrue(meta.out(), meta.out().contains("--meta-data requires an input file"));
+    }
 }

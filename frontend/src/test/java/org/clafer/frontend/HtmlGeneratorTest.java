@@ -111,6 +111,45 @@ public class HtmlGeneratorTest {
         assertTrue(bytes.toString(StandardCharsets.UTF_8).contains("id=\"A\""));
     }
 
+    @Test public void commentsWithoutAddGraphKeepGraphDirectivesAndExpandStats() {
+        String source = "//# STATS\n//# GRAPH\n//# SUMMARY\n//# CVLGRAPH\nA\n";
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        int status = new ClaferCommand(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8)),
+                new PrintStream(bytes, true, StandardCharsets.UTF_8), "missing-haskell-compiler")
+                .run(List.of("-m", "html", "-s", "--add-comments"));
+        String out = bytes.toString(StandardCharsets.UTF_8);
+        assertEquals(out, 0, status);
+        assertTrue(out, out.contains("class=\"statistics\""));
+        assertTrue(out, out.contains("<!-- # GRAPH /-->"));
+        assertTrue(out, out.contains("<!-- # SUMMARY /-->"));
+        assertTrue(out, out.contains("<!-- # CVLGRAPH /-->"));
+    }
+
+    @Test public void metadataFromStdinRequiresAnInputFile() {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        int status = new ClaferCommand(new ByteArrayInputStream("A\n".getBytes(StandardCharsets.UTF_8)),
+                new PrintStream(bytes, true, StandardCharsets.UTF_8), "missing-haskell-compiler")
+                .run(List.of("-m", "html", "--meta-data", "-s"));
+        assertEquals(1, status);
+        assertTrue(bytes.toString(StandardCharsets.UTF_8).contains("--meta-data requires an input file"));
+    }
+
+    @Test public void nonDelimiterFragmentCommentsKeepBalancedMarkup() throws Exception {
+        String rendered = html("A\n  //# FRAGMENT\n  x ?\n//# FRAGMENT   \n//# FRAGMENT\nB\n", true);
+        String[] fragments = rendered.split(Pattern.quote(HtmlGenerator.Fragment), -1);
+        assertEquals(2, fragments.length);
+        for (String fragment : fragments) parseHtml(fragment);
+    }
+
+    @Test public void crlfErrorsPreserveFragmentBoundariesAndUnicodeOffsets() {
+        ToIr.Result result = ToIr.toIr("A\r\n//# FRAGMENT\r\n\"😀\" [ missing ]\r\n//# FRAGMENT\r\n");
+        assertFalse(result.diagnostics().isEmpty());
+        String rendered = HtmlGenerator.render(result, true);
+        assertEquals(3, rendered.split(Pattern.quote(HtmlGenerator.Fragment), -1).length);
+        assertTrue(rendered, rendered.contains("😀"));
+        assertTrue(rendered, rendered.contains("class=\"error\""));
+    }
+
     @Test public void htmlCliWritesErrorArtifactWithoutHaskell() throws Exception {
         Path dir = Files.createTempDirectory("html-errors");
         try {
