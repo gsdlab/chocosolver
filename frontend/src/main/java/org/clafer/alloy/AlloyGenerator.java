@@ -67,8 +67,16 @@ public final class AlloyGenerator {
     public record SourceMapping(long line, long column, long endLine, long endColumn,
             String kind, String id, boolean group, String uid, SourceSpan source) {}
 
-    /** Compiler output and its trace from the same generation, with non-default solver scopes. */
-    public record CompilerOutput(String code, List<SourceMapping> mapping, Map<String, Long> scopes) {}
+    /**
+     * Compiler output and non-default solver scopes. {@code mapping} retains legacy
+     * trimmed coordinates; {@code sourceMapping} covers complete generated expressions.
+     */
+    public record CompilerOutput(String code, List<SourceMapping> mapping, Map<String, Long> scopes,
+            List<SourceMapping> sourceMapping) {
+        public CompilerOutput(String code, List<SourceMapping> mapping, Map<String, Long> scopes) {
+            this(code, mapping, scopes, mapping);
+        }
+    }
 
     public static CompilerOutput compile(Ir.Model rich, Map<String, Long> scopes, int traceLength,
             boolean keepUnused, boolean validate) throws UnsupportedModel {
@@ -82,12 +90,13 @@ public final class AlloyGenerator {
             Map<String, String> originalNames = new java.util.HashMap<>();
             input.names().forEach((uid, name) -> originalNames.put(name, uid));
             List<SourceMapping> mapping = new ArrayList<>();
+            List<SourceMapping> sourceMapping = new ArrayList<>();
             for (var entry : output.mapping()) {
-                AlloyLtl.Span span = entry.getKey();
+                AlloyLtl.Span span = entry.legacySpan();
                 String kind, id, uid = null;
                 boolean group = false;
                 SourceSpan source = null;
-                switch (entry.getValue()) {
+                switch (entry.trace()) {
                     case IrPExp e -> {
                         kind = "IrPExp";
                         id = ids.computeIfAbsent(e.pUid(), ignored -> "e" + ids.size() + "_");
@@ -101,10 +110,14 @@ public final class AlloyGenerator {
                 if (!kind.equals("IrPExp")) uid = originalNames.getOrDefault(id, id);
                 mapping.add(new SourceMapping(span.startLine(), span.startColumn(), span.endLine(), span.endColumn(),
                         kind, id, group, uid, source));
+                AlloyLtl.Span full = entry.sourceSpan();
+                sourceMapping.add(new SourceMapping(full.startLine(), full.startColumn(), full.endLine(), full.endColumn(),
+                        kind, id, group, uid, source));
             }
             Map<String, Long> exportedScopes = new java.util.TreeMap<>();
             input.scopes().forEach(e -> exportedScopes.put(originalNames.getOrDefault(e.getKey(), e.getKey()), e.getValue()));
-            return new CompilerOutput(output.code(), List.copyOf(mapping), java.util.Collections.unmodifiableMap(exportedScopes));
+            return new CompilerOutput(output.code(), List.copyOf(mapping), java.util.Collections.unmodifiableMap(exportedScopes),
+                    List.copyOf(sourceMapping));
         } catch (AlloyInput.Unsupported e) {
             throw new UnsupportedModel(e.getMessage());
         }
@@ -178,9 +191,9 @@ public final class AlloyGenerator {
         assertions.sort(Comparator.comparing(Assertion::span,
                 Comparator.comparingInt(SourceSpan::line).thenComparingInt(SourceSpan::column)));
         List<Mapped> mapping = new ArrayList<>();
-        for (Map.Entry<AlloyLtl.Span, Concat.IrTrace> e : result.mapping()) {
-            AlloyLtl.Span at = e.getKey();
-            Mapped m = switch (e.getValue()) {
+        for (var e : result.mapping()) {
+            AlloyLtl.Span at = e.legacySpan();
+            Mapped m = switch (e.trace()) {
                 case IrPExp p -> spans.containsKey(p.pUid())
                         ? new Mapped(at.startLine(), at.startColumn(), at.endLine(), at.endColumn(), Kind.CONSTRAINT,
                                 null, spans.get(p.pUid())) : null;

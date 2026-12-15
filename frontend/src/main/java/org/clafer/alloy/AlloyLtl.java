@@ -62,7 +62,7 @@ final class AlloyLtl {
      * The generated code, and the map from its positions to the parts of the
      * model.
      */
-    record Result(String code, List<Map.Entry<Span, IrTrace>> mapping) {
+    record Result(String code, List<Mapping> mapping) {
     }
 
     /**
@@ -70,6 +70,9 @@ final class AlloyLtl {
      */
     record Span(long startLine, long startColumn, long endLine, long endColumn) {
     }
+
+    /** Legacy trimmed coordinates and complete generated coordinates for the same trace. */
+    record Mapping(Span legacySpan, Span sourceSpan, IrTrace trace) {}
 
     // ----------------------------------------------------------------------
     // GenEnv
@@ -126,9 +129,10 @@ final class AlloyLtl {
             cs.add(genEnv.genClafer(c));
         }
         Concat output = plus(genEnv.header(), cconcat(cs));
-        List<Map.Entry<Span, IrTrace>> mapping = mapLineCol(output).stream()
-                .filter(e -> e.getValue() != NoTrace.NoTrace).toList();
-        return new Result(flatten(output), mapping);
+        String code = flatten(output);
+        List<Mapping> mapping = mapLineCol(output, code).stream()
+                .filter(e -> e.trace() != NoTrace.NoTrace).toList();
+        return new Result(code, mapping);
     }
 
     static List<IClafer> nestedClafers(IClafer c) {
@@ -1311,28 +1315,41 @@ final class AlloyLtl {
     // ----------------------------------------------------------------------
     // mapping line/columns between Clafer and Alloy code
     // ----------------------------------------------------------------------
-    private static List<Map.Entry<Span, IrTrace>> mapLineCol(Concat code) {
-        long[] lineCol = {1, 1};
-        List<Map.Entry<Span, IrTrace>> mapping = new ArrayList<>();
-        mapLineCol2(code, lineCol, mapping);
+    private static List<Mapping> mapLineCol(Concat code, String text) {
+        long[] lineCol = {1, 1, 0}; // line, column and absolute character offset
+        List<Mapping> mapping = new ArrayList<>();
+        mapLineCol2(code, lineCol, mapping, text);
         return mapping;
     }
 
-    private static void mapLineCol2(Concat c, long[] lineCol, List<Map.Entry<Span, IrTrace>> mapping) {
+    private static void mapLineCol2(Concat c, long[] lineCol, List<Mapping> mapping, String text) {
         switch (c) {
             case Concat.CString s -> addCode(lineCol, s.text());
             case Concat.Cat k -> {
                 long startLine = lineCol[0];
                 long startCol = lineCol[1];
+                int startOffset = (int) lineCol[2];
                 for (Concat n : k.nodes()) {
-                    mapLineCol2(n, lineCol, mapping);
+                    mapLineCol2(n, lineCol, mapping, text);
                 }
+                int endOffset = (int) lineCol[2];
+                int grouping = 0;
+                // Each traced Cat contains a complete expression. Also include immediately
+                // enclosing parentheses added outside it (e.g. by brArg), without swallowing
+                // brackets that belong to an enclosing Alloy function application.
+                if (k.srcPos() instanceof IrPExp) {
+                    while (startOffset > grouping && endOffset + grouping < text.length()
+                            && text.charAt(startOffset - grouping - 1) == '('
+                            && text.charAt(endOffset + grouping) == ')') grouping++;
+                }
+                Span sourceSpan = new Span(startLine, startCol - grouping, lineCol[0], lineCol[1] + grouping);
                 String flat = flatten(c);
                 long raiseStart = countLeading("([", flat);
                 long deductEnd = -countLeading(")]", new StringBuilder(flat).reverse().toString());
                 // the compiler conses each mapping onto the front
-                mapping.add(0, Map.entry(new Span(startLine, startCol + raiseStart, lineCol[0], lineCol[1] + deductEnd),
-                        k.srcPos()));
+                mapping.add(0, new Mapping(
+                        new Span(startLine, startCol + raiseStart, lineCol[0], lineCol[1] + deductEnd),
+                        sourceSpan, k.srcPos()));
             }
         }
     }
@@ -1351,5 +1368,6 @@ final class AlloyLtl {
         long newCol = last < 0 ? str.length() : str.length() - last - 1;
         lineCol[1] = (newLines > 0 ? 1 : lineCol[1]) + newCol;
         lineCol[0] += newLines;
+        lineCol[2] += str.length();
     }
 }

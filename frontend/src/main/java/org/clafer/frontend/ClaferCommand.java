@@ -537,7 +537,7 @@ public final class ClaferCommand {
                 if (metaData) sidecars.put("cfr-scope", AlloyMetadata.scopes(generated.scopes()));
                 if (mapping) {
                     sidecars.put("map", AlloyMetadata.legacy(generated.mapping()));
-                    sidecars.put("map.json", AlloyMetadata.sources(generated.mapping(), result, prefix));
+                    sidecars.put("map.json", AlloyMetadata.sources(generated.sourceMapping(), result, prefix));
                 }
             }
             if (modes.contains("json")) outputs.put("json", ModelJson.generate(resolved, files, provenance));
