@@ -81,10 +81,14 @@ variables. Recursive containment retains an incremental lower-bound diagnostic.
 The limit counts candidate identities, which can exceed the global population
 scope because candidates have fixed parents.
 
-Scopes start from frontend inference (1 for explicit declarations without a scope
-file). A global `--scope`, the scope file's `defaultScope`, or `--all`'s global
-scope when there is no scope file replaces these defaults. Explicit `lpqName`
-entries in the scope file then override the global scope; exact UIDs take
+Scopes start from frontend inference. A global `--scope`, the scope file's
+`defaultScope`, or `--all`'s global scope when there is no scope file supplies
+bounds only for declarations without their own scope (for example, declarations
+in an explicit model without a companion scope file). It does not replace
+compiler-inferred bounds: `A 3` remains satisfiable with `--scope 2`, and `A 2..3`
+can still have three instances. Without inference or a supplied default, the
+default is 1. Explicit `lpqName` entries in the scope file override inferred and
+default bounds, including deliberately smaller bounds; exact UIDs take
 precedence over qualified or suffix names. `--scope-file` selects a file;
 otherwise `model.cfr-scope` beside `model.cfr` is used. `--decimal-digits` overrides
 the file's `decimalDigits`, then the model's inferred scale. Excess precision in
