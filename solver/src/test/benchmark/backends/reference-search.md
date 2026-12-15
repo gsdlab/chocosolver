@@ -136,3 +136,6 @@ The review found slower, more variable enumeration on `scopes.cfr` after this
 change. The [follow-up comparison and fix](scopes-stability.md) measures the
 release before and after #80, simplifies inactive-reference handling in static
 search, and checks that the AADL improvement is retained.
+
+The [certified-witness follow-up](certified-witnesses.md) measures a later
+first-result improvement while retaining these scope and feasibility limits.

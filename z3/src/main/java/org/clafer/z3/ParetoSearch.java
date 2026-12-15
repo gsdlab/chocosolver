@@ -19,6 +19,7 @@ final class ParetoSearch {
     private final Solver dominators;
     private Optimize nativeSearch;
     private Solver ties;
+    private Model firstTie;
     private List<Value> values = List.of();
     private boolean exhausted;
     private long generation;
@@ -70,6 +71,7 @@ final class ParetoSearch {
     /** Skip any remaining ties and find the next certified objective vector. */
     boolean advance() {
         ties = null;
+        firstTie = null;
         ++generation;
         if (exhausted) return false;
         Model candidate = null;
@@ -97,6 +99,9 @@ final class ParetoSearch {
                     for (int i = 0; i < objectives.size(); i++)
                         copied.add(decoder.value(candidate, objectives.get(i).scalar().kind(), vector[i]));
                     values = List.copyOf(copied);
+                    // The candidate is feasible and has just been certified nondominated.
+                    // Reuse it as the first tie instead of solving the same vector again.
+                    firstTie = candidate;
                     ties = session.optimizationSolver(constraints);
                     for (int i = 0; i < vector.length; i++)
                         ties.add(ctx.mkEq(objectives.get(i).scalar().value(), vector[i]));
@@ -120,8 +125,13 @@ final class ParetoSearch {
     }
 
     Model nextInBatch() {
-        if (ties == null || !session.satOptimization(ties)) return null;
-        Model model = ties.getModel();
+        if (ties == null) return null;
+        Model model = firstTie;
+        firstTie = null;
+        if (model == null) {
+            if (!session.satOptimization(ties)) return null;
+            model = ties.getModel();
+        }
         ties.add(ctx.mkNot(assignment.apply(model)));
         return model;
     }

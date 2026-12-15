@@ -80,6 +80,24 @@ public class Z3OptimizationTest {
             assertNull(b.nextParetoBatch());
         }
     }
+    @Test public void skippingAnUnconsumedBatchDoesNotReturnItsWitnessInTheNextBatch() throws Exception {
+        try (var b = backend("x -> integer\nA ?\n[ x >= 0 && x <= 1 ]\n"
+                + "<< minimize x >>\n<< maximize x >>\n")) {
+            var skipped = b.nextParetoBatch();
+            var next = b.nextParetoBatch();
+            assertNotEquals(skipped.values(), next.values());
+            assertThrows(IllegalStateException.class, skipped::nextInstance);
+            int count = 0;
+            org.clafer.ig.Solution.Instance instance;
+            while ((instance = next.nextInstance()) != null) {
+                assertTrue(++count <= 2);
+                var x = instance.model().traverse().stream().filter(c -> c.uid().equals("x")).findFirst().orElseThrow();
+                assertEquals(next.values().getFirst(), x.value());
+            }
+            assertEquals(2, count);
+            assertNull(b.nextParetoBatch());
+        }
+    }
     @Test public void unboundedOrUnattainedObjectivesNeverClaimOptimality() throws Exception {
         var options = new Z3Options(Map.of(), null, null, 100, 0, 10000, false, false, 8);
         for (String source : List.of("x -> integer\n<< maximize x >>\n",

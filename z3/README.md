@@ -120,8 +120,13 @@ Comparisons retain exact integer, scaled-decimal, rational and algebraic values;
 there is no floating-point epsilon approximation.
 
 The next search excludes the certified vector and everything it dominates.
-A separate solver enumerates observable assignments tied at that vector. These
-constraints never affect dominance proofs, assertion checks, or the base model.
+The feasible model used to certify a vector is returned as its first tied instance.
+A separate solver enumerates the remaining observable assignments, with that first
+assignment already blocked. This avoids searching again before returning a known
+optimum; instance order can change. Skipping a batch discards its unused witness.
+These constraints never affect dominance proofs, assertion checks, or the base model.
+See the [first-witness comparison](../solver/src/test/benchmark/backends/certified-witnesses.md)
+for AADL and the other optimization cases.
 `nextInstance()` streams all ties before advancing to the next vector; the CLI's
 normal and `--all` modes use this interface. Objectives activate optimization
 without needing `--moo`; the existing `--moo` flag is accepted.

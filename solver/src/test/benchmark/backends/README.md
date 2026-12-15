@@ -33,6 +33,8 @@ The [reference-search follow-up](reference-search.md) measures the subsequent
 AADL search changes and their regression controls.
 The [scopes enumeration follow-up](scopes-stability.md) investigates the runtime
 variability reported after those changes and compares the fix with both baselines.
+The [certified-witness follow-up](certified-witnesses.md) measures first-result
+latency and complete Pareto enumeration after reusing an already proven optimum.
 
 The [Choco setup follow-up](choco-domain-addition.md) checks the fragmented-domain
 addition regression and repeated case-study controls.
