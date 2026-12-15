@@ -1,6 +1,7 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* Make binary64 aggregate regression checks independent, with bounded solver budgets suitable for slower CI runners; the checked models and expected results are unchanged.
 * `[alloy| ... |]` blocks compile natively in source/import order and are used by the Alloy solver, including after scope changes. Raw bodies receive original-source entries in `.map.json`; the legacy `.map` format is preserved. The retirement suite now requires Alloy escapes to work without Haskell.
 * CI checks the packaged compiler and solvers with a blocked Haskell compiler, including imports, outputs, diagnostics and the real wiki adapter. Wiki fragment separators now also work with Windows CRLF line endings, including diagnostic pages. A checked inventory records remaining fallback dependencies; passing this regression gate does not yet mean Haskell can be retired.
 * `claferc` handles command-line duplicate/AFM checks, `--no-layout` and `--validate` natively. Explicit output validates by recompiling in Java; diagrams use Graphviz and Alloy uses the validator selected by `--tooldir`. Validation covers prepared outputs, including console output, and failures return an error before artifacts are written.
