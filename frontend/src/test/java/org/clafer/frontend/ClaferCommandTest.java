@@ -155,7 +155,6 @@ public class ClaferCommandTest {
         for (String mode : List.of("json", "choco")) {
             forwarded.add(List.of("-m", mode, m));
         }
-        forwarded.add(List.of("-m", "clafer", "-m", "html", m));
         forwarded.add(List.of("-m", "alloy", "-m", "alloyltl", m));
         // what the Alloy generator does not translate: an escape, the product operator
         String escape = model("e.cfr", "A\n[alloy| fact {} |]\n");
