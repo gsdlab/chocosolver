@@ -624,7 +624,14 @@ JSON. Java and JavaScript callers pass the string value directly to `constant`.
 
 Choco's length and character bounds still apply. Its default alphabet is printable
 ASCII; a scope-file entry such as `{"chars": [1, 255]}` admits Latin-1 characters,
-including newline and tab. Z3 strings are not restricted to Choco's alphabet.
+including newline and tab. When a decoded literal contains characters outside
+that range, the Choco CLI warns on stderr, naming the escaped literal and the
+effective `chars` bounds after scope-file overrides. Repeated occurrences of the
+same value produce one warning per model load. The warning does not change the
+alphabet or reject the model: a constant-only comparison or an unused branch may
+still be satisfiable. Adjust `chars` if the literal must be stored in a string
+reference. Z3 strings are not restricted to Choco's alphabet and do not produce
+this warning.
 
 ## Decimals
 
@@ -681,6 +688,10 @@ current target value; `let head = v in X (head.dref = 2)` captures the object
 identity and reads its reference in the next state. Empty sets and lexical
 shadowing follow the same rule. See the [capture decision](https://github.com/gsdlab/clafer/issues/132)
 and [formal capture contract](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-formulas.md#let-capture-and-substitution).
+
+Explicit models use the same `let name = value in body` spelling. Parenthesize
+a compound value, as in `let n = (x + y) in n > 0`. The earlier explicit
+`let(name, value, body)` spelling remains accepted with the same semantics.
 
 Z3 and Alloy support temporal capture; Choco supports static capture. An unused
 binding still requires a defined RHS: `[ let bad = 1 / 0 in 1 = 1 ]` has no

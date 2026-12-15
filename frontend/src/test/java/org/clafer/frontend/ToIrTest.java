@@ -155,7 +155,7 @@ public class ToIrTest {
         assertEquals(List.of("[Gr.cost.dref = 2]"), constraints(model + "[Gr.cost = 2]\n"));
         assertEquals(List.of("[some this.y]"), constraints(model + "  [some y]\n"));
         assertEquals(List.of("[some this.Gr__x]"), constraints(model + "  [this.x]\n"));
-        assertEquals(List.of("[let(v, 1, v = 1)]"), constraints(model + "  [let v = 1 in v = 1]\n"));
+        assertEquals(List.of("[let v = 1 in v = 1]"), constraints(model + "  [let v = 1 in v = 1]\n"));
         assertEquals(List.of("[0 < 1]"), constraints(model + "  [parent]\n"));
         assertEquals(List.of("[(sum Fe.cost.dref) > 1]"), constraints(model + "  [sum Fe.cost > 1]\n"));
         assertEquals(List.of("[((Gr.cost.dref + 1) = 3) && (some this.Gr__x)]"),

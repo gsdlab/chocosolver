@@ -25,10 +25,22 @@ public class Z3DistinctConformanceTest {
                 "abstract T\nA : T\ngap 2\nB : T\nR -> T 0..2\n",
                 "enum T = a | b\nP 2\n  R -> T 0..2\n",
                 "enum T = a | b\nR -> T 1..2\nselector -> R\n",
-                // Choco's existing symmetry optimization can omit uniqueness when child
-                // shapes differ. State the implied key explicitly for this comparison;
-                // ReferenceLeafSearchTest also checks Z3 without the extra constraint.
-                "enum T = a | b\nR -> T 2\n  child ?\n[ all disj x; y : R | x.dref != y.dref ]\n",
+                "enum T = a | b\nR -> T 2\n  child ?\n",
+                "enum T = a | b | c\nR -> T 2\n  child ?\n",
+                "enum T = a | b | c\nR -> T 3\n  child ?\n",
+                "enum T = a | b | c | d\nR -> T 3\n  child ?\n",
+                "T 3\nR -> T 2\n  child ?\n",
+                "enum T = a | b | c\nR -> T 0..3\n  child ?\n",
+                "enum T = a | b | c\nR ->> T 2\n  child ?\n",
+                "enum T = a | b\nP 2\n  R -> T 2\n    child ?\n",
+                "enum T = a | b | c\nabstract Base -> T\n  child ?\nR : Base 2\n",
+                "enum T = a | b | c\nabstract Base -> T\n  child ?\nR : Base 3\n",
+                "enum T = a | b | c\nP ?\n  R -> T 3\n    child ?\n",
+                "enum T = a | b\nabstract Base -> T\n  child ?\nA : Base\nB : Base\n",
+                "enum T = a | b | c\nR -> T 2\n  child ?\nselector -> R\n[ selector.dref.dref = a ]\n",
+                "enum T = a | b | c\nR -> T 2\nselector ->> R 2\n",
+                "R -> integer 2\n  child ?\n[ R in 1, 2, 3 ]\n",
+                "R -> string 2\n  child ?\n[ R in \"\", \"a\", \"b\" ]\n",
                 "enum T = a | b\nabstract R -> T\nA : R ?\nB : R ?\n",
                 "Target ?\nR -> Target ?\n[ no Target ]\n",
                 "Target 2\nR -> Target 0..3\n", "Target 2\nR ->> Target 0..3\n",
@@ -72,7 +84,7 @@ public class Z3DistinctConformanceTest {
         }
     }
 
-    private static Clafer raw(InstanceClafer c) {
+    static Clafer raw(InstanceClafer c) {
         Value value = !c.hasRef() ? null : c.getRef() instanceof InstanceClafer r
                 ? new AliasValue(new Id(r.getType().getName(), r.getId()))
                 : c.getRef() instanceof Integer i ? new IntValue(i)
@@ -83,7 +95,7 @@ public class Z3DistinctConformanceTest {
 
     // Deliberately independent of the production graph matcher: brute-force every
     // label-preserving renaming of these small graphs, then compare their serializations.
-    private static String canonical(ClaferModel model) {
+    static String canonical(ClaferModel model) {
         List<Clafer> nodes = model.traverse();
         Map<Id, Id> parents = new HashMap<>();
         nodes.forEach(c -> c.children().forEach(child -> parents.put(child.id(), c.id())));
