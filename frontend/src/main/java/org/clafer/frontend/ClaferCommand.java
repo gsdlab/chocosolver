@@ -86,7 +86,7 @@ public final class ClaferCommand {
      */
     record Args(List<String> modes, boolean console, boolean skipResolver, boolean explicit, boolean core,
             boolean provenance, boolean noStats, boolean metaData, boolean mapping, boolean keepUnused, boolean noLayout,
-            boolean checkDuplicates, boolean checkAfm, boolean validate, String toolDir,
+            boolean checkDuplicates, boolean checkAfm, boolean validate, Optional<String> toolDir,
             OptionalInt traceLength, Optional<Boolean> simpleScopes, OptionalLong minInt, OptionalLong maxInt,
             Optional<Integer> decimalDigits, List<String> imports, List<String> files, boolean help,
             boolean version, List<String> importRoots, boolean publicImports, Optional<String> importBase,
@@ -147,7 +147,7 @@ public final class ClaferCommand {
         List<String> roots = new ArrayList<>();
         Optional<String> base = Optional.empty();
         Optional<String> forward = Optional.empty();
-        String toolDir = ".";
+        Optional<String> toolDir = Optional.empty();
         boolean onlyFiles = false;
         for (int i = 0; i < args.size() && forward.isEmpty(); i++) {
             String arg = args.get(i);
@@ -227,7 +227,7 @@ public final class ClaferCommand {
                         case "timeout" -> Integer.parseInt(value);
                         case "root" -> roots.add(value);
                         case "base" -> base = Optional.of(value);
-                        case "tooldir" -> toolDir = value;
+                        case "tooldir" -> toolDir = Optional.of(value);
                         default -> flags.add(key);
                     }
                 } catch (NumberFormatException e) {
@@ -316,7 +316,7 @@ public final class ClaferCommand {
         boolean metaData = cli.metaData();
         boolean mapping = cli.mapping();
         boolean validate = cli.validate();
-        String toolDir = cli.toolDir();
+        Optional<String> toolDir = cli.toolDir();
         boolean keepUnused = cli.keepUnused();
         boolean explicit = cli.explicit();
         boolean noLayout = cli.noLayout();
@@ -342,7 +342,7 @@ public final class ClaferCommand {
                 metaData |= a.metaData();
                 mapping |= a.mapping();
                 validate |= a.validate();
-                if (cli.toolDir().equals(".")) toolDir = a.toolDir();
+                if (toolDir.isEmpty()) toolDir = a.toolDir();
                 rendering.addAll(a.rendering());
             }
         }
@@ -411,7 +411,7 @@ public final class ClaferCommand {
         }
         if (modes.size() > 1 || modes.contains("json") || mapping || validate || alloy && metaData) {
             return combined(args, result, modes, rendering, console, noStats, metaData, mapping, provenance,
-                    validate, toolDir, file, stdinText, resolved[0]);
+                    validate, toolDir.orElse("."), file, stdinText, resolved[0]);
         }
         Ir.Model model = result.model();
         if (alloy) {
