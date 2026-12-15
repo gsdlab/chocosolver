@@ -2,6 +2,7 @@
 
 * Minor release with Clafer 0.6.1.
 * CI uses an Intel macOS runner while hosted ARM capacity prevents jobs from starting.
+* Keep reference-uniqueness checks reliable on slower CI runners by separating model cases and normalizing duplicate instances after search. Binary64 aggregate cases also run independently with bounded solver budgets; expected results are unchanged.
 
 # chocosolver version 0.6.0, Nov 29, 2026
 
