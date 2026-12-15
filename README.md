@@ -624,7 +624,14 @@ JSON. Java and JavaScript callers pass the string value directly to `constant`.
 
 Choco's length and character bounds still apply. Its default alphabet is printable
 ASCII; a scope-file entry such as `{"chars": [1, 255]}` admits Latin-1 characters,
-including newline and tab. Z3 strings are not restricted to Choco's alphabet.
+including newline and tab. When a decoded literal contains characters outside
+that range, the Choco CLI warns on stderr, naming the escaped literal and the
+effective `chars` bounds after scope-file overrides. Repeated occurrences of the
+same value produce one warning per model load. The warning does not change the
+alphabet or reject the model: a constant-only comparison or an unused branch may
+still be satisfiable. Adjust `chars` if the literal must be stored in a string
+reference. Z3 strings are not restricted to Choco's alphabet and do not produce
+this warning.
 
 ## Decimals
 
