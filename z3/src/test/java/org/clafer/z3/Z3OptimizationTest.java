@@ -33,6 +33,23 @@ public class Z3OptimizationTest {
             assertNull(b.nextInstance());
         }
     }
+    @Test public void guidedFrontsAndTiesDoNotLeakBatchRestrictions() throws Exception {
+        try (var b = backend("x -> integer\nA ?\n[ x >= 0 && x <= 2 ]\n"
+                + "<< minimize x * x >>\n<< maximize x * x >>\n")) {
+            Set<Long> front = new HashSet<>();
+            Z3Backend.ParetoBatch batch;
+            while ((batch = b.nextParetoBatch()) != null) {
+                long value = integer(batch.values().getFirst());
+                assertEquals(value, integer(batch.values().getLast()));
+                assertTrue(front.add(value));
+                int ties = 0;
+                while (batch.nextInstance() != null) assertTrue(++ties <= 2);
+                assertEquals(2, ties);
+            }
+            assertEquals(Set.of(0L, 1L, 4L), front);
+            assertNull(b.nextInstance());
+        }
+    }
     @Test public void scalarDecimalAndRationalOptimaAreExact() throws Exception {
         try (var b = backend("x -> decimal\ny -> real\n[ x >= 0.15 && x <= 0.20 && y * 3 >= 1 ]\n"
                 + "<< minimize x >>\n<< minimize y >>\n")) {
@@ -77,6 +94,24 @@ public class Z3OptimizationTest {
             var second = b.nextParetoBatch();
             assertNotNull(second.nextInstance());
             assertThrows(IllegalStateException.class, first::nextInstance);
+            assertNull(b.nextParetoBatch());
+        }
+    }
+    @Test public void skippingAnUnconsumedBatchDoesNotReturnItsWitnessInTheNextBatch() throws Exception {
+        try (var b = backend("x -> integer\nA ?\n[ x >= 0 && x <= 1 ]\n"
+                + "<< minimize x >>\n<< maximize x >>\n")) {
+            var skipped = b.nextParetoBatch();
+            var next = b.nextParetoBatch();
+            assertNotEquals(skipped.values(), next.values());
+            assertThrows(IllegalStateException.class, skipped::nextInstance);
+            int count = 0;
+            org.clafer.ig.Solution.Instance instance;
+            while ((instance = next.nextInstance()) != null) {
+                assertTrue(++count <= 2);
+                var x = instance.model().traverse().stream().filter(c -> c.uid().equals("x")).findFirst().orElseThrow();
+                assertEquals(next.values().getFirst(), x.value());
+            }
+            assertEquals(2, count);
             assertNull(b.nextParetoBatch());
         }
     }

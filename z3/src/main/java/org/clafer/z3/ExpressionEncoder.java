@@ -40,7 +40,26 @@ final class ExpressionEncoder {
     private final Map<Value, SourceSpan> sourceSpans = new IdentityHashMap<>();
     private final Set<String> extractions = new LinkedHashSet<>();
 
-    void beginConstraint() { sourceSpans.clear(); extractions.clear(); }
+    private final Map<BoolExpr, ReferenceSetEquality.Rewrite> searchEqualities = new LinkedHashMap<>();
+    private ReferenceSetEquality referenceSets;
+    private boolean collectingSearchEqualities;
+
+    void beginConstraint() {
+        sourceSpans.clear(); extractions.clear(); searchEqualities.clear();
+        collectingSearchEqualities = true;
+    }
+    BoolExpr searchConstraint(Value value, BoolExpr guard) {
+        collectingSearchEqualities = false;
+        BoolExpr original = guard.isTrue() ? truth(value) : ctx.mkImplies(guard, truth(value));
+        if (searchEqualities.isEmpty()) return original;
+        List<BoolExpr> clauses = new ArrayList<>();
+        for (var equality : searchEqualities.entrySet())
+            clauses.addAll(referenceSets.assignments(original, equality.getKey(), equality.getValue()));
+        clauses.add((BoolExpr) original.substitute(searchEqualities.keySet().toArray(Expr<?>[]::new),
+                searchEqualities.values().stream().map(ReferenceSetEquality.Rewrite::equality).toArray(Expr<?>[]::new)));
+        searchEqualities.clear();
+        return ctx.mkAnd(clauses.toArray(BoolExpr[]::new));
+    }
     String definednessDescription() {
         return "definedness of constraint" + (extractions.isEmpty() ? "" : "; " + String.join("; ", extractions)
                 + ". Implication and if do not suppress undefined operands. For an optional feature, attach"
@@ -571,7 +590,14 @@ final class ExpressionEncoder {
                 }
                 boolean ieee = op == BinaryOp.EQ || op == BinaryOp.NE;
                 BoolExpr test = included(a, b, ieee);
-                if (ieee) test = ctx.mkAnd(test, included(b, a, true));
+                if (ieee) {
+                    test = ctx.mkAnd(test, included(b, a, true));
+                    if (collectingSearchEqualities && a.types().size() == 1 && a.kind() == OBJECT) {
+                        if (referenceSets == null) referenceSets = new ReferenceSetEquality(ctx, slots);
+                        var direct = referenceSets.equal(a, b);
+                        if (direct != null) searchEqualities.put(test, direct);
+                    }
+                }
                 if (op == BinaryOp.NE || op == BinaryOp.NOT_IN) test = ctx.mkNot(test);
                 return bool(test, domain);
             }
