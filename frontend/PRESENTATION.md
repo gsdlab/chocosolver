@@ -19,7 +19,7 @@ graph and CVL modes can be combined by repeating `-m`. Local and URL imports use
 HTML identifies each file and links to declarations across files. `--meta-data`
 also writes the name map. The default output mode remains Alloy. Requests that
 use unsupported modes or compiler options retain the existing Haskell forwarding
-behavior, including Alloy metadata requests. A combined request compiles once,
+behavior. Alloy metadata and [source maps](ALLOY_METADATA.md) are generated natively. A combined request compiles once,
 prints statistics once, and prepares all outputs before writing any files.
 Console output follows the compiler's order: Alloy, JSON, explicit, HTML, graph, CVL.
 Explicit output with metadata retains its own scope file alongside the shared

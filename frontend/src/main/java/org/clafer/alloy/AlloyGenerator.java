@@ -63,6 +63,53 @@ public final class AlloyGenerator {
         }
     }
 
+    /** A compiler trace, including group cardinalities omitted from solver unsat cores. */
+    public record SourceMapping(long line, long column, long endLine, long endColumn,
+            String kind, String id, boolean group, String uid, SourceSpan source) {}
+
+    /** Compiler output and its trace from the same generation, with non-default solver scopes. */
+    public record CompilerOutput(String code, List<SourceMapping> mapping, Map<String, Long> scopes) {}
+
+    public static CompilerOutput compile(Ir.Model rich, Map<String, Long> scopes, int traceLength,
+            boolean keepUnused, boolean validate) throws UnsupportedModel {
+        try {
+            AlloyInput.Input input = AlloyInput.input(rich, scopes, traceLength, keepUnused);
+            AlloyLtl.Result output = AlloyLtl.genAlloyLtlModule(input.statics(), input.staticRefs(), input.literals(),
+                    validate, input.root(), input.scopes(), input.traceLength());
+            Map<Object, SourceSpan> spans = new IdentityHashMap<>();
+            positions(input.root(), spans, new ArrayList<>());
+            Map<Object, String> ids = new IdentityHashMap<>();
+            Map<String, String> originalNames = new java.util.HashMap<>();
+            input.names().forEach((uid, name) -> originalNames.put(name, uid));
+            List<SourceMapping> mapping = new ArrayList<>();
+            for (var entry : output.mapping()) {
+                AlloyLtl.Span span = entry.getKey();
+                String kind, id, uid = null;
+                boolean group = false;
+                SourceSpan source = null;
+                switch (entry.getValue()) {
+                    case IrPExp e -> {
+                        kind = "IrPExp";
+                        id = ids.computeIfAbsent(e.pUid(), ignored -> "e" + ids.size() + "_");
+                        source = spans.get(e.pUid());
+                    }
+                    case LowerCard c -> { kind = "LowerCard"; id = c.pUid(); group = c.isGroup(); }
+                    case UpperCard c -> { kind = "UpperCard"; id = c.pUid(); group = c.isGroup(); }
+                    case ExactCard c -> { kind = "ExactCard"; id = c.pUid(); group = c.isGroup(); }
+                    default -> { continue; }
+                }
+                if (!kind.equals("IrPExp")) uid = originalNames.getOrDefault(id, id);
+                mapping.add(new SourceMapping(span.startLine(), span.startColumn(), span.endLine(), span.endColumn(),
+                        kind, id, group, uid, source));
+            }
+            Map<String, Long> exportedScopes = new java.util.TreeMap<>();
+            input.scopes().forEach(e -> exportedScopes.put(originalNames.getOrDefault(e.getKey(), e.getKey()), e.getValue()));
+            return new CompilerOutput(output.code(), List.copyOf(mapping), java.util.Collections.unmodifiableMap(exportedScopes));
+        } catch (AlloyInput.Unsupported e) {
+            throw new UnsupportedModel(e.getMessage());
+        }
+    }
+
     /**
      * What the code of a region of the Alloy code is: a constraint of the
      * model, or a cardinality of a clafer (not a group cardinality).

@@ -1,6 +1,7 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* Alloy metadata (`--meta-data`) and source mapping (`-a`) now work without the Haskell compiler, including combined output modes. The legacy `.map` trace format is retained; `.map.json` maps generated Alloy positions directly to original source files, including imports and statistics offsets.
 * `claferc -m json --core` now lowers rich constructs without the Haskell compiler, preserving types, captured bindings, nested assertions and objectives. `--record-provenance` records the originating construct and source location, including imported files. Core JSON can be combined with the other native output modes.
 
 # chocosolver version 0.6.0, Nov 29, 2026
