@@ -40,6 +40,23 @@ public class WikiRendererTest {
         assertEquals(2, result.fragments().size());
     }
 
+    @Test public void windowsLineEndingsPreserveFragmentsOnSuccessAndFailure() {
+        for (boolean bad : List.of(false, true)) {
+            String source = bad ? "A\n//# FRAGMENT\n[ missing ]\n//# FRAGMENT\n"
+                    : "a : A\n//# FRAGMENT\nabstract A\n//# FRAGMENT\n";
+            WikiRenderer.Result expected = WikiRenderer.render(source);
+            WikiRenderer.Result actual = WikiRenderer.render(source.replace("\n", "\r\n"));
+            assertEquals(expected.ok(), actual.ok());
+            assertEquals(3, actual.fragments().size());
+            assertEquals(expected.diagnostics(), actual.diagnostics());
+            if (bad) assertTrue(actual.fragments().get(1).contains("class=\"error\""));
+            else {
+                assertTrue(actual.fragments().get(0).contains("href=\"#A\""));
+                assertTrue(actual.fragments().get(1).contains("id=\"A\""));
+            }
+        }
+    }
+
     @Test public void importsAreReportedAndNeverRead() {
         WikiRenderer.Result result = WikiRenderer.render("//# OPTIONS --import=/does/not/exist.cfr\nA\n");
         assertFalse(result.ok());

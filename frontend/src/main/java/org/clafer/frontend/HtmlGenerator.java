@@ -67,7 +67,7 @@ public final class HtmlGenerator {
             if (token.kind() != TokenKind.COMMENT) continue;
             String text = token.text();
             SourceSpan s = token.span();
-            if (s.column() == 1 && text.equals("//# FRAGMENT")) {
+            if (s.column() == 1 && isFragment(text)) {
                 events.add(new Event(s.line(), s.column(), "", true));
             } else if (comments) {
                 String html;
@@ -82,6 +82,10 @@ public final class HtmlGenerator {
             }
         }
         events.sort(Comparator.comparingInt(Event::line).thenComparingInt(Event::column));
+    }
+
+    private static boolean isFragment(String text) {
+        return text.equals("//# FRAGMENT") || text.equals("//# FRAGMENT\r");
     }
 
     /** Render all fragments, compiling them as one model; errors also retain the delimiters. */
@@ -295,7 +299,7 @@ public final class HtmlGenerator {
             out.append("<pre>\n");
             for (String raw : f.text().split("\n", -1)) {
                 String text = raw.endsWith("\r") ? raw.substring(0, raw.length() - 1) : raw;
-                if (text.equals("//# FRAGMENT")) {
+                if (isFragment(text)) {
                     out.append("</pre>\n").append(Fragment).append("\n<pre>\n");
                 } else {
                     final int at = line;

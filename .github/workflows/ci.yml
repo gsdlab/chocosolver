@@ -18,8 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Pushes and PRs use Apple Silicon; Intel is an explicit manual check.
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.intel_macos && '["macos-26-intel"]' || '["ubuntu-latest","windows-latest","macos-26"]') }}
+        # macos-15 is Apple Silicon; Intel is an explicit manual check.
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.intel_macos && '["macos-26-intel"]' || '["ubuntu-latest","windows-latest","macos-15"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -58,10 +58,29 @@ jobs:
         run: python ci/model_json.py .
       - name: Verify Alloy metadata and source mappings
         run: python ci/alloy_metadata.py .
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: runner.os == 'Linux'
+        with:
+          repository: gsdlab/claferwiki
+          ref: f36c401299e6e325d359ee6a8da3971083bd8e89
+          path: claferwiki
+          persist-credentials: false
+      - name: Install wiki adapter test dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ghc libghc-aeson-dev libghc-async-dev graphviz
+      - name: Verify Haskell retirement contract
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            python ci/retirement.py . --wiki-adapter ../claferwiki --ghc /usr/bin/ghc --report target/retirement.json
+          else
+            python ci/retirement.py . --report target/retirement.json
+          fi
       - name: Save test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-reports-${{ matrix.os }}
-          path: chocosolver/**/target/surefire-reports/
+          path: |
+            chocosolver/**/target/surefire-reports/
+            chocosolver/target/retirement.json
           if-no-files-found: warn
