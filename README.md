@@ -610,6 +610,11 @@ Also, check the `eXecute` permission on the `jar` file.
 
 ## Strings
 
+Comments, string literals and backend escape blocks accept Unicode. Names keep
+the existing ASCII and Latin-1 letter rules. In the full-language frontend, source
+columns count Unicode code points, with tabs expanded to stops every eight
+columns; editor ranges use UTF-16.
+
 The Java frontend decodes string literals before solving: `"a" + "x"` has the
 value `ax`, `""` is empty, and `\"`, `\\`, `\n` and `\t` denote characters.
 Quoted text inside a value is preserved and escaped when written as a model or

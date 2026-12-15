@@ -218,7 +218,7 @@ public final class ClaferParser {
         if (at.kind() == TokenKind.EOF && tokens.size() > 1) {
             Token lastToken = tokens.get(tokens.size() - 2);
             return new ParseError(new Diagnostic(SourceSpan.at(lastToken.span().line(),
-                    lastToken.span().column() + lastToken.text().length()), message));
+                    lastToken.span().column() + lastToken.text().codePointCount(0, lastToken.text().length())), message));
         }
         return new ParseError(new Diagnostic(SourceSpan.at(at.span().line(), at.span().column()), message));
     }
