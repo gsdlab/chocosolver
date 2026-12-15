@@ -5,10 +5,12 @@
 * Generate combined native compiler outputs in one invocation, preparing every artifact before writing and forwarding the complete request when Haskell fallback is needed.
 * Align compiler conformance checks with the merged Clafer fixtures and retained `let` bindings. Alloy set quantifiers apply to the whole conditional expression.
 * Accept Unicode in comments, strings and backend escapes, preserving code-point source positions and UTF-16 editor ranges. Identifier rules remain unchanged. Constraint labels retain complete Unicode text and tab alignment for Alloy and REPL diagnostics.
+* `claferc` handles command-line duplicate/AFM checks, `--no-layout` and `--validate` natively. Explicit output validates by recompiling in Java; diagrams use Graphviz and Alloy uses the validator selected by `--tooldir`. Validation covers prepared outputs, including console output, and failures return an error before artifacts are written.
 * Alloy metadata (`--meta-data`) and source mapping (`-a`) now work without the Haskell compiler, including combined output modes. The legacy `.map` trace format is retained; `.map.json` maps generated Alloy positions directly to original source files, including imports and statistics offsets.
 * `claferc -m json --core` now lowers rich constructs without the Haskell compiler, preserving types, captured bindings, nested assertions and objectives. `--record-provenance` records the originating construct and source location, including imported files. Core JSON can be combined with the other native output modes.
 * Stabilize reference-uniqueness and binary64 aggregate regression checks on slower CI runners: give cases independent, bounded budgets and avoid repeated canonical comparisons during Choco search. The expected semantic results are unchanged.
 * Run normal CI on Linux, Windows and Apple Silicon macOS 15 (`macos-15`). Intel macOS compatibility checks are available through the [manual workflow option](README.md#continuous-integration).
+* Document the Z3 cardinality-encoding latency trade-off from [#75](https://github.com/gsdlab/chocosolver/pull/75) and repeated release controls for driver optimization, doorLocks, and driverPowerWindow.
 * Z3 preserves frontend-inferred declaration scopes when a global scope is supplied, matching Choco. For example, `A 3` remains satisfiable with `--scope 1`; named scope-file bounds still override inference ([#99](https://github.com/gsdlab/chocosolver/issues/99)).
 
 # chocosolver version 0.6.0, Nov 29, 2026

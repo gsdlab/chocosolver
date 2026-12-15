@@ -55,3 +55,58 @@ The previously fixed string workloads retain their complete result counts:
 | enumerate-strings-12 | 0.830 | 0.806 |
 
 These additional controls ran after local verification finished, again as sequential fresh processes with three trials per cell. Individual measurements are in `z3-enumeration-first.csv` and `z3-enumeration-string-controls.csv`.
+
+## Review follow-up: latency trade-offs and the release snapshot
+
+[The review of #75](https://github.com/gsdlab/chocosolver/pull/75#issuecomment-7702403070)
+found slower complete driver optimization and a slower first doorLocks instance,
+alongside the faster repeated enumeration. This is the remaining performance
+note in [the 0.6.1 tracker](https://github.com/gsdlab/chocosolver/issues/85).
+
+Fresh measurements reproduce that historical trade-off. The release snapshot
+has lower medians than the pre-#75 baseline for both workloads, while retaining
+the repeated-enumeration gain:
+
+| Workload | Before #75 (s) | After #75 (s) | Release snapshot (s) | Outcome in every run |
+| --- | ---: | ---: | ---: | --- |
+| driver, complete Pareto enumeration | 2.073 | 2.290 | 1.517 | 6 optima; exhausted |
+| doorLocks, first instance | 48.106 | 67.740 | 42.191 | 1 instance; bounded |
+| driverPowerWindow, 300 instances | 6.469 | 3.598 | 3.450 | 300 instances; bounded |
+
+Each cell is the median of three sequential fresh-JVM runs, with build order
+varied between rounds. The versions are the [release immediately before
+#75](https://github.com/gsdlab/chocosolver/tree/7eda5ba6872c20de4bb5558ff162469ec02e2c95),
+[the #75 merge](https://github.com/gsdlab/chocosolver/tree/469175aa8f804214c5ab6faa8360f59eafafe1e8),
+and [the release snapshot after #88](https://github.com/gsdlab/chocosolver/tree/8ddd09bdf257c72fa22dc01e5054634a9722c70a).
+The snapshot includes #93–#95; #96 is not included. All use the same Z3 dependency.
+
+Whole-process time includes JVM startup, frontend work, encoding, search and
+instance decoding, with printing disabled. The existing pinned case-study inputs
+and companion scopes are retained; only legacy primitive-reference colons become
+arrows. Each build reads identical model paths. Driver requests up to 100 instances
+and exhausts at six; the other workloads stop at the requested count. Java
+21.0.13 on Linux/WSL, a 4 GiB heap and 32 MiB stacks match the earlier protocol.
+No builds or other benchmark runs overlap these trials.
+
+DoorLocks shows a noticeable timing spread: 41.20–60.57 seconds
+before #75, 66.14–98.17 after it, and
+39.83–44.03 in the release snapshot. The pre-#75 and release ranges overlap; the lower
+release median is not a guarantee for each invocation. The table describes
+selected workloads, not a general performance guarantee. [All individual
+trials](z3-cardinality-release-controls.csv) retain the search-progress timings
+and instance counts.
+
+A separate control restores native `mkAtMost` clauses for upper-bound-one groups
+larger than two, leaving the local-parent correction in place. Three alternating
+fresh-JVM comparisons on the release snapshot give:
+
+| driverPowerWindow, 300 instances | Whole-process median (s) | Median time after first instance (s) |
+| --- | ---: | ---: |
+| Current arithmetic encoding | 3.821 | 2.671 |
+| Restored native at-most encoding | 7.126 | 6.039 |
+
+Both encodings return the requested 300 instances in every trial, but restoring
+native clauses reintroduces the enumeration penalty. The follow-up therefore
+retains the current arithmetic encoding. [The native-control trials](z3-cardinality-native-control.csv)
+record both startup-inclusive time and the interval from the first to the 300th
+instance. These timings cover bounded enumeration, not exhaustion.

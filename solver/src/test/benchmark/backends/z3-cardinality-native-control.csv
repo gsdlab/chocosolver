@@ -1,0 +1,7 @@
+model,version,repeat,status,wall_seconds,instances,search_first_seconds,search_last_seconds,after_first_seconds
+driverPowerWindow,native,0,OK,7.125997,300,0.158822958,6.197985365,6.039162
+driverPowerWindow,native,1,OK,7.013591,300,0.161734023,6.090384063,5.92865
+driverPowerWindow,native,2,OK,8.091955,300,0.181591207,7.064348383,6.882757
+driverPowerWindow,release,0,OK,3.439213,300,0.12759729,2.504713405,2.377116
+driverPowerWindow,release,1,OK,3.824612,300,0.1252311,2.839900902,2.71467
+driverPowerWindow,release,2,OK,3.820727,300,0.123543935,2.79464371,2.6711

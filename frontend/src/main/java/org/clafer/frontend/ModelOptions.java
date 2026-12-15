@@ -119,9 +119,10 @@ public record ModelOptions(boolean core, OptionalInt traceLength, OptionalLong m
         return others.contains("-f");
     }
 
-    /**
-     * @return {@code --check-duplicates}: no two clafers have the same name
-     */
+    /** Whether indentation is ignored in favor of explicit braces. */
+    public boolean noLayout() { return others.contains("-l"); }
+
+    /** Whether all declaration names must be unique. */
     public boolean checkDuplicates() {
         return others.contains("-c");
     }
