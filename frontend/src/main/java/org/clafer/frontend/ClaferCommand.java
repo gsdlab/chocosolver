@@ -415,7 +415,7 @@ public final class ClaferCommand {
         if (options.core()) {
             Function<SourceSpan, Ir.Position> position = span -> {
                 ModelFiles.Position p = theFiles.position(span.line());
-                return new Ir.Position(Path.of(p.path()).getFileName().toString(), p.line(), span.column());
+                return new Ir.Position(sourceName(p.path()), p.line(), span.column());
             };
             Ir.Model lowered = ToCore.toCore(model, position, clocklessValues(files.text()));
             code = ExplicitPrinter.print(lowered, provenance);
@@ -530,7 +530,7 @@ public final class ClaferCommand {
                 Ir.Model model = result.model();
                 if (options.core()) model = ToCore.toCore(model, span -> {
                     ModelFiles.Position position = files.position(span.line());
-                    return new Ir.Position(Path.of(position.path()).getFileName().toString(),
+                    return new Ir.Position(sourceName(position.path()),
                             position.line(), span.column());
                 }, clocklessValues(files.text()));
                 outputs.put(explicitExtension, ExplicitPrinter.print(model, options.core() && provenance));
@@ -549,7 +549,7 @@ public final class ClaferCommand {
         } catch (AlloyGenerator.UnsupportedModel e) {
             if (containsLet(result.model())) return error(e.getMessage()
                     + ". The Alloy generator cannot translate this model; "
-                    + "forwarding it to the substitution-based compiler would change let semantics.");
+                    + "forwarding it to an older external compiler would change let semantics.");
             return forward(args, e.getMessage() + ", which the Alloy generator does not translate", stdin);
         } catch (IOException e) {
             return error(e.getMessage());
@@ -586,7 +586,7 @@ public final class ClaferCommand {
         } catch (AlloyGenerator.UnsupportedModel e) {
             if (containsLet(result.model())) {
                 return error(e.getMessage() + ". The Alloy generator cannot translate this model; "
-                        + "forwarding it to the substitution-based compiler would change let semantics.");
+                        + "forwarding it to an older external compiler would change let semantics.");
             }
             return forward(args, e.getMessage() + ", which the Alloy generator does not translate");
         }
@@ -663,6 +663,11 @@ public final class ClaferCommand {
         out.print("\nError...\n" + message + "\n");
         out.flush();
         return 1;
+    }
+
+    private static String sourceName(String path) {
+        if (path.equals(ModelFiles.Stdin)) return path;
+        return Path.of(ModelFiles.localName(path)).getFileName().toString();
     }
 
     /**
