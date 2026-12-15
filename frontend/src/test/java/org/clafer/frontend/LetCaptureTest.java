@@ -7,13 +7,6 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class LetCaptureTest {
-    static String golden(String extension) throws java.io.IOException {
-        try (var in = LetCaptureTest.class.getResourceAsStream("/let-capture/let_binding" + extension)) {
-            assertNotNull("let capture golden " + extension, in);
-            return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-        }
-    }
-
     @Test public void booleanBindingsCannotBeNavigated() {
         var read = ToIr.toIr("A\n[ let yes = (some A) in some yes.parent ]\n", ToIr.LetMode.CAPTURE);
         assertTrue(read.messages().toString(), read.messages().stream()
