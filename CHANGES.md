@@ -1,6 +1,7 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* CI uses an Intel macOS runner while hosted ARM capacity prevents jobs from starting.
 * Z3 preserves frontend-inferred declaration scopes when a global scope is supplied, matching Choco. For example, `A 3` remains satisfiable with `--scope 1`; named scope-file bounds still override inference ([#99](https://github.com/gsdlab/chocosolver/issues/99)).
 
 # chocosolver version 0.6.0, Nov 29, 2026
