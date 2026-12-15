@@ -22,10 +22,9 @@ import java.util.Set;
  * and escapes ({@code [alloy| |]}, {@code [choco| |]}) are set aside, with
  * their spans.</li>
  * </ul>
- * The compiler's character classes are those of Latin-1, so a character after
- * {@code U+00FF} is an error anywhere, in a string or a comment too.
- * A column counts characters, and a tab moves to the next column after a
- * multiple of 8, as in the compiler's messages.
+ * Strings, comments and backend escapes accept Unicode; names retain the
+ * Latin-1 letter rules above. A column counts Unicode code points, and a tab
+ * moves to the next column after a multiple of 8, as in the compiler's messages.
  * <p>
  * The lexer does not stop at an error, as the compiler's does: an unexpected
  * character is reported and skipped, and an unterminated string or comment is
@@ -124,20 +123,6 @@ public final class ClaferLexer {
                 || (c >= '\u00C0' && c <= '\u00FF' && c != '\u00D7' && c != '\u00F7');
     }
 
-    /**
-     * Moves past a character of a string, comment or escape, which must be
-     * a Latin-1 character; reports the first that is not in each token.
-     */
-    private boolean advanceLatin1(boolean reported) {
-        if (!reported && peek(0) > '\u00FF') {
-            diagnostics.add(new Diagnostic(SourceSpan.at(line, column),
-                    "Unexpected character " + describe(peek(0)) + ": only Latin-1 characters are allowed"));
-            reported = true;
-        }
-        advance();
-        return reported;
-    }
-
     private static boolean isDigit(char c) {
         return c >= '0' && c <= '9';
     }
@@ -153,7 +138,8 @@ public final class ClaferLexer {
      * carriage return included, one column.
      */
     private void advance() {
-        char c = source.charAt(pos++);
+        int c = source.codePointAt(pos);
+        pos += Character.charCount(c);
         if (c == '\n') {
             line++;
             column = 1;
@@ -178,9 +164,8 @@ public final class ClaferLexer {
 
     private void lineComment() {
         int startPos = pos, startLine = line, startColumn = column;
-        boolean reported = false;
         while (pos < source.length() && source.charAt(pos) != '\n') {
-            reported = advanceLatin1(reported);
+            advance();
         }
         emit(others, TokenKind.COMMENT, startPos, startLine, startColumn);
     }
@@ -188,9 +173,8 @@ public final class ClaferLexer {
     private void blockComment() {
         int startPos = pos, startLine = line, startColumn = column;
         advance(2);
-        boolean reported = false;
         while (pos < source.length() && !source.startsWith("*/", pos)) {
-            reported = advanceLatin1(reported);
+            advance();
         }
         if (pos < source.length()) {
             advance(2);
@@ -206,9 +190,8 @@ public final class ClaferLexer {
     private void escape() {
         int startPos = pos, startLine = line, startColumn = column;
         advance(7);
-        boolean reported = false;
         while (pos < source.length() && !source.startsWith("|]", pos)) {
-            reported = advanceLatin1(reported);
+            advance();
         }
         if (pos < source.length()) {
             advance(2);
@@ -267,7 +250,6 @@ public final class ClaferLexer {
     private void string() {
         int startPos = pos, startLine = line, startColumn = column;
         advance();
-        boolean reported = false;
         while (pos < source.length()) {
             char c = peek(0);
             if (c == '"') {
@@ -286,7 +268,7 @@ public final class ClaferLexer {
                     advance();
                 }
             } else {
-                reported = advanceLatin1(reported);
+                advance();
             }
         }
         unterminated("string", startPos, startLine, startColumn);
@@ -301,12 +283,12 @@ public final class ClaferLexer {
                 return;
             }
         }
-        char c = peek(0);
+        int c = source.codePointAt(pos);
         advance();
         diagnostics.add(new Diagnostic(SourceSpan.at(startLine, startColumn), "Unexpected character " + describe(c)));
     }
 
-    private static String describe(char c) {
-        return c >= ' ' && c <= '~' ? "'" + c + "'" : String.format("U+%04X", (int) c);
+    private static String describe(int c) {
+        return c >= ' ' && c <= '~' ? "'" + (char) c + "'" : String.format("U+%04X", c);
     }
 }

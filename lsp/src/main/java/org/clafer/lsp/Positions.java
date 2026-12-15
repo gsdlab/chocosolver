@@ -12,7 +12,7 @@ import org.eclipse.lsp4j.Range;
  * <p>
  * The frontend's lines and columns start at 1, and its columns are the
  * compiler's: a tab moves to the column after the next multiple of 8, and
- * every other character, a carriage return included, is one column. LSP's
+ * every other Unicode code point, a carriage return included, is one column. LSP's
  * lines and characters start at 0, and a character is a UTF-16 code unit, as
  * a Java {@code char} is.
  */
@@ -65,13 +65,15 @@ public final class Positions {
         }
         String text = lines.get(Math.max(line, 1) - 1);
         int col = 1;
-        for (int i = 0; i < text.length(); i++) {
-            int after = next(col, text.charAt(i));
+        for (int i = 0; i < text.length();) {
+            int cp = text.codePointAt(i);
+            int after = next(col, cp);
             // a column inside a tab is the tab
             if (col >= column || after > column) {
                 return new Position(line - 1, i);
             }
             col = after;
+            i += Character.charCount(cp);
         }
         return new Position(Math.max(line, 1) - 1, text.length());
     }
@@ -83,8 +85,16 @@ public final class Positions {
     public int[] fromLsp(Position position) {
         String text = line(position.getLine());
         int col = 1;
-        for (int i = 0; i < Math.min(position.getCharacter(), text.length()); i++) {
-            col = next(col, text.charAt(i));
+        int end = Math.min(position.getCharacter(), text.length());
+        for (int i = 0; i < end;) {
+            int cp = text.codePointAt(i);
+            int after = i + Character.charCount(cp);
+            // A position inside a surrogate pair refers to its code point.
+            if (after > end) {
+                break;
+            }
+            col = next(col, cp);
+            i = after;
         }
         return new int[]{position.getLine() + 1, col};
     }
@@ -92,7 +102,7 @@ public final class Positions {
     /**
      * The column after a character, as the compiler counts it.
      */
-    private static int next(int column, char c) {
+    private static int next(int column, int c) {
         return c == '\t' ? ((column + 7) / 8) * 8 + 1 : column + 1;
     }
 
@@ -114,7 +124,8 @@ public final class Positions {
         if (r.getStart().equals(r.getEnd())) {
             Position s = r.getStart();
             if (s.getCharacter() < line(s.getLine()).length()) {
-                return new Range(s, new Position(s.getLine(), s.getCharacter() + 1));
+                int width = Character.charCount(line(s.getLine()).codePointAt(s.getCharacter()));
+                return new Range(s, new Position(s.getLine(), s.getCharacter() + width));
             }
         }
         return r;

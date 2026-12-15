@@ -42,6 +42,29 @@ public class StringAlphabetCliTest {
         assertTrue(narrow.stdout(), narrow.stdout().contains("Generated 0 instance(s)"));
     }
 
+    @Test public void unicodeLiteralsRespectChocoBoundsAndSurviveAlloySolving() throws Exception {
+        for (String value : List.of("żż", "😀😀")) {
+            String source = "s -> string\n[ s = \"" + value + "\" && s != \"c\" ]\n";
+            Run narrow = run("model.cfr", source, "choco", Map.of(), List.of(), "");
+            check(narrow, 1);
+            assertTrue(narrow.stderr(), narrow.stderr().contains("chars [32, 126]"));
+            assertTrue(narrow.stdout(), narrow.stdout().contains("Generated 0 instance(s)"));
+            assertEquals("", narrow.instances());
+
+            Run wide = run("model.cfr", source, "choco",
+                    Map.of("model.cfr-scope", "[{\"chars\": [1, 65535]}]"), List.of(), "");
+            check(wide, 0);
+            assertTrue(wide.stdout(), wide.stdout().contains("Generated 1 instance(s)"));
+            assertTrue(wide.instances(), wide.instances().contains(value));
+
+            Run alloy = run("model.cfr", "s -> string\n[ G (s = \"" + value + "\" && s != \"c\") ]\n",
+                    "alloy", Map.of(), List.of(), "");
+            check(alloy, 0);
+            assertTrue(alloy.stdout(), alloy.stdout().contains("Generated 1 trace(s)"));
+            assertTrue(alloy.instances(), alloy.instances().contains(value));
+        }
+    }
+
     @Test public void coversImportedExplicitAndJavascriptModels() throws Exception {
         check(run("model.cfr", "//# OPTIONS --import=part.cfr\n", "choco",
                 Map.of("part.cfr", TAB), List.of(), ""), 1);
