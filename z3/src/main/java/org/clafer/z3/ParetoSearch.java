@@ -86,7 +86,7 @@ final class ParetoSearch {
             // Discard this batch's equalities and instance blockers before excluding
             // its objective vector. Later dominance proofs still use their own solver.
             ties.pop();
-            remaining.add(batchCut);
+            if (batchCut != null) remaining.add(batchCut);
             batchCut = null;
         }
         ties = null;
@@ -130,11 +130,13 @@ final class ParetoSearch {
                     ties.push();
                     for (int i = 0; i < vector.length; i++)
                         ties.add(ctx.mkEq(objectives.get(i).scalar().value(), vector[i]));
-                    BoolExpr cut = improves(vector);
-                    batchCut = cut;
-                    if (nativeSearch != null) {
-                        try { nativeSearch.Add(cut); }
-                        catch (Z3Exception unsupported) { nativeSearch = null; }
+                    if (!exhausted) {
+                        BoolExpr cut = improves(vector);
+                        batchCut = cut;
+                        if (nativeSearch != null) {
+                            try { nativeSearch.Add(cut); }
+                            catch (Z3Exception unsupported) { nativeSearch = null; }
+                        }
                     }
                     return true;
                 }
