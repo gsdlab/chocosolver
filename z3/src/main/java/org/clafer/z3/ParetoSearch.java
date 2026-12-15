@@ -19,6 +19,8 @@ final class ParetoSearch {
     private final Solver dominators;
     private Optimize nativeSearch;
     private Solver ties;
+    private Model firstTie;
+    private BoolExpr batchCut;
     private List<Value> values = List.of();
     private boolean exhausted;
     private long generation;
@@ -69,7 +71,15 @@ final class ParetoSearch {
 
     /** Skip any remaining ties and find the next certified objective vector. */
     boolean advance() {
+        if (ties != null) {
+            // Discard this batch's equalities and instance blockers before excluding
+            // its objective vector. Later dominance proofs still use their own solver.
+            ties.pop();
+            remaining.add(batchCut);
+            batchCut = null;
+        }
         ties = null;
+        firstTie = null;
         ++generation;
         if (exhausted) return false;
         Model candidate = null;
@@ -97,11 +107,17 @@ final class ParetoSearch {
                     for (int i = 0; i < objectives.size(); i++)
                         copied.add(decoder.value(candidate, objectives.get(i).scalar().kind(), vector[i]));
                     values = List.copyOf(copied);
-                    ties = session.optimizationSolver(constraints);
+                    // The candidate is feasible and has just been certified nondominated.
+                    // Reuse it as the first tie instead of solving the same vector again.
+                    firstTie = candidate;
+                    // Keep the feasible search's learned state. Previous front cuts
+                    // cannot exclude a tie at this newly certified objective vector.
+                    ties = remaining;
+                    ties.push();
                     for (int i = 0; i < vector.length; i++)
                         ties.add(ctx.mkEq(objectives.get(i).scalar().value(), vector[i]));
                     BoolExpr cut = improves(vector);
-                    remaining.add(cut);
+                    batchCut = cut;
                     if (nativeSearch != null) {
                         try { nativeSearch.Add(cut); }
                         catch (Z3Exception unsupported) { nativeSearch = null; }
@@ -120,8 +136,13 @@ final class ParetoSearch {
     }
 
     Model nextInBatch() {
-        if (ties == null || !session.satOptimization(ties)) return null;
-        Model model = ties.getModel();
+        if (ties == null) return null;
+        Model model = firstTie;
+        firstTie = null;
+        if (model == null) {
+            if (!session.satOptimization(ties)) return null;
+            model = ties.getModel();
+        }
         ties.add(ctx.mkNot(assignment.apply(model)));
         return model;
     }

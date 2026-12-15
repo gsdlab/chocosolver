@@ -59,8 +59,9 @@ public class ResolverConformanceTest {
         ToIr.Result result = ToIr.read(model.getPath());
         assertEquals(List.of(), result.messages());
         String expected = ExplicitConformanceTest.withoutOrigins(Files.readString(explicit.toPath(), StandardCharsets.UTF_8));
-        if (name.equals("let_binding.cfr")) {
-            // Retain the historical compatibility check for explicitly requested substitution.
+        if (name.equals("let_binding.cfr") && !expected.contains("[let ")) {
+            // Older compiler fixtures substituted bindings. Keep that compatibility check
+            // until the selected corpus contains captured bindings itself.
             var legacy = ToIr.toIr(ModelFiles.read(model.getPath(), List.of()), ToIr.LetMode.SUBSTITUTE);
             assertEquals(expected, ExplicitPrinter.print(legacy.model(), false));
             expected = LetCaptureTest.golden(".des.cfr");

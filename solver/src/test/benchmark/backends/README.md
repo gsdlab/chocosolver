@@ -21,6 +21,9 @@ The [review-fix follow-up](review-fixes.md) checks distinct optimal-instance cou
 from the published case studies and measures before/after controls for the static
 and temporal review fixes. It preserves the earlier patched-Alloy comparison.
 
+The [WSAP conformance check](wsap-conformance.md) explains why Choco emits 226
+optimal instances while Z3 emits 86, and independently checks the same 86 allocations.
+
 The [string-enumeration follow-up](string-enumeration.md) measures literal-key
 symmetry, complete string permutation counts, and the older string-heavy control.
 
@@ -28,9 +31,21 @@ The [allocation follow-up](allocation-bounds.md) checks structural candidate
 bounds, the AADL case study, timeout diagnostics, and performance controls.
 The [reference-search follow-up](reference-search.md) measures the subsequent
 AADL search changes and their regression controls.
+The [scopes enumeration follow-up](scopes-stability.md) investigates the runtime
+variability reported after those changes and compares the fix with both baselines.
+The [certified-witness follow-up](certified-witnesses.md) measures first-result
+latency and complete Pareto enumeration after reusing an already proven optimum.
+The [default-timeout follow-up](reference-set-equality.md) measures direct
+reference-set assignments and reuse of the feasible solver for Pareto ties.
 
 The [Choco setup follow-up](choco-domain-addition.md) checks the fragmented-domain
 addition regression and repeated case-study controls.
+The [Choco reference-uniqueness follow-up](choco-reference-uniqueness.md) checks
+set keys with child structure and incoming references, including repeated
+case-study and generated-size performance controls.
+
+The [Choco quantifier correction](choco-disjoint-quantifiers.md) explains the
+tax-rules discrepancy and provides a minimal reproducer.
 
 The [original December measurements](results-2026-12-12.md) and
 [Alloy correction](alloy-follow-up.md) are historical experiments. The latest

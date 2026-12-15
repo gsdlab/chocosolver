@@ -10,6 +10,8 @@ import joptsimple.OptionException;
 import joptsimple.OptionParser;
 import joptsimple.OptionSet;
 import joptsimple.OptionSpec;
+import org.clafer.ast.AstException;
+import org.clafer.ast.analysis.AnalysisException;
 import org.clafer.compiler.ClaferSearchStrategy;
 import org.clafer.frontend.ToIr;
 import org.clafer.javascript.JavascriptFile;
@@ -88,6 +90,17 @@ public class Main
     }
 
     public static void main(String[] args) throws Exception {
+        try {
+            run(args);
+        } catch (AstException | AnalysisException e) {
+            String message = e.getMessage();
+            System.err.println("clafersg: " + (message == null || message.isBlank()
+                    ? "Choco could not compile this model." : message));
+            System.exit(1);
+        }
+    }
+
+    private static void run(String[] args) throws Exception {
         OptionParser parser = optionParser();
         OptionSet options;
         try {
@@ -221,6 +234,9 @@ public class Main
             System.exit(1);
             return;
         }
+        catch(AstException | AnalysisException e) {
+            throw e; // Report known compiler diagnostics at the CLI boundary.
+        }
         catch(Exception e) {
             System.out.println("Unhandled compilation error occured. Please report this problem.");
             System.out.println(e.getMessage());
@@ -228,13 +244,30 @@ public class Main
             return;
         }
 
-        if (options.has("v"))
-            Validate.runValidate(inputFile, javascriptFile, options, outStream);
-        else if (options.has("all"))
-            All.runStatic(inputFile, javascriptFile, options);
-        else if (options.has("repl"))
-            REPL.runREPL(inputFile, javascriptFile, options);
-        else
-            Normal.runNormal(inputFile, javascriptFile, options, outStream);
+        // A backend switch must not discard an already-started interactive session.
+        boolean[] fallbackAllowed = {backend.equals("auto") && fileName.endsWith(".cfr")
+                && !options.has("haskell-frontend")};
+        try {
+            if (options.has("v"))
+                Validate.runValidate(inputFile, javascriptFile, options, outStream);
+            else if (options.has("all"))
+                All.runStatic(inputFile, javascriptFile, options);
+            else if (options.has("repl"))
+                REPL.runREPL(inputFile, javascriptFile, options, () -> fallbackAllowed[0] = false);
+            else
+                Normal.runNormal(inputFile, javascriptFile, options, outStream);
+        } catch (org.clafer.common.IntegerRangeException e) {
+            System.err.println(e.getMessage());
+            if (fallbackAllowed[0]) {
+                System.err.println("clafersg: Falling back to Z3 for these integer bounds.");
+                try {
+                    Z3Cli.runFallback(inputFile, options, outStream);
+                    return;
+                } catch (Exception fallback) {
+                    System.err.println("clafersg: " + fallback.getMessage());
+                }
+            }
+            System.exit(1);
+        }
     }
 }
