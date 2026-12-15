@@ -36,7 +36,7 @@ it does not depend on the Haskell compiler, and graph validation need not save S
 ## Remaining fallback boundaries
 
 Inheritance flattening (`-i`), the historical experimental layout option (`--nl`),
-legacy Choco JavaScript generation (`-m choco`) and embedded Alloy escapes still
+and legacy Choco JavaScript generation (`-m choco`) still
 need separate compatibility decisions or ports. Unsupported Alloy constructs
 and unknown options retain the established fallback/error behavior. These paths
 are not part of the native compatibility guarantee above.

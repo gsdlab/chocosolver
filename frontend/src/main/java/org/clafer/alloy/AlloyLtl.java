@@ -107,6 +107,12 @@ final class AlloyLtl {
      */
     static Result genAlloyLtlModule(Set<String> statics, Set<String> staticRefs, Set<String> literals,
             boolean validate, IClafer root, List<Map.Entry<String, Long>> scopes, int tl) {
+        return genAlloyLtlModule(statics, staticRefs, literals, validate, root, scopes, tl, List.of());
+    }
+
+    static Result genAlloyLtlModule(Set<String> statics, Set<String> staticRefs, Set<String> literals,
+            boolean validate, IClafer root, List<Map.Entry<String, Long>> scopes, int tl,
+            List<AlloyGenerator.Escape> escapes) {
         List<IClafer> nested = nestedClafers(root);
         List<IClafer> clafers = nested.subList(1, nested.size());
         Map<String, IClafer> map = new HashMap<>();
@@ -125,7 +131,7 @@ final class AlloyLtl {
         for (IClafer c : nested) {
             cs.add(genEnv.genClafer(c));
         }
-        Concat output = plus(genEnv.header(), cconcat(cs));
+        Concat output = plus(genEnv.header(escapes), cconcat(cs));
         List<Map.Entry<Span, IrTrace>> mapping = mapLineCol(output).stream()
                 .filter(e -> e.getValue() != NoTrace.NoTrace).toList();
         return new Result(flatten(output), mapping);
@@ -140,8 +146,16 @@ final class AlloyLtl {
         return out;
     }
 
-    private Concat header() {
-        return cs("open util/integer\n" + "pred show {}\n" + (validate ? "" : "run show " + forScopes) + "\n" + "\n");
+    private Concat header(List<AlloyGenerator.Escape> escapes) {
+        List<Concat> chunks = new ArrayList<>();
+        chunks.add(cs("open util/integer\n"));
+        for (int i = 0; i < escapes.size(); i++) {
+            AlloyGenerator.Escape escape = escapes.get(i);
+            chunks.add(cat(new Concat.EscapeTrace(i, escape.source()), List.of(cs(escape.code()))));
+            chunks.add(cs("\n"));
+        }
+        chunks.add(cs("pred show {}\n" + (validate ? "" : "run show " + forScopes) + "\n\n"));
+        return cconcat(chunks);
     }
 
     // ----------------------------------------------------------------------

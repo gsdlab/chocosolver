@@ -46,9 +46,6 @@ public class AlloyConformanceTest {
      * The models whose Alloy output differs from the compiler's, with the
      * reason.
      * <ul>
-     * <li>{@code escapes}: an {@code [alloy| |]} escape, which
-     * {@code claferc} forwards to {@code clafer -m alloy}, whose static
-     * generator writes it;</li>
      * <li>{@code comments_and_html_directives}: the options
      * {@code --self-contained --add-graph --add-comments}, which
      * {@code claferc} does not read and forwards, to the same static
@@ -58,7 +55,7 @@ public class AlloyConformanceTest {
      * compiler writes {@code (alive_a)}, with the same meaning.</li>
      * </ul>
      */
-    private static final Set<String> Differ = Set.of("comments_and_html_directives.cfr", "escapes.cfr",
+    private static final Set<String> Differ = Set.of("comments_and_html_directives.cfr",
             "parent_of_top_level.cfr");
 
     @Parameters(name = "{0}")

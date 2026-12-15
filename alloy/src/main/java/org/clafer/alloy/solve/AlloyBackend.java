@@ -111,7 +111,8 @@ public final class AlloyBackend implements Backend {
         ir = loader.load();
         maxTraceLength = ir.model().options().traceLength().orElse(10);
         capturedLets = containsLet(ir.model());
-        translation = AlloyGenerator.translate(ir.model(), ir.scopes().orElseThrow().clafers(), maxTraceLength);
+        translation = AlloyGenerator.translate(ir.model(), ir.scopes().orElseThrow().clafers(), maxTraceLength,
+                AlloyGenerator.escapes(ir.files().text()));
         // the integer range of the options (--maxint, --minint) raises the bitwidth
         int bw = bitwidth;
         var o = ir.files().options();
@@ -575,7 +576,7 @@ public final class AlloyBackend implements Backend {
         }
         if (effective.equals(captureScopes)) return;
         try {
-            translation = AlloyGenerator.translate(ir.model(), effective, maxTraceLength);
+            translation = AlloyGenerator.translate(ir.model(), effective, maxTraceLength, AlloyGenerator.escapes(ir.files().text()));
         } catch (AlloyGenerator.UnsupportedModel e) {
             throw new edu.mit.csail.sdg.alloy4.ErrorFatal(e.getMessage(), e);
         }
