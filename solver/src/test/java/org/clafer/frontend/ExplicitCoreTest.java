@@ -85,9 +85,8 @@ public class ExplicitCoreTest {
         assertEquals(List.of(), built.diagnostics().stream().map(Diagnostic::toString).toList());
         // the Choco output of the model, if the compiler gives one
         assumeTrue(jsFile().isFile());
-        // Generated fixtures contain the legacy source-quote bug; correct their
-        // literal inputs before comparing full solutions, never their outputs.
-        JavascriptFile js = LegacyChocoFixtures.read(jsFile());
+        // Read the generated JavaScript unchanged, as ordinary CLI input is read.
+        JavascriptFile js = Javascript.readModel(jsFile());
         Scope scope = ScopeFile.parse(ScopeFile.print(js.getModel(), js.getScope()), "model.cfr-scope")
                 .applyTo(js.getScope(), built.model());
         List<String> expected = solve(js.getModel(), js.getScope(), js.getObjectives(), js.getAssertions(), js.getOption());

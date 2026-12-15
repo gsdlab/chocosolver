@@ -144,15 +144,6 @@ public class ClaferCommandConformanceTest {
             p.destroyForcibly();
             p.waitFor();
         }
-        if (name.equals("let_binding.cfr")) {
-            List<String> files = new ArrayList<>(expected.files());
-            for (int i = 0; i < 2; i++) {
-                String ext = Outputs.get(i);
-                if (!files.get(i).equals(ext + ": none"))
-                    files.set(i, ext + ": " + LetCaptureTest.golden(ext));
-            }
-            expected = new Outcome(expected.code(), expected.out(), files);
-        }
 
         File java = copy("java");
         args.set(args.size() - 1, new File(java, name).getPath());

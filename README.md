@@ -136,6 +136,12 @@ When building the tools, the branches should match.
 Releases from branches `master` are guaranteed to work well together.
 Development versions from branches `develop` should work well together but this might not always be the case.
 
+Conformance tests use the compiler revision pinned in
+[CI](.github/workflows/ci.yml). Set `clafer.dir` to a checkout of that revision;
+if `clafer` is on `PATH`, build it from the same revision for the live output
+comparisons. The corpus includes captured `let` bindings and decoded JavaScript
+strings, which are compared directly without compatibility rewrites.
+
 
 # Getting started with the CLI
 

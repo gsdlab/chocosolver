@@ -910,9 +910,12 @@ final class AlloyLtl {
         switch (exp) {
             case IDeclPExp d -> {
                 List<Concat> decls = d.oDecls().stream().map(x -> genDecl(resPath, x)).toList();
+                Concat body = genPExp2(resPath, d.bpexp());
+                // some (c => a else b) must quantify the conditional's value.
+                if (d.bpexp().exp() instanceof IFunExp f && f.op().equals(iIfThenElse)) body = brArg(body);
                 return cat(new IrPExp(p.pid()), List.of(cs(genQuant(d.quant())), cs(" "),
                         cintercalate(cs(", "), decls), cs(d.oDecls().isEmpty() ? "" : " | "),
-                        genPExp2(resPath, d.bpexp())));
+                        body));
             }
             case IClaferId id -> {
                 String sid = id.sident();
