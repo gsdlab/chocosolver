@@ -20,15 +20,21 @@ class Suite:
         self.bundle = directory / "installed tools"
         self.bundle.mkdir()
         self.attempts = directory / "compiler-attempts"
+        trap_body = ('@echo off\n@echo attempted>>"%CLAFER_RETIREMENT_ATTEMPTS%"\n@exit /b 86\n'
+                     if os.name == "nt" else
+                     '#!/bin/sh\nprintf "attempted\\n" >> "$CLAFER_RETIREMENT_ATTEMPTS"\nexit 86\n')
         self.trap = self.bundle / ("blocked-compiler.cmd" if os.name == "nt" else "blocked-compiler")
-        self.trap.write_text('@echo off\n@echo attempted>>"%CLAFER_RETIREMENT_ATTEMPTS%"\n@exit /b 86\n'
-                             if os.name == "nt" else
-                             '#!/bin/sh\nprintf "attempted\\n" >> "$CLAFER_RETIREMENT_ATTEMPTS"\nexit 86\n',
-                             encoding="utf-8")
+        self.trap.write_text(trap_body, encoding="utf-8")
         self.trap.chmod(0o755)
+        self.shim = directory / "blocked-path"
+        self.shim.mkdir()
+        path_trap = self.shim / ("clafer.cmd" if os.name == "nt" else "clafer")
+        path_trap.write_text(trap_body, encoding="utf-8")
+        path_trap.chmod(0o755)
         self.java = str(Path(os.environ["JAVA_HOME"]) / "bin/java") if "JAVA_HOME" in os.environ else shutil.which("java")
         require(self.java, "Java is required")
         self.env = dict(os.environ, CLAFER_RETIREMENT_ATTEMPTS=str(self.attempts))
+        self.env["PATH"] = str(self.shim) + (os.pathsep + self.env["PATH"] if self.env.get("PATH") else "")
         # Also covers the actual installed launchers and the wiki adapter's subprocess.
         self.env["JAVA_TOOL_OPTIONS"] = f'-Dclafer.executable="{self.trap}"'
         self.env.pop("JDK_JAVA_OPTIONS", None)
@@ -84,10 +90,10 @@ class Suite:
                                  ("dot", "digraph"), ("cvl.dot", "digraph"), ("map", "Span (Pos")):
             require(fragment in (work / ("model." + suffix)).read_text(encoding="utf-8"),
                     f"combined-imports: invalid {suffix} artifact")
-        require("iModule" in json.loads((work / "model.json").read_text()), "Missing typed model JSON")
-        require(json.loads((work / "model.cfr-map").read_text()), "Missing name metadata")
-        json.loads((work / "model.cfr-scope").read_text())
-        mappings = json.loads((work / "model.map.json").read_text())["mappings"]
+        require("iModule" in json.loads((work / "model.json").read_text(encoding="utf-8")), "Missing typed model JSON")
+        require(json.loads((work / "model.cfr-map").read_text(encoding="utf-8")), "Missing name metadata")
+        json.loads((work / "model.cfr-scope").read_text(encoding="utf-8"))
+        mappings = json.loads((work / "model.map.json").read_text(encoding="utf-8"))["mappings"]
         require({Path(m["source"]["file"]).name for m in mappings if m["source"]} == {"lib.cfr", "model.cfr"},
                 "Source map lost imported source locations")
         for core in (False, True):
@@ -107,7 +113,7 @@ class Suite:
                  source="P\n  child\nQ\n  child\n", code=1, contains=("Duplicate clafer names",))
         _, work = self.run("invalid-mixed", "claferc", ["-m", "html", "-m", "alloy", "model.cfr"],
                            files={"model.cfr": "A : Missing\n"}, code=1)
-        require('class="error"' in (work / "model.html").read_text(), "Missing error HTML")
+        require('class="error"' in (work / "model.html").read_text(encoding="utf-8"), "Missing error HTML")
         require(not (work / "model.als").exists(), "Invalid model left solver output")
         for bad in (False, True):
             source = "A\n//# FRAGMENT\n[ missing ]\n//# FRAGMENT\n" if bad else "a : A\n//# FRAGMENT\nabstract A\n//# FRAGMENT\n"
