@@ -40,3 +40,9 @@ and legacy Choco JavaScript generation (`-m choco`) still
 need separate compatibility decisions or ports. Unsupported Alloy constructs
 and unknown options retain the established fallback/error behavior. These paths
 are not part of the native compatibility guarantee above.
+
+`--numeric-version` prints the same version and build date as `-V`, without
+`claferc v`. Mode names are case-insensitive, including `-m HTML`, combined
+modes and file `//# OPTIONS` lines. Repeated aliases select each mode once.
+Ecore conversion (`-e`/`--ecore2clafer`) still delegates to Haskell and is
+covered by the retirement fallback inventory.

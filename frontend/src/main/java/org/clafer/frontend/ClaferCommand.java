@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -89,7 +90,7 @@ public final class ClaferCommand {
             boolean checkDuplicates, boolean checkAfm, boolean validate, Optional<String> toolDir,
             OptionalInt traceLength, Optional<Boolean> simpleScopes, OptionalLong minInt, OptionalLong maxInt,
             Optional<Integer> decimalDigits, List<String> imports, List<String> files, boolean help,
-            boolean version, List<String> importRoots, boolean publicImports, Optional<String> importBase,
+            boolean version, boolean numericVersion, List<String> importRoots, boolean publicImports, Optional<String> importBase,
             Optional<String> forward, Set<String> rendering) {
     }
 
@@ -112,6 +113,7 @@ public final class ClaferCommand {
             Map.entry("--check-afm", "afm"), Map.entry("--afm", "afm"),
             Map.entry("--help", "help"), Map.entry("-?", "help"),
             Map.entry("--version", "version"), Map.entry("-V", "version"),
+            Map.entry("--numeric-version", "numeric-version"),
             Map.entry("--self-contained", "self-contained"), Map.entry("--add-comments", "add-comments"),
             Map.entry("--add-graph", "add-graph"), Map.entry("--show-references", "show-references"),
             Map.entry("--sr", "show-references"));
@@ -204,6 +206,7 @@ public final class ClaferCommand {
                 try {
                     switch (key) {
                         case "m" -> {
+                            value = value.toLowerCase(Locale.ROOT);
                             if (!modes.contains(value)) {
                                 modes.add(value);
                             }
@@ -243,7 +246,7 @@ public final class ClaferCommand {
                 flags.contains("mapping"), flags.contains("k"), flags.contains("l"), flags.contains("c"), flags.contains("afm"),
                 flags.contains("validate"), toolDir, tl, simple, minInt, maxInt,
                 digits, List.copyOf(imports), List.copyOf(files), flags.contains("help"), flags.contains("version"),
-                List.copyOf(roots), flags.contains("public"), base, forward,
+                flags.contains("numeric-version"), List.copyOf(roots), flags.contains("public"), base, forward,
                 flags.stream().filter(f -> Set.of("self-contained", "add-comments", "add-graph", "show-references").contains(f))
                         .collect(java.util.stream.Collectors.toUnmodifiableSet()));
     }
@@ -283,8 +286,8 @@ public final class ClaferCommand {
             out.print(Help);
             return 0;
         }
-        if (cli.version()) {
-            out.println(version());
+        if (cli.version() || cli.numericVersion()) {
+            out.println(cli.numericVersion() ? numericVersion() : version());
             return 0;
         }
         if (!cli.modes().isEmpty() && !isOwnMode(cli.modes())) {
@@ -328,7 +331,7 @@ public final class ClaferCommand {
             if (a.forward().isPresent()) {
                 return forward(args, a.forward().get() + " in " + f.path(), stdinText);
             }
-            if (!a.files().isEmpty() || a.help() || a.version()) {
+            if (!a.files().isEmpty() || a.help() || a.version() || a.numericVersion()) {
                 return forward(args, "the options of " + f.path(), stdinText);
             }
             a.modes().stream().filter(m -> !fileModes.contains(m)).forEach(fileModes::add);
@@ -820,13 +823,17 @@ public final class ClaferCommand {
      * tools print them: {@code claferc v0.6.0.2026-11-26}
      */
     static String version() {
+        return "claferc v" + numericVersion();
+    }
+
+    static String numericVersion() {
         java.util.Properties p = new java.util.Properties();
         try (java.io.InputStream in = ClaferCommand.class.getResourceAsStream("version.properties")) {
             p.load(in);
         } catch (java.io.IOException | NullPointerException e) {
-            return "claferc vunknown";
+            return "unknown";
         }
-        return "claferc v" + p.getProperty("version") + "." + p.getProperty("releasedate");
+        return p.getProperty("version") + "." + p.getProperty("releasedate");
     }
 
     private static final String Help = """
@@ -834,6 +841,8 @@ public final class ClaferCommand {
 
             The Clafer compiler in Java: explicit models, Alloy, HTML and model diagrams.
 
+                 --numeric-version    Print the version and build date without the tool name.
+              -V --version            Print the tool name, version and build date.
               -m alloy                The Alloy 6 model, static or temporal, written to FILE.als (the
                                       default mode; a model with a construct that it does not translate
                                       is forwarded to clafer).
@@ -846,6 +855,7 @@ public final class ClaferCommand {
                  --self-contained     Include the document header and stylesheet.
                  --add-comments       Preserve source comments and HTML directives.
                  --add-graph          Render GRAPH/CVLGRAPH/SUMMARY directives with Graphviz (dot).
+                                      Mode names are case-insensitive (e.g., HTML).
                                       Repeat -m to combine JSON, explicit, Alloy, HTML and diagram outputs.
               -m json                 The typed model, written to FILE.json; --core lowers rich constructs.
               -m clafer               The explicit model, written to FILE.des.cfr.

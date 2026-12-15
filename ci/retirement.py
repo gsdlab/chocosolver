@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -81,6 +82,11 @@ class Suite:
         self.results.append({"case": "detector-control", "status": "blocked", "exit": run.returncode})
 
     def native(self):
+        version, _ = self.run("compiler-numeric-version", "claferc", ["--numeric-version"])
+        require(re.fullmatch(r"\d+\.\d+\.\d+\.\d{4}-\d{2}-\d{2}\n", version.stdout),
+                "Numeric version must retain the build date and omit the tool name")
+        self.run("compiler-uppercase-html", "claferc", ["-m", "HTML", "-so"],
+                 source="A\n", contains=('id="A"',))
         source = "//# OPTIONS --import=lib.cfr\nA : Base\n[ some A.child ]\n"
         files = {"lib.cfr": "abstract Base\n  child ?\n", "model.cfr": source}
         run, work = self.run("combined-imports", "claferc",
