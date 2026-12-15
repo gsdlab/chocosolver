@@ -149,9 +149,9 @@ strings, which are compared directly without compatibility rewrites.
 ### Continuous integration
 
 Pushes and pull requests run the Java 21 backend checks on Linux, Windows and
-Apple Silicon macOS. To check Intel macOS, open **Actions → Java 21 backends →
-Run workflow**, select the branch, and enable **Run only Intel macOS compatibility
-checks**. That manual run checks only Intel macOS and does not cancel normal CI.
+Apple Silicon macOS 15 (`macos-15`). To check Intel macOS, open **Actions →
+Java 21 backends → Run workflow**, select the branch, and enable **Run only Intel
+macOS compatibility checks**. That manual run checks only Intel macOS and does not cancel normal CI.
 Leave the option disabled to run the normal three-platform checks manually.
 
 # Getting started with the CLI
