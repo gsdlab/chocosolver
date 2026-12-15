@@ -10,7 +10,10 @@
  * explicit languages, follows imports (local files and URLs), and provides
  * {@code claferc} ({@link org.clafer.frontend.ClaferCommand}), the compiler's
  * {@code -m clafer}, {@code --core}, {@code --meta-data} and {@code -m alloy}
- * in Java.
+ * in Java. {@link org.clafer.frontend.HtmlGenerator} renders linked source
+ * HTML and diagnostics; {@link org.clafer.frontend.ModelGraph} provides the
+ * simplified and CVL model diagrams. {@link org.clafer.frontend.WikiRenderer}
+ * exposes these through the versioned {@code claferc --wiki} interface.
  * </p>
  */
 package org.clafer.frontend;
