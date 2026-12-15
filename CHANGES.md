@@ -10,7 +10,7 @@
 * Alloy metadata (`--meta-data`) and source mapping (`-a`) now work without the Haskell compiler, including combined output modes. The legacy `.map` trace format is retained; `.map.json` maps generated Alloy positions directly to original source files, including imports and statistics offsets.
 * `claferc -m json --core` now lowers rich constructs without the Haskell compiler, preserving types, captured bindings, nested assertions and objectives. `--record-provenance` records the originating construct and source location, including imported files. Core JSON can be combined with the other native output modes.
 * Stabilize reference-uniqueness and binary64 aggregate regression checks on slower CI runners: give cases independent, bounded budgets and avoid repeated canonical comparisons during Choco search. The expected semantic results are unchanged.
-* Run normal CI on Linux, Windows and Apple Silicon macOS. Intel macOS compatibility checks are available through the manual workflow option.
+* Run normal CI on Linux, Windows and Apple Silicon macOS 15 (`macos-15`). Intel macOS compatibility checks are available through the [manual workflow option](README.md#continuous-integration).
 * Z3 preserves frontend-inferred declaration scopes when a global scope is supplied, matching Choco. For example, `A 3` remains satisfiable with `--scope 1`; named scope-file bounds still override inference ([#99](https://github.com/gsdlab/chocosolver/issues/99)).
 
 # chocosolver version 0.6.0, Nov 29, 2026
