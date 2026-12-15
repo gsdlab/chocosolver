@@ -31,9 +31,26 @@ public class PositionsTest {
 
     @Test
     public void aCharacterOutsideTheBmpIsTwoCodeUnits() {
-        // the lexer rejects it, but a diagnostic after it on its line must still land right
         Positions p = new Positions("😀x\n");
-        assertEquals(new Position(0, 2), p.toLsp(1, 3));
+        assertEquals(new Position(0, 2), p.toLsp(1, 2));
+        assertArrayEquals(new int[]{1, 2}, p.fromLsp(new Position(0, 2)));
+        assertArrayEquals(new int[]{1, 1}, p.fromLsp(new Position(0, 1)));
+        assertEquals(new Range(new Position(0, 0), new Position(0, 2)), p.toVisibleLsp(SourceSpan.at(1, 1)));
+    }
+
+    @Test
+    public void unicodeLexerSpansMapToTheOriginalText() {
+        String source = "/* 😀e\u0301 */\tA\n[ A = \"ż😀\" ]\n";
+        Positions p = new Positions(source);
+        org.clafer.frontend.ClaferLexer.Result result = org.clafer.frontend.ClaferLexer.lex(source);
+        for (org.clafer.frontend.Token token : java.util.stream.Stream.concat(
+                result.tokens().stream(), result.others().stream()).toList()) {
+            Range range = p.toLsp(token.span());
+            assertEquals(token.text(), p.text(range));
+            assertArrayEquals(new int[]{token.span().line(), token.span().column()}, p.fromLsp(range.getStart()));
+        }
+        assertEquals(new Position(0, 11), p.toLsp(1, 17));
+        assertArrayEquals(new int[]{1, 17}, p.fromLsp(new Position(0, 11)));
     }
 
     @Test

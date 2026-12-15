@@ -1,6 +1,7 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* Accept Unicode in comments, strings and backend escapes, preserving code-point source positions and UTF-16 editor ranges. Identifier rules remain unchanged. Constraint labels retain complete Unicode text and tab alignment for Alloy and REPL diagnostics.
 * Make binary64 aggregate regression checks independent, with bounded solver budgets suitable for slower CI runners; the checked models and expected results are unchanged.
 * `[alloy| ... |]` blocks compile natively in source/import order and are used by the Alloy solver, including after scope changes. Raw bodies receive original-source entries in `.map.json`; the legacy `.map` format is preserved. The retirement suite now requires Alloy escapes to work without Haskell.
 * CI checks the packaged compiler and solvers with a blocked Haskell compiler, including imports, outputs, diagnostics and the real wiki adapter. Wiki fragment separators now also work with Windows CRLF line endings, including diagnostic pages. A checked inventory records remaining fallback dependencies; passing this regression gate does not yet mean Haskell can be retired.
