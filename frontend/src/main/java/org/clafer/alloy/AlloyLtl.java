@@ -693,7 +693,7 @@ final class AlloyLtl {
             return cs("");
         }
         if (crd2.equals("one") || crd2.equals("lone") || crd2.equals("some")) {
-            return cs(crd2 + " " + element);
+            return plus(interval, cs(" " + element));
         }
         return interval;
     }

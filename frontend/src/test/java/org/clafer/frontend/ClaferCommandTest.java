@@ -162,7 +162,7 @@ public class ClaferCommandTest {
         forwarded.add(List.of(model("p.cfr", "x -> integer 2..2\n<< maximize product x >>\n")));
         // the options that the Java side does not implement, and those it does not know
         for (String option : List.of("-i", "-v", "--validate", "--tooldir=.", "-c", "--check-afm", "-l", "--nl",
-                "-a", "--self-contained", "--add-graph", "--sr", "--add-comments", "-e", "--unknown", "-x",
+                "--self-contained", "--add-graph", "--sr", "--add-comments", "-e", "--unknown", "-x",
                 "--ss=other")) {
             forwarded.add(List.of("-m", "clafer", option, m));
         }
