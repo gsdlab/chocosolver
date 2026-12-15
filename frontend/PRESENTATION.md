@@ -14,14 +14,14 @@ remain the responsibility of `clafersg --dot`.
 | `claferc -m graph model.cfr` | `model.dot`, the simplified model diagram |
 | `claferc -m cvlgraph model.cfr` | `model.cvl.dot`, the CVL diagram |
 
-`-o` prints outputs; `-s` suppresses console statistics. Explicit, Alloy, HTML,
+`-o` prints outputs; `-s` suppresses console statistics. Explicit, Alloy, [model JSON](MODEL_JSON.md), HTML,
 graph and CVL modes can be combined by repeating `-m`. Local and URL imports use the existing frontend import policy;
 HTML identifies each file and links to declarations across files. `--meta-data`
 also writes the name map. The default output mode remains Alloy. Requests that
 use unsupported modes or compiler options retain the existing Haskell forwarding
-behavior, including Alloy metadata requests. A combined request compiles once,
+behavior. Alloy metadata and [source maps](ALLOY_METADATA.md) are generated natively. A combined request compiles once,
 prints statistics once, and prepares all outputs before writing any files.
-Console output follows the compiler's order: Alloy, explicit, HTML, graph, CVL.
+Console output follows the compiler's order: Alloy, JSON, explicit, HTML, graph, CVL.
 Explicit output with metadata retains its own scope file alongside the shared
 name map. With errors, a requested HTML report is still produced; solver and
 explicit artifacts are not generated.

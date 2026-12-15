@@ -1,0 +1,6 @@
+xs ->> integer 2 := each 1
+ys ->> integer 2 := together 1, 2
+optional -> integer ? = (let v = xs in min v)
+plural ->> integer 0..2 = (let v = xs in v)
+abstract Val ->> integer 0..3 := each 5
+v : Val

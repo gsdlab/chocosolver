@@ -121,7 +121,13 @@ public final class ToIr {
         return toIr(files, LetMode.CAPTURE);
     }
 
+    record ResolvedModel(Syntax.Model syntax, Symbols.Result symbols, Resolver resolver, Ir.Model model) {}
+
     public static Result toIr(ModelFiles files, LetMode mode) {
+        return toIr(files, mode, null);
+    }
+
+    static Result toIr(ModelFiles files, LetMode mode, java.util.function.Consumer<ResolvedModel> export) {
         java.util.Objects.requireNonNull(mode);
         if (!files.errors().isEmpty()) {
             return new Result(empty(), files.errors().stream().map(e -> new Diagnostic(SourceSpan.at(1, 1), e))
@@ -129,12 +135,13 @@ public final class ToIr {
         }
         String source = files.text();
         ClaferParser.Result parsed = ClaferParser.parse(source);
-        Result result = toIr(files, mode, parsed);
+        Result result = toIr(files, mode, parsed, export);
         return new Result(result.model(), result.diagnostics(), result.errors(), result.scopes(),
                 files, result.names(), parsed.warnings());
     }
 
-    private static Result toIr(ModelFiles files, LetMode mode, ClaferParser.Result parsed) {
+    private static Result toIr(ModelFiles files, LetMode mode, ClaferParser.Result parsed,
+            java.util.function.Consumer<ResolvedModel> export) {
         if (!parsed.diagnostics().isEmpty()) {
             return failed(parsed.diagnostics(), files);
         }
@@ -165,7 +172,7 @@ public final class ToIr {
         if (!symbols.diagnostics().isEmpty()) {
             return failed(symbols.diagnostics(), files);
         }
-        return toIr(model, symbols, o, files, mode);
+        return toIr(model, symbols, o, files, mode, export);
     }
 
     private static Ir.Model empty() {
@@ -200,14 +207,16 @@ public final class ToIr {
             Optional<Integer> decimalDigits) {
         ModelOptions o = new ModelOptions(options.core(), options.traceLength(), java.util.OptionalLong.empty(),
                 java.util.OptionalLong.empty(), decimalDigits, true, List.of(), Set.of());
-        return toIr(model, symbols, o, ModelFiles.of("", ""), LetMode.CAPTURE);
+        return toIr(model, symbols, o, ModelFiles.of("", ""), LetMode.CAPTURE, null);
     }
 
-    private static Result toIr(Syntax.Model model, Symbols.Result symbols, ModelOptions o, ModelFiles files, LetMode mode) {
+    private static Result toIr(Syntax.Model model, Symbols.Result symbols, ModelOptions o, ModelFiles files, LetMode mode,
+            java.util.function.Consumer<ResolvedModel> export) {
         Resolver resolver = new Resolver(symbols, model, o.decimalDigits(), mode == LetMode.CAPTURE);
         // a temporal model has a trace length, 10 unless given, as in the compiler; a static one has none
         Ir.Options options = new Ir.Options(o.core(), resolver.isDynamic()
                 ? OptionalInt.of(o.traceLength().orElse(10)) : OptionalInt.empty());
+        resolver.exportExpressions = export != null;
         Builder builder = new Builder(symbols, resolver);
         List<Ir.Element> elements = new ArrayList<>();
         for (Syntax.Declaration d : model.declarations()) {
@@ -252,6 +261,8 @@ public final class ToIr {
         diagnostics.sort((a, b) -> a.span().line() != b.span().line()
                 ? Integer.compare(a.span().line(), b.span().line())
                 : Integer.compare(a.span().column(), b.span().column()));
+        if (export != null && diagnostics.isEmpty() && errors.isEmpty())
+            export.accept(new ResolvedModel(model, symbols, resolver, ir));
         return new Result(ir, List.copyOf(diagnostics), errors, scopes, files, Names.of(symbols, resolver.nameUses));
     }
 
