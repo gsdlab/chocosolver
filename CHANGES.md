@@ -11,6 +11,7 @@
 * `claferc -m json --core` now lowers rich constructs without the Haskell compiler, preserving types, captured bindings, nested assertions and objectives. `--record-provenance` records the originating construct and source location, including imported files. Core JSON can be combined with the other native output modes.
 * Stabilize reference-uniqueness and binary64 aggregate regression checks on slower CI runners: give cases independent, bounded budgets and avoid repeated canonical comparisons during Choco search. The expected semantic results are unchanged.
 * Run normal CI on Linux, Windows and Apple Silicon macOS 15 (`macos-15`). Intel macOS compatibility checks are available through the [manual workflow option](README.md#continuous-integration).
+* Document the Z3 cardinality-encoding latency trade-off from [#75](https://github.com/gsdlab/chocosolver/pull/75) and repeated release controls for driver optimization, doorLocks, and driverPowerWindow.
 * Z3 preserves frontend-inferred declaration scopes when a global scope is supplied, matching Choco. For example, `A 3` remains satisfiable with `--scope 1`; named scope-file bounds still override inference ([#99](https://github.com/gsdlab/chocosolver/issues/99)).
 
 # chocosolver version 0.6.0, Nov 29, 2026
