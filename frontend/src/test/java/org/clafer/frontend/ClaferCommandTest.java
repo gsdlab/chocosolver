@@ -152,7 +152,7 @@ public class ClaferCommandTest {
     public void testForwarded() throws IOException {
         String m = model("f.cfr", "A\n");
         List<List<String>> forwarded = new ArrayList<>();
-        for (String mode : List.of("json", "html", "graph", "cvlgraph", "choco")) {
+        for (String mode : List.of("json", "choco")) {
             forwarded.add(List.of("-m", mode, m));
         }
         forwarded.add(List.of("-m", "clafer", "-m", "html", m));

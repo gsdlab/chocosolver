@@ -19,6 +19,8 @@ final class ParetoSearch {
     private final Solver dominators;
     private Optimize nativeSearch;
     private Solver ties;
+    private Model firstTie;
+    private BoolExpr batchCut;
     private List<Value> values = List.of();
     private boolean exhausted;
     private long generation;
@@ -26,11 +28,18 @@ final class ParetoSearch {
     ParetoSearch(SolverSession session, ModelDecoder decoder, ExpressionEncoder expressions,
             SlotAllocator slots, List<Ir.Objective> source) {
         this(session, decoder, source, objective -> expressions.scalar(expressions.evaluate(objective.exp(),
-                new ExpressionEncoder.Environment(slots.root, Map.of()))), decoder::assignment);
+                new ExpressionEncoder.Environment(slots.root, Map.of()))), decoder::assignment,
+                slots.slots.stream().anyMatch(s -> s.kind() == SlotAllocator.Kind.OBJECT && s.reference() != null));
     }
 
     ParetoSearch(SolverSession session, ModelDecoder decoder, List<Ir.Objective> source,
             Function<Ir.Objective, NumericEncoding.Scalar> evaluate, Function<Model, BoolExpr> assignment) {
+        this(session, decoder, source, evaluate, assignment, false);
+    }
+
+    private ParetoSearch(SolverSession session, ModelDecoder decoder, List<Ir.Objective> source,
+            Function<Ir.Objective, NumericEncoding.Scalar> evaluate, Function<Model, BoolExpr> assignment,
+            boolean objectReferences) {
         this.session = session; this.ctx = session.context; this.decoder = decoder;
         this.assignment = assignment;
         List<BoolExpr> domain = new ArrayList<>(List.of(session.enumeration.getAssertions()));
@@ -54,6 +63,10 @@ final class ParetoSearch {
                 nativeSearch = ctx.mkOptimize();
                 Params params = session.optimizationParameters();
                 params.add("priority", "pareto");
+                // Preserve static reference equalities for incremental arithmetic
+                // search. Eager Optimize preprocessing can expand them into costly
+                // bit-vector searches. Other models keep the default preprocessing.
+                if (objectReferences) params.add("incremental", true);
                 nativeSearch.setParameters(params);
                 nativeSearch.Add(constraints);
                 for (Objective o : objectives) {
@@ -69,7 +82,15 @@ final class ParetoSearch {
 
     /** Skip any remaining ties and find the next certified objective vector. */
     boolean advance() {
+        if (ties != null) {
+            // Discard this batch's equalities and instance blockers before excluding
+            // its objective vector. Later dominance proofs still use their own solver.
+            ties.pop();
+            if (batchCut != null) remaining.add(batchCut);
+            batchCut = null;
+        }
         ties = null;
+        firstTie = null;
         ++generation;
         if (exhausted) return false;
         Model candidate = null;
@@ -97,14 +118,25 @@ final class ParetoSearch {
                     for (int i = 0; i < objectives.size(); i++)
                         copied.add(decoder.value(candidate, objectives.get(i).scalar().kind(), vector[i]));
                     values = List.copyOf(copied);
-                    ties = session.optimizationSolver(constraints);
+                    // For one objective, this proof excludes every better vector.
+                    // Enumerate its ties, then stop without another Optimize check.
+                    if (objectives.size() == 1) exhausted = true;
+                    // The candidate is feasible and has just been certified nondominated.
+                    // Reuse it as the first tie instead of solving the same vector again.
+                    firstTie = candidate;
+                    // Keep the feasible search's learned state. Previous front cuts
+                    // cannot exclude a tie at this newly certified objective vector.
+                    ties = remaining;
+                    ties.push();
                     for (int i = 0; i < vector.length; i++)
                         ties.add(ctx.mkEq(objectives.get(i).scalar().value(), vector[i]));
-                    BoolExpr cut = improves(vector);
-                    remaining.add(cut);
-                    if (nativeSearch != null) {
-                        try { nativeSearch.Add(cut); }
-                        catch (Z3Exception unsupported) { nativeSearch = null; }
+                    if (!exhausted) {
+                        BoolExpr cut = improves(vector);
+                        batchCut = cut;
+                        if (nativeSearch != null) {
+                            try { nativeSearch.Add(cut); }
+                            catch (Z3Exception unsupported) { nativeSearch = null; }
+                        }
                     }
                     return true;
                 }
@@ -120,8 +152,13 @@ final class ParetoSearch {
     }
 
     Model nextInBatch() {
-        if (ties == null || !session.satOptimization(ties)) return null;
-        Model model = ties.getModel();
+        if (ties == null) return null;
+        Model model = firstTie;
+        firstTie = null;
+        if (model == null) {
+            if (!session.satOptimization(ties)) return null;
+            model = ties.getModel();
+        }
         ties.add(ctx.mkNot(assignment.apply(model)));
         return model;
     }

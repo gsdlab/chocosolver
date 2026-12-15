@@ -33,6 +33,23 @@ public class Z3OptimizationTest {
             assertNull(b.nextInstance());
         }
     }
+    @Test public void guidedFrontsAndTiesDoNotLeakBatchRestrictions() throws Exception {
+        try (var b = backend("x -> integer\nA ?\n[ x >= 0 && x <= 2 ]\n"
+                + "<< minimize x * x >>\n<< maximize x * x >>\n")) {
+            Set<Long> front = new HashSet<>();
+            Z3Backend.ParetoBatch batch;
+            while ((batch = b.nextParetoBatch()) != null) {
+                long value = integer(batch.values().getFirst());
+                assertEquals(value, integer(batch.values().getLast()));
+                assertTrue(front.add(value));
+                int ties = 0;
+                while (batch.nextInstance() != null) assertTrue(++ties <= 2);
+                assertEquals(2, ties);
+            }
+            assertEquals(Set.of(0L, 1L, 4L), front);
+            assertNull(b.nextInstance());
+        }
+    }
     @Test public void scalarDecimalAndRationalOptimaAreExact() throws Exception {
         try (var b = backend("x -> decimal\ny -> real\n[ x >= 0.15 && x <= 0.20 && y * 3 >= 1 ]\n"
                 + "<< minimize x >>\n<< minimize y >>\n")) {
@@ -80,6 +97,24 @@ public class Z3OptimizationTest {
             assertNull(b.nextParetoBatch());
         }
     }
+    @Test public void skippingAnUnconsumedBatchDoesNotReturnItsWitnessInTheNextBatch() throws Exception {
+        try (var b = backend("x -> integer\nA ?\n[ x >= 0 && x <= 1 ]\n"
+                + "<< minimize x >>\n<< maximize x >>\n")) {
+            var skipped = b.nextParetoBatch();
+            var next = b.nextParetoBatch();
+            assertNotEquals(skipped.values(), next.values());
+            assertThrows(IllegalStateException.class, skipped::nextInstance);
+            int count = 0;
+            org.clafer.ig.Solution.Instance instance;
+            while ((instance = next.nextInstance()) != null) {
+                assertTrue(++count <= 2);
+                var x = instance.model().traverse().stream().filter(c -> c.uid().equals("x")).findFirst().orElseThrow();
+                assertEquals(next.values().getFirst(), x.value());
+            }
+            assertEquals(2, count);
+            assertNull(b.nextParetoBatch());
+        }
+    }
     @Test public void unboundedOrUnattainedObjectivesNeverClaimOptimality() throws Exception {
         var options = new Z3Options(Map.of(), null, null, 100, 0, 10000, false, false, 8);
         for (String source : List.of("x -> integer\n<< maximize x >>\n",
@@ -95,6 +130,79 @@ public class Z3OptimizationTest {
             assertThrows(Z3Backend.Inconclusive.class, b::nextInstance);
         }
     }
+    @Test public void singleObjectiveFinishesOnlyAfterItsTiesOrAnExplicitSkip() throws Exception {
+        for (String direction : List.of("minimize", "maximize")) {
+            String source = "x -> integer\n[ x >= 0 && x <= 1 ]\nA ?\nB ?\n"
+                    + "<< " + direction + " x >>\n";
+            try (var b = backend(source)) {
+                var batch = b.nextParetoBatch();
+                assertEquals(direction.equals("minimize") ? 0 : 1, integer(batch.values().getFirst()));
+                Set<Set<String>> ties = new HashSet<>();
+                org.clafer.ig.Solution.Instance instance;
+                while ((instance = batch.nextInstance()) != null) {
+                    Set<String> present = new HashSet<>();
+                    for (var object : instance.model().traverse())
+                        if (object.uid().equals("A") || object.uid().equals("B")) present.add(object.uid());
+                    assertTrue(ties.add(present));
+                }
+                assertEquals(Set.of(Set.of(), Set.of("A"), Set.of("B"), Set.of("A", "B")), ties);
+                assertNull(b.nextParetoBatch());
+                assertNull(b.nextInstance());
+            }
+            try (var b = backend(source)) {
+                var skipped = b.nextParetoBatch();
+                assertNull(b.nextParetoBatch());
+                assertThrows(IllegalStateException.class, skipped::nextInstance);
+                assertNull(b.nextInstance());
+            }
+        }
+    }
+
+    @Test public void boundedReferenceChoicesKeepEveryParetoVectorAndTie() throws Exception {
+        String source = "abstract Item\n  cost -> integer\n"
+                + "a : Item\n  [ cost = 1 ]\nb : Item\n  [ cost = 2 ]\nc : Item\n  [ cost = 3 ]\n"
+                + "pick -> Item 2\nFlag ?\n"
+                + "<< minimize sum pick.dref.cost >>\n<< maximize sum pick.dref.cost >>\n";
+        var options = new Z3Options(Map.of(), null, null, 0, 0, 10000, true, false, 0);
+        try (var b = new Z3Backend(ToIr.toIr(source), options)) {
+            Map<Long, Set<Boolean>> flags = new HashMap<>();
+            org.clafer.ig.Solution.Instance instance;
+            while ((instance = b.nextInstance()) != null) {
+                long cost = integer(b.objectiveValues().getFirst());
+                assertEquals(cost, integer(b.objectiveValues().getLast()));
+                Map<Id, String> types = new HashMap<>();
+                instance.model().traverse().forEach(object -> types.put(object.id(), object.uid()));
+                Set<String> selected = new HashSet<>();
+                for (var object : instance.model().traverse()) if (object.uid().equals("pick")) {
+                    assertTrue(selected.add(types.get(((AliasValue) object.value()).alias())));
+                }
+                assertEquals(2, selected.size());
+                long expected = selected.stream().mapToLong(name -> switch (name) {
+                    case "a" -> 1; case "b" -> 2; case "c" -> 3;
+                    default -> throw new AssertionError(name);
+                }).sum();
+                assertEquals(expected, cost);
+                boolean hasFlag = instance.model().traverse().stream().anyMatch(object -> object.uid().equals("Flag"));
+                assertTrue(flags.computeIfAbsent(cost, ignored -> new HashSet<>()).add(hasFlag));
+            }
+            // The three pairs have costs 3, 4 and 5, each with two Flag choices.
+            assertEquals(Map.of(3L, Set.of(false, true), 4L, Set.of(false, true),
+                    5L, Set.of(false, true)), flags);
+        }
+    }
+
+    @Test public void largeIntegerBoundsStillOptimizeWithoutGuidedImprovements() throws Exception {
+        var options = new Z3Options(Map.of(), null, null, 0, 0, 10000, false, false, 0);
+        for (String references : List.of("", "enum Target = a | b\nr -> Target\n[ r = a ]\n")) {
+            try (var b = new Z3Backend(ToIr.toIr(references + "x -> integer\n"
+                    + "[ x >= 0 && x <= 1000000000000 ]\n<< maximize x >>\n"), options)) {
+                assertNotNull(b.nextInstance());
+                assertEquals(1000000000000L, integer(b.objectiveValues().getFirst()));
+                assertNull(b.nextInstance());
+            }
+        }
+    }
+
     @Test public void floatingPointObjectivesAreRejectedBeforeSearch() {
         assertThrows(UnsupportedModel.class, () -> backend("x -> double\n<< minimize x >>\n"));
     }

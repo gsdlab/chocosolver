@@ -1,0 +1,9 @@
+model,build,repeat,status,wall_seconds,search_first_seconds,search_last_seconds,solutions
+scopes,before,0,SAT,9.17968,0.063512817,8.64670864,200
+scopes,after,0,SAT,2.610285,0.067281361,2.063570437,200
+scopes,before,1,SAT,2.661002,0.066498142,2.13215476,200
+scopes,after,1,SAT,2.601467,0.068187379,2.075851499,200
+scopes,before,2,SAT,2.294865,0.064444568,1.781990505,200
+scopes,after,2,SAT,2.666255,0.066173211,2.131749087,200
+door,before,0,SAT,62.455881,39.832663883,39.832663883,1
+door,after,0,SAT,41.664545,19.41384173,19.41384173,1
