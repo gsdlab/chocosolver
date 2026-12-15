@@ -11,6 +11,7 @@ import joptsimple.OptionParser;
 import joptsimple.OptionSet;
 import joptsimple.OptionSpec;
 import org.clafer.ast.AstException;
+import org.clafer.ast.analysis.AnalysisException;
 import org.clafer.compiler.ClaferSearchStrategy;
 import org.clafer.frontend.ToIr;
 import org.clafer.javascript.JavascriptFile;
@@ -91,7 +92,7 @@ public class Main
     public static void main(String[] args) throws Exception {
         try {
             run(args);
-        } catch (AstException e) {
+        } catch (AstException | AnalysisException e) {
             String message = e.getMessage();
             System.err.println("clafersg: " + (message == null || message.isBlank()
                     ? "Choco could not compile this model." : message));
@@ -233,7 +234,7 @@ public class Main
             System.exit(1);
             return;
         }
-        catch(AstException e) {
+        catch(AstException | AnalysisException e) {
             throw e; // Report known compiler diagnostics at the CLI boundary.
         }
         catch(Exception e) {

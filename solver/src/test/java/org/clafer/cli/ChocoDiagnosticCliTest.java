@@ -31,6 +31,23 @@ public class ChocoDiagnosticCliTest {
         }
     }
 
+    @Test public void typeErrorsKeepTheirPositionWithoutAStackTrace() throws Exception {
+        String source = "s -> string\n[ #(s.dref, s.dref) = 1 ]\n";
+        for (String backend : List.of("auto", "choco")) {
+            for (List<String> mode : List.of(List.<String>of(), List.of("--moo"),
+                    List.of("--all"), List.of("--repl"), List.of("-v"))) {
+                String model = source + (mode.contains("--moo") ? "<< minimize #s >>\n"
+                        : mode.contains("-v") ? "assert [ some s ]\n" : "");
+                Run run = run(model, backend, mode);
+                assertEquals(run.stdout() + run.stderr(), 1, run.status());
+                assertEquals(List.of("clafersg: 2:3: Cannot |string|"), run.stderr().lines().toList());
+                assertFalse(run.stdout(), run.stdout().contains("Cannot |string|"));
+                assertFalse(run.stdout(), run.stdout().contains("Generated"));
+                assertEquals("", run.instances());
+            }
+        }
+    }
+
     @Test public void successfulAndUnsatisfiableModelsRetainTheirOutcomes() throws Exception {
         Run sat = run("s -> string\n[ s = \"a\" + \"x\" ]\n", "choco", List.of());
         assertEquals(sat.stdout() + sat.stderr(), 0, sat.status());
@@ -57,6 +74,7 @@ public class ChocoDiagnosticCliTest {
         command.addAll(mode);
         Process process = new ProcessBuilder(command).redirectOutput(stdout.toFile()).redirectError(stderr.toFile()).start();
         try {
+            process.getOutputStream().close();
             assertTrue("CLI did not finish", process.waitFor(45, TimeUnit.SECONDS));
             return new Run(process.exitValue(), Files.readString(stdout), Files.readString(stderr), Files.readString(instances));
         } finally { process.destroyForcibly(); }
