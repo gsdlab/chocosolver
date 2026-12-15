@@ -108,8 +108,12 @@ public final class Layout {
             return new Token(kind, text, SourceSpan.at(1, 1));
         }
         Token before = out.get(out.size() - 1);
-        int column = before.span().column() + before.text().length() + 1;
-        return new Token(kind, text, SourceSpan.at(before.span().line(), column));
+        SourceSpan span = before.span();
+        boolean hasExtent = span.endLine() != span.line() || span.endColumn() != span.column();
+        int line = hasExtent ? span.endLine() : span.line();
+        int column = (hasExtent ? span.endColumn()
+                : span.column() + before.text().codePointCount(0, before.text().length())) + 1;
+        return new Token(kind, text, SourceSpan.at(line, column));
     }
 
     /**
