@@ -81,10 +81,14 @@ variables. Recursive containment retains an incremental lower-bound diagnostic.
 The limit counts candidate identities, which can exceed the global population
 scope because candidates have fixed parents.
 
-Scopes start from frontend inference (1 for explicit declarations without a scope
-file). A global `--scope`, the scope file's `defaultScope`, or `--all`'s global
-scope when there is no scope file replaces these defaults. Explicit `lpqName`
-entries in the scope file then override the global scope; exact UIDs take
+Scopes start from frontend inference. A global `--scope`, the scope file's
+`defaultScope`, or `--all`'s global scope when there is no scope file supplies
+bounds only for declarations without their own scope (for example, declarations
+in an explicit model without a companion scope file). It does not replace
+compiler-inferred bounds: `A 3` remains satisfiable with `--scope 2`, and `A 2..3`
+can still have three instances. Without inference or a supplied default, the
+default is 1. Explicit `lpqName` entries in the scope file override inferred and
+default bounds, including deliberately smaller bounds; exact UIDs take
 precedence over qualified or suffix names. `--scope-file` selects a file;
 otherwise `model.cfr-scope` beside `model.cfr` is used. `--decimal-digits` overrides
 the file's `decimalDigits`, then the model's inferred scale. Excess precision in
@@ -120,8 +124,18 @@ Comparisons retain exact integer, scaled-decimal, rational and algebraic values;
 there is no floating-point epsilon approximation.
 
 The next search excludes the certified vector and everything it dominates.
-A separate solver enumerates observable assignments tied at that vector. These
-constraints never affect dominance proofs, assertion checks, or the base model.
+The feasible model used to certify a vector is returned as its first tied instance.
+The feasible-search solver enumerates the remaining observable assignments in a
+pushed scope, with that first assignment already blocked. This retains learned
+search state. Advancing or skipping a batch pops its objective equalities and
+instance blockers before adding the cut that excludes that vector. Dominance
+proofs still use a separate solver over the original feasible domain. Instance
+order can change; skipping a batch discards its unused witness.
+These constraints never affect dominance proofs, assertion checks, or the base model.
+See the [first-witness comparison](../solver/src/test/benchmark/backends/certified-witnesses.md)
+for the earlier AADL and optimization measurements, and the
+[default-timeout follow-up](../solver/src/test/benchmark/backends/reference-set-equality.md)
+for the subsequent reference encoding and solver reuse.
 `nextInstance()` streams all ties before advancing to the next vector; the CLI's
 normal and `--all` modes use this interface. Objectives activate optimization
 without needing `--moo`; the existing `--moo` flag is accepted.
@@ -261,6 +275,26 @@ These restrictions choose representatives under renaming and retain every
 isomorphism class. References with children or observable identities, temporal
 pools, and explicit object tables retain the general search encoding. Assertions
 and source-mapped cores always keep the unordered uniqueness domain.
+
+When a complete group of these interchangeable set-reference heads is compared
+with known object identities, search compares each ordered head with the
+corresponding present target. Optional targets are ordered by identity and
+duplicates are combined as set elements. If the equality is required whenever a
+head is present and the target guards depend only on presence, search can also
+define the reference directly, choosing a single arbitrary value for an absent
+head. This allows Z3 to eliminate determined reference variables. Conditional
+and negated equalities do not supply those definitions. The original equality
+and strict definedness remain in the assertion/core domain. Filtered or mixed
+sibling groups, bags, temporal frames, and observable head identities keep their
+general encoding.
+
+For other static groups of set references to objects, search fixes absent heads to distinct
+negative internal values and applies `Distinct` to the reference variables
+directly. This avoids conditional arguments without changing observable values
+or ordering live targets. Assertions and cores keep absent values unconstrained;
+temporal frames keep the guarded encoding because references can be shared
+across frames. See the [scopes enumeration comparison](../solver/src/test/benchmark/backends/scopes-stability.md).
+
 `ExpressionEncoder` expands finite quantifiers and carries definedness separately
 from guarded values. It supports navigation, dereference, parent, cardinality,
 sum/product, extrema, Boolean connectives, conditionals, equality/inclusion,
