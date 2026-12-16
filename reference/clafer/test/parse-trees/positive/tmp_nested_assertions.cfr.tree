@@ -1,0 +1,4 @@
+xor s {
+  initial a --> b b --> a assert [a => X b]assert [b => X a]
+}
+assert [always s]

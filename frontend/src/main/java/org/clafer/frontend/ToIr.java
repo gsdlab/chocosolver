@@ -134,7 +134,7 @@ public final class ToIr {
                     .toList(), files.errors(), Optional.empty(), files, Names.None);
         }
         String source = files.text();
-        ClaferParser.Result parsed = ClaferParser.parse(source, files.options().noLayout());
+        ClaferParser.Result parsed = ClaferParser.parse(source, files.options());
         Result result = toIr(files, mode, parsed, export);
         return new Result(result.model(), result.diagnostics(), result.errors(), result.scopes(),
                 files, result.names(), parsed.warnings());
@@ -171,6 +171,14 @@ public final class ToIr {
         Symbols.Result symbols = Symbols.analyze(model);
         if (!symbols.diagnostics().isEmpty()) {
             return failed(symbols.diagnostics(), files);
+        }
+        if (o.others().contains("-i")) {
+            Result original = toIr(model, symbols, o, files, mode, null);
+            if (!original.messages().isEmpty()) return original;
+            FlattenInheritance.Result flat = FlattenInheritance.expand(model, symbols, original.names());
+            model = flat.model();
+            symbols = Symbols.analyze(model, flat.uids());
+            if (!symbols.diagnostics().isEmpty()) return failed(symbols.diagnostics(), files);
         }
         return toIr(model, symbols, o, files, mode, export);
     }

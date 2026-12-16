@@ -1,0 +1,4 @@
+t2 : TrafficLight_1 {
+  [initially (on --> yellow_on --> yellow_off --> yellow_on)] 
+}
+

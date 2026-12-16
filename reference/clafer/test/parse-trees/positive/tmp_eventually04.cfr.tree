@@ -1,0 +1,4 @@
+xor a {
+  b c [b => eventually c]
+}
+assert [always a . b => eventually a . c]

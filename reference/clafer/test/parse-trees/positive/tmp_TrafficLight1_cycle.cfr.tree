@@ -1,0 +1,4 @@
+tl : TrafficLight_1 {
+  [initially (green --> yellow --> red --> green --> yellow_on --> yellow_off --> off)] 
+}
+

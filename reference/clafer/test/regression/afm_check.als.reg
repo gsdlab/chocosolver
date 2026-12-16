@@ -1,0 +1,26 @@
+open util/integer
+pred show {}
+
+
+one sig a
+{ r_b : lone b
+, r_c : lone c }
+
+lone sig b
+{}
+{ one r_b }
+
+lone sig c
+{}
+{ one r_c }
+
+one sig d
+{}
+
+fact { #e = 0 }
+sig e
+{}
+
+one sig f
+{}
+

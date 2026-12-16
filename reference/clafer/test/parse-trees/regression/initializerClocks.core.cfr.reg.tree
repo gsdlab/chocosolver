@@ -1,0 +1,9 @@
+0 .. * xs ->> int 2 .. 2 {
+  }
+[all xs_1 : xs | xs_1 . dref = 1]0 .. * ys ->> int 2 .. 2 {
+  }
+[some ys => ys . dref = 1 ++ 2]abstract 0 .. * Val ->> int 0 .. * {
+  }
+[# Val <= 3][some Val => Val . dref = 5]0 .. * V : Val 2 .. 2 {
+  }
+

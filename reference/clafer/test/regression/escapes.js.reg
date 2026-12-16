@@ -1,0 +1,22 @@
+scope({$Person:4, $spouse:4});
+defaultScope(1);
+stringLength(16);
+
+$Person = Abstract("Person");
+$spouse = $Person.addChild("spouse").withCard(0, 1);
+$Alice = Clafer("Alice").withCard(1, 1);
+$Bob = Clafer("Bob").withCard(1, 1);
+$Carol = Clafer("Carol").withCard(1, 1);
+$Dave = Clafer("Dave").withCard(1, 1);
+$Alice.extending($Person);
+$Bob.extending($Person);
+$Carol.extending($Person);
+$Dave.extending($Person);
+$spouse.refToUnique($Person);
+$Alice.addConstraint(equal(joinRef(join($this(), $spouse)), global($Bob)));
+assert(equal(joinRef(join(global($Bob), $spouse)), global($Alice)));
+$Carol.addConstraint(none(join($this(), $spouse)));
+assert(none(join(global($Dave), $spouse)));
+
+//symmetric[r_spouse . spouse_ref]
+//irreflexive[r_spouse . spouse_ref]

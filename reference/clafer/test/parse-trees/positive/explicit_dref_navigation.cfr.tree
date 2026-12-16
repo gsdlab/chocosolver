@@ -1,0 +1,33 @@
+abstract Port {
+  speed -> integer name -> integer 
+}
+Hub {
+  p : Port 2 
+}
+fast : Port {
+  [speed = 10]
+}
+abstract Component {
+  abstract link -> Port * {
+    latency -> integer speed -> integer [this . dref . speed >= this . speed][all t : this . dref | t . speed >= latency]
+  }
+  }
+cam : Component {
+  l : link -> Hub . p 1 {
+    [this . dref . speed = 3][dref . name = 1]
+  }
+  [l . dref . speed = 3]
+}
+b ->> Port 2 {
+  [this . dref . speed . dref = 3]
+}
+abstract Plug -> Port {
+  speed -> integer 
+}
+plug : Plug pl -> Plug {
+  [this . dref . speed = 5]
+}
+u -> Hub . p ++ fast {
+  [this . dref . speed = 10]
+}
+

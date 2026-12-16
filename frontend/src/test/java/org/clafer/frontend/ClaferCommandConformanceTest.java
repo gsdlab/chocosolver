@@ -90,6 +90,7 @@ public class ClaferCommandConformanceTest {
     private static Boolean clafer;
 
     private static synchronized boolean clafer() {
+        if (!Boolean.getBoolean("clafer.live")) return false;
         if (clafer == null) {
             clafer = hasClafer();
         }

@@ -1,0 +1,7 @@
+abstract A {
+  abstract B 
+}
+C : A {
+  D : B 
+}
+

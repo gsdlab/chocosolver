@@ -1,0 +1,25 @@
+abstract Phone {
+  networking {
+    wifi ? {
+      typeB ? typeG ? typeN ? 
+    }
+    bluetooth ? mobile ? nfc ? 
+  }
+  xor location ? {
+    gps agps 
+  }
+  gpu * 
+}
+PhoneWithGps : Phone {
+  [gps]
+}
+PhoneWithWifi : Phone {
+  [networking . wifi . typeN]
+}
+PhonewithWifiAndGpsNoBluetoothOrNfc : Phone {
+  [wifi && gps && ! (bluetooth || nfc)] 
+}
+PhoneWithGpu : Phone {
+  [some gpu]
+}
+[all p : Phone | p . networking . mobile]

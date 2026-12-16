@@ -1,0 +1,19 @@
+open util/integer
+pred show {}
+
+
+one sig A
+{ r_B : set B }
+{ all disj x, y : this.@r_B | (x.@B_ref) != (y.@B_ref) 
+  all  b : this.@r_B | some b.@r_C
+  all  b : this.@r_B | ((b.@B_ref).plus[1]) = 2 }
+
+sig B
+{ B_ref : one Int
+, r_C : lone C }
+{ one @r_B.this }
+
+sig C
+{}
+{ one @r_C.this }
+

@@ -1,0 +1,10 @@
+open util/integer
+pred show {}
+
+
+abstract sig A
+{}
+
+one sig a extends A
+{}
+
