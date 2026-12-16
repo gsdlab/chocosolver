@@ -37,6 +37,10 @@ final class CompilerOptions {
     static ModelFiles read(File file, OptionSet options) {
         List<String> imports = options.valuesOf("import").stream().map(Object::toString).toList();
         ModelFiles files = ModelFiles.read(file.getPath(), imports, p -> Optional.empty(), Frontend.restrictions(options));
+        return apply(files, options);
+    }
+
+    static ModelFiles apply(ModelFiles files, OptionSet options) {
         ModelOptions original = files.options();
         var flags = new LinkedHashSet<>(original.others());
         for (String flag : FLAGS) if (options.has(flag)) flags.add("-" + flag);

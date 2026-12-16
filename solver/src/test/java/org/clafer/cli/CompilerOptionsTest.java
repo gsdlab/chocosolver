@@ -40,8 +40,8 @@ public class CompilerOptionsTest {
 
     @Test public void layoutSwitchChangesContainmentAndScopeOverridesFileOptions() throws Exception {
         Path model = file("model.cfr", "//# OPTIONS --ss=none\nA 3\n  B\n");
-        var layout = Temporal.load(model.toFile(), options());
-        var noLayout = Temporal.load(model.toFile(), options("-l", "--scope-strategy=SIMPLE"));
+        var layout = ToIr.toIr(CompilerOptions.read(model.toFile(), options()));
+        var noLayout = ToIr.toIr(CompilerOptions.read(model.toFile(), options("-l", "--scope-strategy=SIMPLE")));
         assertTrue(noLayout.messages().toString(), noLayout.messages().isEmpty());
         assertEquals(1, layout.names().clafers().stream().filter(c -> c.parent().isEmpty()).count());
         assertEquals(2, noLayout.names().clafers().stream().filter(c -> c.parent().isEmpty()).count());
