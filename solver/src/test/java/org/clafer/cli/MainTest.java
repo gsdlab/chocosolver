@@ -439,15 +439,16 @@ public class MainTest {
         assertTrue(run.output(), run.output().contains("stub: the model has errors\nClafer compilation failed."));
     }
 
-    // a [choco| |] escape is JavaScript, which only the compiler's output runs
+    // A Choco escape runs natively and must never invoke the compiler stub.
     @Test
     public void testChocoEscape() throws Exception {
         Path dir = Files.createTempDirectory("cfr");
-        File model = cfr(dir, "model.cfr", "A\n[choco|// a comment|]\n");
+        File model = cfr(dir, "model.cfr", "A\n[choco|Constraint(none(global($A)));|]\n");
         Run run = chocosolverWithStub(dir, MODEL, "--file", model.getPath(), "-n", "1");
         assertEquals(run.output(), 0, run.exitCode());
-        assertTrue(run.output(), run.output().contains("has a [choco| |] escape"));
-        assertTrue(run.output(), run.output().contains("age"));
+        assertTrue(run.output(), run.output().contains("Generated 0 instance(s)"));
+        assertFalse(Files.exists(dir.resolve("calls")));
+        assertFalse(Files.exists(dir.resolve("model.js")));
     }
 
     // serves the files of the map on 127.0.0.1, at /m/NAME; the others are 404
