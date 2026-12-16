@@ -491,6 +491,19 @@ public class MainTest {
         assertEquals(run.output(), 0, run.exitCode());
         assertTrue(run.output(), run.output().contains("Generated 1 instance(s)"));
         assertEquals("", calls(dir));
+
+        File temporal = cfr(dir, "temporal.cfr", "A ?\n[ G F A ]\n// [choco|not an escape|]\n");
+        Run temporalRun = chocosolverWithStub(dir, MODEL, "--file", temporal.getPath(), "-n", "1");
+        assertEquals(temporalRun.output(), 0, temporalRun.exitCode());
+        assertTrue(temporalRun.output(), temporalRun.output().contains("Generated 1 trace(s)"));
+        assertEquals("", calls(dir));
+
+        cfr(dir, "escape_lib.cfr", "[choco|Clafer('added').withCard(1,1);|]\n");
+        File imported = cfr(dir, "imported_escape.cfr", "//# OPTIONS --import=escape_lib.cfr\nA\n");
+        Run jsonRun = chocosolverWithStub(dir, MODEL, "--file", imported.getPath(), "--json", "-n", "1");
+        assertEquals(jsonRun.output(), 0, jsonRun.exitCode());
+        assertTrue(jsonRun.output(), jsonRun.output().contains("\"ident\":\"added\",\"uid\":\"added$1\",\"cardMin\":1,\"cardMax\":1"));
+        assertEquals("", calls(dir));
     }
 
     // serves the files of the map on 127.0.0.1, at /m/NAME; the others are 404
