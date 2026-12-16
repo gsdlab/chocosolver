@@ -32,5 +32,31 @@ class UpgradeTest(unittest.TestCase):
             audit = upgrade.Audit(temp); audit.config('vscode', path)
             self.assertIn('retired-output', {f['code'] for f in audit.findings})
 
+    def test_verify_settings_preserved_catches_clafer_and_workspace_changes_but_allows_vscode_internal_keys(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            user = root / 'user.json'; workspace = root / 'workspace.json'
+            upgrade.write_json(user, {'clafer.compiler': 'claferc', 'editor.fontSize': 17,
+                                      'files.exclude': {'**/old': True}, 'extensions.autoUpdate': False})
+            upgrade.write_json(workspace, {'clafer.arguments': ['-m', 'alloy'], 'editor.tabSize': 3})
+            before_user, before_workspace = user.read_bytes(), workspace.read_bytes()
+            upgrade.verify_settings_preserved(user, before_user, workspace, before_workspace, 'unchanged')
+            # VS Code workbench migrating/adding an unrelated built-in key must not cause a false failure.
+            upgrade.write_json(user, {'clafer.compiler': 'claferc', 'editor.fontSize': 17,
+                                      'files.exclude': {'**/old': True}, 'extensions.autoUpdate': 'none',
+                                      'chat.commandCenter.enabled': False})
+            upgrade.verify_settings_preserved(user, before_user, workspace, before_workspace, 'vscode-internal')
+            # Mutating any clafer.* key, user preference, or workspace byte must fail.
+            upgrade.write_json(user, {'clafer.compiler': 'clafer', 'editor.fontSize': 17, 'files.exclude': {'**/old': True}})
+            with self.assertRaisesRegex(RuntimeError, 'clafer\\.\\*'):
+                upgrade.verify_settings_preserved(user, before_user, workspace, before_workspace, 'clafer-edit')
+            upgrade.write_json(user, {'clafer.compiler': 'claferc', 'editor.fontSize': 12, 'files.exclude': {'**/old': True}})
+            with self.assertRaisesRegex(RuntimeError, 'editor\\.fontSize'):
+                upgrade.verify_settings_preserved(user, before_user, workspace, before_workspace, 'pref-edit')
+            user.write_bytes(before_user)
+            workspace.write_bytes(before_workspace + b'\n')
+            with self.assertRaisesRegex(RuntimeError, 'workspace settings'):
+                upgrade.verify_settings_preserved(user, before_user, workspace, before_workspace, 'ws-edit')
+
 
 if __name__ == '__main__': unittest.main()
