@@ -113,6 +113,7 @@ public record ModelOptions(boolean core, OptionalInt traceLength, OptionalLong m
      */
     private static final java.util.Map<String, String> Aliases = java.util.Map.ofEntries(
             java.util.Map.entry("--check-duplicates", "-c"),
+            java.util.Map.entry("--flatten-inheritance", "-i"),
             java.util.Map.entry("--keep-unused", "-k"),
             java.util.Map.entry("--skip-resolver", "-f"),
             java.util.Map.entry("--no-layout", "-l"),

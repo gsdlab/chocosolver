@@ -244,6 +244,15 @@ public class ClaferCommandTest {
                 .contains("but 5 steps"));
         assertEquals(runWithInput("abstract A\nB\n", "-m", "alloy", "-so"),
                 runWithInput("abstract A\nB\n", "-k", "--keep=false", "-m", "alloy", "-so"));
+        String flatModel = "abstract A\n  child ?\nB : A\n";
+        Run flatRun = runWithInput(flatModel, "--fl", "-m", "clafer", "-so");
+        assertEquals(flatRun.out(), 0, flatRun.code());
+        assertTrue(flatRun.out(), flatRun.out().contains("child__2"));
+        assertFalse(flatRun.out(), flatRun.out().contains("B : A"));
+        assertEquals(runWithInput(flatModel, "-m", "clafer", "-so"),
+                runWithInput(flatModel, "-i", "--fl=false", "-m", "clafer", "-so"));
+        assertEquals(runWithInput(flatModel, "-m", "clafer", "-so"),
+                runWithInput("//# OPTIONS -i --fl=false\n" + flatModel, "-m", "clafer", "-so"));
 
         // Exact match takes precedence over longer options sharing the prefix
         model("lib.cfr", "B\n");
@@ -252,7 +261,7 @@ public class ClaferCommandTest {
                 "--mo=clafer", "--no-s", "--cons", withImport).code());
 
         // Legacy long-option prefixes and formatted help prefixes still forward
-        for (List<String> legacy : List.of(List.of("--fl", htmlModel), List.of("--ec", htmlModel),
+        for (List<String> legacy : List.of(List.of("--ec", htmlModel),
                 List.of("--new", htmlModel), List.of("--he=html"))) {
             assertEquals(legacy.toString(), new Run(3, "clafer " + String.join(" ", legacy) + "\n"),
                     run(legacy.toArray(String[]::new)));
@@ -315,7 +324,7 @@ public class ClaferCommandTest {
         forwarded.add(List.of("--help=HTML"));
         forwarded.add(List.of("--nl=false", m));
         // Explicitly retained legacy options.
-        for (String option : List.of("-i", "-n", "--nl", "--new-layout", "-e", "--ecore2clafer")) {
+        for (String option : List.of("-n", "--nl", "--new-layout", "-e", "--ecore2clafer")) {
             forwarded.add(List.of("-m", "clafer", option, m));
         }
         for (List<String> args : forwarded) {

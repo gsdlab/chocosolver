@@ -35,7 +35,7 @@ it does not depend on the Haskell compiler, and graph validation need not save S
 
 ## Remaining fallback boundaries
 
-Inheritance flattening (`-i`), the historical experimental layout option (`--nl`),
+The historical experimental layout option (`--nl`)
 and legacy Choco JavaScript generation (`-m choco`) still
 need separate compatibility decisions or ports. These paths remain explicit fallback boundaries.
 
@@ -44,6 +44,27 @@ need separate compatibility decisions or ports. These paths remain explicit fall
 modes and file `//# OPTIONS` lines. Repeated aliases select each mode once.
 Ecore conversion (`-e`/`--ecore2clafer`) still delegates to Haskell and is
 covered by the retirement fallback inventory.
+
+## Native inheritance flattening
+
+`-i` / `--flatten-inheritance` works on the command line and in model options,
+including combined outputs, JSON, core output, metadata and source maps. Concrete
+specializations copy their inherited members and constraints, resolving each copy
+in its new context. Copy UIDs use the original UID followed by `__2`, `__3`, etc.,
+skipping existing names; source positions and authored names are retained.
+
+The copy naming/order reference is
+[ResolverInheritance.hs](https://github.com/gsdlab/clafer/blob/160d8512/src/Language/Clafer/Intermediate/ResolverInheritance.hs).
+This is deliberately conservative rather than byte-for-byte legacy flattening:
+recursive families, referenced abstract types/members (including internal
+references to abstract descendants), capture-prone external references, enums,
+nested abstract types, shadowed members, and abstract references, initializers,
+transitions, goals, assertions or explicit multiplicities retain inheritance. Their ancestors and abstract
+specializations also retain it. Expanding those cases needs additional identity
+and expression rewriting; retaining the hierarchy preserves their semantics and
+does not invoke Haskell. In particular, the legacy flattener can drop an inherited
+reference and reject a copied constraint; Java preserves the reference hierarchy
+and resolves copied constraints against the new parent.
 
 ## Native diagnostics
 
