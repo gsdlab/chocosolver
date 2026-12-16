@@ -52,10 +52,21 @@ public final class AlloyBackend implements Backend {
      * @param bitwidth {@code --bitwidth}, 4 by default
      * @param useUids {@code --useuids}
      * @param addTypes {@code --addtypes}
+     * @param initialMaxTraceLength {@code --tl} override, or {@code null} to use the model's trace length
      */
-    public record Options(int bitwidth, boolean useUids, boolean addTypes) {
+    public record Options(int bitwidth, boolean useUids, boolean addTypes, Integer initialMaxTraceLength) {
 
-        public static final Options Default = new Options(4, false, false);
+        public static final Options Default = new Options(4, false, false, null);
+
+        public Options {
+            if (initialMaxTraceLength != null && initialMaxTraceLength < 1) {
+                throw new IllegalArgumentException("--tl must be positive");
+            }
+        }
+
+        public Options(int bitwidth, boolean useUids, boolean addTypes) {
+            this(bitwidth, useUids, addTypes, null);
+        }
     }
 
     /**
@@ -105,60 +116,74 @@ public final class AlloyBackend implements Backend {
         this.modelFileName = modelFileName;
         this.options = options;
         this.bitwidth = options.bitwidth();
+        this.initialMaxTraceLength = options.initialMaxTraceLength();
         load();
     }
 
     private void load() throws Exception {
-        ir = loader.load();
-        maxTraceLength = ir.model().options().traceLength().orElse(10);
-        capturedLets = containsLet(ir.model());
+        ToIr.Result nextIr = loader.load();
+        int nextMaxTraceLength = nextIr.model().options().traceLength().orElse(10);
+        boolean nextCapturedLets = containsLet(nextIr.model());
         if (initialMaxTraceLength != null) {
-            if (ir.model().options().traceLength().isEmpty()) {
+            if (nextIr.model().options().traceLength().isEmpty()) {
                 throw new IllegalArgumentException("--tl requires a temporal Alloy model");
             }
-            maxTraceLength = initialMaxTraceLength;
+            nextMaxTraceLength = initialMaxTraceLength;
         }
-        translation = AlloyGenerator.translate(ir.model(), ir.scopes().orElseThrow().clafers(), maxTraceLength,
-                AlloyGenerator.escapes(ir.files().text()));
+        AlloyGenerator.Translation nextTranslation = AlloyGenerator.translate(
+                nextIr.model(), nextIr.scopes().orElseThrow().clafers(), nextMaxTraceLength,
+                AlloyGenerator.escapes(nextIr.files().text()));
         // the integer range of the options (--maxint, --minint) raises the bitwidth
         int bw = bitwidth;
-        var o = ir.files().options();
+        var o = nextIr.files().options();
         if (o.maxInt().isPresent()) {
             bw = Math.max(bw, requiredBitwidth(o.maxInt().getAsLong()));
         }
         if (o.minInt().isPresent()) {
             bw = Math.max(bw, requiredBitwidth(-o.minInt().getAsLong() - 1));
         }
-        alloyNames = new HashMap<>(translation.alloyNames());
-        uids = new HashMap<>();
-        alloyNames.forEach((u, a) -> uids.put(a, u));
-        claferInfos = new HashMap<>();
+        Map<String, String> nextAlloyNames = new HashMap<>(nextTranslation.alloyNames());
+        Map<String, String> nextUids = new HashMap<>();
+        nextAlloyNames.forEach((u, a) -> nextUids.put(a, u));
+        Map<String, ClaferInfo> nextClaferInfos = new HashMap<>();
         Map<String, Sugarer.ClaferInfo> namingInfos = new HashMap<>();
-        paths = new LinkedHashMap<>();
-        for (ClaferSymbol c : ir.names().clafers()) {
-            String a = alloyName(c.uid());
+        Map<String, List<String>> nextPaths = new LinkedHashMap<>();
+        for (ClaferSymbol c : nextIr.names().clafers()) {
+            String a = nextAlloyNames.getOrDefault(c.uid(), c.uid());
             var card = c.card();
-            claferInfos.put(a, new ClaferInfo(c.name(), new Constraints.Cardinality(card.low(), card.high())));
+            nextClaferInfos.put(a, new ClaferInfo(c.name(), new Constraints.Cardinality(card.low(), card.high())));
             String reference = c.reference().flatMap(r -> r.primitive()).orElse(null);
             namingInfos.put(a, new Sugarer.ClaferInfo(c.name(),
-                    c.superClafer().map(s -> alloyName(s.uid())).orElse(null), reference));
+                    c.superClafer().map(s -> nextAlloyNames.getOrDefault(s.uid(), s.uid())).orElse(null), reference));
             List<String> path = new ArrayList<>();
             for (Optional<ClaferSymbol> p = Optional.of(c); p.isPresent(); p = p.get().parent()) {
                 path.add(0, p.get().name());
             }
-            paths.put(c.uid(), path);
+            nextPaths.put(c.uid(), path);
         }
-        jsonInfos = JsonGenerator.infos(ir.names().clafers());
-        naming = new Sugarer.Naming(namingInfos, this::toUid, options.useUids(), options.addTypes(),
-                translation.strings());
-        constraints = Constraints.parseConstraints(ir.files(), claferInfos, translation.mapping());
-        emptySigs = new HashSet<>();
-        ir.scopes().orElseThrow().clafers().forEach((u, s) -> {
+        Map<String, JsonGenerator.Info> nextJsonInfos = JsonGenerator.infos(nextIr.names().clafers());
+        List<Constraint> nextConstraints = Constraints.parseConstraints(nextIr.files(), nextClaferInfos,
+                nextTranslation.mapping());
+        Set<String> nextEmptySigs = new HashSet<>();
+        nextIr.scopes().orElseThrow().clafers().forEach((u, s) -> {
             if (s == 0) {
-                emptySigs.add("this/" + alloyName(u));
+                nextEmptySigs.add("this/" + nextAlloyNames.getOrDefault(u, u));
             }
         });
-        AlloySession.Loaded loaded = session.load(translation.code());
+        AlloySession.Loaded loaded = session.load(nextTranslation.code());
+        ir = nextIr;
+        maxTraceLength = nextMaxTraceLength;
+        capturedLets = nextCapturedLets;
+        translation = nextTranslation;
+        alloyNames = nextAlloyNames;
+        uids = nextUids;
+        claferInfos = nextClaferInfos;
+        paths = nextPaths;
+        jsonInfos = nextJsonInfos;
+        naming = new Sugarer.Naming(namingInfos, this::toUid, options.useUids(), options.addTypes(),
+                translation.strings());
+        constraints = nextConstraints;
+        emptySigs = nextEmptySigs;
         dynamic = session.isDynamic();
         sigMap.clear();
         scopes.clear();
@@ -728,12 +753,14 @@ public final class AlloyBackend implements Backend {
                     io.out().println("The format of the command is: 'b <integer>'");
                     return true;
                 }
-                if (n >= 4) {
-                    setBitwidth(n);
-                    printBitwidthWarning(io, n);
-                    solve();
-                    printBitwidthIntRange(io, n);
+                if (n < 4 || n > 30) {
+                    io.out().println("Bitwidth must be between 4 and 30.");
+                    return true;
                 }
+                setBitwidth(n);
+                printBitwidthWarning(io, n);
+                solve();
+                printBitwidthIntRange(io, n);
             }
             case "m", "maxInt", "maxint" -> {
                 Integer n = arity == 1 ? natural(words.get(1)) : null;
@@ -743,6 +770,10 @@ public final class AlloyBackend implements Backend {
                 }
                 if (n >= 7) {
                     int bw = requiredBitwidth(n);
+                    if (bw > 30) {
+                        io.out().println("Bitwidth must be between 4 and 30.");
+                        return true;
+                    }
                     setBitwidth(bw);
                     printBitwidthWarning(io, bw);
                     solve();
@@ -951,6 +982,7 @@ public final class AlloyBackend implements Backend {
             setGlobalScope(oldGlobal);
         } catch (Exception e) {
             io.err().println(e.getMessage());
+            return;
         }
         // mergeScopes: the larger of the old and the new scope of each clafer
         for (Map.Entry<String, Integer> s : new ArrayList<>(scopes.entrySet())) {

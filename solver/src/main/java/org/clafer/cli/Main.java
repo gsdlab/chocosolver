@@ -149,9 +149,9 @@ public class Main
             usageError("unknown backend " + backend + "; choose auto, choco, alloy, or z3");
             return;
         }
-        if (backend.equals("auto") && Z3Cli.numericHint(inputFile, options)) {
+        boolean autoZ3 = backend.equals("auto") && Z3Cli.numericHint(inputFile, options);
+        if (autoZ3) {
             backend = "z3";
-            System.out.println("Solving with Z3 (the static model has real or double values)...");
         }
         if (!backend.equals("z3") && (options.has("timeout") || options.has("z3-improvement-limit")
                 || options.has("z3-temporal-objectives") || options.has("z3-encoding-timeout")
@@ -186,8 +186,12 @@ public class Main
         if (backend.equals("z3") || backend.equals("alloy")) {
             try (PrintStream output = options.has("output") ? new PrintStream((File) options.valueOf("output")) : null) {
                 PrintStream destination = output == null ? System.out : output;
-                if (backend.equals("z3")) Z3Cli.run(inputFile, options, destination);
-                else Temporal.runSelected(inputFile, options, destination);
+                if (backend.equals("z3")) {
+                    if (autoZ3) {
+                        System.out.println("Solving with Z3 (the static model has real or double values)...");
+                    }
+                    Z3Cli.run(inputFile, options, destination);
+                } else Temporal.runSelected(inputFile, options, destination);
             } catch (Exception e) {
                 System.err.println("clafersg: " + e.getMessage());
                 System.exit(1);

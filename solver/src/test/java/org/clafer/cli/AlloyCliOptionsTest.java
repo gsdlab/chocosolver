@@ -6,9 +6,16 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import org.clafer.alloy.solve.AlloyBackend;
+import org.clafer.frontend.ModelFiles;
+import org.clafer.frontend.ToIr;
+import org.clafer.ig.Repl;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.util.Optional;
 import static org.junit.Assert.*;
 
 /** Public command-line bounds must affect solving, including after REPL reloads. */
@@ -18,6 +25,7 @@ public class AlloyCliOptionsTest {
         Run success() { assertEquals(output, 0, status); return this; }
         Run failure() { assertNotEquals(output, 0, status); return this; }
         Run contains(String text) { assertTrue(output, output.contains(text)); return this; }
+        Run excludes(String text) { assertFalse(output, output.contains(text)); return this; }
     }
     private Path model(String source) throws Exception {
         return Files.writeString(temporary.getRoot().toPath().resolve("model.cfr"), source);
@@ -98,5 +106,50 @@ public class AlloyCliOptionsTest {
                 .failure().contains("--tl must be positive");
         run(file, "", "--backend", "alloy", "--timeout", "1", "-n", "1")
                 .failure().contains("--timeout and --z3-* options require the Z3 backend");
+        file = model("x -> real\n[ x = 1.5 ]\n");
+        run(file, "", "-b", "5", "-n", "1")
+                .failure().contains("--bitwidth requires the Alloy backend").excludes("Solving with Z3");
+    }
+
+    @Test public void traceOverrideAppliesToInitialAlloyModelAndAssertionChecking() throws Exception {
+        Path file = model("//# OPTIONS --tl=1\nx -> integer\n[ initially x = 0 ]\nassert [ G x = 0 ]\n");
+        run(file, "a\nq\n", "--backend", "alloy", "--tl", "5", "--repl")
+                .success().contains("but 5 steps");
+        run(file, "", "--backend", "alloy", "-v")
+                .success().contains("No counterexample");
+        for (String backend : List.of("auto", "alloy")) {
+            run(file, "", "--backend", backend, "--tl", "2", "-v")
+                    .success().contains("Counterexample of:");
+        }
+    }
+
+    @Test public void failedReloadWithTraceOverridePreservesSessionAndReplValidatesBitwidth() throws Exception {
+        String[] source = {"//# OPTIONS --tl=1\nx -> integer\n[ initially x = 0 ]\n[ eventually x = 1 ]\n"};
+        AlloyBackend backend = new AlloyBackend(
+                () -> ToIr.toIr(ModelFiles.read("model.cfr", List.of(), p -> Optional.of(source[0]))),
+                "model.cfr", new AlloyBackend.Options(4, false, false, 2));
+        ByteArrayOutputStream outBytes = new ByteArrayOutputStream();
+        ByteArrayOutputStream errBytes = new ByteArrayOutputStream();
+        Repl.Io io = new Repl.Io(null, new PrintStream(outBytes, true, StandardCharsets.UTF_8),
+                new PrintStream(errBytes, true, StandardCharsets.UTF_8));
+        try {
+            backend.prepare();
+            assertNotNull(backend.next(io));
+            source[0] = "A ?\n";
+            assertTrue(backend.command(io, "r", List.of("r"), null));
+            assertTrue(errBytes.toString(StandardCharsets.UTF_8).contains("--tl requires a temporal Alloy model"));
+            outBytes.reset();
+            assertTrue(backend.command(io, "c", List.of("c"), null));
+            String modelView = outBytes.toString(StandardCharsets.UTF_8);
+            assertTrue(modelView, modelView.contains("initially x = 0"));
+            assertFalse(modelView, modelView.contains("A ?"));
+            for (List<String> invalid : List.of(List.of("b", "3"), List.of("b", "31"), List.of("m", "1000000000"))) {
+                outBytes.reset();
+                assertTrue(backend.command(io, String.join(" ", invalid), invalid, null));
+                assertTrue(outBytes.toString(StandardCharsets.UTF_8).contains("Bitwidth must be between 4 and 30."));
+            }
+        } finally {
+            backend.quit();
+        }
     }
 }

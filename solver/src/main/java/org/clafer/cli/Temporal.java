@@ -122,16 +122,14 @@ final class Temporal {
         if (options.has("minint")) {
             bitwidth = Math.max(bitwidth, AlloyBackend.requiredBitwidth(-(long) (int) options.valueOf("minint") - 1));
         }
+        Integer initialTraceLength = options.has("tl") ? (Integer) options.valueOf("tl") : null;
         AlloyBackend backend = new AlloyBackend(loader, file.getName(),
                 // --json names the instances by their UIDs, as claferIG's
                 new AlloyBackend.Options(bitwidth, options.has("useuids") || options.has("json"),
-                        options.has("addtypes")));
+                        options.has("addtypes"), initialTraceLength));
         // --scope: the default scope of the clafers, as the REPL's 'S' sets it
         if (options.has("scope")) {
             backend.setInitialGlobalScope((int) options.valueOf("scope"));
-        }
-        if (options.has("tl")) {
-            backend.setInitialMaxTraceLength((int) options.valueOf("tl"));
         }
         return backend;
     }
