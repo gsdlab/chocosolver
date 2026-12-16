@@ -99,6 +99,22 @@ public class ClaferCommandTest {
         assertEquals(0, r.code());
         assertTrue(r.out(), r.out().matches("claferc v\\d+\\.\\d+\\.\\d+\\.\\d{4}-\\d{2}-\\d{2}\n"));
         assertEquals(r, run("-V"));
+        assertEquals(new Run(0, r.out().substring("claferc v".length())), run("--numeric-version"));
+    }
+
+    @Test
+    public void testCaseInsensitiveModes() throws IOException {
+        for (String mode : List.of("alloy", "clafer", "json", "html", "graph", "cvlgraph")) {
+            Run expected = runWithInput("A\n", "-m", mode, "-so");
+            assertEquals(0, expected.code());
+            assertEquals(expected, runWithInput("A\n", "--mode=" + mode.toUpperCase(java.util.Locale.ROOT), "-so"));
+        }
+        assertEquals(runWithInput("A\n", "-m", "html", "-so"),
+                runWithInput("A\n", "-mHtMl", "-m", "HTML", "-so"));
+        String m = model("uppercase.cfr", "//# OPTIONS -m HTML -m JsOn\nA\n");
+        assertEquals(new Run(0, ""), run("-s", m));
+        assertTrue(new File(folder.getRoot(), "uppercase.html").isFile());
+        assertTrue(new File(folder.getRoot(), "uppercase.json").isFile());
     }
 
     @Test
