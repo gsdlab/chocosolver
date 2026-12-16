@@ -108,5 +108,16 @@ class AcceptanceTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'skipped'):
             acceptance.verify_unittest_log('test_x ... skipped\n\nRan 1 test in 0.001s\n\nOK (skipped=1)\n')
 
+    def test_suite_does_not_modify_installed_bundle(self):
+        bundle = self.directory / 'bundle'; bundle.mkdir()
+        (bundle / 'claferc.jar').write_bytes(b'jar')
+        manifest = {'version': '0.6.1', 'files': {'claferc.jar': acceptance.digest(bundle / 'claferc.jar')}}
+        (bundle / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+        checks = self.directory / 'checks'; checks.mkdir()
+        suite = acceptance.Suite(acceptance.ROOT, checks, installed=bundle)
+        self.assertNotEqual(suite.trap.parent, bundle)
+        suite.detector_control()
+        acceptance.verify_bundle_unchanged(bundle, manifest)
+
 
 if __name__ == '__main__': unittest.main()
