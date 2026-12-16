@@ -65,6 +65,13 @@ def verify_unittest_log(text):
     require(not re.search(r'\bskipped\b', text, re.IGNORECASE), 'Sublime integration was skipped')
 
 
+def verify_node_test_log(text):
+    require(re.search(r'^\s*(?:ℹ|#)\s*tests\s+[1-9]\d*\b', text, re.MULTILINE), 'VS Code command check ran no tests')
+    for field in ('fail', 'cancelled', 'skipped'):
+        require(re.search(rf'^\s*(?:ℹ|#)\s*{field}\s+0\b', text, re.MULTILINE),
+                f'VS Code command check reported non-zero {field} count')
+
+
 def verify_vscode_reports(directory):
     results = directory / 'test-results/extension-host'
     for profile in ('compiler', 'language-server'):
@@ -125,12 +132,14 @@ def run(component, archive, expected, consumers, report_path):
                 report['compiler_retirement_checks_passed'] = True
                 report['alloy_retirement_checks_passed'] = True
                 verify_consumers(suite, consumers, {name: manifest[name] for name in INSTALLATION})
-                require(not suite.attempts.exists(), 'Installation attempted Haskell compilation')
+                require(not suite.attempts.exists(), 'Installation invoked a retired tool')
                 report['cases'] = suite.results
             elif component in APPS:
                 command(['npm', 'run', 'test:smoke'], consumers / component / 'Server', env, log)
             elif component == 'clafer-vscode':
-                command(['node', '--test', 'test/compiler.mjs'], consumers / component, env, report_path.with_suffix('.commands.log'))
+                commands_log = report_path.with_suffix('.commands.log')
+                command(['node', '--test', 'test/compiler.mjs'], consumers / component, env, commands_log)
+                verify_node_test_log(commands_log.read_text(encoding='utf-8'))
                 command(['xvfb-run', '-a', 'npm', 'run', 'test:host'], consumers / component, env, log)
                 verify_vscode_reports(consumers / component)
             elif component == 'ClaferToolsST':
