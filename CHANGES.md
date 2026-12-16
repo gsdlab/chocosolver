@@ -1,6 +1,7 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* Retry rate-limited release dependency downloads up to five attempts, using Retry-After or exponential backoff with each wait capped at one minute. Checksum mismatches and other HTTP errors still fail immediately, and unverified downloads are never cached.
 * Refresh installation and combined release acceptance pins to the merged `gsdlab` release consumer revisions, and update the installed-consumer harness for `clafer-vscode` preferring the `claferc` launcher when present.
 * Retire Choco JavaScript export (`-m choco`), historical `-m AlloyLtl`, and `clafersg --haskell-frontend` with native migration errors. No compiler request dispatches to Haskell; existing `.js` input and native Choco escapes remain supported. Retired requests preserve previous outputs. Combined release acceptance now requires an empty compiler fallback inventory, the strict retirement cases, the real Gitit smoke and the real VS Code extension host. Optional legacy claferIG installations and deployment migration remain separate.
 * Live experimental-layout comparisons now require explicit `-Dclafer.live=true`, like the other live Haskell oracles; normal builds use independent frozen references and native semantic checks.
