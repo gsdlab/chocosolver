@@ -1,0 +1,5 @@
+//# OPTIONS --import=library.cfr
+//# GRAPH
+// A configured device, with an inherited storage bound.
+device : Device
+[ some device.wireless && device.storage >= 2 ]

@@ -30,6 +30,10 @@ Note: the name "choco-solver" refers to the [Java library for Constraint Program
 
 ## Getting Clafer Tools
 
+For the Java 0.6.1 tools, start with the [migration guide](MIGRATING_TO_JAVA.md)
+and [runnable examples](examples/migration/README.md). They cover direct `.cfr`
+solving, native compilation, editor/server settings and remaining legacy workflows.
+
 ### Installation from binaries
 
 Binary distributions of the release 0.5.4 of Clafer Tools can be downloaded from [Clafer Tools - Binary Distributions](http://wiselab.uwaterloo.ca/clafer-tools-binary-distributions).
@@ -86,17 +90,16 @@ and compatibility details.
 
 ## Prerequisites
 
-* [Choco 6.0.2](https://github.com/chocoteam/choco-solver), v6.0.2.
-* [Java 21+](https://adoptium.net/), 64bit.
-* [Maven 3.2+](http://maven.apache.org/). Required for building the project.
+* [Java 21+](https://adoptium.net/), 64-bit.
+* [Maven](https://maven.apache.org/) for building from source. Maven resolves the
+  Choco, Alloy and Z3 dependencies; they do not need a separate solver installation.
+* Graphviz for rendered model diagrams, if used. Native library/platform requirements
+  are described in the Java bundle's release guide.
 
-## Recommended but optional
-
-* [Clafer compiler](https://github.com/gsdlab/clafer), v0.5.4.
-  - This backend provides an API for solving Clafer models. The Clafer compiler can compile a Clafer model down to the proper API calls.
-  - The API calls can also be written manually quite easily with a bit of extra typing (examples down below).
-
-Follow the installation instructions in the [README.md](https://github.com/gsdlab/clafer#clafer).
+Supported native paths do not need the Haskell compiler. Older builds may still
+fall back to it automatically; keep it for explicitly retained legacy workflows
+after migrating. See the [compatibility section](MIGRATING_TO_JAVA.md#preserve-explicit-legacy-workflows-until-they-are-migrated)
+before removing an existing installation. Java-first examples do not use it.
 
 ## Installation
 
@@ -294,8 +297,8 @@ Alloy included in the comparison.
 The [review-fix follow-up](solver/src/test/benchmark/backends/review-fixes.md) adds
 published case-study counts and checks performance after the enumeration fixes.
 
-An explicit model is read directly, without the Clafer compiler (chocosolver 0.5.7), by the frontend module (`frontend/`, see [Clafer's rich and core explicit models](https://github.com/gsdlab/clafer/blob/master/doc/rich-and-core-explicit.md)): chocosolver solves the static explicit models, the rich one, `clafer -m clafer --meta-data model.cfr`, and the core, `clafer -m clafer --core --meta-data model.cfr`. It lowers the rich model to the core as the compiler does (`ToCore`).
-It is a Clafer model with nothing left implicit, as `clafer -m clafer --meta-data model.cfr` writes it to `model.des.cfr`, with every scope in `model.des.cfr-scope`: every name is a UID, every card and group card, `this`, `parent` and `dref` are written out, and nesting is in braces.
+An explicit model is read directly, without the Clafer compiler (chocosolver 0.5.7), by the frontend module (`frontend/`, see [Clafer's rich and core explicit models](https://github.com/gsdlab/clafer/blob/master/doc/rich-and-core-explicit.md)): chocosolver solves the static explicit models, the rich one, `claferc -m clafer --meta-data model.cfr`, and the core, `claferc -m clafer --core --meta-data model.cfr`. It lowers the rich model to the core as the compiler does (`ToCore`).
+It is a Clafer model with nothing left implicit, as `claferc -m clafer --meta-data model.cfr` writes it to `model.des.cfr`, with every scope in `model.des.cfr-scope`: every name is a UID, every card and group card, `this`, `parent` and `dref` are written out, and nesting is in braces.
 Its first line, `//# OPTIONS --explicit`, marks it, for chocosolver and for the Clafer compiler (for which it means `-f -k -l --ss=none`), so the file can have any name; `--explicit` marks a model without that line.
 chocosolver gives the same instances for the explicit model and its scope file as for `model.cfr`, and reports the errors of an edited one with their positions, e.g., `model.des.cfr:3:5: ...`.
 A model can consist of several files (Clafer 0.5.4): the files that the model imports with `--import` in its `//# OPTIONS` directive are compiled with it, and `--import=FILE` on the command line adds a file (see [Models in several files](https://github.com/gsdlab/clafer#models-in-several-files)).
@@ -315,7 +318,7 @@ A name is a clafer's UID or a (partially) qualified name, which sets the scopes 
 Since Clafer 0.5.7, the UID of a clafer is its least-partially-qualified name, with `__` between the names: `Cfeatures` if no other clafer is named so, `Component__Cfeatures` for the one in `Component` otherwise, and `root__Cfeatures` for a top-level one that is the end of another clafer's path.
 So `Cfeatures` names all of them, `Component__Cfeatures` those in a `Component`, and `root__Component__Cfeatures` the one in a top-level `Component`.
 The older form with `::` is read too: `Component::Cfeatures` is `Component__Cfeatures`, and `::Component::Cfeatures` is `root__Component__Cfeatures`.
-This is the format that `clafer --meta-data`, claferIG's and the REPL's `saveScopes` write, and that claferIG reads.
+This is the format that `claferc --meta-data`, claferIG's and the REPL's `saveScopes` write, and that claferIG reads.
 The CLI prints `Using the scopes from model.cfr-scope` when it uses such a file; a name that is not of a clafer in the model is an error.
 A scope that is too small excludes instances, so the instances with a smaller scope should be checked against those with the inferred one.
 Certain features, such as transitive closure, are not yet supported by Clafer,
