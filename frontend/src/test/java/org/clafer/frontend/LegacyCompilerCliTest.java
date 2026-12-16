@@ -152,6 +152,23 @@ public class LegacyCompilerCliTest {
         assertTrue(badImported.out(), badImported.out().contains("not in an imported file"));
     }
 
+    @Test public void ecoreRejectsSilentFailuresEvenWhenTheConverterExitsZero() throws Exception {
+        Path tools = temporary.newFolder("failing converter").toPath();
+        Path input = Files.writeString(temporary.newFolder().toPath().resolve("model.ecore"), "model");
+        for (String stream : List.of("out", "err")) {
+            writeConverter(tools, "System.out.println(\"abstract Partial\");"
+                    + "new java.io.IOException(\"conversion failed\").printStackTrace(System." + stream + ");");
+            var failed = run("", "-e", "--tooldir=" + tools, input.toString());
+            assertEquals(failed.out(), 1, failed.code());
+            assertTrue(failed.out(), failed.out().contains("conversion failed"));
+            assertTrue(failed.out(), failed.out().contains("ECore converter reported an exception"));
+        }
+        writeConverter(tools, "System.out.println(\"  \"); System.err.println(\"JVM notice\");");
+        var empty = run("", "-e", "--tooldir=" + tools, input.toString());
+        assertEquals(empty.out(), 1, empty.code());
+        assertTrue(empty.out(), empty.out().contains("ECore converter produced no Clafer output"));
+    }
+
     @Test public void shippedEcoreConverterWorksOnModernJava() throws Exception {
         Path reference = Path.of(System.getProperty("clafer.dir", "../../clafer"));
         assumeTrue(Files.isRegularFile(reference.resolve("ecore2clafer.jar")));
@@ -176,8 +193,12 @@ public class LegacyCompilerCliTest {
     }
 
     private static void writeConverter(Path tools, int status) throws Exception {
+        writeConverter(tools, "System.out.println(\"ARG=\"+a[0]); System.exit(" + status + ");");
+    }
+
+    private static void writeConverter(Path tools, String body) throws Exception {
         Path source = Files.writeString(tools.resolve("Converter.java"),
-                "public class Converter { public static void main(String[] a) { System.out.println(\"ARG=\"+a[0]); System.exit(" + status + "); }}");
+                "public class Converter { public static void main(String[] a) { " + body + " }}");
         assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, source.toString()));
         Manifest manifest = new Manifest();
         manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");

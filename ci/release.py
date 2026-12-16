@@ -98,6 +98,9 @@ def bundled_tools(suite):
     tools = '--tooldir=' + str(suite.bundle)
     converted, _ = suite.run('bundled-ecore', 'claferc', ['-e', tools, 'person model.ecore'],
                             files={'person model.ecore': ECORE}, contains=('abstract Person',))
+    suite.run('bundled-ecore-rejects-invalid', 'claferc', ['-e', tools, 'invalid model.ecore'],
+              files={'invalid model.ecore': '<not-valid-xml'}, code=1,
+              contains=('ECore converter reported an exception',))
     # The converter prints a banner before the Clafer model.
     model = '\n'.join(line for line in converted.stdout.splitlines()[1:]
                       if not line.startswith('Picked up JAVA_TOOL_OPTIONS:')) + '\n'

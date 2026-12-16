@@ -5,6 +5,15 @@ Choco, Z3 and temporal Alloy), and `clafer-ls` (language server). It also includ
 the Alloy 6.2 validator and Ecore-to-Clafer converter. It contains no Haskell
 compiler or toolchain, and does not install a command named `clafer`.
 
+## Release artifacts
+
+The Java release artifacts are `clafer-java-0.6.1.tar.gz` and
+`clafer-java-0.6.1.zip`, accompanied by `SHA256SUMS`. Both archives contain the
+same tools and dependencies; their filenames do not select a CPU or OS.
+They supersede the earlier `clafer-tools-java-0.6.1-linux-x86_64.tar.gz` bundle,
+which omitted the Alloy validator. Use the new archives for release downloads
+and editor integration checks.
+
 ## Use an archive
 
 Extract `clafer-java-<version>.tar.gz` on Linux/macOS or the corresponding ZIP on
@@ -29,7 +38,8 @@ claferc -e --tooldir="/path/to/clafer-java" model.ecore
 ```
 
 The Ecore converter writes its translated model to stdout after a conversion
-banner. For an editor, select `claferc.jar` or the `claferc` command as its
+banner. An exception or empty model output is a failure even if the converter
+exits successfully. For an editor, select `claferc.jar` or the `claferc` command as its
 compiler and `clafer-ls.jar` as its language server. Older editor defaults that
 invoke `clafer -m choco` must be migrated first. Existing JavaScript models are
 still accepted by `clafersg`; this package does not add a JavaScript exporter.
