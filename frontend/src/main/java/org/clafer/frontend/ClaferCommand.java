@@ -901,7 +901,8 @@ public final class ClaferCommand {
                  --import-root=DIR    Allow only local imports inside DIR. Can be repeated.
                  --public-imports     Allow only URL imports from public addresses.
                  --import-base=URL    The URL from which the model's text was read.
-              -i --flatten-inheritance Inline concrete specializations; preserve recursive or referenced types.
+              -i --flatten-inheritance
+                                      Inline concrete specializations; preserve recursive or referenced types.
               -k --keep-unused        Keep the abstract clafers that nothing needs in the Alloy model.
                  --timeout-analysis=INT
                                       Accepted; it changes nothing.

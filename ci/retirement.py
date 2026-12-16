@@ -100,6 +100,9 @@ class Suite:
             self.run("solver-flatten-" + expected, "clafersg", ["--backend", "choco", "--file", "model.cfr", "-n", "1"],
                      files={"model.cfr": "//# OPTIONS -i\nabstract A\n  child " + bound + "\n  [no child]\nB : A\n"},
                      contains=("Generated " + expected + " instance(s)",))
+        self.run("solver-flatten-parent", "clafersg", ["--backend", "choco", "--file", "model.cfr"],
+                 files={"model.cfr": "//# OPTIONS -i\nextra ?\nabstract Top\n  [some parent]\ntop1 : Top\ntop2 : Top\n"},
+                 contains=("Generated 2 instance(s)",))
         source = "//# OPTIONS --import=lib.cfr\nA : Base\n[ some A.child ]\n"
         files = {"lib.cfr": "abstract Base\n  child ?\n", "model.cfr": source}
         run, work = self.run("combined-imports", "claferc",
