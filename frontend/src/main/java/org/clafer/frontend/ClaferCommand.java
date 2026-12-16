@@ -887,8 +887,8 @@ public final class ClaferCommand {
     private int retiredModes(List<String> modes) {
         if (modes.contains("choco")) return usageError("Choco JavaScript export (-m choco) has been retired. "
                 + "Solve the source directly with clafersg --file model.cfr. Existing .js models remain supported. "
-                + "For historical export, use a separately installed legacy Clafer release.");
-        return usageError("The AlloyLtl output mode has been retired; use -m alloy for native Alloy 6 output.");
+                + "For historical export, use a separately installed legacy Clafer release");
+        return usageError("The AlloyLtl output mode has been retired; use -m alloy for native Alloy 6 output");
     }
 
     /**
