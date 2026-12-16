@@ -25,6 +25,18 @@ exports.run = async function () {
     await vscode.window.showTextDocument(document);
     await until(() => vscode.extensions.getExtension('gsdlab.clafer-syntax')?.isActive, 'extension activation');
     const config = vscode.workspace.getConfiguration('clafer');
+    if (stage === 'fresh') {
+      assert.deepEqual(config.get('claferIGArguments'), ['--diff', '--addtypes']);
+      assert.equal(config.inspect('claferIGArguments').globalValue, undefined);
+      assert.equal(config.inspect('claferIGArguments').workspaceValue, undefined);
+      await require('./alloy-terminal.cjs').verify(workspace, process.env.CLAFER_UPGRADE_BUNDLE, mark);
+      report.alloy_terminal_checks_passed = true;
+      report.status = 'passed';
+      return;
+    }
+    assert.deepEqual(config.inspect('claferIGArguments').globalValue, ['--addtypes', '--scope', '3']);
+    assert.deepEqual(config.get('claferIGArguments'), ['--diff', '--scope', '2', '--bitwidth', '5', '--useuids']);
+    assert.equal(config.get('clafersgBackend'), 'z3');
     assert.equal(vscode.workspace.getConfiguration('editor').get('fontSize'), 17);
     assert.equal(vscode.workspace.getConfiguration('editor').get('tabSize'), 3);
     assert.equal(vscode.workspace.getConfiguration('files').get('trimTrailingWhitespace'), false);
@@ -75,6 +87,10 @@ exports.run = async function () {
         assert.ok(!alloy.includes('run show'));
         mark('validation uses the newly selected bundle');
       }
+    }
+    if (stage === 'migrated' || stage === 'restarted') {
+      await require('./alloy-terminal.cjs').verify(workspace, process.env.CLAFER_UPGRADE_BUNDLE, mark);
+      report.alloy_terminal_checks_passed = true;
     }
     report.status = 'passed';
   } catch (error) { report.error = String(error.stack || error); throw error; }

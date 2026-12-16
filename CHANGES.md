@@ -1,6 +1,7 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* Drive the real VS Code Alloy terminal against an extracted Java release for fresh installs and persisted-settings upgrades. Check static/temporal witnesses, graph/scope saves, terminal replacement and restart while preserving custom Alloy options, backend preferences and the separate legacy installation.
 * Exercise packaged static/temporal Alloy, assertions, scope/reload behavior, compiler options, exports and saved XML with both `clafer` and `claferIG` blocked. Extracted releases reject either retired executable, and combined acceptance requires this coverage with the Java Alloy editor/web consumers.
 * Add cross-platform upgrade acceptance with persisted VS Code user/workspace settings, an intentionally retained legacy installation, native migration errors, real editor compilation/validation after maintainer edits, and preserved models/preferences across restart. Tests use disposable fixtures and do not migrate deployments.
 * Retire Choco JavaScript export (`-m choco`), historical `-m AlloyLtl`, and `clafersg --haskell-frontend` with native migration errors. No compiler request dispatches to Haskell; existing `.js` input and native Choco escapes remain supported. Retired requests preserve previous outputs. Combined release acceptance now requires an empty compiler fallback inventory, the strict retirement cases, the real Gitit smoke and the real VS Code extension host. Optional legacy claferIG installations and deployment migration remain separate.

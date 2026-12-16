@@ -33,13 +33,14 @@ jobs:
           import json, os, re
           from pathlib import Path
           pin = json.loads(Path('ci/upgrade/consumer.json').read_text())
-          assert pin['repository'] == 'gsdlab/clafer-vscode' and re.fullmatch('[0-9a-f]{40}', pin['revision'])
+          assert pin['repository'] in ('gsdlab/clafer-vscode', 'kbak/clafer-vscode') and re.fullmatch('[0-9a-f]{40}', pin['revision'])
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write('repository=' + pin['repository'] + '\n')
               output.write('revision=' + pin['revision'] + '\n')
           PY
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: gsdlab/clafer-vscode
+          repository: ${{ steps.editor.outputs.repository }}
           ref: ${{ steps.editor.outputs.revision }}
           path: upgrade-editor
           persist-credentials: false

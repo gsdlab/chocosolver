@@ -133,6 +133,17 @@ def run(component, archive, expected, consumers, report_path):
                 command(['node', '--test', 'test/compiler.mjs'], consumers / component, env, report_path.with_suffix('.commands.log'))
                 command(['xvfb-run', '-a', 'npm', 'run', 'test:host'], consumers / component, env, log)
                 verify_vscode_reports(consumers / component)
+                upgrade_report = directory / 'editor upgrade/result.json'
+                command([sys.executable, str(ROOT / 'ci/upgrade/verify.py'), '--archive', str(archive),
+                         '--sha256', expected, '--vscode', str(consumers / component),
+                         '--report', str(upgrade_report)], ROOT, env, report_path.with_suffix('.upgrade.log'))
+                upgrade = json.loads(upgrade_report.read_text(encoding='utf-8'))
+                require(upgrade.get('status') == 'passed', 'Editor upgrade did not pass')
+                for stage in ('fresh', 'migrated', 'restarted'):
+                    matched = [s for s in upgrade.get('stages', []) if s.get('stage') == stage]
+                    require(len(matched) == 1 and matched[0].get('alloy_terminal_checks_passed') is True,
+                            'Real Alloy terminal stage is missing: ' + stage)
+                report['alloy_terminal_upgrade_checks_passed'] = True
             elif component == 'ClaferToolsST':
                 command([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-v'], consumers / component, env, log)
                 verify_unittest_log(log.read_text(encoding='utf-8'))
@@ -171,10 +182,12 @@ def aggregate(directory, expected, output):
     require(installation.get('compiler_retirement_checks_passed') is True
             and installation.get('remaining_fallbacks') == [], 'Strict compiler retirement checks are missing or incomplete')
     require(installation.get('alloy_retirement_checks_passed') is True, 'Packaged Alloy retirement checks are missing')
+    editor = next(r for r in reports if r['component'] == 'clafer-vscode')
+    require(editor.get('alloy_terminal_upgrade_checks_passed') is True, 'Real Alloy terminal and upgrade checks are missing')
     result = {'version': 1, 'native_release_accepted': True, 'compiler_retirement_ready': True,
               'haskell_retirement_declared': False,
               'archive_sha256': expected, 'consumers': manifest, 'components': list(COMPONENTS),
-              'remaining_scope': 'Real editor Alloy terminal/upgrade coverage; private deployment cutover'}
+              'remaining_scope': 'Private deployment cutover'}
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     print('Combined native release acceptance passed')

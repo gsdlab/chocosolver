@@ -102,8 +102,14 @@ def host(stage, consumer, workspace, user_data, bundle, legacy, env, reports):
         print('\n'.join(log.read_text(encoding='utf-8', errors='replace').splitlines()[-60:]), file=sys.stderr)
     require(result.returncode == 0, 'Real editor upgrade stage failed: ' + stage)
     report = json.loads((reports / (stage + '.json')).read_text(encoding='utf-8'))
-    require(report.get('stage') == stage and report.get('status') == 'passed', 'Missing or invalid editor upgrade report')
+    verify_host_report(stage, report)
     return report
+
+
+def verify_host_report(stage, report):
+    require(report.get('stage') == stage and report.get('status') == 'passed', 'Missing or invalid editor upgrade report')
+    if stage in ('fresh', 'migrated', 'restarted'):
+        require(report.get('alloy_terminal_checks_passed') is True, 'Real Alloy terminal coverage missing: ' + stage)
 
 
 def run(archive, sha256, consumer, report_path):
@@ -126,13 +132,19 @@ def run(archive, sha256, consumer, report_path):
             suite = Suite(ROOT, checks, installed=bundle)
             suite.detector_control(); suite.attempts.unlink()
             legacy = directory / 'old tools'; legacy.mkdir()
-            for name in ('clafer', 'claferc', 'clafersg'):
+            for name in ('clafer', 'claferIG', 'claferc', 'clafersg'):
                 target = legacy / (name + ('.cmd' if os.name == 'nt' else ''))
                 shutil.copyfile(suite.trap, target); target.chmod(0o755)
             (legacy / 'release.txt').write_text('Historical installation retained by the maintainer.\n',
                                                 encoding='utf-8', newline='\n')
             old_installation = snapshot(legacy)
             env = {**suite.env, 'PATH': str(legacy) + os.pathsep + suite.env.get('PATH', '')}
+            fresh = directory / 'fresh workspace'; fresh.mkdir()
+            write_json(fresh / '.vscode/settings.json', {'clafer.toolsPath': str(bundle),
+                       'clafer.languageServer': False, 'clafer.compileOnSave': False})
+            (fresh / 'model.cfr').write_text('Fresh\n', encoding='utf-8')
+            report['stages'].append(host('fresh', consumer, fresh, directory / 'fresh profile', bundle, legacy, env, reports))
+            require(not suite.attempts.exists(), 'Fresh Alloy terminal invoked a retired tool')
             workspace = directory / 'existing workspace'; workspace.mkdir()
             user_data = directory / 'user profile'
             user = user_data / 'User/settings.json'
@@ -140,11 +152,14 @@ def run(archive, sha256, consumer, report_path):
             write_json(user, {'clafer.compiler': 'clafer', 'clafer.toolsPath': str(legacy),
                              'clafer.arguments': ['-m', 'choco'], 'clafer.languageServer': False,
                              'clafer.compileOnSave': False, 'editor.fontSize': 17,
+                             'clafer.claferIGArguments': ['--addtypes', '--scope', '3'],
+                             'clafer.clafersgBackend': 'z3',
                              'files.exclude': {'**/historical-output': True},
                              'security.workspace.trust.enabled': False, 'extensions.autoUpdate': False,
                              'update.mode': 'none', 'telemetry.telemetryLevel': 'off'})
             write_json(settings, {'clafer.arguments': ['-m', 'choco', '-m', 'html'],
-                                  'editor.tabSize': 3, 'files.trimTrailingWhitespace': False})
+                                  'editor.tabSize': 3, 'files.trimTrailingWhitespace': False,
+                                  'clafer.claferIGArguments': ['--diff', '--scope', '2', '--bitwidth', '5', '--useuids']})
             (workspace / 'model.cfr').write_text(VALID, encoding='utf-8', newline='\n')
             (workspace / 'library.cfr').write_text('abstract Base\n  child ?\n', encoding='utf-8', newline='\n')
             (workspace / 'model.js').write_text(JAVASCRIPT, encoding='utf-8', newline='\n')

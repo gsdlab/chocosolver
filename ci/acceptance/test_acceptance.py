@@ -27,7 +27,7 @@ class AcceptanceTest(unittest.TestCase):
             self.write(component, {'version': 1, 'component': component, 'status': 'passed',
                                   'archive_sha256': self.expected, 'consumers': self.manifest,
                                   'bundle_manifest': {'version': '0.6.1', 'files': {'claferc.jar': 'c' * 64}},
-                                  'scope': 'native-release-workflows',
+                                  'scope': 'native-release-workflows', 'alloy_terminal_upgrade_checks_passed': True,
                                   'compiler_retirement_checks_passed': True, 'alloy_retirement_checks_passed': True, 'remaining_fallbacks': []})
 
     def write(self, component, report):
@@ -50,6 +50,12 @@ class AcceptanceTest(unittest.TestCase):
     def test_native_smoke_cannot_substitute_for_strict_retirement(self):
         self.change('compiler_retirement_checks_passed', False)
         with self.assertRaisesRegex(RuntimeError, 'Strict compiler retirement'): self.finish()
+
+    def test_missing_editor_terminal_coverage_prevents_acceptance(self):
+        file = self.reports / 'clafer-vscode.json'; report = json.loads(file.read_text())
+        del report['alloy_terminal_upgrade_checks_passed']
+        self.write('clafer-vscode', report)
+        with self.assertRaisesRegex(RuntimeError, 'Real Alloy terminal and upgrade'): self.finish()
 
     def test_missing_alloy_coverage_prevents_acceptance(self):
         self.change('alloy_retirement_checks_passed', False)

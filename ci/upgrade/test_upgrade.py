@@ -21,6 +21,15 @@ class UpgradeTest(unittest.TestCase):
             self.assertEqual(json.loads(report.read_text())['status'], 'failed')
             self.assertFalse(json.loads(report.read_text())['deployment_migrated'])
 
+    def test_compilation_success_cannot_replace_real_alloy_terminal_coverage(self):
+        for stage in ('fresh', 'migrated', 'restarted'):
+            with self.subTest(stage=stage):
+                report = {'stage': stage, 'status': 'passed', 'checks': ['compiled']}
+                with self.assertRaisesRegex(RuntimeError, 'Real Alloy terminal coverage missing'):
+                    upgrade.verify_host_report(stage, report)
+                report['alloy_terminal_checks_passed'] = True
+                upgrade.verify_host_report(stage, report)
+
     def test_incomplete_user_only_update_is_not_accepted(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / 'settings.json'

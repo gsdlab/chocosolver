@@ -32,7 +32,7 @@ async function resolveVSCode() {
 }
 
 async function main() {
-  assert.ok(['legacy', 'partial', 'migrated', 'restarted'].includes(stage));
+  assert.ok(['fresh', 'legacy', 'partial', 'migrated', 'restarted'].includes(stage));
   const vscodeExecutablePath = await resolveVSCode();
   try {
     await runTests({ vscodeExecutablePath, extensionDevelopmentPath: consumer,
