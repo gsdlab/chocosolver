@@ -27,13 +27,27 @@ import org.mozilla.javascript.Scriptable;
  */
 public class JavascriptContext {
 
-    private final AstModel model = Asts.newModel();
+    private final AstModel model;
     private final Map<String, Integer> scope = new HashMap<>();
-    private final ScopeBuilder scopeBuilder = Scope.builder();
+    private final ScopeBuilder scopeBuilder;
     private final List<Objective> objectives = new ArrayList<>(0);
     private final List<Assertion> assertions = new ArrayList<>(0);
     private Set<AstClafer>[] branchingPriority = new Set[0];
     private boolean hasIntRange = false;
+
+    public JavascriptContext() {
+        model = Asts.newModel();
+        scopeBuilder = Scope.builder();
+    }
+
+    JavascriptContext(JavascriptFile seed) {
+        model = seed.getModel();
+        scopeBuilder = seed.getScope().toBuilder();
+        objectives.addAll(java.util.Arrays.asList(seed.getObjectives()));
+        assertions.addAll(java.util.Arrays.asList(seed.getAssertions()));
+        branchingPriority = seed.getOption().getBranchingPriority();
+        hasIntRange = seed.hasIntRange();
+    }
 
     public AstModel getModel() {
         return model;

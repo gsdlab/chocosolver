@@ -188,8 +188,8 @@ Option                                  Description
 --haskell-frontend                      Compile the .cfr model with the Haskell compiler (clafer
                                           -m choco), as before chocosolver 0.6.0, rather than with
                                           the Java frontend. Without it, the Haskell compiler
-                                          compiles only the models that the Java frontend cannot
-                                          ([choco| |] escapes) or rejects.
+                                          compiles only the models that the Java frontend
+                                          rejects. Choco escapes run natively.
 --help                                  Show help.
 --import <Clafer file or URL>           Compile the .cfr model together with the given Clafer
                                           file or URL, relative to the current directory
@@ -241,11 +241,9 @@ The CLI supports four modes of operation:
 The last mode is selected when no `-v` and `--repl` are given and the model does not contain optimization objectives.
 
 A `.cfr` file is compiled by the Java frontend (chocosolver 0.6.0), in the same JVM, without writing a `.js` file: it reads the model and its imports, resolves it and computes its scopes as the Clafer compiler does, so it gives the same instances as `model.js`, and the compiler's errors at their positions, e.g., `model.cfr:3:6: Name resolver: 'c' not found ...`. The REPL's `reload` compiles the `.cfr` file again.
-The Clafer compiler (`clafer -k -m choco model.cfr`, which writes `model.js`) compiles the model instead with `--haskell-frontend`, and when the Java frontend cannot take it, saying why:
-* the model imports a URL;
-* the model has imports and `--import-root`, `--public-imports` or `--import-base` restricts them;
-* the model has a `[choco| |]` escape, which is JavaScript;
-* the Java frontend rejects the model: if the compiler compiles it, chocosolver solves the compiler's output and prints the Java frontend's errors, to be reported; otherwise they are the model's errors.
+Choco escapes (`[choco| ... |]`) run in Rhino after the Java frontend constructs the model. All bodies are concatenated in import/source order, without added separators, and share one JavaScript context. Declarations are available as `$uid` (for example `$Car`); escapes can add constraints, declarations, scopes, objectives and assertions through the existing JavaScript API. Imported blocks follow the same import restrictions as the rest of the model. Script errors identify the source location and do not retry compilation with Haskell.
+
+The Clafer compiler (`clafer -k -m choco model.cfr`, which writes `model.js`) is still selected explicitly with `--haskell-frontend`, or tried when the Java frontend rejects a model before escape execution. If Haskell compiles that model, chocosolver reports the Java errors and solves the compiler's output; otherwise the Java errors are reported.
 
 Choco does not solve temporal models: `clafersg` solves them with Alloy 6.2.0, in the same JVM, as claferIG does (the module `alloy/`). It prints the traces, up to `-n`, and `clafersg --repl` on a temporal model is claferIG's REPL, with its traces, unsat cores, near-misses and `check`, `fork`, `config` and `tl`. On a static model, the REPL also has claferIG's `d`, `e`, `f`, `dot`, `scope` and `check`, which checks each assertion on its own within the scopes and shows a counterexample of each one that fails. `--diff` starts the REPL in the diff view, and a temporal model takes `--scope`, `--maxint` and `--minint` as a static one does.
 
@@ -259,7 +257,7 @@ Z3 and announces the switch on stderr. It preserves Choco's effective integer
 reference bounds, including the lower endpoint inferred from `--maxint`. The
 retry also supports objectives, assertions, saved instances, and REPL startup;
 an active REPL keeps its backend. Explicit `--backend choco`, JavaScript input,
-and `--haskell-frontend` retain the range error. Choco-only `--search` options
+models with Choco escapes, and `--haskell-frontend` retain the range error. Choco-only `--search` options
 are rejected if a switch to Z3 is needed. Explicit `--backend choco` gives
 a Z3 hint when a static model fails only because Choco cannot solve these types.
 `--backend choco` explicitly selects static Choco solving; `--backend alloy`
