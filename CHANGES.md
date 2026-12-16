@@ -2,6 +2,7 @@
 
 * Minor release with Clafer 0.6.1.
 * Add a Java-first migration guide and runnable source examples for imports, compiler outputs, validation, optimization, temporal solving and retained JavaScript input. Document editor/server settings and the remaining explicit legacy workflows.
+* Audit Choco JavaScript export consumers: no current release editor or web application requests `-m choco` by default; remaining uses are explicit requests (persisted user editor settings, legacy wrappers, MPS, optional benchmarks, reference regeneration) and documentation. Web backend examples now select native Clafer source; JavaScript input and the export compatibility boundary are retained.
 * `claferc` handles Ecore conversion, formatted help and experimental `--nl` layout without the Haskell compiler. Conversion invokes `ecore2clafer.jar` directly, preserves paths with spaces and reports converter failures. Experimental layout preserves the legacy character-level rules while keeping native diagnostics at original source locations.
 * Verify the installed Java tools with isolated compiler lookup, real editor/web compiler integrations, the language server and wiki adapter. Installation now preserves destination paths containing spaces.
 * `claferc --numeric-version` reports its version and build date natively. Output mode names are case-insensitive, including the `-m HTML` used by ClaferIDE. The retirement suite checks both without Haskell and records the remaining Ecore conversion dependency.
