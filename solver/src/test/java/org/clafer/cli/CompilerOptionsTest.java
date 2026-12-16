@@ -93,6 +93,36 @@ public class CompilerOptionsTest {
             assertTrue(result.output(), result.output().contains("child__2$1"));
             assertTrue(result.output(), result.output().contains("child__3$"));
         }
+        Path temporal = file("temporal-flat.cfr",
+                "//# OPTIONS --tl=2\nabstract A\n  child ?\n  [ G some child ]\nB : A\nC : A\n");
+        Run alloyFlat = run("", temporal, "--backend", "alloy", "-i", "--json", "-n", "1");
+        success(alloyFlat);
+        assertTrue(alloyFlat.output(), alloyFlat.output().contains("\"ident\":\"child\""));
+        assertTrue(alloyFlat.output(), alloyFlat.output().contains("child__2$"));
+        assertTrue(alloyFlat.output(), alloyFlat.output().contains("child__3$"));
+
+        Path escaped = file("escaped-flat.cfr",
+                "abstract A\n  child ?\n  [ some child ]\nB : A\nC : A\n"
+                + "[choco|var Extra = Clafer(\"Extra\"); Constraint(some(global(Extra)));|]\n");
+        Run escapedJson = run("", escaped, "--backend", "choco", "-i", "--json", "-n", "1");
+        success(escapedJson);
+        assertTrue(escapedJson.output(), escapedJson.output().contains("\"ident\":\"child\",\"uid\":\"child__2$1\""));
+        assertTrue(escapedJson.output(), escapedJson.output().contains("\"ident\":\"child\",\"uid\":\"child__3$"));
+        assertTrue(escapedJson.output(), escapedJson.output().contains("\"ident\":\"Extra\",\"uid\":\"Extra$1\""));
+        assertFalse(escapedJson.output(), escapedJson.output().contains("\"ident\":\"2\""));
+    }
+
+    @Test public void autoRoutingAppliesNoLayoutAndAlloyHonorsScopeStrategyOverride() throws Exception {
+        Path realModel = file("real-nolayout.cfr", "A { x -> real }\n[ A.x = 1.5 ]\n");
+        Run z3Auto = run("", realModel, "-l", "-n", "1");
+        success(z3Auto);
+        assertTrue(z3Auto.output(), z3Auto.output().contains("Solving with Z3"));
+        assertTrue(z3Auto.output(), z3Auto.output().contains("3/2"));
+
+        Path temporal = file("temporal-ss.cfr", "//# OPTIONS --tl=1 --ss=none\nA 3\n[ G some A ]\n");
+        Run alloySimple = run("", temporal, "--backend", "alloy", "--ss=simple", "-n", "1");
+        success(alloySimple);
+        assertTrue(alloySimple.output(), alloySimple.output().contains("A$3"));
     }
 
     @Test public void solverReloadsRetainCompilerOptions() throws Exception {

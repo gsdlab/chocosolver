@@ -171,6 +171,7 @@ Option                                  Description
 --addtypes                              Add the super clafer of each clafer to the prettified
                                           output (the default output always has them).
 --backend <auto|choco|alloy|z3>          Solver selection (default: auto).
+-c, --check-duplicates                  Require unique declaration names, including imports.
 --decimal-digits <Integer>              Specify the number of fractional digits of decimals
                                           (overrides the model's).
 --diff                                  In the REPL, show each next instance, or state of a trace,
@@ -182,6 +183,8 @@ Option                                  Description
                                           clafer' prints it): read it directly, without the
                                           Clafer compiler. A model whose first line is '//#
                                           OPTIONS --explicit' is one without this option.
+-f, --skip-resolver                     Treat declaration names as UIDs; require unique names
+                                          without apostrophes.
 --file <File: Clafer model file (.cfr), Input file in .cfr or .js format.
   explicit or not, or Clafer Javascript
   file (.js)>
@@ -191,6 +194,7 @@ Option                                  Description
                                           compiles only the models that the Java frontend
                                           rejects. Choco escapes run natively.
 --help                                  Show help.
+-i, --flatten-inheritance               Expand safe inheritance using the Java compiler.
 --import <Clafer file or URL>           Compile the .cfr model together with the given Clafer
                                           file or URL, relative to the current directory
                                           (repeatable); a model also imports files with
@@ -202,6 +206,7 @@ Option                                  Description
 -j, --json                              Show the solutions as JSON, one line for each, and save
                                           them so with --all, as claferIG's --json (which implies
                                           --useuids).
+-l, --no-layout                         Ignore indentation and use explicit braces.
 --maxint <Integer>                      Specify maximum integer value.
 --minint <Integer>                      Specify minimum integer value.
 --moo                                   Run in multi-objective optimization mode.
@@ -218,6 +223,8 @@ Option                                  Description
                                           file (by default, from the model's .cfr-scope file,
                                           e.g., model.cfr-scope, if it exists).
 --search <ClaferSearchStrategy>         PreferSmallerInstances/PreferLargerInstances/Random.
+--ss, --scope-strategy <none|simple>    Compiler scope analysis: none or simple; overrides file
+                                          options.
 --tl <Integer>                         Z3 maximum trace length (default: source value or 10).
 --timeout <Integer>                    Z3 timeout per check in milliseconds.
 --z3-encoding-timeout <Integer>         Cooperative Z3 construction deadline in milliseconds.
