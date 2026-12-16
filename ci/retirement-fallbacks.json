@@ -22,6 +22,16 @@
     "action": "Compare its semantics and replace or retire --nl."
   },
   {
+    "id": "compiler-formatted-help",
+    "tool": "claferc",
+    "args": [
+      "--help=html"
+    ],
+    "model": "A\n",
+    "reason": "Cmdargs-specific help formats still delegate to the legacy compiler.",
+    "action": "Port or retire formatted --help requests; plain --help is native."
+  },
+  {
     "id": "compiler-choco-javascript",
     "tool": "claferc",
     "args": [
@@ -43,31 +53,6 @@
     "model": "A\n",
     "reason": "Ecore conversion still invokes the legacy compiler and its converter.",
     "action": "Audit Ecore consumers before porting or retiring -e/--ecore2clafer."
-  },
-  {
-    "id": "compiler-alloy-numeric-limit",
-    "tool": "claferc",
-    "args": [
-      "-m",
-      "alloy",
-      "-m",
-      "html",
-      "model.cfr"
-    ],
-    "model": "x -> decimal = 0.1\n",
-    "reason": "Unsupported Alloy numeric input is forwarded before any artifacts are written.",
-    "action": "Choose a native diagnostic/backend policy; this is not evidence that Haskell supports it."
-  },
-  {
-    "id": "compiler-unknown-option",
-    "tool": "claferc",
-    "args": [
-      "--retirement-unknown",
-      "model.cfr"
-    ],
-    "model": "A\n",
-    "reason": "Unknown CLI options are forwarded.",
-    "action": "Replace compatibility forwarding with a native usage error when retiring Haskell."
   },
   {
     "id": "solver-choco-escapes",

@@ -164,6 +164,59 @@ public class ClaferCommandTest {
         assertTrue(run("-m", "clafer", p).out().startsWith("\nParse failed at " + p + ":2:6...\n"));
     }
 
+    @Test public void usageErrorsNeverStartTheLegacyCompiler() throws IOException {
+        String m = model("usage.cfr", "A\n");
+        for (List<String> args : List.of(List.of("--unknown", m), List.of("-sx", m),
+                List.of("--ss=other", m), List.of("--tl=nan", m), List.of("--tl=999999999999", m),
+                List.of("--mode=missing", m), List.of("-m"), List.of("--mode="), List.of("--tl"), List.of("--version=false"), List.of("--help=bad"),
+                List.of("--console-output=bad", m), List.of(m, m),
+                List.of("--nl", "--unknown", m), List.of("-m", "choco", "--unknown", m))) {
+            Run result = run(args.toArray(String[]::new));
+            assertEquals(args + ": " + result.out(), 1, result.code());
+            assertTrue(result.out(), result.out().contains("Use --help"));
+            assertFalse(result.out(), result.out().contains("clafer -"));
+        }
+    }
+
+    @Test public void booleanValuesAndScopeCaseRemainCompatible() throws IOException {
+        String source = "A\n";
+        for (String value : List.of("true", "yes", "on", "1", "True")) {
+            assertEquals(runWithInput(source, "-m", "clafer", "--core", "-so"),
+                    runWithInput(source, "-m", "clafer", "--core=" + value, "-so"));
+        }
+        for (String value : List.of("false", "no", "off", "0", "False")) {
+            assertEquals(runWithInput(source, "-m", "clafer", "-so"),
+                    runWithInput(source, "-m", "clafer", "--core", "--core=" + value, "-so"));
+        }
+        assertEquals(runWithInput(source, "-m", "clafer", "--ss=simple", "-so"),
+                runWithInput(source, "-m", "clafer", "--ss=SIMPLE", "-so"));
+        String m = model("bool-options.cfr", "//# OPTIONS --core=true --core=false --check-duplicates=true --check-duplicates=false\nA\n  x\nB\n  x\n");
+        assertEquals(0, run("-m", "clafer", "-s", m).code());
+        assertFalse(read(m.replace(".cfr", ".des.cfr")).contains("--core"));
+        assertFalse(ModelOptions.of("//# OPTIONS --skip-resolver=false\n").skipResolver());
+        assertTrue(ModelOptions.of("//# OPTIONS --tooldir=no\n").others().contains("--tooldir"));
+    }
+
+    @Test public void fileOptionErrorsNameTheSource() throws IOException {
+        for (String option : List.of("--unknown", "--mode=missing", "--tl=bad", "--help")) {
+            String m = model("options.cfr", "//# OPTIONS " + option + "\nA\n");
+            Run result = run(m);
+            assertEquals(result.out(), 1, result.code());
+            assertTrue(result.out(), result.out().contains(m + ":1"));
+            assertTrue(result.out(), result.out().contains("Use --help"));
+        }
+    }
+
+    @Test public void unsupportedAlloyNamesTheImportedSource() throws IOException {
+        String lib = model("numbers.cfr", "// imported declaration\nx -> decimal = 0.1\n");
+        String root = model("main.cfr", "//# OPTIONS --import=numbers.cfr\nA\n");
+        Run result = run("-m", "alloy", root);
+        assertEquals(result.out(), 1, result.code());
+        assertTrue(result.out(), result.out().contains("Compile error at " + lib + ":2:"));
+        assertTrue(result.out(), result.out().contains("Alloy generation does not support a reference to a decimal"));
+        assertFalse(new File(folder.getRoot(), "main.als").exists());
+    }
+
     @Test
     public void testForwarded() throws IOException {
         String m = model("f.cfr", "A\n");
@@ -172,15 +225,12 @@ public class ClaferCommandTest {
             forwarded.add(List.of("-m", mode, m));
         }
         forwarded.add(List.of("-m", "alloy", "-m", "alloyltl", m));
-        // what the Alloy generator does not translate: an escape, the product operator
-        forwarded.add(List.of(model("p.cfr", "x -> integer 2..2\n<< maximize product x >>\n")));
-        // the options that the Java side does not implement, and those it does not know
-        for (String option : List.of("-i", "--nl",
-                "-e", "--unknown", "-x",
-                "--ss=other")) {
+        forwarded.add(List.of("--help=html"));
+        forwarded.add(List.of("--nl=false", m));
+        // Explicitly retained legacy options.
+        for (String option : List.of("-i", "--nl", "--new-layout", "-e", "--ecore2clafer")) {
             forwarded.add(List.of("-m", "clafer", option, m));
         }
-        forwarded.add(List.of("-m", "clafer", m, m));
         for (List<String> args : forwarded) {
             assertEquals(args.toString(), new Run(3, "clafer " + String.join(" ", args) + "\n"),
                     run(args.toArray(String[]::new)));
@@ -244,7 +294,7 @@ public class ClaferCommandTest {
         String path = model("capture-product.cfr", "v -> integer = 1\n[ let old = v in product old = 1 ]\n");
         Run result = run("-m", "alloy", path);
         assertEquals(result.out(), 1, result.code());
-        assertTrue(result.out(), result.out().contains("would change let semantics"));
+        assertTrue(result.out(), result.out().contains("Alloy generation does not support the product operator"));
     }
 
 }

@@ -75,14 +75,19 @@ public record ModelOptions(boolean core, OptionalInt traceLength, OptionalLong m
             }
             try {
                 switch (name) {
-                    case "--core" -> core = true;
+                    case "--core" -> core = ClaferCommand.booleanValue(value);
                     case "--tl" -> tl = OptionalInt.of(Integer.parseInt(value));
                     case "--minint" -> minInt = OptionalLong.of(Long.parseLong(value));
                     case "--maxint" -> maxInt = OptionalLong.of(Long.parseLong(value));
                     case "--decimal-digits" -> digits = Optional.of(Integer.parseInt(value));
                     case "--ss" -> simple = !"none".equalsIgnoreCase(value);
                     case "--import" -> imports.add(value);
-                    default -> others.add(Aliases.getOrDefault(name, name));
+                    default -> {
+                        String option = Aliases.getOrDefault(name, name);
+                        if (ClaferCommand.isBooleanFlag(name) && value != null && ClaferCommand.isBoolean(value)
+                                && !ClaferCommand.booleanValue(value)) others.remove(option);
+                        else others.add(option);
+                    }
                 }
             } catch (NumberFormatException | NullPointerException e) {
                 others.add(name);
