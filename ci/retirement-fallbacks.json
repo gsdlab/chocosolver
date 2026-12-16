@@ -59,19 +59,6 @@
     "action": "Replace compatibility forwarding with a native usage error when retiring Haskell."
   },
   {
-    "id": "solver-choco-escapes",
-    "tool": "clafersg",
-    "args": [
-      "--backend",
-      "choco",
-      "--file",
-      "model.cfr"
-    ],
-    "model": "A\n[choco|// legacy code\n|]\n",
-    "reason": "Choco JavaScript escapes require Haskell compilation.",
-    "action": "Port the escape contract or retire it after auditing consumers."
-  },
-  {
     "id": "solver-explicit-haskell",
     "tool": "clafersg",
     "args": [

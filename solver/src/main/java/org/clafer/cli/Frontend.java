@@ -3,7 +3,6 @@ package org.clafer.cli;
 import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -29,7 +28,6 @@ import org.clafer.scope.ScopeFile;
  * The Haskell compiler reads the model when:
  * <ul>
  * <li>{@code --haskell-frontend} is given;</li>
- * <li>the model has a {@code [choco| |]} escape, which is JavaScript;</li>
  * <li>the Java frontend reports errors or fails: if the compiler compiles the
  * model, chocosolver solves its output and says that the Java frontend
  * rejected the model; otherwise the Java frontend's errors are the
@@ -101,8 +99,8 @@ public final class Frontend {
             if (errors.isEmpty()) {
                 Scope scope = ScopeFile.parse(ir.scopes().orElseThrow().scopeFile(), file.getPath() + "-scope")
                         .applyTo(Scope.builder().toScope(), built.model());
-                return new JavascriptFile(built.model(), scope, ClaferOption.Default, built.objectives(),
-                        built.assertions(), true);
+                return ChocoEscapes.apply(files, new JavascriptFile(built.model(), scope,
+                        ClaferOption.Default, built.objectives(), built.assertions(), true));
             }
         }
         throw new ModelException(String.join("\n", errors));
@@ -126,15 +124,13 @@ public final class Frontend {
         if (options.has("haskell-frontend")) {
             return haskell(file, options);
         }
-        Optional<String> unsupported = unsupported(file);
-        if (unsupported.isPresent()) {
-            rejectCaptureFallback(file, imports, restrictions(options), unsupported.get());
-            out.println("The model " + unsupported.get() + ": compiling it with the Haskell compiler (clafer)");
-            return haskell(file, options);
-        }
         List<String> errors;
         try {
             return readWithJava(file, imports, restrictions(options), System.err);
+        } catch (ChocoEscapes.Failure e) {
+            // An escape has native semantics and may already have run. Never run
+            // it again through another compiler after a script error.
+            throw e;
         } catch (ModelException e) {
             errors = List.of(e.getMessage());
         } catch (RuntimeException e) {
@@ -169,17 +165,6 @@ public final class Frontend {
             throw new ModelException(reason + "\nCannot fall back automatically: the Haskell compiler substitutes let bindings. "
                     + "Use --haskell-frontend only if that legacy meaning is intended.");
         }
-    }
-
-    /**
-     * Why the Java frontend cannot read the model, if it cannot.
-     */
-    private static Optional<String> unsupported(File file) throws IOException {
-        String text = Files.readString(file.toPath());
-        if (text.contains("[choco|")) {
-            return Optional.of("has a [choco| |] escape, whose JavaScript the Java frontend does not run");
-        }
-        return Optional.empty();
     }
 
     /**

@@ -145,6 +145,17 @@ class Suite:
                 "Raw Alloy lost source mapping")
         self.run("solver-alloy-escapes", "clafersg", ["--backend", "alloy", "--file", "model.cfr", "-n", "1"],
                  files={"model.cfr": "A\n[ G some A ]\n[alloy|fact Raw { no A }|]\n"}, contains=("Generated 0 trace(s)",))
+        for unsat in (False, True):
+            self.run("choco-escapes-unsat" if unsat else "choco-escapes-sat", "clafersg",
+                     ["--backend", "choco", "--file", "model.cfr", "-n", "1"],
+                     files={"lib.cfr": "[choco|var target = |]\n",
+                            "model.cfr": "//# OPTIONS --import=lib.cfr\nA\n[choco|$A;\n"
+                                         + ("Constraint(none(global(target)));" if unsat else "Constraint(some(global(target)));")
+                                         + "|]\n"},
+                     contains=(f"Generated {0 if unsat else 1} instance(s)",))
+        self.run("choco-escape-error", "clafersg", ["--file", "model.cfr"],
+                 files={"model.cfr": "A\n[choco|\nmissingEscapeFunction();\n|]\n"},
+                 code=1, contains=("model.cfr:3:", "Choco escape", "missingEscapeFunction"))
         self.run("z3-unsat", "clafersg", ["--backend", "z3", "--file", "model.cfr", "-n", "1"],
                  files={"model.cfr": "A\n[ no A ]\n"}, contains=("Generated 0 instance(s)",))
         if os.name != "nt":

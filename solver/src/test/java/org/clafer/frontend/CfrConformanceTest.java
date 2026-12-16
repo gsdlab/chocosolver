@@ -34,8 +34,7 @@ import org.junit.runners.Parameterized.Parameters;
  * compiler gives no Choco output for it;</li>
  * <li>each negative model is rejected.</li>
  * </ul>
- * The {@code [choco| |]} escapes are JavaScript, so chocosolver gives a model
- * with one to the Haskell compiler; it is read here without them.
+ * The {@code [choco| |]} escapes run against the Java model after construction.
  */
 @RunWith(Parameterized.class)
 public class CfrConformanceTest {
