@@ -553,6 +553,8 @@ public static void main(String[] args) {
 
 ## Configuring as a Web Tool Backend
 
+These examples pass the original `.cfr` model directly to `clafersg`; they do not require `-m choco` export. See the [consumer audit](frontend/CHOCO_EXPORT_AUDIT.md) for remaining compatibility users.
+
 The configuration is done in the `<host-tool-path>/Server/Backends/backends.json` file, where `<host-tool-path>` is a path to the web-based tool (`ClaferIDE`, etc.) you want to configure to use `clafersg` as a backend.
 
 * An example configuration for [ClaferIDE](https://github.com/gsdlab/ClaferIDE):
@@ -563,8 +565,8 @@ The configuration is done in the `<host-tool-path>/Server/Backends/backends.json
         {
             "id": "chocoIG",
             "label": "Choco-based (IG + MOO)",
-            "tooltip": "An instance generator and multi-objective optimizer based on Choco3 solver library",
-            "accepted_format": "choco",
+            "tooltip": "An instance generator and multi-objective optimizer based on Choco 6 solver library",
+            "accepted_format": "clafer_source",
             "tool": "java",
             "tool_args": ["-jar", "/home/<user>/bin/clafersg.jar", "--file=$filepath$", "--repl", "--prettify"],
             "tool_version_args": ["-jar", "/home/<user>/bin/clafersg.jar", "--version"],
@@ -598,8 +600,8 @@ The configuration is done in the `<host-tool-path>/Server/Backends/backends.json
         {
             "id": "choco_moo",
             "label": "Choco-based (MOO with magnifier)",
-            "tooltip": "A multi-objective optimizer based on Choco3 solver library",
-            "accepted_format": "choco",
+            "tooltip": "A multi-objective optimizer based on Choco 6 solver library",
+            "accepted_format": "clafer_source",
             "tool": "java",
             "tool_args": ["-jar", "/home/<user>/bin/clafersg.jar", "--file=$filepath$", "--moo"],
             "tool_version_args": ["-jar", "/home/<user>/bin/clafersg.jar", "--version"],
@@ -620,8 +622,8 @@ The configuration is done in the `<host-tool-path>/Server/Backends/backends.json
         {
             "id": "chocoIG",
             "label": "Choco-based (IG + MOO)",
-            "tooltip": "An instance generator based on Choco3 solver library",
-            "accepted_format": "choco",
+            "tooltip": "An instance generator based on Choco 6 solver library",
+            "accepted_format": "clafer_source",
             "tool": "java",
             "tool_args": ["-jar", "/home/<user>/bin/clafersg.jar", "--file=$filepath$", "--repl"],
             "tool_version_args": ["-jar", "/home/<user>/bin/clafersg.jar", "--version"],
