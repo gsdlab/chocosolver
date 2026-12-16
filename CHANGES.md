@@ -1,12 +1,12 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
-* `clafersg --alloysolution` / `--alloy-solution` imports saved static Alloy instances and temporal traces using the original Clafer source, including imports, names, references and string literals. Text, JSON and DOT output need no solver or Haskell process; malformed or mismatched XML is rejected before overwriting an output file.
 * `claferc --numeric-version` reports its version and build date natively. Output mode names are case-insensitive, including the `-m HTML` used by ClaferIDE. The retirement suite checks both without Haskell and records the remaining Ecore conversion dependency.
 * `claferc -i` / `--flatten-inheritance` expands safe concrete specializations natively, including nested members and inherited constraints, with collision-free copy UIDs and original source positions. Recursive families and observable type identities retain inheritance; this deliberately avoids the legacy flattener dropping references or breaking copied constraints.
 * `claferc` returns failure and reports unknown, ambiguous, or malformed arguments and unsupported Alloy constructs natively, including original source locations when available, without invoking Haskell or writing partial outputs. Unique prefixes of long options remain accepted (matching `cmdargs`). Explicit legacy requests remain delegated; the retirement gate now checks these errors with Haskell blocked.
 * Alloy `.map.json` spans retain complete generated expressions and their grouping parentheses, fixing unbalanced highlights ([#114](https://github.com/gsdlab/chocosolver/issues/114)). Legacy `.map` traces and solver diagnostic mappings remain unchanged.
 * Export typed model JSON natively with the compiler `iModule` schema and original Java source positions.
+* `clafersg --alloysolution` / `--alloy-solution` imports saved static Alloy instances and temporal traces using the original Clafer source, including imports, names, references and string literals. Text, JSON and DOT output need no solver or Haskell process; malformed or mismatched XML is rejected before overwriting an output file.
 * Generate combined native compiler outputs in one invocation, preparing every artifact before writing and forwarding the complete request when Haskell fallback is needed.
 * Align compiler conformance checks with the merged Clafer fixtures and retained `let` bindings. Alloy set quantifiers apply to the whole conditional expression.
 * Accept Unicode in comments, strings and backend escapes, preserving code-point source positions and UTF-16 editor ranges. Identifier rules remain unchanged. Constraint labels retain complete Unicode text and tab alignment for Alloy and REPL diagnostics.
