@@ -1,0 +1,17 @@
+open util/integer
+pred show {}
+
+
+one sig A
+{ r_B : lone B
+, r_C : lone C }
+{ let children = (r_B + r_C) | some children }
+
+lone sig B
+{}
+{ one r_B }
+
+lone sig C
+{}
+{ one r_C }
+

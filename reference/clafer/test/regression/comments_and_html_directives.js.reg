@@ -1,0 +1,9 @@
+defaultScope(1);
+stringLength(16);
+
+$A = Clafer("A").withCard(1, 1);
+$B = $A.addChild("B").withCard(1, 1);
+$C = $A.addChild("C").withCard(0, 1);
+$D = Clafer("D").withCard(1, 1);
+$E = Clafer("E").withCard(0, 1);
+$D.refToUnique($A);

@@ -1,0 +1,6 @@
+machine ? {
+  ctx {
+    error ? [! (F error)] assert [G ! error <=> ! (F error)] assert [! (X error)<=> X ! error]assert [! (error U ! error)<=> error W (! error && error)] 
+  }
+  }
+[initially machine][initially X no machine]

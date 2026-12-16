@@ -1,0 +1,10 @@
+// Test for next step transition
+
+a
+	xor b
+		c --> d
+		d
+
+
+// The transition holds while its b exists; a may replace b with another instance
+assert[all b1 : a.b | b1.c => X (b1.d || no (b1 ** a.b))]

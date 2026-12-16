@@ -1,0 +1,35 @@
+abstract Person {
+  abstract Head {
+    hair ? 
+  }
+  }
+Ella : Person {
+  h1 : Person . Head h2 : Ella . Head [some h1 . hair && no h2 . hair]
+}
+Bob : Person {
+  abstract Head : Head {
+    redHair ? 
+  }
+  h3 : Bob . Head h4 : Person . Head h5 : Head [some h3 . redHair && some h3 . hair && no h4 . hair && no h5 . redHair]
+}
+abstract Dog {
+  abstract Head {
+    ears 2 
+  }
+  }
+Rex : Dog {
+  h6 : Dog . Head [# h6 . ears = 2]
+}
+abstract A {
+  abstract B {
+    abstract C {
+      x ? 
+    }
+    }
+  }
+D : A {
+  b : A . B {
+    c : A . B . C [some c . x]
+  }
+  }
+

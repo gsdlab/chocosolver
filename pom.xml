@@ -24,8 +24,8 @@
         <maven.compiler.release>21</maven.compiler.release>
         <!-- the number of JVMs that run the test classes; e.g., -Dtest.forks=1 runs them one by one -->
         <test.forks>1C</test.forks>
-        <!-- the Clafer checkout whose regressions the tests read -->
-        <clafer.dir>${maven.multiModuleProjectDirectory}/../clafer</clafer.dir>
+        <!-- Self-contained reference captured from the pinned Haskell compiler. -->
+        <clafer.dir>${maven.multiModuleProjectDirectory}/reference/clafer</clafer.dir>
     </properties>
 
     <dependencies>

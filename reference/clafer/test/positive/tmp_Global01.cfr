@@ -1,0 +1,8 @@
+// behavioral clafer test for default globally or G
+
+a
+ b ?
+  c ?
+ [globally c]
+
+assert [ never b => (never c) ]

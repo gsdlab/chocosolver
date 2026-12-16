@@ -36,20 +36,14 @@ jobs:
         with:
           path: chocosolver
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: gsdlab/clafer
-          ref: 160d8512936e6fa20afc4f85b53a4f17b891f344
-          path: clafer
-          persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
           cache-dependency-path: chocosolver/**/pom.xml
-      - name: Require the conformance corpus
-        run: python ci/verify.py corpus ../clafer
+      - name: Verify the frozen reference
+        run: python ci/reference/verify.py reference/clafer && python -m unittest discover -s ci/reference -p "test_*.py"
       - name: Test and package
         run: mvn -B -ntp -Dtest.forks=2 verify
       - name: Verify conformance execution and packaged CLI

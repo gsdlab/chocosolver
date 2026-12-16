@@ -1,0 +1,10 @@
+abstract Person {
+  spouse -> Person ? 
+}
+Alice : Person {
+  [spouse = Bob]
+}
+Bob : Person assert [Bob . spouse = Alice]Carol : Person {
+  [no spouse]
+}
+Dave : Person assert [no Dave . spouse]

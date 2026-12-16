@@ -1,0 +1,16 @@
+digraph "if_then_else"
+{
+rankdir=BT;
+ranksep=0.3;
+nodesep=0.1;
+graph [fontname=Sans fontsize=11];
+node [shape=box color=lightgray fontname=Sans fontsize=11 margin="0.02,0.02" height=0.2 ];
+edge [fontname=Sans fontsize=11];
+"emergencyVehicle" [label="emergencyVehicle ?" URL="#emergencyVehicle" tooltip="emergencyVehicle ?&#10;"];
+"allWayYellow" [label="allWayYellow ?" URL="#allWayYellow" tooltip="allWayYellow ?&#10;"];
+"allYellow" [label="allYellow ?" URL="#allYellow" tooltip="allYellow ?&#10;  flashing ?&#10;"];
+"warning" [label="warning ?" URL="#warning" tooltip="warning ?&#10;  flashing ?&#10;"];
+"AliceAge" [label="AliceAge -&gt; int" URL="#AliceAge" tooltip="AliceAge -&gt; int&#10;"];
+"BobAge" [label="BobAge -&gt; int" URL="#BobAge" tooltip="BobAge -&gt; int&#10;"];
+"BobsBirthday" [label="BobsBirthday ?" URL="#BobsBirthday" tooltip="BobsBirthday ?&#10;"];
+}

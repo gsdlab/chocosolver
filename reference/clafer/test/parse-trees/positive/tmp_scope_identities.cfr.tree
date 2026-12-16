@@ -1,0 +1,1 @@
+item [initially (all x : item | X no x ** item)]
