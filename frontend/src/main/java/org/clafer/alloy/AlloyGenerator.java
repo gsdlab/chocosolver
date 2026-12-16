@@ -191,7 +191,7 @@ public final class AlloyGenerator {
     }
 
     /**
-     * The Alloy code of a temporal model for solving it, as claferIG has the
+     * The Alloy code of a static or temporal model for solving it, as claferIG has the
      * compiler write it: with {@code -k}, so that no abstract clafer is
      * removed.
      *
@@ -212,7 +212,7 @@ public final class AlloyGenerator {
         try {
             in = AlloyInput.input(rich, scopes, traceLength, true);
             result = AlloyLtl.genAlloyLtlModule(in.statics(), in.staticRefs(), in.literals(), false, in.root(),
-                    in.scopes(), in.traceLength(), escapes);
+                    in.scopes(), in.traceLength(), escapes, rich.options().traceLength().isEmpty());
         } catch (AlloyInput.Unsupported e) {
             throw new UnsupportedModel(e.getMessage());
         }
@@ -241,7 +241,7 @@ public final class AlloyGenerator {
             }
         }
         Map<Integer, String> strings = new LinkedHashMap<>();
-        in.strings().forEach((text, i) -> strings.put(i, text));
+        in.strings().forEach((text, i) -> strings.put(i, org.clafer.frontend.Lexer.unescape(text)));
         return new Translation(result.code(), List.copyOf(mapping), strings, Map.copyOf(in.names()),
                 List.copyOf(assertions), AlloyInput.maxInModel(rich));
     }

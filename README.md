@@ -7,7 +7,7 @@
 An instance generator and multi-objective optimizer backend for [Clafer](http://clafer.org) using the Choco 6.0.2 constraint programming library. There are two ways to use the project:
 programmatically via the Java API or via the command-line interface (CLI).
 
-The CLI also includes Alloy for temporal models and a [Z3 backend](z3/README.md)
+The CLI also includes Alloy for static and temporal models and a [Z3 backend](z3/README.md)
 for static and temporal models, with Pareto optimization over integer, decimal and real objectives.
 Temporal optimization requires an explicit initial-state or worst-case policy.
 Z3 supports unbounded integers, exact reals, binary64 doubles and native strings;
@@ -249,7 +249,7 @@ The Clafer compiler (`clafer -k -m choco model.cfr`, which writes `model.js`) co
 
 Choco does not solve temporal models: `clafersg` solves them with Alloy 6.2.0, in the same JVM, as claferIG does (the module `alloy/`). It prints the traces, up to `-n`, and `clafersg --repl` on a temporal model is claferIG's REPL, with its traces, unsat cores, near-misses and `check`, `fork`, `config` and `tl`. On a static model, the REPL also has claferIG's `d`, `e`, `f`, `dot`, `scope` and `check`, which checks each assertion on its own within the scopes and shows a counterexample of each one that fails. `--diff` starts the REPL in the diff view, and a temporal model takes `--scope`, `--maxint` and `--minint` as a static one does.
 
-clafersg takes claferIG's `--useuids`, `--json`, `--all`, `--savedir` and `--dot`, for static and temporal models, with claferIG's names of the instances (`Car$1`, by the UID with `--useuids`: `Car__name$1`), its JSON (`ident`, `uid`, `super`, `reference`, `cardMin`, `cardMax`, `value` and `elements`; a trace's `states` and `loop`) and its files (`model.cfr.1.data`, ...). A trace is claferIG's, byte for byte, since Alloy finds it for both; the instances of a static model are Choco's, so their order and the order of the children may differ from claferIG's, which finds them with Alloy.
+clafersg takes claferIG's `--useuids`, `--json`, `--all`, `--savedir` and `--dot`, for static and temporal models, with claferIG's names of the instances (`Car$1`, by the UID with `--useuids`: `Car__name$1`), its JSON (`ident`, `uid`, `super`, `reference`, `cardMin`, `cardMax`, `value` and `elements`; a trace's `states` and `loop`) and its files (`model.cfr.1.data`, ...). A trace is claferIG's, byte for byte, since Alloy finds it for both; static instances use Choco by default. Select `--backend alloy` to use Alloy for static instances too; enumeration order is solver-dependent.
 Select `--backend z3` to solve static or temporal models containing `real` and `double`.
 The default `--backend auto` selects Z3 for static models whose only Choco capability
 errors concern `real` or `double`, and announces that choice. Other static models use
@@ -263,7 +263,9 @@ and `--haskell-frontend` retain the range error. Choco-only `--search` options
 are rejected if a switch to Z3 is needed. Explicit `--backend choco` gives
 a Z3 hint when a static model fails only because Choco cannot solve these types.
 `--backend choco` explicitly selects static Choco solving; `--backend alloy`
-selects the existing temporal Alloy backend for rich `.cfr` input. Z3 supports
+selects Alloy for static or temporal rich `.cfr` input, including assertions,
+`--all`, JSON/DOT output and the REPL. Alloy uses bounded integer arithmetic
+and does not optimize objectives or execute Choco escapes. Z3 supports
 bounded temporal traces with future and past operators, lifetime cancellation,
 and the shared trace views and exploration commands. `--tl N` overrides its
 trace bound, which defaults to 10. Temporal objectives require

@@ -193,7 +193,7 @@ public class Z3MainTest {
         String original = run("", "--file", file.toString(), "-n", "1").success().output();
         assertEquals(original, run("", "--file", file.toString(), "-n", "1", "--backend", "auto").success().output());
         assertEquals(original, run("", "--file", file.toString(), "-n", "1", "--backend", "choco").success().output());
-        run("", "--file", file.toString(), "-n", "1", "--backend", "alloy").contains("requires a temporal model");
+        run("", "--file", file.toString(), "-n", "1", "--backend", "alloy").success().contains("Generated 1 instance(s)");
         file = model("//# OPTIONS --tl=3\nA ?\n[always some A]\n");
         original = run("", "--file", file.toString(), "-n", "1").success().output();
         assertEquals(original, run("", "--file", file.toString(), "-n", "1", "--backend", "auto").success().output());

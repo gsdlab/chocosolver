@@ -37,7 +37,7 @@ import org.clafer.ig.SolutionView;
 import org.clafer.ig.Sugarer;
 
 /**
- * The Alloy backend of the solution loop, for a temporal model: claferIG's
+ * The Alloy backend of the solution loop, for static and temporal models: claferIG's
  * {@code ClaferIG.hs}, and its commands of {@code CommandLine.hs}, on an
  * {@link AlloySession} in this JVM. The model is translated by the
  * frontend's port of the compiler's AlloyLtl generator, with {@code -k}, as
@@ -109,6 +109,16 @@ public final class AlloyBackend implements Backend {
 
     private void load() throws Exception {
         ir = loader.load();
+        if (!ir.model().objectives().isEmpty()) {
+            throw new IllegalArgumentException("Alloy does not optimize objectives; use --backend z3 or --backend choco for static optimization");
+        }
+        for (var token : org.clafer.frontend.ClaferLexer.lex(ir.files().text()).others()) {
+            if (token.kind() == org.clafer.frontend.TokenKind.ESCAPE && token.text().startsWith("[choco|")) {
+                var position = ir.files().position(token.span().line());
+                throw new IllegalArgumentException(position.path() + ":" + position.line() + ":"
+                        + token.span().column() + ": the Alloy backend cannot execute Choco escapes; use --backend choco");
+            }
+        }
         maxTraceLength = ir.model().options().traceLength().orElse(10);
         capturedLets = containsLet(ir.model());
         translation = AlloyGenerator.translate(ir.model(), ir.scopes().orElseThrow().clafers(), maxTraceLength,
@@ -214,9 +224,17 @@ public final class AlloyBackend implements Backend {
      * Sets the global scope before the first solution, as {@code S} does
      * without solving or printing, e.g., for clafersg's {@code --scope}.
      */
-    public void setInitialGlobalScope(int value) {
+    public void setInitialGlobalScope(int value) throws Err {
         int scope = Math.max(1, value);
         setGlobalScope(scope);
+        // load() materializes every signature's scope. Raise those defaults too,
+        // retaining compiler-inferred cardinalities and empty abstract signatures.
+        for (var entry : ir.scopes().orElseThrow().clafers().entrySet()) {
+            String sig = sigOfUID(entry.getKey());
+            if (sigMap.containsKey(sig) && entry.getValue() != 0) {
+                setScopeCommand(sig, (int) Math.max(entry.getValue(), scope));
+            }
+        }
         if (scope > allowedMaxInt(bitwidth)) {
             setBitwidth(requiredBitwidth(scope));
         }
@@ -228,16 +246,21 @@ public final class AlloyBackend implements Backend {
      * the global scope; otherwise, the given global scope.
      */
     public void allScopes(Repl.Io io, int scope) throws Exception {
+        allScopes(io, scope, null);
+    }
+
+    /** A command-line global scope overrides the file's default, not its named bounds. */
+    public void allScopes(Repl.Io io, int scope, Integer globalOverride) throws Exception {
         if (!Files.isRegularFile(scopeFile())) {
             io.out().println("Using the provided global scope as a `.cfr-scope` file does not exist."
                     + " Use the command `saveScopes` to create one.");
-            setGlobalScope(scope);
+            setInitialGlobalScope(globalOverride == null ? scope : globalOverride);
             return;
         }
         Map<String, Integer> read = readScopeFile(Files.readString(scopeFile(), StandardCharsets.UTF_8));
         int global = read.entrySet().stream().filter(e -> e.getKey().isEmpty()).mapToInt(Map.Entry::getValue)
                 .max().orElse(scope);
-        setGlobalScope(global);
+        setInitialGlobalScope(globalOverride == null ? global : globalOverride);
         for (Map.Entry<String, Integer> e : read.entrySet()) {
             if (!e.getKey().isEmpty()) {
                 for (String uid : getUIDs(e.getKey())) {
@@ -587,7 +610,7 @@ public final class AlloyBackend implements Backend {
         session.setGlobalScope(globalScope);
         for (var entry : saved.entrySet()) setScopeCommand(entry.getKey(), entry.getValue());
         setBitwidth(bitwidth);
-        session.setMaxTraceLength(maxTraceLength);
+        if (dynamic) session.setMaxTraceLength(maxTraceLength);
         constraints = Constraints.parseConstraints(ir.files(), claferInfos, translation.mapping());
         captureScopes = effective;
     }

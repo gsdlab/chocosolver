@@ -1,6 +1,7 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* `clafersg --backend alloy` solves static rich Clafer models natively, including assertions, instance enumeration, JSON/DOT output, saved instances and the REPL. Automatic selection still uses Choco for static models. Alloy global scopes retain inferred cardinalities, scope files are resolved beside the model, string values are decoded correctly, and objectives and Choco escapes fail explicitly instead of being ignored.
 * `claferc --numeric-version` reports its version and build date natively. Output mode names are case-insensitive, including the `-m HTML` used by ClaferIDE. The retirement suite checks both without Haskell and records the remaining Ecore conversion dependency.
 * `claferc -i` / `--flatten-inheritance` expands safe concrete specializations natively, including nested members and inherited constraints, with collision-free copy UIDs and original source positions. Recursive families and observable type identities retain inheritance; this deliberately avoids the legacy flattener dropping references or breaking copied constraints.
 * Alloy `.map.json` spans retain complete generated expressions and their grouping parentheses, fixing unbalanced highlights ([#114](https://github.com/gsdlab/chocosolver/issues/114)). Legacy `.map` traces and solver diagnostic mappings remain unchanged.

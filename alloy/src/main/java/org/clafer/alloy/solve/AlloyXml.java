@@ -213,7 +213,12 @@ public final class AlloyXml {
         Element alloy = parse(xml);
         List<Element> instances = children(alloy, "instance");
         if (!dynamic) {
-            ClaferModel model = buildClaferModel(parseInstance(instances.get(0)));
+            Instance instance = parseInstance(instances.get(0));
+            // The Java solver shares the rooted encoding with temporal models, but its
+            // static relations are immutable. Parent fields are inverse containment,
+            // not children. Keep accepting legacy static XML without that synthetic root.
+            boolean rooted = instance.sigs().stream().anyMatch(s -> s.label().equals("this/root"));
+            ClaferModel model = rooted ? buildStateModel(instance) : buildClaferModel(instance);
             return new Solution.Instance(Sugarer.sugarInstance(naming, model));
         }
         // the state to which its last state loops back: Alloy gives the length of the trace and of its loop
