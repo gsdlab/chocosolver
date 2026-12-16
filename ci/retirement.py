@@ -167,7 +167,7 @@ class Suite:
         for backend in ("auto", "choco"):
             for name, files, diagnostic in (
                 ("invalid-super", {"model.cfr": "A : Missing\n"}, "Missing"),
-                ("invalid-syntax", {"model.cfr": "A {\n"}, "Parse failed"),
+                ("invalid-syntax", {"model.cfr": "A {\n"}, "Expected '}'"),
                 ("invalid-capture", {"model.cfr": "[ let unused = missing in 1 = 1 ]\n"}, "missing"),
                 ("invalid-import", {"model.cfr": "//# OPTIONS --import=lib.cfr\nA\n",
                                     "lib.cfr": "[ missing ]\n"}, "lib.cfr:1:"),
