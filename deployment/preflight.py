@@ -84,6 +84,9 @@ class Audit:
                              'A release file is missing or differs from its manifest.', 'Extract a verified candidate into a separate directory.')
             for tool in TOOLS:
                 launcher = self.tools / (tool + ('.cmd' if os.name == 'nt' else ''))
+                if launcher.name not in files:
+                    self.add('blocker', 'bundle-missing-tool', self.tools, launcher.name,
+                             'The candidate manifest does not cover the platform launcher.', 'Select a complete Java release bundle.')
                 if not launcher.is_file() or (os.name != 'nt' and not os.access(launcher, os.X_OK)):
                     self.add('blocker', 'bundle-launcher', self.tools, launcher.name,
                              'A launcher is missing or not executable.', 'Preserve release archive permissions and keep all bundle files together.')
@@ -145,20 +148,31 @@ class Audit:
             self.add('review', 'custom-compiler', source, location, 'A custom command or wrapper needs inspection.',
                      'Confirm that the wrapper invokes the checked Java compiler; this utility never executes configured commands.')
         elif '/' in value or '\\' in value:
+            before = len(self.findings)
             self.tools_path(str(Path(value).parent), source, location, allow_home=False)
+            if len(self.findings) == before:
+                target = self.tools / Path(value).name
+                if not target.is_file() or (wiki and os.name != 'nt' and not os.access(target, os.X_OK)):
+                    self.add('blocker', 'missing-compiler', source, location,
+                             'The configured compiler file is missing or not executable in the checked bundle.',
+                             'Select an existing claferc launcher or JAR inside the checked Java bundle.')
         elif wiki:
             self.add('review', 'wiki-path', source, location, 'The wiki compiler depends on the service PATH.',
                      'Set CLAFERC to the absolute launcher path in the checked Java bundle.')
 
     def tools_path(self, value, source, location, allow_home=True):
-        if not value:
+        if value is None or value == '':
             self.add('review', 'implicit-tools', source, location, 'Tool selection depends on the process PATH.',
                      'Set the editor tools directory to the checked bundle; verify service PATH separately.')
         elif not isinstance(value, str):
             self.add('blocker', 'invalid-tools', source, location, 'The tools directory must be a string.', 'Select the checked Java bundle directory.')
         else:
-            candidate = Path(value).expanduser() if allow_home else Path(value)
-            if not candidate.is_absolute() or '$' in value or '%' in value or candidate.resolve() != self.tools:
+            try:
+                candidate = Path(value).expanduser() if allow_home else Path(value)
+                resolved = candidate.resolve() if candidate.is_absolute() else None
+            except (OSError, RuntimeError, ValueError):
+                resolved = None
+            if resolved is None or '$' in value or '%' in value or resolved != self.tools:
                 self.add('review', 'different-tools', source, location, 'This path does not identify the bundle checked in this environment.',
                          'Resolve the path in the target user/service environment and select the intended candidate explicitly.')
 
@@ -168,7 +182,7 @@ class Audit:
             return
         for i, arg in enumerate(args):
             mode = RETIRED_MODE.fullmatch(arg)
-            if arg.lower() in ('-m', '--mode', '--mod', '--mo') and i + 1 < len(args):
+            if re.fullmatch(r'-[A-Za-z]*m|--mo(?:d(?:e)?)?', arg, re.I) and i + 1 < len(args):
                 retired = args[i + 1].lower() in ('choco', 'alloyltl')
             else:
                 retired = bool(mode)
@@ -190,9 +204,12 @@ class Audit:
                      'Supply a readable UTF-8 JSON/JSONC object without duplicate keys; no file was changed.')
             return
         if kind == 'vscode':
+            found = False
             def settings(obj, prefix):
+                nonlocal found
                 # Each file/layer is inspected independently; VS Code resolves precedence at runtime.
                 if any(k.startswith('clafer.') for k in obj):
+                    found = True
                     self.compiler(obj.get('clafer.compiler'), source, prefix + 'clafer.compiler', editor=True)
                     self.tools_path(obj.get('clafer.toolsPath'), source, prefix + 'clafer.toolsPath')
                     if 'clafer.arguments' in obj:
@@ -201,6 +218,10 @@ class Audit:
                     if (key == 'settings' or key.startswith('[')) and isinstance(value, dict):
                         settings(value, prefix + key + '.')
             settings(data, '')
+            if not found:
+                prefix = 'settings.' if isinstance(data.get('settings'), dict) else ''
+                self.compiler(None, source, prefix + 'clafer.compiler', editor=True)
+                self.tools_path(None, source, prefix + 'clafer.toolsPath')
         elif kind == 'sublime':
             self.compiler(data.get('compiler'), source, 'compiler', editor=True)
             self.tools_path(data.get('tools_path'), source, 'tools_path')
@@ -218,9 +239,13 @@ class Audit:
                 return
             for i, entry in enumerate(entries):
                 location = f'backends[{i}]'
-                if basename(str(entry.get('tool', ''))) in ('claferig', 'claferig.exe'):
+                tool_name = basename(str(entry.get('tool', '')))
+                if tool_name in ('claferig', 'claferig.exe', 'claferig.cmd', 'claferig.bat'):
                     self.add('review', 'legacy-claferig', source, location + '.tool', 'This backend retains claferIG and its Haskell compiler library dependency.',
                              'Michał should explicitly retain a separate legacy installation or disable/migrate this backend. Do not substitute static Alloy with another solver silently.')
+                elif tool_name in ('clafer', 'clafer.exe', 'clafer.cmd', 'clafer.bat'):
+                    self.add('blocker', 'legacy-compiler', source, location + '.tool', 'This backend selects the Haskell compiler.',
+                             'After installing the migrated consumer, select the reviewed Java tool.')
                 if entry.get('accepted_format') == 'choco':
                     self.add('blocker', 'export-consumer', source, location + '.accepted_format', 'This backend consumes generated Choco JavaScript.',
                              'Install the reviewed source-input consumer migration before removing the exporter.')

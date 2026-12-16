@@ -56,11 +56,24 @@ class PreflightTest(unittest.TestCase):
         self.assertEqual(clean.findings, [])
 
     def test_retired_argument_spellings_and_reader_remains_allowed(self):
-        for args in (['-mchoco'], ['-omchoco'], ['-m=Choco'], ['--mo', 'CHOCO'], ['--mod=AlloyLtl'], ['--haskell-frontend']):
+        for args in (['-mchoco'], ['-omchoco'], ['-sm', 'choco'], ['-m=Choco'], ['--mo', 'CHOCO'], ['--mod=AlloyLtl'], ['--haskell-frontend']):
             audit = self.audit(); audit.arguments(args, 'config', 'args')
             self.assertTrue(self.codes(audit), args)
         audit = self.audit(); audit.arguments(['--backend', 'choco', '--file', 'existing.js'], 'config', 'args')
         self.assertEqual(audit.findings, [])
+
+    def test_empty_vscode_falsy_tools_path_missing_compiler_and_untracked_launcher(self):
+        audit = self.audit(); audit.config('vscode', self.config('empty.json', {'editor.fontSize': 14}))
+        self.assertEqual(self.codes(audit), {'implicit-compiler', 'implicit-tools'})
+        for bad in (False, 0, [], {}):
+            audit = self.audit(); audit.config('vscode', self.config('bad-tools.json', {'clafer.compiler': 'claferc', 'clafer.toolsPath': bad}))
+            self.assertIn('invalid-tools', self.codes(audit))
+        audit = self.audit(); audit.compiler(str(self.bundle / 'claferc.exe'), 'wiki', 'CLAFERC', wiki=True)
+        self.assertIn('missing-compiler', self.codes(audit))
+        launcher = 'claferc' + ('.cmd' if os.name == 'nt' else '')
+        del self.manifest['files'][launcher]
+        (self.bundle / 'manifest.json').write_text(json.dumps(self.manifest), encoding='utf-8')
+        self.assertIn('bundle-missing-tool', self.codes(self.audit()))
 
     def test_editor_jar_is_not_a_valid_compiler_selector(self):
         audit = self.audit()
