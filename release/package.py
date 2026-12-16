@@ -58,7 +58,8 @@ def archives(bundle, output, name):
             info.external_attr = (0o100000 | (0o755 if path.name in TOOLS else 0o644)) << 16
             info.compress_type = zipfile.ZIP_DEFLATED
             archive.writestr(info, path.read_bytes())
-    (output / 'SHA256SUMS').write_text(''.join(digest(p) + '  ' + p.name + '\n' for p in (tar_path, zip_path)), encoding='utf-8')
+    (output / 'SHA256SUMS').write_text(''.join(digest(p) + '  ' + p.name + '\n' for p in (tar_path, zip_path)),
+                                       encoding='utf-8', newline='\n')
 
 
 def assemble(root, cache):
@@ -77,7 +78,8 @@ def assemble(root, cache):
             if candidates != [expected]:
                 raise ValueError('Build exactly one current Maven package for ' + tool + '; clean stale packages first')
             shutil.copyfile(expected, staging / (tool + '.jar'))
-            shutil.copyfile(root / module / tool, staging / tool)
+            unix_script = (root / module / tool).read_text(encoding='utf-8').replace('\r\n', '\n')
+            (staging / tool).write_bytes(unix_script.encode('utf-8'))
             (staging / tool).chmod(0o755)
             # Windows batch files work with spaces in the installation/model paths.
             script = (root / 'release' / (tool + '.cmd')).read_text(encoding='utf-8')
@@ -91,7 +93,7 @@ def assemble(root, cache):
             shutil.copyfile(root / source, staging / destination)
         files = {p.name: digest(p) for p in sorted(staging.iterdir())}
         manifest = {'version': version, 'java': 21, 'files': files, 'external_tools': pins}
-        (staging / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+        (staging / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8', newline='\n')
         archives(staging, output, 'clafer-java-' + version)
         bundle = output / 'bundle'
         if bundle.exists():

@@ -44,6 +44,28 @@ class PackageFailures(unittest.TestCase):
                 self.assertEqual('keep', sentinel.read_text())
                 self.assertFalse((root / 'target/release/SHA256SUMS').exists())
 
+    def test_launchers_and_checksums_have_platform_line_endings(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'pom.xml').write_text('<project xmlns="http://maven.apache.org/POM/4.0.0"><version>1.2.3</version></project>')
+            (root / 'release').mkdir()
+            (root / 'release/dependencies.json').write_text('{}')
+            for doc in ('LICENSE', 'CHANGES.md', 'README.md', 'release/README.md', 'release/THIRD_PARTY.md', 'release/ECORE-LICENSE'):
+                (root / doc).write_text('doc\n')
+            for tool, (module, artifact) in (('claferc', ('frontend', 'clafer-frontend')),
+                                             ('clafersg', ('solver', 'clafersg')),
+                                             ('clafer-ls', ('lsp', 'clafer-language-server'))):
+                target = root / module / 'target'; target.mkdir(parents=True)
+                (target / f'{artifact}-1.2.3-jar-with-dependencies.jar').write_bytes(b'jar')
+                (root / module / tool).write_bytes(b'#!/bin/sh\r\nexec java "$@"\r\n')
+                (root / 'release' / (tool + '.cmd')).write_bytes(b'@echo off\njava %*\n')
+            assemble(root, root / 'cache')
+            bundle = root / 'target/release/bundle'
+            for tool in ('claferc', 'clafersg', 'clafer-ls'):
+                self.assertNotIn(b'\r', (bundle / tool).read_bytes())
+                self.assertIn(b'\r\n', (bundle / (tool + '.cmd')).read_bytes())
+            self.assertNotIn(b'\r', (root / 'target/release/SHA256SUMS').read_bytes())
+
 
 if __name__ == '__main__':
     unittest.main()
