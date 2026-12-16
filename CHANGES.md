@@ -1,6 +1,7 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* Audit Choco JavaScript export consumers, including the remaining Sublime and VS Code compilation defaults, historical wrappers and reference tooling. Web backend examples now select native Clafer source; JavaScript input and the export compatibility boundary are retained.
 * `claferc --numeric-version` reports its version and build date natively. Output mode names are case-insensitive, including the `-m HTML` used by ClaferIDE. The retirement suite checks both without Haskell and records the remaining Ecore conversion dependency.
 * Alloy `.map.json` spans retain complete generated expressions and their grouping parentheses, fixing unbalanced highlights ([#114](https://github.com/gsdlab/chocosolver/issues/114)). Legacy `.map` traces and solver diagnostic mappings remain unchanged.
 * Export typed model JSON natively with the compiler `iModule` schema and original Java source positions.
