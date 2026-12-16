@@ -23,17 +23,6 @@
     "action": "Audit consumers before porting or retiring JavaScript generation."
   },
   {
-    "id": "compiler-ecore-conversion",
-    "tool": "claferc",
-    "args": [
-      "--ecore2clafer",
-      "model.cfr"
-    ],
-    "model": "A\n",
-    "reason": "Ecore conversion still invokes the legacy compiler and its converter.",
-    "action": "Audit Ecore consumers before porting or retiring -e/--ecore2clafer."
-  },
-  {
     "id": "compiler-alloy-numeric-limit",
     "tool": "claferc",
     "args": [

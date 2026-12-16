@@ -71,19 +71,25 @@ def extract(archive, destination):
     return bundle, manifest
 
 
+def run_launcher(command, args, suite):
+    # On Windows, CreateProcessW strips outer quotes when both a .cmd path and an argument
+    # contain spaces; invoking through cmd /d /c call avoids that quoting quirk.
+    invocation = ['cmd.exe', '/d', '/c', 'call', str(command), *args] if os.name == 'nt' else [str(command), *args]
+    return subprocess.run(invocation, cwd=suite.directory, env=suite.env,
+                          capture_output=True, text=True, timeout=30)
+
+
 def launchers(suite, version):
     for tool in ('claferc', 'clafersg', 'clafer-ls'):
         command = suite.bundle / (tool + ('.cmd' if os.name == 'nt' else ''))
-        run = subprocess.run([str(command), '--version'], cwd=suite.directory, env=suite.env,
-                             capture_output=True, text=True, timeout=30)
+        run = run_launcher(command, ['--version'], suite)
         require(run.returncode == 0 and tool + ' v' + version + '.' in run.stdout,
                 'Release launcher/version mismatch: ' + tool + '\n' + run.stdout + run.stderr)
     # Exercise argument boundaries and nonzero status through the OS launcher.
     model = suite.directory / 'invalid model with spaces.cfr'
     model.write_text('A : Missing\n', encoding='utf-8')
     command = suite.bundle / ('claferc.cmd' if os.name == 'nt' else 'claferc')
-    run = subprocess.run([str(command), '-m', 'clafer', str(model)], cwd=suite.directory, env=suite.env,
-                         capture_output=True, text=True, timeout=30)
+    run = run_launcher(command, ['-m', 'clafer', str(model)], suite)
     require(run.returncode == 1 and 'Missing' in run.stdout + run.stderr and not suite.attempts.exists(),
             'Launcher lost model path, native diagnostics or failure status')
 
