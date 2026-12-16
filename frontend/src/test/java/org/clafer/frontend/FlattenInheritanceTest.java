@@ -38,7 +38,8 @@ public class FlattenInheritanceTest {
                 "abstract A\n  child ?\nB : A\n[ some A.child ]\n",
                 "abstract A\nB : A\nr -> A\n",
                 "abstract A -> int := 1\nB : A\n",
-                "enum Color = Red | Blue\nx -> Color\n")) {
+                "enum Color = Red | Blue\nx -> Color\n",
+                "abstract Outer\n  container\n    abstract Inner\n    use : Inner\nFirst : Outer\nSecond : Outer\n")) {
             assertEquals(ExplicitPrinter.print(ToIr.toIr(source).model(), false),
                     ExplicitPrinter.print(compile(source).model(), false));
         }

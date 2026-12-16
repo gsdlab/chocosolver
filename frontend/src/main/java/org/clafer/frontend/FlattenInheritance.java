@@ -70,7 +70,7 @@ final class FlattenInheritance {
             int before = retained.size();
             for (ClaferSymbol c : List.copyOf(retained)) {
                 c.superClafer().ifPresent(this::retain);
-                c.parent().ifPresent(this::retain);
+                for (ClaferSymbol p = c.parent().orElse(null); p != null; p = p.parent().orElse(null)) retain(p);
             }
             for (ClaferSymbol c : symbols.all()) {
                 if (c.isAbstract() && c.superClafer().filter(retained::contains).isPresent()) retain(c);
