@@ -35,7 +35,12 @@ public final class AlloyGenerator {
 
     /** Extract actual Alloy tokens in source/import order; comments, strings and Choco escapes are ignored. */
     public static List<Escape> escapes(String source) {
-        return org.clafer.frontend.ClaferLexer.lex(source).others().stream()
+        return escapes(source, org.clafer.frontend.ModelOptions.of(source));
+    }
+
+    /** Include experimental layout's legacy transformations when the compiler selects them. */
+    public static List<Escape> escapes(String source, org.clafer.frontend.ModelOptions options) {
+        return org.clafer.frontend.ClaferParser.parse(source, options).comments().stream()
                 .filter(t -> t.kind() == org.clafer.frontend.TokenKind.ESCAPE && t.text().startsWith("[alloy|"))
                 .map(t -> new Escape(t.text().substring(7, t.text().length() - 2).replace("\r\n", "\n"),
                         new SourceSpan(t.span().line(), t.span().column() + 7,

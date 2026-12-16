@@ -11,17 +11,6 @@
     "action": "Port -i or explicitly retire its output contract."
   },
   {
-    "id": "compiler-experimental-layout",
-    "tool": "claferc",
-    "args": [
-      "--nl",
-      "model.cfr"
-    ],
-    "model": "A\n",
-    "reason": "The experimental layout option is forwarded.",
-    "action": "Compare its semantics and replace or retire --nl."
-  },
-  {
     "id": "compiler-choco-javascript",
     "tool": "claferc",
     "args": [
