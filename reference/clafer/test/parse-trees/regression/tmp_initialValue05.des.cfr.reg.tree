@@ -1,0 +1,8 @@
+0 .. * xs -> int 0 .. 3 := together 1 ++ 2 {
+  }
+[F xs . dref = 3]0 .. * A 2 .. 2 {
+  0 .. * ys -> int 0 .. * := together 1 ++ 2 {
+    }
+  [F some this . ys]
+}
+

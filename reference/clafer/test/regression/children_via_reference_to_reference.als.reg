@@ -1,0 +1,22 @@
+open util/integer
+pred show {}
+
+
+abstract sig A
+{ r_x : lone x }
+
+sig x
+{}
+{ one @r_x.this }
+
+fact { 2 <= #a and #a <= 2 }
+sig a extends A
+{}
+
+one sig ref1
+{ ref1_ref : one A }
+
+one sig ref2
+{ ref2_ref : one ref1 }
+{ some ((this.@ref2_ref).@ref1_ref).@r_x }
+

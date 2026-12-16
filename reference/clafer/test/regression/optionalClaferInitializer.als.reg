@@ -1,0 +1,12 @@
+open util/integer
+pred show {}
+
+
+lone sig intVal
+{ intVal_ref : one Int }
+
+fact { (some intVal) => ((intVal.@intVal_ref) = 1) }
+lone sig stringVal
+{ stringVal_ref : one Int }
+
+fact { (some stringVal) => ((stringVal.@stringVal_ref) = 0) }

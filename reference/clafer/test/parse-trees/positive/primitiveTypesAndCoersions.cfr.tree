@@ -1,0 +1,1 @@
+I -> integer = 5 S -> string = "some string" R -> real = 3.1415 D -> double = 1.2e2 R2 -> real = 3.1415 + 6 D2 -> double = 3.1415e2 + 7 R3 -> real = 3.1415 + 6.0e0 R4 -> real = 8 D3 -> double = 9 R5 -> real = 3.0e0

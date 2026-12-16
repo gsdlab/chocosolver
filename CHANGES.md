@@ -13,6 +13,8 @@
 * `clafersg` no longer retries Java frontend errors with Haskell. Native diagnostics are final, including imported errors; `--haskell-frontend` remains an explicit legacy option. Retirement checks require rejection paths to work without invoking Haskell.
 * `claferc --numeric-version` reports its version and build date natively. Output mode names are case-insensitive, including the `-m HTML` used by ClaferIDE. The retirement suite checks both without Haskell and records the remaining Ecore conversion dependency.
 * Choco escapes run against the native Java model, including imported blocks, shared JavaScript state, `$uid` declarations, scopes, objectives and assertions. Escape errors are reported at their source without retrying Haskell; automatic integer-range recovery keeps Choco when escapes are present so their constraints cannot be lost.
+
+* Bundle a frozen Haskell reference corpus for parser, compiler-output and backend conformance checks. Normal tests require neither a Haskell compiler nor a separate Clafer checkout; intentional semantic differences remain explicit.
 * Alloy `.map.json` spans retain complete generated expressions and their grouping parentheses, fixing unbalanced highlights ([#114](https://github.com/gsdlab/chocosolver/issues/114)). Legacy `.map` traces and solver diagnostic mappings remain unchanged.
 * Export typed model JSON natively with the compiler `iModule` schema and original Java source positions.
 * Generate combined native compiler outputs in one invocation, preparing every artifact before writing and forwarding the complete request when Haskell fallback is needed.

@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="X-UA-Compatible" content="IE=9">
+<style>.identifier{}
+.keyword{font-weight: bold;}
+.tKeyword{font-style: oblique;}
+.reference{}
+.code { background-color: lightgray; padding: 5px 5px 5px 5px; border: 1px solid darkgray; margin-bottom: 15px;
+        font-family: Pragmata, Menlo, 'DejaVu LGC Sans Mono', 'DejaVu Sans Mono', Consolas, 'Everson Mono', 'Lucida Console', 'Andale Mono', 'Nimbus Mono L', 'Liberation Mono', FreeMono, 'Osaka Monospaced', Courier, 'New Courier', monospace; }
+.standalonecomment { color: green; font-style:italic }
+.inlinecomment { color: green; padding-left:20px; font-style:italic }
+.error{background-color: yellow; color: red }
+.deprecated{color: orange }
+.indent{padding-left:20px}
+.file { font-weight: bold; border-bottom: 1px solid darkgray; margin: 1em 0 0.5em 0 }
+a[href$='Lookup failed'] {color: red}
+a[href$='Uid not found'] {color: red}
+a[href$='Ambiguous name'] {color: yellow}
+</style></head>
+<body>
+<div class="file">positive/tmp_TLSHandshakeProtocol_distributed.cfr</div>
+
+<div>
+<span class="keyword">abstract</span> <span class="tKeyword">final</span> <span class="claferDecl" id="Feature">Feature</span></div>
+
+
+<div>
+<span class="keyword">abstract</span> <span class="tKeyword">final</span> <span class="claferDecl" id="FeatureModel">FeatureModel</span></div>
+
+
+<div>
+<span class="claferDecl" id="TLSFeatures">TLSFeatures</span><span class="keyword"> : </span><a href="#FeatureModel"><span class="reference">FeatureModel</span></a>
+  <div class="indent">
+  <span class="claferDecl" id="annonymousMode">annonymousMode</span><span class="keyword"> : </span><a href="#Feature"><span class="reference">Feature</span></a> ?</div>
+  <div class="indent">
+  <span class="claferDecl" id="clientAuthentication">clientAuthentication</span><span class="keyword"> : </span><a href="#Feature"><span class="reference">Feature</span></a> ?</div>
+  <div class="indent">
+  <span class="keyword">[</span> <a href="#clientAuthentication"><span class="reference">clientAuthentication</span></a> =&gt; <span class="keyword">no</span> <a href="#annonymousMode"><span class="reference">annonymousMode</span></a> <span class="keyword">]</span></div>
+</div>
+
+
+<div>
+<span class="keyword">abstract</span> <span class="tKeyword">final</span> <span class="claferDecl" id="Domain">Domain</span></div>
+
+
+<div>
+<span class="keyword">enum</span> ProtocolVersion = <span class="claferDecl" id="SSL2_0">SSL2_0</span> | <span class="claferDecl" id="SSL3_0">SSL3_0</span> | <span class="claferDecl" id="TLS1_0">TLS1_0</span> | <span class="claferDecl" id="TLS1_1">TLS1_1</span> | <span class="claferDecl" id="TLS1_2">TLS1_2</span></div>
+
+
+<div>
+<span class="keyword">enum</span> HandshakeStatus = <span class="claferDecl" id="initiated">initiated</span> | <span class="claferDecl" id="completed">completed</span> | <span class="claferDecl" id="failed">failed</span></div>
+
+
+<div>
+<span class="keyword">abstract</span> <span class="claferDecl" id="Port">Port</span></div>
+
+
+<div>
+<span class="keyword">abstract</span> <span class="tKeyword">final</span> <span class="claferDecl" id="Message">Message</span></div>
+
+
+<div>
+<span class="claferDecl" id="serverHelloRequestMessage">serverHelloRequestMessage</span><span class="keyword"> : </span><a href="#Message"><span class="reference">Message</span></a></div>
+
+
+<div>
+<span class="claferDecl" id="serverHelloMessage">serverHelloMessage</span><span class="keyword"> : </span><a href="#Message"><span class="reference">Message</span></a></div>
+
+
+<div>
+<span class="claferDecl" id="serverCertificateMessage">serverCertificateMessage</span><span class="keyword"> : </span><a href="#Message"><span class="reference">Message</span></a></div>
+
+
+<div>
+<span class="claferDecl" id="serverKeyExchangeMessage">serverKeyExchangeMessage</span><span class="keyword"> : </span><a href="#Message"><span class="reference">Message</span></a></div>
+
+
+<div>
+<span class="claferDecl" id="serverCertificateRequestMessage">serverCertificateRequestMessage</span><span class="keyword"> : </span><a href="#Message"><span class="reference">Message</span></a></div>
+
+
+<div>
+<span class="claferDecl" id="serverHelloDoneMessage">serverHelloDoneMessage</span><span class="keyword"> : </span><a href="#Message"><span class="reference">Message</span></a></div>
+
+
+<div>
+<span class="claferDecl" id="serverChangeCipherSpecMessage">serverChangeCipherSpecMessage</span><span class="keyword"> : </span><a href="#Message"><span class="reference">Message</span></a></div>
+
+
+<div>
+<span class="claferDecl" id="serverFinishedMessage">serverFinishedMessage</span><span class="keyword"> : </span><a href="#Message"><span class="reference">Message</span></a></div>
+
+
+<div>
+<span class="claferDecl" id="protocolMismatch">protocolMismatch</span><span class="keyword"> : </span><a href="#Message"><span class="reference">Message</span></a></div>
+
+
+<div>
+<span class="claferDecl" id="clientHelloMessage">clientHelloMessage</span><span class="keyword"> : </span><a href="#Message"><span class="reference">Message</span></a></div>
+
+
+<div>
+<span class="claferDecl" id="clientCertificateMessage">clientCertificateMessage</span><span class="keyword"> : </span><a href="#Message"><span class="reference">Message</span></a></div>
+
+
+<div>
+<span class="claferDecl" id="clientKeyExchangeMessage">clientKeyExchangeMessage</span><span class="keyword"> : </span><a href="#Message"><span class="reference">Message</span></a></div>
+
+
+<div>
+<span class="claferDecl" id="certificateVerifyMessage">certificateVerifyMessage</span><span class="keyword"> : </span><a href="#Message"><span class="reference">Message</span></a></div>
+
+
+<div>
+<span class="claferDecl" id="clientChangeCipherSpecMessage">clientChangeCipherSpecMessage</span><span class="keyword"> : </span><a href="#Message"><span class="reference">Message</span></a></div>
+
+
+<div>
+<span class="claferDecl" id="clientFinishedMessage">clientFinishedMessage</span><span class="keyword"> : </span><a href="#Message"><span class="reference">Message</span></a></div>
+
+
+<div>
+<span class="claferDecl" id="applicationDataMessage">applicationDataMessage</span><span class="keyword"> : </span><a href="#Message"><span class="reference">Message</span></a></div>
+
+
+<div>
+<span class="keyword">abstract</span> <span class="tKeyword">final</span> <span class="claferDecl" id="Node">Node</span><span class="keyword"> : </span><a href="#Domain"><span class="reference">Domain</span></a>
+  <div class="indent">
+  <span class="claferDecl" id="send">send</span><span class="keyword"> : </span><a href="#Port"><span class="reference">Port</span></a><span class="keyword"> -> </span><a href="#Message"><span class="reference">Message</span></a></div>
+  <div class="indent">
+  <span class="claferDecl" id="receive">receive</span><span class="keyword"> : </span><a href="#Port"><span class="reference">Port</span></a><span class="keyword"> -> </span><a href="#Message"><span class="reference">Message</span></a></div>
+  <div class="indent">
+  <span class="claferDecl" id="protocolversion">protocolversion</span><span class="keyword"> -> </span><a href="#ProtocolVersion"><span class="reference">ProtocolVersion</span></a> +</div>
+  <div class="indent">
+  <span class="claferDecl" id="certificate">certificate</span> ?
+    <div class="indent">
+    <span class="claferDecl" id="signing">signing</span> ?</div>
+  </div>
+</div>
+
+
+<div>
+<span class="keyword">abstract</span> <span class="tKeyword">final</span> <span class="claferDecl" id="Server">Server</span><span class="keyword"> : </span><a href="#Node"><span class="reference">Node</span></a></div>
+
+
+<div>
+<span class="keyword">abstract</span> <span class="tKeyword">final</span> <span class="claferDecl" id="Client">Client</span><span class="keyword"> : </span><a href="#Node"><span class="reference">Node</span></a></div>
+
+
+<div>
+<span class="keyword">[</span> <a href="#Server"><span class="reference">Server</span></a>.<a href="#send"><span class="reference">send</span></a> = <a href="#Client"><span class="reference">Client</span></a>.<a href="#receive"><span class="reference">receive</span></a> <span class="keyword">]</span></div>
+
+
+<div>
+<span class="keyword">[</span> <a href="#Server"><span class="reference">Server</span></a>.<a href="#receive"><span class="reference">receive</span></a> = <a href="#Client"><span class="reference">Client</span></a>.<a href="#send"><span class="reference">send</span></a> <span class="keyword">]</span></div>
+
+
+<div>
+<span class="claferDecl" id="OurServer">OurServer</span><span class="keyword"> : </span><a href="#Server"><span class="reference">Server</span></a>
+  <div class="indent">
+  <span class="keyword">[</span> <a href="#protocolversion"><span class="reference">protocolversion</span></a> = <a href="#SSL2_0"><span class="reference">SSL2_0</span></a>, <a href="#SSL3_0"><span class="reference">SSL3_0</span></a>, <a href="#TLS1_2"><span class="reference">TLS1_2</span></a> <span class="keyword">]</span></div>
+</div>
+
+
+<div>
+<span class="claferDecl" id="aClient">aClient</span><span class="keyword"> : </span><a href="#Client"><span class="reference">Client</span></a>
+  <div class="indent">
+  <span class="keyword">[</span> <a href="#certificate"><span class="reference">certificate</span></a> <span class="keyword">]</span></div>
+  <div class="indent">
+  <span class="keyword">[</span> <a href="#protocolversion"><span class="reference">protocolversion</span></a> = <a href="#TLS1_2"><span class="reference">TLS1_2</span></a> <span class="keyword">]</span></div>
+</div>
+
+
+<div>
+<span class="claferDecl" id="Protocol">Protocol</span><span class="keyword"> : </span><a href="#Domain"><span class="reference">Domain</span></a>
+  <div class="indent">
+  <span class="tKeyword">final</span> <span class="claferDecl" id="client">client</span><span class="keyword"> -> </span><a href="#aClient"><span class="reference">aClient</span></a></div>
+  <div class="indent">
+  <span class="tKeyword">final</span> <span class="claferDecl" id="server">server</span><span class="keyword"> -> </span><a href="#OurServer"><span class="reference">OurServer</span></a></div>
+  <div class="indent">
+  <span class="claferDecl" id="handshakeStatus">handshakeStatus</span><span class="keyword"> -> </span><a href="#HandshakeStatus"><span class="reference">HandshakeStatus</span></a></div>
+  <div class="indent">
+  <span class="keyword">xor</span> <span class="claferDecl" id="channel">channel</span>
+    <div class="indent">
+    <span class="tKeyword">initial</span> <span class="claferDecl" id="clientHello">clientHello</span><span class="tKeyword"> --&gt; </span><a href="#serverResponse"><span class="reference">serverResponse</span></a> &#124;&#124; <a href="#fatalError"><span class="reference">fatalError</span></a>
+      <div class="indent">
+      <span class="keyword">[</span> <a href="#handshakeStatus"><span class="reference">handshakeStatus</span></a> = <a href="#initiated"><span class="reference">initiated</span></a> <span class="keyword">]</span></div>
+      <div class="indent">
+      <span class="keyword">[</span> <a href="#client"><span class="reference">client</span></a>.<a href="#send"><span class="reference">send</span></a> = <a href="#clientHelloMessage"><span class="reference">clientHelloMessage</span></a> <span class="keyword">]</span></div>
+    </div>
+    <div class="indent">
+    <span class="keyword">xor</span> <span class="claferDecl" id="serverResponse">serverResponse</span>
+      <div class="indent">
+      <span class="keyword">[</span> <a href="#handshakeStatus"><span class="reference">handshakeStatus</span></a> = <a href="#initiated"><span class="reference">initiated</span></a> <span class="keyword">]</span></div>
+      <div class="indent">
+      <span class="keyword">[</span> <span class="tKeyword">initially </span><a href="#serverHello"><span class="reference">serverHello</span></a> &#124;&#124; <a href="#mismatch"><span class="reference">mismatch</span></a> <span class="keyword">]</span></div>
+      <div class="indent">
+      <span class="claferDecl" id="mismatch">mismatch</span>
+        <div class="indent">
+        <span class="keyword">[</span> <span class="keyword">no</span> <a href="#client"><span class="reference">client</span></a>.<a href="#protocolversion"><span class="reference">protocolversion</span></a>**<a href="#server"><span class="reference">server</span></a>.<a href="#protocolversion"><span class="reference">protocolversion</span></a> <span class="keyword">]</span></div>
+        <div class="indent">
+        <span class="keyword">[</span> <a href="#server"><span class="reference">server</span></a>.<a href="#send"><span class="reference">send</span></a> = <a href="#protocolMismatch"><span class="reference">protocolMismatch</span></a> <span class="keyword">]</span></div>
+      </div>
+      <div class="indent">
+      <span class="claferDecl" id="serverHello">serverHello</span>
+        <div class="indent">
+        <span class="keyword">[</span> <span class="keyword">some</span> <a href="#client"><span class="reference">client</span></a>.<a href="#protocolversion"><span class="reference">protocolversion</span></a>**<a href="#server"><span class="reference">server</span></a>.<a href="#protocolversion"><span class="reference">protocolversion</span></a> <span class="keyword">]</span></div>
+        <div class="indent">
+        <span class="keyword">[</span> <a href="#server"><span class="reference">server</span></a>.<a href="#send"><span class="reference">send</span></a> = <a href="#serverHelloMessage"><span class="reference">serverHelloMessage</span></a> <span class="keyword">]</span></div>
+      </div>
+      <div class="indent">
+      <span class="keyword">[</span> <a href="#serverHello"><span class="reference">serverHello</span></a><span class="tKeyword"> -[</span><span class="keyword">no</span> <a href="#annonymousMode"><span class="reference">annonymousMode</span></a><span class="tKeyword">]-&gt; </span><a href="#serverCertificate"><span class="reference">serverCertificate</span></a> <span class="keyword">]</span></div>
+      <div class="indent">
+      <span class="keyword">[</span> <a href="#serverHello"><span class="reference">serverHello</span></a><span class="tKeyword"> -[</span><a href="#annonymousMode"><span class="reference">annonymousMode</span></a><span class="tKeyword">]-&gt; </span><a href="#serverKeyExchange"><span class="reference">serverKeyExchange</span></a> <span class="keyword">]</span></div>
+      <div class="indent">
+      <span class="claferDecl" id="serverCertificate">serverCertificate</span>
+        <div class="indent">
+        <span class="keyword">[</span> <span class="keyword">no</span> <a href="#annonymousMode"><span class="reference">annonymousMode</span></a> <span class="keyword">]</span></div>
+        <div class="indent">
+        <span class="keyword">[</span> <a href="#server"><span class="reference">server</span></a>.<a href="#send"><span class="reference">send</span></a> = <a href="#serverCertificateMessage"><span class="reference">serverCertificateMessage</span></a> <span class="keyword">]</span></div>
+      </div>
+      <div class="indent">
+      <span class="keyword">[</span> <a href="#serverCertificate"><span class="reference">serverCertificate</span></a><span class="tKeyword"> -[</span><a href="#clientAuthentication"><span class="reference">clientAuthentication</span></a><span class="tKeyword">]-&gt; </span><a href="#serverKeyExchange"><span class="reference">serverKeyExchange</span></a> &#124;&#124; <a href="#certificateRequest"><span class="reference">certificateRequest</span></a> <span class="keyword">]</span></div>
+      <div class="indent">
+      <span class="keyword">[</span> <a href="#serverCertificate"><span class="reference">serverCertificate</span></a><span class="tKeyword"> -[</span><span class="keyword">no</span> <a href="#clientAuthentication"><span class="reference">clientAuthentication</span></a><span class="tKeyword">]-&gt; </span><a href="#serverKeyExchange"><span class="reference">serverKeyExchange</span></a> &#124;&#124; <a href="#serverHelloDone"><span class="reference">serverHelloDone</span></a> <span class="keyword">]</span></div>
+      <div class="indent">
+      <span class="claferDecl" id="serverKeyExchange">serverKeyExchange</span>
+        <div class="indent">
+        <span class="keyword">[</span> <a href="#server"><span class="reference">server</span></a>.<a href="#send"><span class="reference">send</span></a> = <a href="#serverKeyExchangeMessage"><span class="reference">serverKeyExchangeMessage</span></a> <span class="keyword">]</span></div>
+      </div>
+      <div class="indent">
+      <span class="keyword">[</span> <a href="#serverKeyExchange"><span class="reference">serverKeyExchange</span></a><span class="tKeyword"> -[</span><a href="#clientAuthentication"><span class="reference">clientAuthentication</span></a><span class="tKeyword">]-&gt; </span><a href="#certificateRequest"><span class="reference">certificateRequest</span></a> <span class="keyword">]</span></div>
+      <div class="indent">
+      <span class="keyword">[</span> <a href="#serverKeyExchange"><span class="reference">serverKeyExchange</span></a><span class="tKeyword"> -[</span><span class="keyword">no</span> <a href="#clientAuthentication"><span class="reference">clientAuthentication</span></a><span class="tKeyword">]-&gt; </span><a href="#serverHelloDone"><span class="reference">serverHelloDone</span></a> <span class="keyword">]</span></div>
+      <div class="indent">
+      <span class="claferDecl" id="certificateRequest">certificateRequest</span><span class="tKeyword"> --&gt; </span><a href="#serverHelloDone"><span class="reference">serverHelloDone</span></a>
+        <div class="indent">
+        <span class="keyword">[</span> <a href="#clientAuthentication"><span class="reference">clientAuthentication</span></a> <span class="keyword">]</span></div>
+        <div class="indent">
+        <span class="keyword">[</span> <a href="#server"><span class="reference">server</span></a>.<a href="#send"><span class="reference">send</span></a> = <a href="#serverCertificateRequestMessage"><span class="reference">serverCertificateRequestMessage</span></a> <span class="keyword">]</span></div>
+      </div>
+      <div class="indent">
+      <span class="claferDecl" id="serverHelloDone">serverHelloDone</span>
+        <div class="indent">
+        <span class="keyword">[</span> <a href="#server"><span class="reference">server</span></a>.<a href="#send"><span class="reference">send</span></a> = <a href="#serverHelloDoneMessage"><span class="reference">serverHelloDoneMessage</span></a> <span class="keyword">]</span></div>
+      </div>
+    </div>
+    <div class="indent">
+    <span class="keyword">[</span> <a href="#serverResponse"><span class="reference">serverResponse</span></a><span class="tKeyword"> -[</span> ! (<a href="#serverResponse"><span class="reference">serverResponse</span></a>.<a href="#mismatch"><span class="reference">mismatch</span></a> &#124;&#124; <a href="#serverResponse"><span class="reference">serverResponse</span></a>.<a href="#serverHelloDone"><span class="reference">serverHelloDone</span></a>)<span class="tKeyword">]-&gt; </span><a href="#serverResponse"><span class="reference">serverResponse</span></a> <span class="keyword">]</span></div>
+    <div class="indent">
+    <span class="keyword">[</span> <a href="#serverResponse"><span class="reference">serverResponse</span></a>.<a href="#mismatch"><span class="reference">mismatch</span></a><span class="tKeyword"> --&gt; </span><a href="#fatalError"><span class="reference">fatalError</span></a> <span class="keyword">]</span></div>
+    <div class="indent">
+    <span class="keyword">[</span> <a href="#serverResponse"><span class="reference">serverResponse</span></a>.<a href="#serverHelloDone"><span class="reference">serverHelloDone</span></a><span class="tKeyword"> --&gt; </span><a href="#clientResponse"><span class="reference">clientResponse</span></a> <span class="keyword">]</span></div>
+    <div class="indent">
+    <span class="keyword">xor</span> <span class="claferDecl" id="clientResponse">clientResponse</span>
+      <div class="indent">
+      <span class="keyword">[</span> <a href="#handshakeStatus"><span class="reference">handshakeStatus</span></a> = <a href="#initiated"><span class="reference">initiated</span></a> <span class="keyword">]</span></div>
+      <div class="indent">
+      <span class="keyword">[</span> <span class="tKeyword">initially </span><a href="#clientAuthentication"><span class="reference">clientAuthentication</span></a> =&gt; <a href="#clientCertificate"><span class="reference">clientCertificate</span></a> <span class="keyword">]</span></div>
+      <div class="indent">
+      <span class="keyword">[</span> <span class="tKeyword">initially </span><span class="keyword">no</span> <a href="#clientAuthentication"><span class="reference">clientAuthentication</span></a> =&gt; <a href="#clientKeyExchange"><span class="reference">clientKeyExchange</span></a> <span class="keyword">]</span></div>
+      <div class="indent">
+      <span class="claferDecl" id="clientCertificate">clientCertificate</span><span class="tKeyword"> --&gt; </span><a href="#clientKeyExchange"><span class="reference">clientKeyExchange</span></a>
+        <div class="indent">
+        <span class="keyword">[</span> <a href="#clientAuthentication"><span class="reference">clientAuthentication</span></a> <span class="keyword">]</span></div>
+        <div class="indent">
+        <span class="keyword">[</span> <a href="#client"><span class="reference">client</span></a>.<a href="#send"><span class="reference">send</span></a> = <a href="#clientCertificateMessage"><span class="reference">clientCertificateMessage</span></a> <span class="keyword">]</span></div>
+      </div>
+      <div class="indent">
+      <span class="claferDecl" id="clientKeyExchange">clientKeyExchange</span>
+        <div class="indent">
+        <span class="keyword">[</span> <a href="#client"><span class="reference">client</span></a>.<a href="#send"><span class="reference">send</span></a> = <a href="#clientKeyExchangeMessage"><span class="reference">clientKeyExchangeMessage</span></a> <span class="keyword">]</span></div>
+      </div>
+      <div class="indent">
+      <span class="keyword">[</span> <a href="#clientKeyExchange"><span class="reference">clientKeyExchange</span></a><span class="tKeyword"> -[</span><a href="#clientAuthentication"><span class="reference">clientAuthentication</span></a> &amp;&amp; <span class="keyword">some</span> <a href="#client"><span class="reference">client</span></a>.<a href="#certificate"><span class="reference">certificate</span></a>.<a href="#signing"><span class="reference">signing</span></a><span class="tKeyword">]-&gt; </span><a href="#certificateVerify"><span class="reference">certificateVerify</span></a> <span class="keyword">]</span></div>
+      <div class="indent">
+      <span class="keyword">[</span> <a href="#clientKeyExchange"><span class="reference">clientKeyExchange</span></a><span class="tKeyword"> -[</span> ! (<a href="#clientAuthentication"><span class="reference">clientAuthentication</span></a> &amp;&amp; <span class="keyword">some</span> <a href="#client"><span class="reference">client</span></a>.<a href="#certificate"><span class="reference">certificate</span></a>.<a href="#signing"><span class="reference">signing</span></a>)<span class="tKeyword">]-&gt; </span><a href="#clientChangeCipherSpec"><span class="reference">clientChangeCipherSpec</span></a> <span class="keyword">]</span></div>
+      <div class="indent">
+      <span class="claferDecl" id="certificateVerify">certificateVerify</span><span class="tKeyword"> --&gt; </span><a href="#clientChangeCipherSpec"><span class="reference">clientChangeCipherSpec</span></a>
+        <div class="indent">
+        <span class="keyword">[</span> <a href="#client"><span class="reference">client</span></a>.<a href="#certificate"><span class="reference">certificate</span></a>.<a href="#signing"><span class="reference">signing</span></a> <span class="keyword">]</span></div>
+        <div class="indent">
+        <span class="keyword">[</span> <a href="#client"><span class="reference">client</span></a>.<a href="#send"><span class="reference">send</span></a> = <a href="#certificateVerifyMessage"><span class="reference">certificateVerifyMessage</span></a> <span class="keyword">]</span></div>
+      </div>
+      <div class="indent">
+      <span class="claferDecl" id="clientChangeCipherSpec">clientChangeCipherSpec</span><span class="tKeyword"> --&gt; </span><a href="#clientFinished"><span class="reference">clientFinished</span></a>
+        <div class="indent">
+        <span class="keyword">[</span> <a href="#client"><span class="reference">client</span></a>.<a href="#send"><span class="reference">send</span></a> = <a href="#clientChangeCipherSpecMessage"><span class="reference">clientChangeCipherSpecMessage</span></a> <span class="keyword">]</span></div>
+      </div>
+      <div class="indent">
+      <span class="claferDecl" id="clientFinished">clientFinished</span>
+        <div class="indent">
+        <span class="keyword">[</span> <a href="#client"><span class="reference">client</span></a>.<a href="#send"><span class="reference">send</span></a> = <a href="#clientFinishedMessage"><span class="reference">clientFinishedMessage</span></a> <span class="keyword">]</span></div>
+      </div>
+    </div>
+    <div class="indent">
+    <span class="keyword">[</span> <a href="#clientResponse"><span class="reference">clientResponse</span></a><span class="tKeyword"> -[</span><span class="keyword">no</span> <a href="#clientResponse"><span class="reference">clientResponse</span></a>.<a href="#clientFinished"><span class="reference">clientFinished</span></a><span class="tKeyword">]-&gt; </span><a href="#clientResponse"><span class="reference">clientResponse</span></a> <span class="keyword">]</span></div>
+    <div class="indent">
+    <span class="keyword">[</span> <a href="#clientResponse"><span class="reference">clientResponse</span></a>.<a href="#clientFinished"><span class="reference">clientFinished</span></a><span class="tKeyword"> --&gt; </span><a href="#serverFinish"><span class="reference">serverFinish</span></a> <span class="keyword">]</span></div>
+    <div class="indent">
+    <span class="keyword">xor</span> <span class="claferDecl" id="serverFinish">serverFinish</span>
+      <div class="indent">
+      <span class="tKeyword">initial</span> <span class="claferDecl" id="serverChangeCipherSpec">serverChangeCipherSpec</span><span class="tKeyword"> --&gt; </span><a href="#serverFinished"><span class="reference">serverFinished</span></a>
+        <div class="indent">
+        <span class="keyword">[</span> <a href="#handshakeStatus"><span class="reference">handshakeStatus</span></a> = <a href="#initiated"><span class="reference">initiated</span></a> <span class="keyword">]</span></div>
+        <div class="indent">
+        <span class="keyword">[</span> <a href="#server"><span class="reference">server</span></a>.<a href="#send"><span class="reference">send</span></a> = <a href="#serverChangeCipherSpecMessage"><span class="reference">serverChangeCipherSpecMessage</span></a> <span class="keyword">]</span></div>
+      </div>
+      <div class="indent">
+      <span class="claferDecl" id="serverFinished">serverFinished</span>
+        <div class="indent">
+        <span class="keyword">[</span> <a href="#server"><span class="reference">server</span></a>.<a href="#send"><span class="reference">send</span></a> = <a href="#serverFinishedMessage"><span class="reference">serverFinishedMessage</span></a> <span class="keyword">]</span></div>
+        <div class="indent">
+        <span class="keyword">[</span> <a href="#handshakeStatus"><span class="reference">handshakeStatus</span></a> = <a href="#completed"><span class="reference">completed</span></a> <span class="keyword">]</span></div>
+      </div>
+    </div>
+    <div class="indent">
+    <span class="keyword">[</span> <a href="#serverFinish"><span class="reference">serverFinish</span></a><span class="tKeyword"> -[</span><span class="keyword">no</span> <a href="#serverFinish"><span class="reference">serverFinish</span></a>.<a href="#serverFinished"><span class="reference">serverFinished</span></a><span class="tKeyword">]-&gt; </span><a href="#serverFinish"><span class="reference">serverFinish</span></a> <span class="keyword">]</span></div>
+    <div class="indent">
+    <span class="keyword">[</span> <a href="#serverFinish"><span class="reference">serverFinish</span></a>.<a href="#serverFinished"><span class="reference">serverFinished</span></a><span class="tKeyword"> --&gt; </span><a href="#dataTransfer"><span class="reference">dataTransfer</span></a> <span class="keyword">]</span></div>
+    <div class="indent">
+    <span class="claferDecl" id="dataTransfer">dataTransfer</span><span class="tKeyword"> --&gt;&gt; </span><a href="#clientHello"><span class="reference">clientHello</span></a>
+      <div class="indent">
+      <span class="keyword">[</span> <a href="#handshakeStatus"><span class="reference">handshakeStatus</span></a> = <a href="#completed"><span class="reference">completed</span></a> <span class="keyword">]</span></div>
+      <div class="indent">
+      <span class="keyword">[</span> <a href="#client"><span class="reference">client</span></a>.<a href="#send"><span class="reference">send</span></a> = <a href="#applicationDataMessage"><span class="reference">applicationDataMessage</span></a> <span class="keyword">]</span></div>
+    </div>
+    <div class="indent">
+    <span class="claferDecl" id="fatalError">fatalError</span><span class="tKeyword"> --&gt; </span><a href="#this"><span class="reference">fatalError</span></a>
+      <div class="indent">
+      <span class="keyword">[</span> <a href="#handshakeStatus"><span class="reference">handshakeStatus</span></a> = <a href="#failed"><span class="reference">failed</span></a> <span class="keyword">]</span></div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

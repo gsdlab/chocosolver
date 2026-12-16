@@ -1,0 +1,11 @@
+scope({$Path:2, $isDir:2});
+defaultScope(1);
+stringLength(16);
+
+$Path = Abstract("Path");
+$p = $Path.addChild("p").withCard(0, 1);
+$isDir = $Path.addChild("isDir").withCard(0, 1);
+$pth = Clafer("pth").withCard(1, 1);
+$p.extending($Path);
+$pth.extending($Path);
+$Path.addConstraint(implies(some(join($this(), $isDir)), some(join($this(), $p))));

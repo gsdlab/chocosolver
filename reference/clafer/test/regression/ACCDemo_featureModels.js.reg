@@ -1,0 +1,20 @@
+defaultScope(1);
+stringLength(16);
+
+$Car = Abstract("Car");
+$ABS = $Car.addChild("ABS").withCard(0, 1);
+$CC = $Car.addChild("CC").withCard(0, 1);
+$ACC = $CC.addChild("ACC").withCard(0, 1);
+$Transmission = $Car.addChild("Transmission").withCard(1, 1).withGroupCard(1, 1);
+$Automatic = $Transmission.addChild("Automatic").withCard(0, 1);
+$Manual = $Transmission.addChild("Manual").withCard(0, 1);
+$FCA = $Car.addChild("FCA").withCard(0, 1);
+$Sensor = $FCA.addChild("Sensor").withCard(1, 1).withGroupCard(1, 1);
+$Radar = $Sensor.addChild("Radar").withCard(0, 1);
+$Lidar = $Sensor.addChild("Lidar").withCard(0, 1);
+$Alert = $FCA.addChild("Alert").withCard(0, 1).withGroupCard(1, 1);
+$Haptic = $Alert.addChild("Haptic").withCard(0, 1);
+$Audible = $Alert.addChild("Audible").withCard(0, 1);
+$aCar = Clafer("aCar").withCard(1, 1);
+$aCar.extending($Car);
+$ACC.addConstraint(some(join(joinParent(joinParent($this())), $FCA)));

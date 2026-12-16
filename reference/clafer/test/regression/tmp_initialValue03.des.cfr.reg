@@ -1,0 +1,6 @@
+//# OPTIONS --explicit --tl=10
+0..* light 0..1 {
+  0..* level -> int 1..1 := each 3 {}
+}
+[F ((some light) && (light.level.dref = 5))]
+[F ((no light) && (F (some light)))]

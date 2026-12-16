@@ -1,0 +1,7 @@
+a {
+  b ? {
+    c ? 
+  }
+  [eventually globally c]
+}
+

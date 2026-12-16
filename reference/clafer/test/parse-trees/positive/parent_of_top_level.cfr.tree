@@ -1,0 +1,21 @@
+a {
+  x -> integer 
+}
+extra ? b {
+  [some parent . a][some this . parent][# parent = 1][parent . a . x = 2][all v : b | some v . parent . a][some a . parent . a][some extra . parent <=> some extra][# extra . parent = 1 => some extra][some extra . parent . a => some extra]
+}
+[some root][root . a . x = 2]abstract Top {
+  [some parent]
+}
+top1 : Top top2 : Top abstract Feat {
+  [some parent][# parent = 1]
+}
+f1 : Feat g {
+  f2 : Feat 
+}
+h 2 {
+  i {
+    f3 : Feat 
+  }
+  }
+

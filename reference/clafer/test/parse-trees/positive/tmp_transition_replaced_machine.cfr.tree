@@ -1,0 +1,7 @@
+go ? xor sm {
+  initial a {
+    [go --> b]
+  }
+  b c 
+}
+assert [all m : sm | m . a && go => X (m . b || no m ** sm)] assert [sm . a && go => X sm . b]

@@ -1,0 +1,4 @@
+abstract Feat f1 : Feat g {
+  f2 : Feat 
+}
+[all v : Feat | some v . parent]
