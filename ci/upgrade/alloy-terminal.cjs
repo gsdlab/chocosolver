@@ -44,8 +44,12 @@ exports.verify = async function (workspace, bundle, mark) {
     await Promise.all([data, dot, scope].map(p => fs.rm(p, { force: true })));
     terminal.sendText('saveScopes'); terminal.sendText('save'); terminal.sendText('dot');
     const witness = await until(async () => { const value = await read(data); return value.includes(expected) && value; }, 'saved Alloy witness');
-    assert.match(await until(() => read(dot), 'saved Alloy graph'), /digraph/);
-    assert.ok(Array.isArray(JSON.parse(await until(() => read(scope), 'saved Alloy scopes'))));
+    assert.match(await until(async () => { const value = await read(dot); return value.includes('digraph') && value.includes('}') && value; }, 'saved Alloy graph'), /digraph/);
+    assert.ok(await until(async () => {
+      const value = await read(scope);
+      if (!value) return false;
+      try { return Array.isArray(JSON.parse(value)); } catch { return false; }
+    }, 'saved Alloy scopes'));
     return witness;
   }
   try {
@@ -64,17 +68,18 @@ exports.verify = async function (workspace, bundle, mark) {
     await save(replacement, file, 'Container');
     replacement.sendText('q');
     await until(() => closed.has(replacement), 'replacement terminal exit');
-    assert.equal(replacement.exitStatus.code, 0);
+    assert.equal(replacement.exitStatus?.code, 0);
     mark('rerunning the public Alloy command disposes the previous terminal and starts a working replacement');
 
     const temporal = path.join(directory, 'temporal & example.cfr');
     await fs.writeFile(temporal, 'A ?\n[ initially no A ]\n[ X some A ]\n');
+    await fs.rm(temporal + '-scope', { force: true });
     const traceTerminal = await launch(temporal);
     const trace = await save(traceTerminal, temporal, 'State 1');
     assert.match(trace, /State 0/); assert.match(trace, /A/);
     traceTerminal.sendText('q');
     await until(() => closed.has(traceTerminal), 'temporal terminal exit');
-    assert.equal(traceTerminal.exitStatus.code, 0);
+    assert.equal(traceTerminal.exitStatus?.code, 0);
     mark('real Alloy terminal solves temporal source through the same command');
   } finally {
     for (const terminal of terminals) terminal.dispose();

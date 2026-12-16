@@ -179,5 +179,11 @@ class AcceptanceTest(unittest.TestCase):
         (results / 'language-server.json').write_text(json.dumps({'profile': 'language-server', 'status': 'passed', 'checks': ['ok']}), encoding='utf-8')
         acceptance.verify_vscode_reports(repo)
 
+    def test_upgrade_consumer_pin_matches_acceptance_manifest(self):
+        acceptance_manifest = json.loads((CI / 'acceptance/consumers.json').read_text(encoding='utf-8'))
+        upgrade_pin = json.loads((CI / 'upgrade/consumer.json').read_text(encoding='utf-8'))
+        self.assertEqual(upgrade_pin['repository'], acceptance_manifest['clafer-vscode']['repository'])
+        self.assertEqual(upgrade_pin['revision'], acceptance_manifest['clafer-vscode']['revision'])
+
 
 if __name__ == '__main__': unittest.main()

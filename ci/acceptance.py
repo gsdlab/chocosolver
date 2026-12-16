@@ -147,9 +147,14 @@ def run(component, archive, expected, consumers, report_path):
                          '--sha256', expected, '--vscode', str(consumers / component),
                          '--report', str(upgrade_report)], ROOT, env, report_path.with_suffix('.upgrade.log'))
                 upgrade = json.loads(upgrade_report.read_text(encoding='utf-8'))
-                require(upgrade.get('status') == 'passed', 'Editor upgrade did not pass')
+                require(upgrade.get('status') == 'passed' and upgrade.get('archive_sha256') == expected,
+                        'Editor upgrade did not pass for the candidate archive')
+                stages = upgrade.get('stages', [])
+                require(sorted(s.get('stage', '') for s in stages) == sorted(('fresh', 'legacy', 'partial', 'migrated', 'restarted'))
+                        and all(s.get('status') == 'passed' for s in stages),
+                        'Editor upgrade stages are missing or failed')
                 for stage in ('fresh', 'migrated', 'restarted'):
-                    matched = [s for s in upgrade.get('stages', []) if s.get('stage') == stage]
+                    matched = [s for s in stages if s.get('stage') == stage]
                     require(len(matched) == 1 and matched[0].get('alloy_terminal_checks_passed') is True,
                             'Real Alloy terminal stage is missing: ' + stage)
                 report['alloy_terminal_upgrade_checks_passed'] = True
