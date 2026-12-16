@@ -53,9 +53,14 @@ public final class AlloyGenerator {
      */
     public static final class UnsupportedModel extends Exception {
 
-        UnsupportedModel(String message) {
-            super(message);
+        private final SourceSpan span;
+
+        UnsupportedModel(AlloyInput.Unsupported failure) {
+            super(failure.getMessage());
+            span = failure.span();
         }
+
+        public java.util.Optional<SourceSpan> span() { return java.util.Optional.ofNullable(span); }
     }
 
     /**
@@ -82,7 +87,7 @@ public final class AlloyGenerator {
             return AlloyLtl.genAlloyLtlModule(in.statics(), in.staticRefs(), in.literals(), validate, in.root(),
                     in.scopes(), in.traceLength(), escapes).code();
         } catch (AlloyInput.Unsupported e) {
-            throw new UnsupportedModel(e.getMessage());
+            throw new UnsupportedModel(e);
         }
     }
 
@@ -149,7 +154,7 @@ public final class AlloyGenerator {
             return new CompilerOutput(output.code(), List.copyOf(mapping), java.util.Collections.unmodifiableMap(exportedScopes),
                     List.copyOf(sourceMapping));
         } catch (AlloyInput.Unsupported e) {
-            throw new UnsupportedModel(e.getMessage());
+            throw new UnsupportedModel(e);
         }
     }
 
@@ -219,7 +224,7 @@ public final class AlloyGenerator {
             result = AlloyLtl.genAlloyLtlModule(in.statics(), in.staticRefs(), in.literals(), false, in.root(),
                     in.scopes(), in.traceLength(), escapes);
         } catch (AlloyInput.Unsupported e) {
-            throw new UnsupportedModel(e.getMessage());
+            throw new UnsupportedModel(e);
         }
         Map<Object, SourceSpan> spans = new IdentityHashMap<>();
         List<Assertion> assertions = new ArrayList<>();

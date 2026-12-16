@@ -106,6 +106,21 @@ class Suite:
         self.run("solver-flatten-parent", "clafersg", ["--backend", "choco", "--file", "model.cfr"],
                  files={"model.cfr": "//# OPTIONS -i\nextra ?\nabstract Top\n  [some parent]\ntop1 : Top\ntop2 : Top\n"},
                  contains=("Generated 2 instance(s)",))
+
+        self.run("compiler-abbreviated-options", "claferc", ["--cons", "--no-s", "--mo=HTML"],
+                 source="A\n", contains=('id="A"',))
+        for name, args, source, message in (
+            ("unknown-option", ["--retirement-unknown", "model.cfr"], "A\n", "Unknown option"),
+            ("ambiguous-option", ["--add", "model.cfr"], "A\n", "Ambiguous option"),
+            ("missing-option-value", ["--mode"], "A\n", "requires a value"),
+            ("invalid-option-value", ["--tl=bad", "model.cfr"], "A\n", "Invalid numeric value"),
+            ("unknown-mode", ["-m", "missing", "model.cfr"], "A\n", "Unknown output mode"),
+            ("file-options", ["model.cfr"], "//# OPTIONS --unknown\nA\n", "model.cfr:1"),
+            ("alloy-numeric-limit", ["-m", "alloy", "-m", "html", "model.cfr"], "x -> decimal = 0.1\n",
+             "Alloy generation does not support"),
+        ):
+            _, work = self.run("compiler-" + name, "claferc", args, files={"model.cfr": source}, code=1, contains=(message,))
+            require({p.name for p in work.iterdir()} == {"model.cfr"}, name + ": diagnostic left generated artifacts")
         source = "//# OPTIONS --import=lib.cfr\nA : Base\n[ some A.child ]\n"
         files = {"lib.cfr": "abstract Base\n  child ?\n", "model.cfr": source}
         run, work = self.run("combined-imports", "claferc",

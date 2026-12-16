@@ -12,31 +12,6 @@
     "action": "Audit consumers before porting or retiring JavaScript generation."
   },
   {
-    "id": "compiler-alloy-numeric-limit",
-    "tool": "claferc",
-    "args": [
-      "-m",
-      "alloy",
-      "-m",
-      "html",
-      "model.cfr"
-    ],
-    "model": "x -> decimal = 0.1\n",
-    "reason": "Unsupported Alloy numeric input is forwarded before any artifacts are written.",
-    "action": "Choose a native diagnostic/backend policy; this is not evidence that Haskell supports it."
-  },
-  {
-    "id": "compiler-unknown-option",
-    "tool": "claferc",
-    "args": [
-      "--retirement-unknown",
-      "model.cfr"
-    ],
-    "model": "A\n",
-    "reason": "Unknown CLI options are forwarded.",
-    "action": "Replace compatibility forwarding with a native usage error when retiring Haskell."
-  },
-  {
     "id": "solver-choco-escapes",
     "tool": "clafersg",
     "args": [
