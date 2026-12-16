@@ -39,35 +39,33 @@ import org.clafer.alloy.AlloyGenerator;
  * typed model JSON, retaining nested assertions, initializers and captured bindings.
  * Native modes can be combined in one invocation.
  * <p>
- * Ecore conversion ({@code -e}), formatted help ({@code --help=FORMAT}) and
- * experimental layout ({@code --nl}) are handled natively. Known legacy modes
- * ({@code -m choco}, {@code -m alloyltl}) are forwarded to {@code clafer} with
- * the same arguments.
- * Unknown or malformed arguments and unsupported Alloy constructs fail natively. The executable is
- * {@link ClaferExecutable#find()}: {@code -Dclafer.executable}, or {@code clafer} next to
- * {@code claferc.jar}, or on the {@code PATH}.
+ * Unknown or malformed arguments and unsupported Alloy constructs fail natively.
+ * Retired output modes report migration guidance; no request starts the Haskell compiler.
  */
 public final class ClaferCommand {
 
     private final InputStream in;
     private final PrintStream out;
-    private final String executable;
 
     /**
      * @param in the standard input, which holds the model if no file is given
      * @param out the standard output
-     * @param executable the compiler that the other modes are forwarded to
      */
-    public ClaferCommand(InputStream in, PrintStream out, String executable) {
+    public ClaferCommand(InputStream in, PrintStream out) {
         this.in = in;
         this.out = out;
-        this.executable = executable;
+    }
+
+    /** Source compatibility for embedded callers; the legacy executable is never used. */
+    @Deprecated
+    public ClaferCommand(InputStream in, PrintStream out, String executable) {
+        this(in, out);
     }
 
     public static void main(String[] args) {
         PrintStream out = new PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), false,
                 StandardCharsets.UTF_8);
-        int code = new ClaferCommand(System.in, out, ClaferExecutable.find())
+        int code = new ClaferCommand(System.in, out)
                 .run(List.of(args));
         out.flush();
         System.exit(code);
@@ -362,7 +360,7 @@ public final class ClaferCommand {
             return EcoreConversion.run(Path.of(cli.files().getFirst()), Path.of(cli.toolDir().orElse(".")), out);
         }
         if (!cli.modes().isEmpty() && !isOwnMode(cli.modes())) {
-            return forward(args, "the mode " + String.join(", ", cli.modes()));
+            return retiredModes(cli.modes());
         }
         String file = cli.files().isEmpty() ? "" : cli.files().get(0);
         String name = file.isEmpty() ? ModelFiles.Stdin : file;
@@ -428,7 +426,7 @@ public final class ClaferCommand {
             modes = fileModes.isEmpty() ? List.of("alloy") : fileModes;
         }
         if (!isOwnMode(modes)) {
-            return forward(args, "the mode " + String.join(", ", modes), stdinText);
+            return retiredModes(modes);
         }
         boolean alloy = modes.contains("alloy");
         if (file.isEmpty() && metaData) {
@@ -888,43 +886,14 @@ public final class ClaferCommand {
     }
 
     // ------------------------------------------------------------------
-    // Forwarding
+    // Retired output contracts
     // ------------------------------------------------------------------
 
-    /**
-     * Runs the compiler with the arguments, its output on this one's.
-     */
-    private int forward(List<String> args, String why) {
-        return forward(args, why, Optional.empty());
-    }
-
-    private int forward(List<String> args, String why, Optional<String> stdin) {
-        List<String> command = new ArrayList<>();
-        command.add(executable);
-        command.addAll(args);
-        try {
-            ProcessBuilder builder = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.INHERIT);
-            if (stdin.isEmpty()) builder.redirectInput(ProcessBuilder.Redirect.INHERIT);
-            Process p = builder.start();
-            if (stdin.isPresent()) Thread.startVirtualThread(() -> {
-                try (var target = p.getOutputStream()) {
-                    target.write(stdin.get().getBytes(StandardCharsets.UTF_8));
-                } catch (IOException ignored) {
-                    // The compiler may reject arguments before reading its input.
-                }
-            });
-            p.getInputStream().transferTo(out);
-            out.flush();
-            return p.waitFor();
-        } catch (IOException e) {
-            out.print("\nError...\nThe Java frontend does not implement " + why + ", which needs the compiler "
-                    + executable + ", but it cannot be run: " + e.getMessage() + "\n");
-            out.flush();
-            return 1;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return 1;
-        }
+    private int retiredModes(List<String> modes) {
+        if (modes.contains("choco")) return usageError("Choco JavaScript export (-m choco) has been retired. "
+                + "Solve the source directly with clafersg --file model.cfr. Existing .js models remain supported. "
+                + "For historical export, use a separately installed legacy Clafer release");
+        return usageError("The AlloyLtl output mode has been retired; use -m alloy for native Alloy 6 output");
     }
 
     /**
@@ -1001,7 +970,8 @@ public final class ClaferCommand {
                  --timeout-analysis=INT
                                       Accepted; it changes nothing.
 
-            Known legacy modes are forwarded to clafer. Unknown options and unsupported Alloy
-            constructs report native errors before any output artifacts are written.
+            Retired -m choco and -m AlloyLtl requests report migration guidance.
+            Unknown options and unsupported Alloy constructs report native errors before writing output.
+            No request invokes the Haskell compiler.
             """;
 }

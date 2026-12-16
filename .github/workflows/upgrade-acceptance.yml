@@ -1,0 +1,87 @@
+name: Java upgrade acceptance
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: upgrade-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  upgrade:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Read pinned editor revision
+        id: editor
+        run: |
+          python - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          pin = json.loads(Path('ci/upgrade/consumer.json').read_text())
+          assert pin['repository'] in ('gsdlab/clafer-vscode', 'kbak/clafer-vscode') and re.fullmatch('[0-9a-f]{40}', pin['revision'])
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write('repository=' + pin['repository'] + '\n')
+              output.write('revision=' + pin['revision'] + '\n')
+          PY
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.editor.outputs.repository }}
+          ref: ${{ steps.editor.outputs.revision }}
+          path: upgrade-editor
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Check preflight and upgrade failure handling
+        run: |
+          python -m unittest discover -s deployment -p 'test_*.py'
+          python -m unittest discover -s ci/upgrade -p 'test_*.py'
+      - name: Build a candidate archive
+        run: |
+          mvn -B -ntp -DskipTests package
+          python release/package.py
+      - name: Install the real editor test host
+        working-directory: upgrade-editor
+        run: npm ci
+      - name: Install virtual display
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+      - name: Accept the simulated upgrade with persisted settings
+        run: |
+          python - <<'PY'
+          import hashlib, os, subprocess, sys
+          from pathlib import Path
+          suffix = '*.zip' if os.name == 'nt' else '*.tar.gz'
+          archives = list(Path('target/release').glob(suffix))
+          assert len(archives) == 1
+          with archives[0].open('rb') as source:
+              digest = hashlib.file_digest(source, 'sha256').hexdigest()
+          subprocess.run([sys.executable, 'ci/upgrade/verify.py', '--archive', str(archives[0]),
+                          '--sha256', digest, '--vscode', 'upgrade-editor', '--report', 'target/upgrade/report.json'], check=True)
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: upgrade-acceptance-${{ matrix.os }}
+          path: target/upgrade/
+          if-no-files-found: warn

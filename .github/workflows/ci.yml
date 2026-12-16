@@ -21,7 +21,7 @@ jobs:
         # macos-15 is Apple Silicon; Intel is an explicit manual check.
         os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.intel_macos && '["macos-26-intel"]' || '["ubuntu-latest","windows-latest","macos-15"]') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -42,6 +42,9 @@ jobs:
           java-version: '21'
           cache: maven
           cache-dependency-path: chocosolver/**/pom.xml
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
       - name: Verify the frozen reference
         run: python ci/reference/verify.py reference/clafer && python -m unittest discover -s ci/reference -p "test_*.py"
       - name: Test and package
@@ -65,7 +68,7 @@ jobs:
       - name: Verify Haskell retirement contract
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
-            python ci/retirement.py . --wiki-adapter ../claferwiki --ghc /usr/bin/ghc --report target/retirement.json
+            python ci/retirement.py . --require-retired --wiki-adapter ../claferwiki --ghc /usr/bin/ghc --report target/retirement.json
           else
             python ci/retirement.py . --report target/retirement.json
           fi
@@ -81,6 +84,34 @@ jobs:
           else
             python ci/installation/verify.py . --consumers ../installation-consumers --report target/installation.json
           fi
+      - name: Test release assembly failures
+        run: python -m unittest discover -s release -p 'test_*.py'
+      - name: Assemble Java release archives
+        run: python release/package.py
+      - name: Verify extracted release archives
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            python ci/release.py --consumers ../installation-consumers --wiki-adapter ../claferwiki --ghc /usr/bin/ghc --report target/release-checks.json
+          else
+            python ci/release.py --consumers ../installation-consumers --report target/release-checks.json
+          fi
+      - name: Build and verify Java runtime image
+        if: runner.os == 'Linux'
+        run: |
+          docker build -f release/Dockerfile -t clafer-java:ci .
+          python ci/release_container.py clafer-java:ci
+      - name: Save Java release candidates
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: clafer-java
+          compression-level: 0
+          retention-days: 7
+          path: |
+            chocosolver/target/release/clafer-java-*.tar.gz
+            chocosolver/target/release/clafer-java-*.zip
+            chocosolver/target/release/SHA256SUMS
+          if-no-files-found: error
       - name: Save test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -90,4 +121,5 @@ jobs:
             chocosolver/**/target/surefire-reports/
             chocosolver/target/retirement.json
             chocosolver/target/installation.json
+            chocosolver/target/release-checks.json
           if-no-files-found: warn

@@ -1,0 +1,4 @@
+//# OPTIONS --tl=3
+active ?
+// Every point in a trace is followed by an active state eventually.
+[ G F active ]

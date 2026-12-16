@@ -90,14 +90,15 @@ public class CombinedOutputsTest {
         assertTrue(run.out(), run.out().contains("Compile error at <stdin>:1:"));
         assertTrue(run.out(), run.out().contains("Alloy generation does not support"));
     }
-    @Test public void explicitLegacyRequestStillReceivesConsumedStdin() throws Exception {
+    @Test public void retiredRequestDoesNotForwardConsumedStdin() throws Exception {
         assumeFalse(File.separatorChar == '\\');
         Path stub = Files.writeString(temporary.getRoot().toPath().resolve("compiler"), "#!/bin/sh\ncat\n");
         assertTrue(stub.toFile().setExecutable(true));
         String input = "//# OPTIONS -m choco\nA\n";
         Run run = run(input, stub.toString(), "-s");
-        assertEquals(run.out(), 0, run.code());
-        assertEquals(input, run.out());
+        assertEquals(run.out(), 1, run.code());
+        assertTrue(run.out(), run.out().contains("Choco JavaScript export (-m choco) has been retired"));
+        assertFalse(run.out().contains(input));
     }
     @Test public void stdinCoreProvenanceWorksAndMetadataRequiresAnInputFile() {
         Run core = nativeRun("final A\n", "-m", "clafer", "-m", "html", "--core", "--record-provenance", "-s");

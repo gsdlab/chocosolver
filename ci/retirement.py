@@ -25,14 +25,17 @@ class Suite:
         trap_body = ('@echo off\n@echo attempted>>"%CLAFER_RETIREMENT_ATTEMPTS%"\n@exit /b 86\n'
                      if os.name == "nt" else
                      '#!/bin/sh\nprintf "attempted\\n" >> "$CLAFER_RETIREMENT_ATTEMPTS"\nexit 86\n')
-        self.trap = self.bundle / ("blocked-compiler.cmd" if os.name == "nt" else "blocked-compiler")
+        trap_dir = directory / "blocked compiler"
+        trap_dir.mkdir()
+        self.trap = trap_dir / ("blocked-compiler.cmd" if os.name == "nt" else "blocked-compiler")
         self.trap.write_text(trap_body, encoding="utf-8")
         self.trap.chmod(0o755)
         self.shim = directory / "blocked-path"
         self.shim.mkdir()
-        path_trap = self.shim / ("clafer.cmd" if os.name == "nt" else "clafer")
-        path_trap.write_text(trap_body, encoding="utf-8")
-        path_trap.chmod(0o755)
+        for name in ("clafer", "claferIG"):
+            path_trap = self.shim / (name + (".cmd" if os.name == "nt" else ""))
+            path_trap.write_text(trap_body, encoding="utf-8")
+            path_trap.chmod(0o755)
         self.java = str(Path(os.environ["JAVA_HOME"]) / "bin/java") if "JAVA_HOME" in os.environ else shutil.which("java")
         require(self.java, "Java is required")
         self.env = dict(os.environ, CLAFER_RETIREMENT_ATTEMPTS=str(self.attempts))
@@ -83,8 +86,19 @@ class Suite:
         run = subprocess.run([self.java, str(probe)], env=self.env, capture_output=True, text=True, timeout=60)
         require(run.returncode == 86 and self.attempts.exists(), "The compiler fallback detector is not working")
         self.results.append({"case": "detector-control", "status": "blocked", "exit": run.returncode})
+        for name in ("clafer", "claferIG"):
+            self.attempts.unlink(missing_ok=True)
+            executable = shutil.which(name, path=self.env["PATH"])
+            require(executable and Path(executable).parent == self.shim, "Retired tool escaped the detector: " + name)
+            command = (["cmd.exe", "/d", "/c", "call", executable] if os.name == "nt" else [executable])
+            probe = subprocess.run(command, env=self.env, capture_output=True, timeout=15)
+            require(probe.returncode == 86 and self.attempts.exists(), "Retired-tool detector failed: " + name)
+            self.results.append({"case": "detector-" + name, "status": "blocked", "exit": probe.returncode})
 
     def native(self):
+        from alloy_retirement import verify
+        verify(self)
+        self.retired_commands()
         version, _ = self.run("compiler-numeric-version", "claferc", ["--numeric-version"])
         require(re.fullmatch(r"\d+\.\d+\.\d+\.\d{4}-\d{2}-\d{2}\n", version.stdout),
                 "Numeric version must retain the build date and omit the tool name")
@@ -106,6 +120,7 @@ class Suite:
         self.run("solver-flatten-parent", "clafersg", ["--backend", "choco", "--file", "model.cfr"],
                  files={"model.cfr": "//# OPTIONS -i\nextra ?\nabstract Top\n  [some parent]\ntop1 : Top\ntop2 : Top\n"},
                  contains=("Generated 2 instance(s)",))
+
         self.run("compiler-abbreviated-options", "claferc", ["--cons", "--no-s", "--mo=HTML"],
                  source="A\n", contains=('id="A"',))
         for name, args, source, message in (
@@ -218,6 +233,27 @@ class Suite:
             self.run("compiler-launcher", "claferc", ["-m", "json", "-so"], source="A\n", contains=("iModule",), launcher=True)
             self.run("solver-launcher", "clafersg", ["--backend", "choco", "--file", "model.cfr", "-n", "1"],
                      files={"model.cfr": "A\n"}, contains=("Generated 1 instance(s)",), launcher=True)
+
+    def retired_commands(self):
+        sentinel = "previous output must survive\n"
+        for name, tool, arguments, model in (
+            ("export", "claferc", ["-m", "choco", "model.cfr"], "A\n"),
+            ("mixed-export", "claferc", ["-m", "html", "-m", "CHOCO", "model.cfr"], "A\n"),
+            ("model-export", "claferc", ["model.cfr"], "//# OPTIONS -m choco\nA\n"),
+            ("alloyltl", "claferc", ["-m", "AlloyLtl", "model.cfr"], "A\n"),
+            *(("haskell-" + backend, "clafersg", ["--haskell-frontend", "--backend", backend,
+               "--file", "model.cfr", "--output", "result.txt"], "A\n") for backend in ("auto", "choco", "alloy", "z3")),
+        ):
+            _, work = self.run("retired-" + name, tool, arguments,
+                files={"model.cfr": model, "model.js": sentinel, "model.html": sentinel},
+                code=1, contains=("retired",))
+            require((work / "model.js").read_text() == sentinel and (work / "model.html").read_text() == sentinel,
+                    "Retired request modified existing artifacts")
+            require({p.name for p in work.iterdir()} == {"model.cfr", "model.js", "model.html"},
+                    "Retired request created output")
+        self.run("retired-stdin", "claferc", ["-m", "choco", "-o"], source="A\n", code=1, contains=("clafersg --file",))
+        self.run("existing-javascript", "clafersg", ["--file", "model.js", "-n", "1"],
+                 files={"model.js": "A=Clafer('A').withCard(1,1);\n"}, contains=("Generated 1 instance(s)",))
 
     def inventory(self):
         cases = json.loads((self.root / "ci/retirement-fallbacks.json").read_text(encoding="utf-8"))
