@@ -118,17 +118,19 @@ final class Temporal {
             return ir;
         };
         // the integer range of the command line (--maxint, --minint) raises the bitwidth, as the model's does
-        int bitwidth = AlloyBackend.Options.Default.bitwidth();
+        int bitwidth = options.has("bitwidth") ? (int) options.valueOf("bitwidth")
+                : AlloyBackend.Options.Default.bitwidth();
         if (options.has("maxint")) {
             bitwidth = Math.max(bitwidth, AlloyBackend.requiredBitwidth((int) options.valueOf("maxint")));
         }
         if (options.has("minint")) {
             bitwidth = Math.max(bitwidth, AlloyBackend.requiredBitwidth(-(long) (int) options.valueOf("minint") - 1));
         }
+        Integer initialTraceLength = options.has("tl") ? (Integer) options.valueOf("tl") : null;
         AlloyBackend backend = new AlloyBackend(loader, file.getPath(),
                 // --json names the instances by their UIDs, as claferIG's
                 new AlloyBackend.Options(bitwidth, options.has("useuids") || options.has("json"),
-                        options.has("addtypes")));
+                        options.has("addtypes"), initialTraceLength));
         // --scope: the default scope of the clafers, as the REPL's 'S' sets it
         if (options.has("scope")) {
             backend.setInitialGlobalScope((int) options.valueOf("scope"));

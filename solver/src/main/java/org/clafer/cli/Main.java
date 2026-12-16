@@ -51,6 +51,8 @@ public class Main
                 accepts( "import", "Compile the .cfr model together with the given Clafer file or URL, relative to the current directory (repeatable); a model also imports files with --import in its //# OPTIONS directive." )
                     .withRequiredArg().describedAs( "Clafer file or URL" );
                 acceptsAll( java.util.List.of( "json", "j" ), "Show the solutions as JSON, one line for each, and save them so with --all, as claferIG's --json (which implies --useuids)." );
+                acceptsAll(java.util.List.of("b", "bitwidth"), "Alloy integer bitwidth (4..30, default 4); raised when literals or scopes require it.")
+                    .withRequiredArg().ofType(Integer.class);
                 accepts( "maxint", "Specify maximum integer value." ).withRequiredArg().ofType( Integer.class );
                 accepts( "minint", "Specify minimum integer value." ).withRequiredArg().ofType( Integer.class );
                 accepts( "moo", "Run in multi-objective optimization mode." );
@@ -65,7 +67,7 @@ public class Main
                     .withRequiredArg().describedAs( "DIR" );
                 accepts( "search", "PreferSmallerInstances/PreferLargerInstances/Random" ).withRequiredArg().ofType( ClaferSearchStrategy.class );
                 accepts( "time", "Time how long it takes to find all instances (and print if it is turned on");
-                accepts("tl", "Maximum trace length for --backend z3.").withRequiredArg().ofType(Integer.class);
+                accepts("tl", "Maximum trace length for Alloy temporal models or --backend z3.").withRequiredArg().ofType(Integer.class);
                 accepts("timeout", "Z3 timeout per solver check, in milliseconds (optimization defaults to 10000).")
                     .withRequiredArg().ofType(Integer.class);
                 accepts("z3-max-slots", "Maximum Z3 candidate slots (default 10000); raise this or lower scopes for larger models.")
@@ -160,28 +162,56 @@ public class Main
             usageError("unknown backend " + backend + "; choose auto, choco, alloy, or z3");
             return;
         }
-        if (backend.equals("auto") && Z3Cli.numericHint(inputFile, options)) {
+        boolean autoZ3 = backend.equals("auto") && Z3Cli.numericHint(inputFile, options);
+        if (autoZ3) {
             backend = "z3";
-            System.out.println("Solving with Z3 (the static model has real or double values)...");
         }
         if (!backend.equals("z3") && (options.has("timeout") || options.has("z3-improvement-limit")
-                || options.has("tl") || options.has("z3-temporal-objectives") || options.has("z3-encoding-timeout")
+                || options.has("z3-temporal-objectives") || options.has("z3-encoding-timeout")
                 || options.has("z3-max-slots") || options.has("z3-enumerate-all"))) {
-            usageError("--timeout, --tl and --z3-* options require the Z3 backend");
+            usageError("--timeout and --z3-* options require the Z3 backend");
             return;
+        }
+        Optional<ToIr.Result> temporal = backend.equals("auto") || backend.equals("choco")
+                ? Temporal.read(inputFile, options) : Optional.empty();
+        boolean alloySelected = backend.equals("alloy") || backend.equals("auto") && temporal.isPresent();
+        if (options.has("bitwidth")) {
+            if (!alloySelected) {
+                usageError("--bitwidth requires the Alloy backend; select --backend alloy for static models");
+                return;
+            }
+            int bitwidth = (int) options.valueOf("bitwidth");
+            if (bitwidth < 4 || bitwidth > 30) {
+                usageError("--bitwidth must be between 4 and 30");
+                return;
+            }
+        }
+        if (options.has("tl")) {
+            if (!alloySelected && !backend.equals("z3")) {
+                usageError("--tl requires an Alloy temporal model or --backend z3");
+                return;
+            }
+            if (!backend.equals("z3") && (int) options.valueOf("tl") < 1) {
+                usageError("--tl must be positive");
+                return;
+            }
         }
         if (backend.equals("z3") || backend.equals("alloy")) {
             try (PrintStream output = options.has("output") ? new PrintStream((File) options.valueOf("output")) : null) {
                 PrintStream destination = output == null ? System.out : output;
-                if (backend.equals("z3")) Z3Cli.run(inputFile, options, destination);
-                else Temporal.runSelected(inputFile, options, destination);
+                if (backend.equals("z3")) {
+                    if (autoZ3) {
+                        System.out.println("Solving with Z3 (the static model has real or double values)...");
+                    }
+                    Z3Cli.run(inputFile, options, destination);
+                } else Temporal.runSelected(inputFile, options, destination);
             } catch (Exception e) {
                 System.err.println("clafersg: " + e.getMessage());
                 System.exit(1);
             }
             return;
         }
-        if (backend.equals("choco") && Temporal.read(inputFile, options).isPresent()) {
+        if (backend.equals("choco") && temporal.isPresent()) {
             usageError("Choco does not solve temporal models; use --backend alloy or --backend auto");
             return;
         }
@@ -189,9 +219,6 @@ public class Main
         String fileName = inputFile.toString();
         // a .cfr file that is not an explicit model is compiled first, by the Java frontend
         boolean explicit = Utils.isExplicitModel(inputFile, options);
-        // a temporal model's solutions are traces, which Alloy finds
-        Optional<ToIr.Result> temporal = backend.equals("choco")
-                ? Optional.empty() : Temporal.read(inputFile, options);
         // the REPL of a temporal model says it, as claferIG's
         if (fileName.endsWith(".cfr") && !explicit && !(temporal.isPresent() && options.has("repl")))
             System.out.println("Compiling the Clafer model...");
