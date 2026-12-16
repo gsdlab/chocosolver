@@ -104,10 +104,9 @@ and compatibility details.
 * Graphviz for rendered model diagrams, if used. Native library/platform requirements
   are described in the Java bundle's release guide.
 
-Supported native paths do not need the Haskell compiler. Older builds may still
-fall back to it automatically; keep it for explicitly retained legacy workflows
-after migrating. See the [compatibility section](MIGRATING_TO_JAVA.md#preserve-explicit-legacy-workflows-until-they-are-migrated)
-before removing an existing installation. Java-first examples do not use it.
+The Java tools never start the Haskell compiler. Retired command requests fail
+with migration guidance; see the [cutover policy](MIGRATING_TO_JAVA.md#retired-compiler-commands).
+Legacy claferIG and historical reproduction workflows need a separate installation.
 
 ## Installation
 
@@ -202,10 +201,7 @@ Option                                  Description
 --file <File: Clafer model file (.cfr), Input file in .cfr or .js format.
   explicit or not, or Clafer Javascript
   file (.js)>
---haskell-frontend                      Explicitly compile the .cfr model with the legacy
-                                          Haskell compiler (clafer -m choco). By default, Java
-                                          diagnostics are final and Haskell is never invoked
-                                          automatically.
+--haskell-frontend                      Retired: remove this option to compile .cfr with Java.
 --help                                  Show help.
 -i, --flatten-inheritance               Expand safe inheritance using the Java compiler.
 --import <Clafer file or URL>           Compile the .cfr model together with the given Clafer
@@ -263,7 +259,7 @@ The last mode is selected when no `-v` and `--repl` are given and the model does
 A `.cfr` file is compiled by the Java frontend (chocosolver 0.6.0), in the same JVM, without writing a `.js` file: it reads the model and its imports, resolves it and computes its scopes as the Clafer compiler does, so it gives the same instances as `model.js`, and the compiler's errors at their positions, e.g., `model.cfr:3:6: Name resolver: 'c' not found ...`. The REPL's `reload` compiles the `.cfr` file again.
 Choco escapes (`[choco| ... |]`) run in Rhino after the Java frontend constructs the model. All bodies are concatenated in import/source order, without added separators, and share one JavaScript context. Declarations are available as `$uid` (for example `$Car`); escapes can add constraints, declarations, scopes, objectives and assertions through the existing JavaScript API. Imported blocks follow the same import restrictions as the rest of the model. Script errors identify the source location and do not retry compilation with Haskell.
 
-The Haskell compiler (`clafer -k -m choco model.cfr`, which writes `model.js`) runs only when explicitly selected with `--haskell-frontend`. Otherwise Java diagnostics are final: invalid syntax, unresolved names, import errors and unsupported constructs return a nonzero status without retrying another compiler or generating legacy JavaScript.
+Java diagnostics are final: invalid syntax, unresolved names, import errors and unsupported constructs return a nonzero status without retrying another compiler. `--haskell-frontend` is recognized only to return a migration error. Existing `.js` models still run directly with `clafersg --file model.js`.
 
 Choco does not solve temporal models: `clafersg` solves them with Alloy 6.2.0, in the same JVM, as claferIG does (the module `alloy/`). It prints the traces, up to `-n`, and `clafersg --repl` on a temporal model is claferIG's REPL, with its traces, unsat cores, near-misses and `check`, `fork`, `config` and `tl`. On a static model, the REPL also has claferIG's `d`, `e`, `f`, `dot`, `scope` and `check`, which checks each assertion on its own within the scopes and shows a counterexample of each one that fails. `--diff` starts the REPL in the diff view, and a temporal model takes `--scope`, `--maxint` and `--minint` as a static one does.
 
@@ -277,7 +273,7 @@ Z3 and announces the switch on stderr. It preserves Choco's effective integer
 reference bounds, including the lower endpoint inferred from `--maxint`. The
 retry also supports objectives, assertions, saved instances, and REPL startup;
 an active REPL keeps its backend. Explicit `--backend choco`, JavaScript input,
-models with Choco escapes, and `--haskell-frontend` retain the range error. Choco-only `--search` options
+models with Choco escapes retain the range error. Choco-only `--search` options
 are rejected if a switch to Z3 is needed. Explicit `--backend choco` gives
 a Z3 hint when a static model fails only because Choco cannot solve these types.
 `--backend choco` explicitly selects static Choco solving; `--backend alloy`
@@ -805,9 +801,9 @@ rules; use Z3 when strict singleton extraction from string collections matters.
 The historical `ToIr.LetMode.SUBSTITUTE` remains available only as an explicit
 Java compatibility option. It is not selected by a source CLI or the language
 server and can change temporal meaning or erase unused undefined operands.
-`clafersg` never retries a rejected model with Haskell; `--haskell-frontend`
-explicitly selects that compiler's legacy semantics. Compiler modes still listed
-in `ci/retirement-fallbacks.json` retain their separate compatibility forwarding.
+`clafersg` never retries a rejected model with Haskell, and `--haskell-frontend`
+now returns a migration error. The compiler fallback inventory is empty; packaged
+retirement checks also exercise the rejected commands and preserved JavaScript input.
 
 ## Semantic Differences with the Alloy backend
 
@@ -846,7 +842,7 @@ a general overflow guarantee for every arithmetic operation.
 
 The normal build uses the [bundled reference suite](reference/README.md), captured from the pinned Haskell compiler. It needs neither a Haskell compiler nor a neighboring Clafer checkout. Parser, scopes, CLI artifacts and solver comparisons run against these independent fixtures; intentional bug fixes have explicit semantic checks.
 
-### Remaining legacy compiler options
+### Native compatibility options
 
 `claferc -e --tooldir=DIR model.ecore` invokes `DIR/ecore2clafer.jar` with Java and preserves nonzero converter exit statuses. A reported Java stack trace or empty model output also returns failure, even when the converter exits successfully. The converter is still a separate tool; its bundled EMF libraries are loaded directly for compatibility with Java 21. Paths containing spaces are passed as single arguments. Missing input or converter files are native errors.
 
@@ -856,4 +852,4 @@ Formatted help runs without Haskell: `--help=html`, `--help=text`, `--help=all`,
 
 ### Java-only installation checks
 
-CI exercises the installed compiler, solvers, language server and [editor/web integrations](ci/installation/README.md) with isolated compiler lookup. Linux also runs the real wiki adapter. The checks cover supported native paths; the retirement inventory continues to track remaining legacy dependencies.
+CI exercises the installed compiler, solvers, language server and [editor/web integrations](ci/installation/README.md) with isolated compiler lookup. The strict Linux retirement gate requires an empty compiler fallback inventory and the real wiki adapter. Combined acceptance also requires the real VS Code host and full web-application smokes.

@@ -68,7 +68,7 @@ jobs:
       - name: Verify Haskell retirement contract
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
-            python ci/retirement.py . --wiki-adapter ../claferwiki --ghc /usr/bin/ghc --report target/retirement.json
+            python ci/retirement.py . --require-retired --wiki-adapter ../claferwiki --ghc /usr/bin/ghc --report target/retirement.json
           else
             python ci/retirement.py . --report target/retirement.json
           fi

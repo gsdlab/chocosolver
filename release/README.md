@@ -43,9 +43,9 @@ exits successfully. For an editor, select `claferc.jar` or the `claferc` command
 compiler and `clafer-ls.jar` as its language server. Older editor defaults that
 invoke `clafer -m choco` must be migrated first. Existing JavaScript models are
 still accepted by `clafersg`; this package does not add a JavaScript exporter.
-Explicit legacy options and remaining fallback requests require a separately
-installed Haskell compiler. Consult the retirement inventory in the source
-repository before retiring it for a deployment. ClaferWiki's adapter can use
+Retired export/frontend requests fail with migration guidance; installing Haskell
+beside this bundle does not enable them. Historical workflows need a separate
+legacy release. See the migration guide before changing a deployment. ClaferWiki's adapter can use
 this compiler, but its Gitit host is still a separate Haskell application.
 
 CI checks archives on Linux, Windows and Apple Silicon macOS. Intel macOS is a
@@ -99,7 +99,7 @@ registry. JavaScript/editor/web integration tests run outside the image.
 
 ## Combined release acceptance
 
-The `Combined Java release acceptance` workflow packages the current Java revision once. Parallel jobs download that same archive and run the installed compiler/solver, bundled validation tools, language server, VS Code command integration, Sublime compiler integration, and the full ClaferIDE, ClaferConfigurator, ClaferMooVisualizer and Gitit browser smokes. Editor UI objects remain stubbed in their existing integration tests; the web servers and browsers are real. The existing release matrix continues to cover Windows and Apple Silicon; the full combined application run is Linux-only.
+The `Combined Java release acceptance` workflow packages the current Java revision once. Parallel jobs download that same archive and run the installed compiler/solver, bundled validation tools, language server, the real VS Code extension host, Sublime compiler integration, and the full ClaferIDE, ClaferConfigurator, ClaferMooVisualizer and Gitit browser smokes. VS Code runs a real desktop and language client; Sublime retains its existing host stubs. Web servers and browsers are real. The existing release matrix continues to cover Windows and Apple Silicon; the full combined application run is Linux-only.
 
 `ci/acceptance/consumers.json` pins every consumer and its test harness to an immutable revision, with links to the corresponding reviews. ClaferIDE, ClaferConfigurator, ClaferMooVisualizer and ClaferToolsST use merged `release-0-6-1` revisions. Pending Alloy migrations are excluded until their compiler prerequisites and consumer changes have merged. Updating a pin requires rerunning acceptance. The applications' shared-platform submodules must match the recorded shared-platform revision. Gitit still uses GHC as its host; its plugin must not link the Haskell Clafer compiler, and the smoke blocks legacy compiler invocations.
 
@@ -109,6 +109,6 @@ The Gitit consumer has a 180-minute job budget for a cold build of its Haskell h
 
 Every job verifies the archive checksum and the extracted file checksums. The final job requires a passing report for every component, matching archive contents and consumer revisions. Missing, skipped, failed, duplicate or mismatched reports cannot produce acceptance. Browser traces and process logs are retained separately from the final report.
 
-For local use, build and package the Java tools as described above, then run `python ci/acceptance.py prepare --consumers /path/to/consumers` into a new directory. Install each web application's locked npm dependencies and Playwright Chromium; build the pinned wiki's Gitit/plugin with Stack. Run `python ci/acceptance.py run --component NAME --archive ARCHIVE --sha256 CHECKSUM --consumers DIRECTORY --report REPORT` for every component listed by `--help`, and aggregate their reports with `python ci/acceptance.py aggregate --reports DIRECTORY --sha256 CHECKSUM --output REPORT`.
+For local use, build and package the Java tools as described above, then run `python ci/acceptance.py prepare --consumers /path/to/consumers` into a new directory. Install each web application's locked npm dependencies and Playwright Chromium; build the pinned wiki's Gitit/plugin with Stack. Install VS Code's locked npm dependencies and provide Xvfb for its desktop smoke. Run `python ci/acceptance.py run --component NAME --archive ARCHIVE --sha256 CHECKSUM --consumers DIRECTORY --report REPORT` for every component listed by `--help`, and aggregate their reports with `python ci/acceptance.py aggregate --reports DIRECTORY --sha256 CHECKSUM --output REPORT`.
 
-The report deliberately distinguishes acceptance of these native workflows from full Haskell retirement. Legacy JavaScript export, explicit Haskell selection, claferIG behavior and private deployment cutover still require their own retirement decisions. This workflow neither publishes a release nor changes a deployment.
+The installation component must pass the native and retired-command contract with an empty fallback inventory; final acceptance also requires the real Gitit and VS Code host checks. A successful report sets `compiler_retirement_ready` while keeping `haskell_retirement_declared` false: optional legacy claferIG/compiler installations and private deployment cutover remain separate. This workflow neither publishes a release nor changes a deployment.

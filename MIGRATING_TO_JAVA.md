@@ -151,27 +151,34 @@ With the [Java wiki adapter](https://github.com/gsdlab/claferwiki/pull/30), plac
 `claferc --wiki`; Graphviz renders diagrams. The Gitit host still needs GHC even
 though rendering no longer needs the Haskell Clafer compiler.
 
-## Preserve explicit legacy workflows until they are migrated
+## Retired compiler commands
 
-* `claferc -m choco` is not a native Java exporter. The
-  [consumer audit](https://github.com/gsdlab/chocosolver/pull/126) records remaining
-  export users. Keep a matching legacy compiler for an export workflow that
-  cannot yet move to `.cfr`; do not silently substitute another output format.
-* `clafersg --haskell-frontend` explicitly selects legacy compilation. Preserve
-  it only where that behavior is intended, with its matching Haskell compiler.
-* Editor legacy selection is `"clafer.compiler": "clafer"` in VS Code or
-  `"compiler": "clafer"` in Sublime. Keep legacy tools in a separate directory
-  and select it explicitly; a Java bundle does not install a `clafer` alias.
-* Native Choco escapes and removal of automatic solver retries are supplied by
-  [#121](https://github.com/gsdlab/chocosolver/pull/121) and
-  [#125](https://github.com/gsdlab/chocosolver/pull/125). Older builds may still
-  invoke Haskell for those paths. A successful simple model alone is not a
-  retirement check.
-* Keep frozen `.js.reg` references for conformance testing. Reading a saved
-  reference is independent of regenerating it with the legacy compiler.
+The Java cutover retires these requests with a nonzero status and migration
+instructions, without invoking Haskell or changing existing artifacts:
 
-Before removing the Haskell compiler from a deployment, use the combined
-reviewed tool versions, verify its actual editor/server configuration, and run
-[the retirement checks](frontend/RETIREMENT.md). The strict gate must pass, and
-any deliberately retained legacy workflow needs its own explicit deployment.
-The existence of a Java-only bundle does not by itself satisfy that gate.
+| Retired request | Replacement |
+| --- | --- |
+| `claferc -m choco model.cfr` | `clafersg --file model.cfr`; remove Choco export from editor/compiler arguments. |
+| `clafersg --haskell-frontend --file model.cfr` | Remove `--haskell-frontend`; Java compilation is always used for source input. |
+| `claferc -m AlloyLtl model.cfr` | `claferc -m alloy model.cfr` for native Alloy 6 output. |
+
+The decision follows the [export-consumer audit](frontend/CHOCO_EXPORT_AUDIT.md).
+Existing and handwritten `.js` files still load, native `[choco| ... |]` escapes
+still run, and frozen `.js.reg` references remain independent test oracles.
+A retired mode in `//# OPTIONS` also fails when it selects the output. An explicit
+native `-m` on the command line continues to override model output-mode defaults.
+Mixed native/retired output requests fail before publishing any artifact.
+
+For historical JavaScript export, invoke an explicitly selected legacy `clafer`
+release directly. For old solver behavior use that release's matching solver;
+installing Haskell beside the current Java bundle does not re-enable forwarding.
+Keep those tools in a separate directory. The Java bundle does not install a
+`clafer` alias or overwrite a legacy installation. Editor legacy compiler settings
+and optional claferIG backends remain separate compatibility choices.
+
+Before removing Haskell from a deployment, use the combined reviewed versions
+and run [strict retirement checks](frontend/RETIREMENT.md) and
+[combined release acceptance](release/README.md#combined-release-acceptance).
+Acceptance establishes compiler independence for the tested workflows. It does
+not migrate private server configurations, retire claferIG, or remove Gitit's
+Haskell host. Keep any intentionally retained legacy installation explicit.
