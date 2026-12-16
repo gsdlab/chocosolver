@@ -212,7 +212,8 @@ public final class AlloyGenerator {
         try {
             in = AlloyInput.input(rich, scopes, traceLength, true);
             result = AlloyLtl.genAlloyLtlModule(in.statics(), in.staticRefs(), in.literals(), false, in.root(),
-                    in.scopes(), in.traceLength(), escapes, rich.options().traceLength().isEmpty());
+                    in.scopes(), in.traceLength(), escapes, rich.options().traceLength().isEmpty()
+                            && org.clafer.frontend.Core.firstTemporal(rich).isEmpty());
         } catch (AlloyInput.Unsupported e) {
             throw new UnsupportedModel(e.getMessage());
         }

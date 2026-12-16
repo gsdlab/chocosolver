@@ -74,7 +74,10 @@ public class Z3TemporalConformanceTest {
 
     static AlloySession alloy(String text, int bits, int length) throws Exception {
         var session = new AlloySession();
-        session.load(text); session.setBitwidth(bits); session.setMaxTraceLength(length); session.resolve();
+        session.load(text);
+        session.setBitwidth(bits);
+        if (session.isDynamic()) session.setMaxTraceLength(length);
+        session.resolve();
         return session;
     }
     private static void declarations(List<Element> elements, Map<String, ClaferDecl> result) {
