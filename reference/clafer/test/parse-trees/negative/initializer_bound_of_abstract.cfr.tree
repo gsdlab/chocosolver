@@ -1,0 +1,1 @@
+abstract Val -> integer ? := 1 v : Val

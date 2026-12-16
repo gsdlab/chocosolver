@@ -1,0 +1,6 @@
+Shift ? {
+  Worker ? {
+    alarm ? warned ? [warned <=> previous once alarm]
+  }
+  }
+[initially some Shift . Worker . alarm][initially X no Shift][initially X X (some Shift . Worker && no Shift . Worker . alarm)] assert [initially X X no Shift . Worker . warned]

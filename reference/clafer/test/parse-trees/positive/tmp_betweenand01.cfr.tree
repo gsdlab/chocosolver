@@ -1,0 +1,6 @@
+final a {
+  final xor b {
+    c d e [always c between d and e][initially (sometime d)] [initially (sometime c)] [initially (sometime e)] 
+  }
+  }
+assert [always c between d and e]

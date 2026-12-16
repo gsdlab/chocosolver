@@ -1,0 +1,15 @@
+final feature_model {
+  final EU ? 
+}
+abstract xor TrafficLight_2 {
+  initial xor on -->> off {
+    initial xor normal {
+      initial green --> yellow yellow --> red || EU && green red --> green || EU && yellow 
+    }
+    xor flashing -->> normal {
+      initial yellow_on --> yellow_off yellow_off --> yellow_on 
+    }
+    }
+  off --> on 
+}
+

@@ -1,0 +1,8 @@
+defaultScope(1);
+stringLength(16);
+
+$A = Clafer("A").withCard(1, 1);
+$b = $A.addChild("b").withCard(0, 1);
+$b.refTo($A);
+$b.addConstraint(some(joinParent($this())));
+$A.addConstraint(some($this()));

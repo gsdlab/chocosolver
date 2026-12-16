@@ -1,0 +1,4 @@
+abstract B abstract 2 .. 3 A : B {
+  Item * 
+}
+C : A 4

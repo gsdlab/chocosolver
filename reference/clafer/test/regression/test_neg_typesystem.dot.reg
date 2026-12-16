@@ -1,0 +1,12 @@
+digraph "test_neg_typesystem"
+{
+rankdir=BT;
+ranksep=0.3;
+nodesep=0.1;
+graph [fontname=Sans fontsize=11];
+node [shape=box color=lightgray fontname=Sans fontsize=11 margin="0.02,0.02" height=0.2 ];
+edge [fontname=Sans fontsize=11];
+"Measurable" [label="abstract Measurable" URL="#Measurable" tooltip="abstract Measurable&#10;  performance -&gt; integer&#10;"];
+"D" [label="D : Measurable" URL="#D" tooltip="D : Measurable&#10;"];
+"C" [label="C : Measurable" URL="#C" tooltip="C : Measurable&#10;"];
+}

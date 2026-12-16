@@ -1,0 +1,15 @@
+abstract Port abstract B {
+  a -> Port 
+}
+p1 : Port p2 : Port sys {
+  b1 : B b2 : B {
+    [this . a = parent . b1 . a][this . a != sys . b1 . a || a = sys . b1 . a]
+  }
+  }
+choice -> B {
+  [this . a in sys . b1 . a]
+}
+sel -> sys . b1 . a {
+  [this in sys . b1 . a][this . dref = sys . b1 . a]
+}
+[all x : sys . b1 . a | x = sys . b1 . a]
