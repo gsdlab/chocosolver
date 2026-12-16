@@ -172,6 +172,14 @@ public final class ToIr {
         if (!symbols.diagnostics().isEmpty()) {
             return failed(symbols.diagnostics(), files);
         }
+        if (o.others().contains("-i")) {
+            Result original = toIr(model, symbols, o, files, mode, null);
+            if (!original.messages().isEmpty()) return original;
+            FlattenInheritance.Result flat = FlattenInheritance.expand(model, symbols, original.names());
+            model = flat.model();
+            symbols = Symbols.analyze(model, flat.uids());
+            if (!symbols.diagnostics().isEmpty()) return failed(symbols.diagnostics(), files);
+        }
         return toIr(model, symbols, o, files, mode, export);
     }
 
