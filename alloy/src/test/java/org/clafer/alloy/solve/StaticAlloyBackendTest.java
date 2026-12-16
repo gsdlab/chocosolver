@@ -47,6 +47,7 @@ public class StaticAlloyBackendTest {
         count("abstract Base\n  child 2\nA : Base\n", 1);
         count("enum Color = Red | Blue\nx -> Color\n", 2);
         count("A -> integer\n[ A = 0 || A = 1 ]\n", 2);
+        count("A 2\n[ some a : A | some a ]\n", 1);
         count("A\n[ no A ]\n", 0);
     }
 
@@ -63,6 +64,25 @@ public class StaticAlloyBackendTest {
             assertTrue(JsonGenerator.solutionJSON(shown.solution(), backend::jsonInfo).contains("\"uid\":\"A$2\""));
             assertNull(backend.next(quiet));
             assertFalse(backend.isDynamic());
+        } finally { backend.quit(); }
+    }
+
+    @Test public void failedReloadPreservesActiveModelAndCapturedConstraints() throws Exception {
+        String[] source = {"A *\n[ let chosen = A in #chosen = 1 ]\n"};
+        AlloyBackend backend = new AlloyBackend(() -> ToIr.toIr(source[0]), "reload.cfr",
+                new AlloyBackend.Options(4, true, false));
+        try {
+            backend.prepare();
+            source[0] = "A *\n<< maximize #A >>\n";
+            var err = new java.io.ByteArrayOutputStream();
+            var io = new Repl.Io(null, new PrintStream(OutputStream.nullOutputStream()), new PrintStream(err));
+            backend.command(io, "r", List.of("r"), new Repl.Context());
+            assertTrue(err.toString(), err.toString().contains("Alloy does not optimize objectives"));
+            backend.command(quiet, "s A 2", List.of("s", "A", "2"), new Repl.Context());
+            var first = backend.next(quiet);
+            assertNotNull(first);
+            assertTrue(JsonGenerator.solutionJSON(first.solution(), backend::jsonInfo).contains("\"uid\":\"A$1\""));
+            assertNull("Rejected reload must not replace the active captured constraint", backend.next(quiet));
         } finally { backend.quit(); }
     }
 }

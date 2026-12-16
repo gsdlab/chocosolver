@@ -3,9 +3,9 @@ package org.clafer.cli;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -54,7 +54,7 @@ final class Temporal {
             return Optional.empty();
         }
         try {
-            if (Utils.isExplicitModel(file, options) || Files.readString(file.toPath()).contains("[choco|")) {
+            if (Utils.isExplicitModel(file, options)) {
                 return Optional.empty();
             }
             ToIr.Result ir = load(file, options);
@@ -146,7 +146,10 @@ final class Temporal {
         try {
             System.out.println("Instantiating...");
             backend.prepare();
-            Repl.Io io = new Repl.Io(null, out, System.err);
+            Repl.Io io = new Repl.Io(null,
+                    options.has("json") || options.has("noprint")
+                            ? new PrintStream(OutputStream.nullOutputStream()) : out,
+                    System.err);
             int index = 0;
             while (n < 0 || index < n) {
                 Backend.Shown shown = backend.next(io);

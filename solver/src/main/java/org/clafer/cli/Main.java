@@ -2,8 +2,11 @@ package org.clafer.cli;
 
 
 import java.io.File;
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.Properties;
 import joptsimple.OptionException;
@@ -90,6 +93,12 @@ public class Main
     }
 
     public static void main(String[] args) throws Exception {
+        if (!StandardCharsets.UTF_8.equals(System.out.charset())) {
+            System.setOut(new PrintStream(new FileOutputStream(FileDescriptor.out), true, StandardCharsets.UTF_8));
+        }
+        if (!StandardCharsets.UTF_8.equals(System.err.charset())) {
+            System.setErr(new PrintStream(new FileOutputStream(FileDescriptor.err), true, StandardCharsets.UTF_8));
+        }
         try {
             run(args);
         } catch (AstException | AnalysisException e) {
@@ -198,14 +207,21 @@ public class Main
         }
 
         if (temporal.isPresent()) {
-            if (options.has("v"))
-                Temporal.runSelected(inputFile, options, outStream);
-            else if (options.has("all"))
-                All.runTemporal(inputFile, temporal.get(), options);
-            else if (options.has("repl"))
-                Temporal.runREPL(inputFile, temporal.get(), options);
-            else
-                Temporal.runNormal(inputFile, temporal.get(), options, outStream);
+            try {
+                if (options.has("v"))
+                    Temporal.runSelected(inputFile, options, outStream);
+                else if (options.has("all"))
+                    All.runTemporal(inputFile, temporal.get(), options);
+                else if (options.has("repl"))
+                    Temporal.runREPL(inputFile, temporal.get(), options);
+                else
+                    Temporal.runNormal(inputFile, temporal.get(), options, outStream);
+            } catch (Exception e) {
+                System.err.println("clafersg: " + e.getMessage());
+                System.exit(1);
+            } finally {
+                if (outStream != System.out) outStream.close();
+            }
             return;
         }
 

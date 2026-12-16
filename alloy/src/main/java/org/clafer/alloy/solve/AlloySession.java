@@ -167,7 +167,8 @@ public final class AlloySession {
         shown = null;
         stale = false;
         exhausted = false;
-        ans = TranslateAlloyToKodkod.execute_command(rep, world.getAllReachableSigs(), command, options);
+        ans = TranslateAlloyToKodkod.execute_command(rep, world.getAllReachableSigs(), command,
+                dynamic ? options : withoutSkolems(options));
         resolved = ans;
     }
 
@@ -239,7 +240,8 @@ public final class AlloySession {
                     ? sameStates(shown, visible(fields, fields), forkState, false)
                     : givenConfigurations;
             other = TranslateAlloyToKodkod.execute_command(new Reporter(), world.getAllReachableSigs(),
-                    command.change(command.formula.and(givenTraces).and(formula)), withoutCore(options));
+                    command.change(command.formula.and(givenTraces).and(formula)),
+                    withoutCore(dynamic ? options : withoutSkolems(options)));
         }
         if (other == null || !other.satisfiable()) {
             return Optional.empty();
@@ -600,6 +602,12 @@ public final class AlloySession {
     // The options for a solve whose unsatisfiability is not shown as an unsat core: a check, and the next
     // trace, fork or configuration. The solver is not the prover, which logs the translation to a file for
     // an unsat core; that log of a large model can take gigabytes, more than a temporary folder holds.
+    private static A4Options withoutSkolems(A4Options options) {
+        A4Options without = options.dup();
+        without.skolemDepth = -1;
+        return without;
+    }
+
     private static A4Options withoutCore(A4Options options) {
         A4Options without = options.dup();
         SATFactory minisat = SATFactory.get("minisat");

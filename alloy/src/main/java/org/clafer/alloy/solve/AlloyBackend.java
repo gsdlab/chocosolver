@@ -108,21 +108,27 @@ public final class AlloyBackend implements Backend {
     }
 
     private void load() throws Exception {
-        ir = loader.load();
-        if (!ir.model().objectives().isEmpty()) {
+        ToIr.Result loadedIr = loader.load();
+        if (!loadedIr.model().objectives().isEmpty()) {
             throw new IllegalArgumentException("Alloy does not optimize objectives; use --backend z3 or --backend choco for static optimization");
         }
-        for (var token : org.clafer.frontend.ClaferLexer.lex(ir.files().text()).others()) {
+        for (var token : org.clafer.frontend.ClaferLexer.lex(loadedIr.files().text()).others()) {
             if (token.kind() == org.clafer.frontend.TokenKind.ESCAPE && token.text().startsWith("[choco|")) {
-                var position = ir.files().position(token.span().line());
+                var position = loadedIr.files().position(token.span().line());
                 throw new IllegalArgumentException(position.path() + ":" + position.line() + ":"
                         + token.span().column() + ": the Alloy backend cannot execute Choco escapes; use --backend choco");
             }
         }
-        maxTraceLength = ir.model().options().traceLength().orElse(10);
-        capturedLets = containsLet(ir.model());
-        translation = AlloyGenerator.translate(ir.model(), ir.scopes().orElseThrow().clafers(), maxTraceLength,
-                AlloyGenerator.escapes(ir.files().text()));
+        int nextMaxTraceLength = loadedIr.model().options().traceLength().orElse(10);
+        boolean nextCapturedLets = containsLet(loadedIr.model());
+        AlloyGenerator.Translation nextTranslation = AlloyGenerator.translate(loadedIr.model(),
+                loadedIr.scopes().orElseThrow().clafers(), nextMaxTraceLength,
+                AlloyGenerator.escapes(loadedIr.files().text()));
+        AlloySession.Loaded loaded = session.load(nextTranslation.code());
+        ir = loadedIr;
+        maxTraceLength = nextMaxTraceLength;
+        capturedLets = nextCapturedLets;
+        translation = nextTranslation;
         // the integer range of the options (--maxint, --minint) raises the bitwidth
         int bw = bitwidth;
         var o = ir.files().options();
@@ -161,7 +167,6 @@ public final class AlloyBackend implements Backend {
                 emptySigs.add("this/" + alloyName(u));
             }
         });
-        AlloySession.Loaded loaded = session.load(translation.code());
         dynamic = session.isDynamic();
         sigMap.clear();
         scopes.clear();
@@ -206,8 +211,8 @@ public final class AlloyBackend implements Backend {
         }
         if (withinRange(scope, info.multiplicity())) {
             session.setScope(sig, scope);
+            scopes.put(sig, scope);
         }
-        scopes.put(sig, scope);
         return Optional.empty();
     }
 
@@ -226,18 +231,78 @@ public final class AlloyBackend implements Backend {
      */
     public void setInitialGlobalScope(int value) throws Err {
         int scope = Math.max(1, value);
+        applyGlobalScope(scope);
+        int maxScope = scopes.values().stream().mapToInt(Integer::intValue).max().orElse(scope);
+        if (maxScope > allowedMaxInt(bitwidth)) {
+            setBitwidth(requiredBitwidth(maxScope));
+        }
+    }
+
+    private void applyGlobalScope(int scope) throws Err {
         setGlobalScope(scope);
-        // load() materializes every signature's scope. Raise those defaults too,
-        // retaining compiler-inferred cardinalities and empty abstract signatures.
+        // load() materializes every signature's scope. Raise concrete defaults too,
+        // retaining compiler-inferred cardinalities, fixed one/lone multiplicities, and empty signatures.
+        Map<String, ClaferSymbol> byUid = new HashMap<>();
+        for (ClaferSymbol c : ir.names().clafers()) {
+            byUid.put(c.uid(), c);
+        }
         for (var entry : ir.scopes().orElseThrow().clafers().entrySet()) {
+            ClaferSymbol symbol = byUid.get(entry.getKey());
+            if (symbol != null && symbol.isAbstract()) continue;
             String sig = sigOfUID(entry.getKey());
-            if (sigMap.containsKey(sig) && entry.getValue() != 0) {
-                setScopeCommand(sig, (int) Math.max(entry.getValue(), scope));
+            AlloySession.SigInfo info = sigMap.get(sig);
+            if (info != null && entry.getValue() != 0) {
+                int target = (int) Math.min(Integer.MAX_VALUE, Math.max(entry.getValue(), scope));
+                if (withinRange(target, info.multiplicity())) {
+                    setScopeCommand(sig, target);
+                }
             }
         }
-        if (scope > allowedMaxInt(bitwidth)) {
-            setBitwidth(requiredBitwidth(scope));
+        raiseAbstractScopes(Set.of(), true);
+    }
+
+    /** Abstract signatures bound the union of their subtypes; keep them at least the sum of sub-scopes. */
+    private void raiseAbstractScopes(Set<String> explicit, boolean resetToInferred) throws Err {
+        Map<String, List<String>> children = new HashMap<>();
+        Map<String, ClaferSymbol> byUid = new HashMap<>();
+        for (ClaferSymbol c : ir.names().clafers()) {
+            byUid.put(c.uid(), c);
+            c.superClafer().ifPresent(s -> children.computeIfAbsent(s.uid(), k -> new ArrayList<>()).add(c.uid()));
         }
+        Map<String, Long> inferred = ir.scopes().orElseThrow().clafers();
+        Map<String, Long> totals = new HashMap<>();
+        for (ClaferSymbol c : ir.names().clafers()) {
+            if (!c.isAbstract()) continue;
+            String sig = sigOfUID(c.uid());
+            if (!sigMap.containsKey(sig) || hasNoInstances(sig) || explicit.contains(sig)) continue;
+            long sum = abstractScope(c.uid(), byUid, children, totals);
+            long base = resetToInferred ? inferred.getOrDefault(c.uid(), 0L) : valueOfScope(sig);
+            int target = (int) Math.min(Integer.MAX_VALUE, Math.max(base, sum));
+            if (target != valueOfScope(sig)) {
+                setScopeCommand(sig, target);
+            }
+        }
+    }
+
+    private long abstractScope(String uid, Map<String, ClaferSymbol> byUid, Map<String, List<String>> children,
+            Map<String, Long> memo) {
+        Long cached = memo.get(uid);
+        if (cached != null) return cached;
+        memo.put(uid, 0L);
+        ClaferSymbol c = byUid.get(uid);
+        if (c == null) return 0L;
+        String sig = sigOfUID(uid);
+        long total;
+        if (!c.isAbstract()) {
+            total = sigMap.containsKey(sig) ? valueOfScope(sig) : 0L;
+        } else {
+            total = 0L;
+            for (String sub : children.getOrDefault(uid, List.of())) {
+                total = Math.min(Integer.MAX_VALUE, total + abstractScope(sub, byUid, children, memo));
+            }
+        }
+        memo.put(uid, total);
+        return total;
     }
 
     /**
@@ -261,16 +326,19 @@ public final class AlloyBackend implements Backend {
         int global = read.entrySet().stream().filter(e -> e.getKey().isEmpty()).mapToInt(Map.Entry::getValue)
                 .max().orElse(scope);
         setInitialGlobalScope(globalOverride == null ? global : globalOverride);
+        Set<String> explicit = new HashSet<>();
         for (Map.Entry<String, Integer> e : read.entrySet()) {
             if (!e.getKey().isEmpty()) {
                 for (String uid : getUIDs(e.getKey())) {
                     String sig = sigOfUID(uid);
                     if (sigMap.containsKey(sig)) {
+                        explicit.add(sig);
                         setAlloyScope(e.getValue(), sig);
                     }
                 }
             }
         }
+        raiseAbstractScopes(explicit, false);
     }
 
     private void setBitwidth(int bw) {
@@ -819,10 +887,11 @@ public final class AlloyBackend implements Backend {
 
     private void setGlobalScopeCommand(Repl.Io io, int value) throws Err {
         int newGlobalScope = Math.max(1, value);
-        setGlobalScope(newGlobalScope);
-        if (newGlobalScope > allowedMaxInt(bitwidth)) {
+        applyGlobalScope(newGlobalScope);
+        int maxScope = scopes.values().stream().mapToInt(Integer::intValue).max().orElse(newGlobalScope);
+        if (maxScope > allowedMaxInt(bitwidth)) {
             io.out().println("Warning! Requested global scope is larger than maximum allowed by bitwidth ... increasing bitwidth");
-            setBitwidth(requiredBitwidth(newGlobalScope));
+            setBitwidth(requiredBitwidth(maxScope));
             printBitwidthWarning(io, bitwidth);
         }
         solve();
@@ -857,13 +926,20 @@ public final class AlloyBackend implements Backend {
 
     private void setScopes(Repl.Io io, String qName, ScopeOf value) throws Err {
         int bw = bitwidth;
+        Set<String> explicit = new HashSet<>();
         for (String uid : getUIDs(qName)) {
             String sig = sigOfUID(uid);
             if (!sigMap.containsKey(sig)) {
                 continue;
             }
+            explicit.add(sig);
             // the compiler's setAlloyScopeAndBitwidth ignores a subset sig, whose scope is not set
             setAlloyScopeAndBitwidth(io, bw, value.of(sig), qName, sig);
+        }
+        raiseAbstractScopes(explicit, false);
+        int maxScope = scopes.values().stream().mapToInt(Integer::intValue).max().orElse(globalScope);
+        if (maxScope > allowedMaxInt(bitwidth)) {
+            setBitwidth(requiredBitwidth(maxScope));
         }
         solve();
     }
@@ -921,16 +997,19 @@ public final class AlloyBackend implements Backend {
         if (global != null) {
             setGlobalScope(global);
         }
+        Set<String> explicit = new HashSet<>();
         for (Map.Entry<String, Integer> e : read.entrySet()) {
             if (!e.getKey().isEmpty()) {
                 for (String uid : getUIDs(e.getKey())) {
                     String sig = sigOfUID(uid);
                     if (sigMap.containsKey(sig)) {
+                        explicit.add(sig);
                         setAlloyScope(e.getValue(), sig);
                     }
                 }
             }
         }
+        raiseAbstractScopes(explicit, false);
         io.out().println("Scopes loaded from the `.cfr-scope` file.");
         showScopes(io);
     }
@@ -956,6 +1035,7 @@ public final class AlloyBackend implements Backend {
             setGlobalScope(oldGlobal);
         } catch (Exception e) {
             io.err().println(e.getMessage());
+            return;
         }
         // mergeScopes: the larger of the old and the new scope of each clafer
         for (Map.Entry<String, Integer> s : new ArrayList<>(scopes.entrySet())) {

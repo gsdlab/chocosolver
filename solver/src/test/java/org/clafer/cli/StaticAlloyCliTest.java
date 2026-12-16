@@ -62,6 +62,16 @@ public class StaticAlloyCliTest {
         try (var files = Files.list(temporary.getRoot().toPath().resolve("named"))) { assertEquals(4, files.count()); }
         file = model("A 3\n");
         run(file, "", "--scope", "1", "--noprint").success().contains("Generated 1 instance(s)");
+        // Abstract supertypes must hold the sum of their concrete subtypes when scopes are raised
+        file = model("abstract Item\nA : Item *\nB : Item *\n");
+        run(file, "", "--scope", "2", "--noprint").success().contains("Generated 9 instance(s)");
+        Files.writeString(Path.of(file + "-scope"), "[{\"lpqName\":\"A\",\"scope\":2},{\"lpqName\":\"B\",\"scope\":2}]");
+        run(Path.of("model.cfr"), "", "--all", "--json", "--savedir", "abs-named").success();
+        try (var files = Files.list(temporary.getRoot().toPath().resolve("abs-named"))) { assertEquals(9, files.count()); }
+        // One-sig enum literals must stay at scope 1 even under a higher global scope
+        file = model("enum Color = Red | Blue\nx -> Color *\n");
+        run(file, "scope\nq\n", "--scope", "5", "--repl").success()
+                .contains("Red scope = 1").contains("Blue scope = 1").contains("Color scope = 2").contains("x scope = 5");
     }
 
     @Test public void nestedInheritanceReferencesStringsAndIntegersReachJson() throws Exception {
@@ -105,6 +115,9 @@ public class StaticAlloyCliTest {
         String scopes = Files.readString(Path.of(file + "-scope"));
         assertTrue(scopes, scopes.contains("\"A\", \"scope\": 2"));
         assertFalse(Files.exists(temporary.getRoot().toPath().resolve("example.cfr-scope")));
+        // S <n> in the REPL must also raise materialized concrete scopes
+        run(file, "S 3\nscope\nn\nn\nn\nn\nq\n", "--repl").success()
+                .contains("Global scope set to 3").contains("A scope = 3").contains("A$3");
     }
 
     @Test public void validatesStaticAssertionsAndReportsUnsatisfiableModels() throws Exception {
@@ -113,7 +126,10 @@ public class StaticAlloyCliTest {
                 .contains("No counterexample:").contains("\"elements\"").excludes("maximum trace length");
         run(file, "check\nq\n", "--repl").success().contains("Counterexample of:").contains("No counterexample:");
         file = model("A\n[ no A ]\n");
-        run(file, "", "--noprint").success().contains("Generated 0 instance(s)");
+        Path emptyJson = temporary.getRoot().toPath().resolve("unsat.json");
+        run(file, "", "--json", "--output", emptyJson.toString()).success().contains("Generated 0 instance(s)");
+        assertEquals("", Files.readString(emptyJson));
+        run(file, "", "--noprint").success().contains("Generated 0 instance(s)").excludes("=== Instance");
     }
 
     @Test public void alloyEscapesAreEnforcedAndChocoEscapesAreRejectedIncludingImports() throws Exception {
@@ -135,5 +151,29 @@ public class StaticAlloyCliTest {
         run(file, "", "-n", "1").failure().contains("requires a rich .cfr model");
         file = model("A\n");
         run(file, "", "--haskell-frontend", "-n", "1").failure().contains("Java frontend");
+        // Auto-routed temporal models must report Alloy load errors cleanly without a stack trace
+        // and must not misclassify [choco| in comments/strings as a Choco escape.
+        file = model("A ?\n[ G some A ]\n<< maximize #A >>\n");
+        runAuto(file, "-n", "1").failure().contains("clafersg: Alloy does not optimize objectives")
+                .excludes("Exception in thread");
+        file = model("// [choco|not an escape|]\nA ?\n[ G some A ]\n");
+        runAuto(file, "-n", "1").success().contains("Generated 1 trace(s)");
+    }
+
+    private Run runAuto(Path file, String... args) throws Exception {
+        List<String> command = new ArrayList<>(List.of(
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "--enable-native-access=ALL-UNNAMED",
+                "-Dclafer.executable=" + temporary.getRoot().toPath().resolve("no-haskell-compiler"),
+                "-cp", System.getProperty("java.class.path"), Main.class.getName(),
+                "--file", file.toString()));
+        command.addAll(List.of(args));
+        Path output = temporary.newFile().toPath();
+        Process process = new ProcessBuilder(command).directory(temporary.getRoot())
+                .redirectErrorStream(true).redirectOutput(output.toFile()).start();
+        try {
+            assertTrue("CLI did not finish", process.waitFor(60, TimeUnit.SECONDS));
+            return new Run(process.exitValue(), Files.readString(output).replace("\r\n", "\n"));
+        } finally { process.destroyForcibly(); }
     }
 }
