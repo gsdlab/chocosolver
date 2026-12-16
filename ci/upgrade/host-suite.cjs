@@ -66,9 +66,12 @@ exports.run = async function () {
       assert.equal(await fs.readFile(path.join(workspace, 'model.js'), 'utf8'), "Saved=Clafer('Saved').withCard(1,1);\n");
       mark('persisted settings select Java despite legacy tools earlier on PATH');
       if (stage === 'migrated') {
+        const compiled = await fs.readFile(path.join(workspace, 'model.als'), 'utf8');
+        assert.ok(compiled.includes('run show'), 'Plain compile must emit run show before testing --validate');
         await fs.unlink(path.join(workspace, 'model.als'));
         await vscode.commands.executeCommand('clafer.validate');
-        const alloy = await until(() => fs.readFile(path.join(workspace, 'model.als'), 'utf8').catch(() => false), 'validated output');
+        const alloy = await until(() => fs.readFile(path.join(workspace, 'model.als'), 'utf8')
+          .then(s => s.includes('pred show') && s, () => false), 'validated output');
         assert.ok(!alloy.includes('run show'));
         mark('validation uses the newly selected bundle');
       }

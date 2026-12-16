@@ -5,10 +5,12 @@ import copy
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -17,7 +19,7 @@ sys.path.insert(0, str(ROOT / 'deployment'))
 from acceptance import verify_bundle_unchanged, verify_checkout
 from release import digest, extract
 from retirement import Suite, require
-from preflight import Audit
+from preflight import Audit, jsonc
 
 NATIVE = ['-m', 'alloy', '-m', 'clafer', '-m', 'html', '--self-contained']
 VALID = '//# OPTIONS --import=library.cfr\n// résumé\nA : Base\n'
@@ -26,20 +28,53 @@ JAVASCRIPT = "Saved=Clafer('Saved').withCard(1,1);\n"
 
 def write_json(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
+    path.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8', newline='\n')
 
 
 def snapshot(directory):
     return {p.relative_to(directory).as_posix(): digest(p) for p in directory.rglob('*') if p.is_file()}
 
 
+def cleanup_tree(path):
+    for attempt in range(10):
+        try:
+            shutil.rmtree(path)
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            if attempt == 9:
+                raise
+            time.sleep(0.2)
+
+
 def change_selected_settings(path, updates):
     """Test-fixture edit simulating Michał's reviewed changes, not a migration API."""
-    before = json.loads(path.read_text(encoding='utf-8'))
+    before = jsonc(path.read_text(encoding='utf-8'))
     after = copy.deepcopy(before); after.update(updates)
     require({k:v for k,v in after.items() if k not in updates} == {k:v for k,v in before.items() if k not in updates},
             'Fixture edit changed unrelated settings')
     write_json(path, after)
+
+
+def verify_settings_preserved(user, before_user, settings, before_workspace, context):
+    """Verify workspace settings are byte-identical and Clafer + user preferences survived.
+
+    VS Code itself may migrate or append unrelated built-in workbench settings to
+    User/settings.json during idle startup; Clafer settings and preserved user
+    preferences must never change.
+    """
+    require(settings.read_bytes() == before_workspace, f'{context}: workspace settings changed')
+    expected_user = jsonc(before_user.decode('utf-8'))
+    actual_user = jsonc(user.read_text(encoding='utf-8'))
+    expected_clafer = {k: v for k, v in expected_user.items() if k.startswith('clafer.')}
+    actual_clafer = {k: v for k, v in actual_user.items() if k.startswith('clafer.')}
+    require(actual_clafer == expected_clafer,
+            f'{context}: clafer.* user settings changed (before={expected_clafer!r}, after={actual_clafer!r})')
+    for key, expected_value in expected_user.items():
+        if key.startswith(('editor.', 'files.')):
+            require(key in actual_user and actual_user[key] == expected_value,
+                    f'{context}: user preference {key} changed')
 
 
 def check_preflight(bundle, user, workspace, java, expected):
@@ -79,10 +114,13 @@ def run(archive, sha256, consumer, report_path):
     # Unique evidence directory prevents stale successful host reports satisfying a new run.
     reports = Path(tempfile.mkdtemp(prefix='upgrade-host-', dir=report_path.parent))
     try:
-        require(len(sha256) == 64 and digest(archive) == sha256, 'Candidate checksum mismatch')
+        require(bool(re.fullmatch(r'[0-9a-f]{64}', sha256)) and digest(archive) == sha256, 'Candidate checksum mismatch')
         verify_checkout(consumer, pin['revision'])
-        with tempfile.TemporaryDirectory(prefix='clafer upgrade with spaces ') as temporary:
-            directory = Path(temporary)
+        # Keep --user-data-dir short on macOS so VS Code's IPC socket stays under the 103-char sun_path limit.
+        temp_root = '/tmp' if sys.platform == 'darwin' else None
+        temporary = Path(tempfile.mkdtemp(prefix='clafer upg ', dir=temp_root))
+        try:
+            directory = temporary.resolve()
             bundle, manifest = extract(archive, directory / 'candidate installation')
             checks = directory / 'checks'; checks.mkdir()
             suite = Suite(ROOT, checks, installed=bundle)
@@ -91,11 +129,12 @@ def run(archive, sha256, consumer, report_path):
             for name in ('clafer', 'claferc', 'clafersg'):
                 target = legacy / (name + ('.cmd' if os.name == 'nt' else ''))
                 shutil.copyfile(suite.trap, target); target.chmod(0o755)
-            (legacy / 'release.txt').write_text('Historical installation retained by the maintainer.\n', encoding='utf-8')
+            (legacy / 'release.txt').write_text('Historical installation retained by the maintainer.\n',
+                                                encoding='utf-8', newline='\n')
             old_installation = snapshot(legacy)
             env = {**suite.env, 'PATH': str(legacy) + os.pathsep + suite.env.get('PATH', '')}
             workspace = directory / 'existing workspace'; workspace.mkdir()
-            user_data = directory / 'existing user profile'
+            user_data = directory / 'user profile'
             user = user_data / 'User/settings.json'
             settings = workspace / '.vscode/settings.json'
             write_json(user, {'clafer.compiler': 'clafer', 'clafer.toolsPath': str(legacy),
@@ -106,17 +145,17 @@ def run(archive, sha256, consumer, report_path):
                              'update.mode': 'none', 'telemetry.telemetryLevel': 'off'})
             write_json(settings, {'clafer.arguments': ['-m', 'choco', '-m', 'html'],
                                   'editor.tabSize': 3, 'files.trimTrailingWhitespace': False})
-            (workspace / 'model.cfr').write_text(VALID, encoding='utf-8')
-            (workspace / 'library.cfr').write_text('abstract Base\n  child ?\n', encoding='utf-8')
-            (workspace / 'model.js').write_text(JAVASCRIPT, encoding='utf-8')
+            (workspace / 'model.cfr').write_text(VALID, encoding='utf-8', newline='\n')
+            (workspace / 'library.cfr').write_text('abstract Base\n  child ?\n', encoding='utf-8', newline='\n')
+            (workspace / 'model.js').write_text(JAVASCRIPT, encoding='utf-8', newline='\n')
             for suffix in ('als', 'html', 'des.cfr'):
-                (workspace / ('model.' + suffix)).write_text('previous artifact\n', encoding='utf-8')
+                (workspace / ('model.' + suffix)).write_text('previous artifact\n', encoding='utf-8', newline='\n')
             report['initial_preflight'] = check_preflight(bundle, user, settings, suite.java,
                 {'legacy-compiler', 'different-tools', 'retired-output', 'implicit-compiler', 'implicit-tools'})
             before_user, before_workspace = user.read_bytes(), settings.read_bytes()
             report['stages'].append(host('legacy', consumer, workspace, user_data, bundle, legacy, env, reports))
-            require(user.read_bytes() == before_user and settings.read_bytes() == before_workspace,
-                    'Extension activation silently rewrote persisted settings')
+            verify_settings_preserved(user, before_user, settings, before_workspace,
+                                      'Extension activation silently rewrote persisted settings')
             # Deliberate fixture edits represent the owner's action; no automatic migration is implemented.
             change_selected_settings(user, {'clafer.compiler':'claferc', 'clafer.toolsPath':str(bundle), 'clafer.arguments':NATIVE})
             partial = check_preflight(bundle, user, settings, suite.java,
@@ -124,11 +163,11 @@ def run(archive, sha256, consumer, report_path):
             report['partial_preflight'] = partial
             before_user, before_workspace = user.read_bytes(), settings.read_bytes()
             report['stages'].append(host('partial', consumer, workspace, user_data, bundle, legacy, env, reports))
-            require(user.read_bytes() == before_user and settings.read_bytes() == before_workspace,
-                    'Extension activation silently changed a workspace override')
+            verify_settings_preserved(user, before_user, settings, before_workspace,
+                                      'Extension activation silently changed a workspace override')
             before_outputs = {p.name:p.read_bytes() for p in workspace.iterdir() if p.is_file()}
             for tool, arguments in (
-                ('claferc', [*json.loads(settings.read_text())['clafer.arguments'], 'model.cfr']),
+                ('claferc', [*jsonc(settings.read_text(encoding='utf-8'))['clafer.arguments'], 'model.cfr']),
                 ('clafersg', ['--haskell-frontend', '--file', 'model.cfr', '--output', 'result.txt'])):
                 result = subprocess.run([suite.java, '-jar', str(bundle / (tool + '.jar')), *arguments], cwd=workspace,
                                         env=env, capture_output=True, text=True, encoding='utf-8', timeout=45)
@@ -142,20 +181,23 @@ def run(archive, sha256, consumer, report_path):
             before_user, before_workspace = user.read_bytes(), settings.read_bytes()
             for stage in ('migrated', 'restarted'):
                 report['stages'].append(host(stage, consumer, workspace, user_data, bundle, legacy, env, reports))
-                require(user.read_bytes() == before_user and settings.read_bytes() == before_workspace,
-                        'Editor changed the reviewed settings')
+                verify_settings_preserved(user, before_user, settings, before_workspace,
+                                          'Editor changed the reviewed settings (' + stage + ')')
+            check_preflight(bundle, user, settings, suite.java, set())
             for filename, witness in (('model.cfr', 'A'), ('model.js', 'Saved')):
                 result = subprocess.run([suite.java, '--enable-native-access=ALL-UNNAMED', '-jar', str(bundle / 'clafersg.jar'),
                                          '--file', filename, '-n', '1'], cwd=workspace, env=env,
                                         capture_output=True, text=True, encoding='utf-8', timeout=60)
                 require(result.returncode == 0 and witness in result.stdout and 'Generated 1 instance(s)' in result.stdout,
                         'Upgraded solver cannot read the retained input: ' + filename + '\n' + result.stdout + result.stderr)
-            require((workspace / 'model.js').read_text(encoding='utf-8') == JAVASCRIPT, 'Upgrade changed retained JavaScript input')
+            require((workspace / 'model.js').read_bytes() == JAVASCRIPT.encode('utf-8'), 'Upgrade changed retained JavaScript input')
             require(snapshot(legacy) == old_installation, 'Upgrade touched the separate legacy installation')
             require(not suite.attempts.exists(), 'Upgrade invoked a legacy tool')
             verify_bundle_unchanged(bundle, manifest)
             require(digest(archive) == sha256, 'Upgrade changed the candidate archive')
             report['existing_inputs_and_legacy_installation_preserved'] = True
+        finally:
+            cleanup_tree(temporary)
         verify_checkout(consumer, pin['revision'])
         report['status'] = 'passed'
     except Exception as error:
