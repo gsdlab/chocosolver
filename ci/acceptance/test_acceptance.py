@@ -27,7 +27,8 @@ class AcceptanceTest(unittest.TestCase):
             self.write(component, {'version': 1, 'component': component, 'status': 'passed',
                                   'archive_sha256': self.expected, 'consumers': self.manifest,
                                   'bundle_manifest': {'version': '0.6.1', 'files': {'claferc.jar': 'c' * 64}},
-                                  'scope': 'native-release-workflows'})
+                                  'scope': 'native-release-workflows',
+                                  'compiler_retirement_checks_passed': True, 'remaining_fallbacks': []})
 
     def write(self, component, report):
         (self.reports / (component + '.json')).write_text(json.dumps(report))
@@ -44,6 +45,15 @@ class AcceptanceTest(unittest.TestCase):
         report = json.loads(self.result.read_text())
         self.assertTrue(report['native_release_accepted'])
         self.assertFalse(report['haskell_retirement_declared'])
+        self.assertTrue(report['compiler_retirement_ready'])
+
+    def test_native_smoke_cannot_substitute_for_strict_retirement(self):
+        self.change('compiler_retirement_checks_passed', False)
+        with self.assertRaisesRegex(RuntimeError, 'Strict compiler retirement'): self.finish()
+
+    def test_remaining_fallback_prevents_retirement(self):
+        self.change('remaining_fallbacks', [{'id': 'unexpected-dependency'}])
+        with self.assertRaisesRegex(RuntimeError, 'Strict compiler retirement'): self.finish()
 
     def test_missing_consumer_is_failure(self):
         (self.reports / 'claferwiki.json').unlink()

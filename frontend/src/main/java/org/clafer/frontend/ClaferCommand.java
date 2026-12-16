@@ -40,31 +40,32 @@ import org.clafer.alloy.AlloyGenerator;
  * Native modes can be combined in one invocation.
  * <p>
  * Unknown or malformed arguments and unsupported Alloy constructs fail natively.
- * Known legacy output modes are forwarded with the original arguments. The executable is
- * {@link ClaferExecutable#find()}: {@code -Dclafer.executable}, or {@code clafer} next to
- * {@code claferc.jar}, or on the {@code PATH}.
+ * Retired output modes report migration guidance; no request starts the Haskell compiler.
  */
 public final class ClaferCommand {
 
     private final InputStream in;
     private final PrintStream out;
-    private final String executable;
 
     /**
      * @param in the standard input, which holds the model if no file is given
      * @param out the standard output
-     * @param executable the compiler that the other modes are forwarded to
      */
-    public ClaferCommand(InputStream in, PrintStream out, String executable) {
+    public ClaferCommand(InputStream in, PrintStream out) {
         this.in = in;
         this.out = out;
-        this.executable = executable;
+    }
+
+    /** Source compatibility for embedded callers; the legacy executable is never used. */
+    @Deprecated
+    public ClaferCommand(InputStream in, PrintStream out, String executable) {
+        this(in, out);
     }
 
     public static void main(String[] args) {
         PrintStream out = new PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), false,
                 StandardCharsets.UTF_8);
-        int code = new ClaferCommand(System.in, out, ClaferExecutable.find())
+        int code = new ClaferCommand(System.in, out)
                 .run(List.of(args));
         out.flush();
         System.exit(code);
@@ -78,8 +79,6 @@ public final class ClaferCommand {
      * The arguments of a command line or of an {@code //# OPTIONS} line, as
      * far as the Java side reads them.
      *
-     * @param forward why the arguments are forwarded to the compiler, if
-     * they are
      */
     record Args(List<String> modes, boolean console, boolean skipResolver, boolean explicit, boolean core,
             boolean provenance, boolean noStats, boolean metaData, boolean mapping, boolean keepUnused, boolean noLayout,
@@ -88,7 +87,7 @@ public final class ClaferCommand {
             Optional<Integer> decimalDigits, List<String> imports, List<String> files, boolean help,
             boolean version, boolean numericVersion, Optional<String> helpFormat, boolean ecore, boolean newLayout,
             List<String> importRoots, boolean publicImports, Optional<String> importBase,
-            Optional<String> forward, Optional<String> usageError, Set<String> rendering) {
+            Optional<String> usageError, Set<String> rendering) {
     }
 
     /**
@@ -130,12 +129,8 @@ public final class ClaferCommand {
             Map.entry("--import-root", "root"), Map.entry("--import-base", "base"),
             Map.entry("--timeout-analysis", "timeout"), Map.entry("--tooldir", "tooldir"));
 
-    // Explicit compatibility boundaries; everything else is a native usage error.
-    // Native flags take precedence as the remaining ports land.
-    private static final Set<String> LegacyFlags = Set.of("-i", "--flatten-inheritance",
-            "-n", "--nl", "--new-layout", "-e", "--ecore2clafer");
     private static final List<String> LongOptions = java.util.stream.Stream
-            .of(Flags.keySet(), Valued.keySet(), LegacyFlags)
+            .of(Flags.keySet(), Valued.keySet())
             .flatMap(Set::stream)
             .filter(o -> o.startsWith("--"))
             .distinct()
@@ -144,13 +139,13 @@ public final class ClaferCommand {
     private static final Set<String> KnownModes = Set.of("alloy", "alloyltl", "choco", "clafer", "json", "html", "graph", "cvlgraph");
 
     /**
-     * Matches a long option by exact name first, then by prefix across native and
-     * legacy long options (cmdargs compatibility). Returns one element when unique,
+     * Matches a long option by exact name first, then by prefix across supported
+     * long options (cmdargs compatibility). Returns one element when unique,
      * empty when unknown, or all sorted matches when ambiguous.
      */
     static List<String> matchLongOption(String name) {
         if (!name.startsWith("--") || name.length() <= 2) return List.of();
-        if (Flags.containsKey(name) || Valued.containsKey(name) || LegacyFlags.contains(name)) {
+        if (Flags.containsKey(name) || Valued.containsKey(name)) {
             return List.of(name);
         }
         return LongOptions.stream().filter(o -> o.startsWith(name)).toList();
@@ -162,8 +157,7 @@ public final class ClaferCommand {
     }
 
     /**
-     * Reads the arguments. Known legacy flags set {@link Args#forward};
-     * unknown or malformed arguments set {@link Args#usageError}.
+     * Reads arguments; unknown or malformed arguments set {@link Args#usageError}.
      *
      * @param inFile whether these are the options of a model file
      */
@@ -179,7 +173,6 @@ public final class ClaferCommand {
         List<String> files = new ArrayList<>();
         List<String> roots = new ArrayList<>();
         Optional<String> base = Optional.empty();
-        Optional<String> forward = Optional.empty();
         Optional<String> usageError = Optional.empty();
         Optional<String> toolDir = Optional.empty();
         Optional<String> helpFormat = Optional.empty();
@@ -218,10 +211,6 @@ public final class ClaferCommand {
                         if (!isHelpFormat(value)) usageError = Optional.of("Invalid help format for --help: " + value);
                         else if (inFile) given.add(new String[]{"help", null});
                         else given.add(new String[]{"help", value});
-                    } else if (LegacyFlags.contains(resolved)) {
-                        if (eq >= 0 && !isBoolean(arg.substring(eq + 1)))
-                            usageError = Optional.of("Invalid boolean value for " + name + ": " + arg.substring(eq + 1));
-                        else given.add(new String[]{"legacy", arg});
                     } else {
                         usageError = Optional.of("Option " + name + " does not take a value");
                     }
@@ -244,8 +233,6 @@ public final class ClaferCommand {
                         break;
                     } else if (Flags.containsKey(name)) {
                         given.add(new String[]{Flags.get(name), null});
-                    } else if (LegacyFlags.contains(name)) {
-                        given.add(new String[]{"legacy", name});
                     } else {
                         usageError = Optional.of("Unknown option " + name + " in " + arg);
                     }
@@ -286,7 +273,6 @@ public final class ClaferCommand {
                                 imports.add(value);
                             }
                         }
-                        case "legacy" -> forward = Optional.of("the option " + value);
                         case "timeout" -> Integer.parseInt(value);
                         case "root" -> roots.add(value);
                         case "base" -> base = Optional.of(value);
@@ -311,7 +297,7 @@ public final class ClaferCommand {
                 flags.contains("i"), flags.contains("validate"), toolDir, tl, simple, minInt, maxInt,
                 digits, List.copyOf(imports), List.copyOf(files), flags.contains("help"), flags.contains("version"),
                 flags.contains("numeric-version"), helpFormat, flags.contains("ecore"), flags.contains("nl"),
-                List.copyOf(roots), flags.contains("public"), base, forward, usageError,
+                List.copyOf(roots), flags.contains("public"), base, usageError,
                 flags.stream().filter(f -> Set.of("self-contained", "add-comments", "add-graph", "show-references").contains(f))
                         .collect(java.util.stream.Collectors.toUnmodifiableSet()));
     }
@@ -347,9 +333,6 @@ public final class ClaferCommand {
         if (cli.usageError().isPresent()) return usageError(cli.usageError().get());
         Optional<String> invalidMode = unknownMode(cli.modes());
         if (invalidMode.isPresent()) return usageError("Unknown output mode " + invalidMode.get());
-        if (cli.forward().isPresent()) {
-            return forward(args, cli.forward().get());
-        }
         if (cli.help()) {
             try { out.print(CompilerHelp.render(Help, cli.helpFormat().orElse(""))); out.flush(); return 0; }
             catch (IllegalArgumentException e) { return error(e.getMessage()); }
@@ -363,7 +346,7 @@ public final class ClaferCommand {
             return EcoreConversion.run(Path.of(cli.files().getFirst()), Path.of(cli.toolDir().orElse(".")), out);
         }
         if (!cli.modes().isEmpty() && !isOwnMode(cli.modes())) {
-            return forward(args, "the mode " + String.join(", ", cli.modes()));
+            return retiredModes(cli.modes());
         }
         String file = cli.files().isEmpty() ? "" : cli.files().get(0);
         String name = file.isEmpty() ? ModelFiles.Stdin : file;
@@ -408,9 +391,6 @@ public final class ClaferCommand {
             if (!a.files().isEmpty() || a.help() || a.version() || a.numericVersion() || a.ecore()) {
                 return usageError("File names, help and version queries are not allowed in the options of " + f.path() + ":1");
             }
-            if (a.forward().isPresent()) {
-                return forward(args, a.forward().get() + " in " + f.path(), stdinText);
-            }
             a.modes().stream().filter(m -> !fileModes.contains(m)).forEach(fileModes::add);
             keepUnused |= a.keepUnused();
             flatten |= a.flatten();
@@ -432,7 +412,7 @@ public final class ClaferCommand {
             modes = fileModes.isEmpty() ? List.of("alloy") : fileModes;
         }
         if (!isOwnMode(modes)) {
-            return forward(args, "the mode " + String.join(", ", modes), stdinText);
+            return retiredModes(modes);
         }
         boolean alloy = modes.contains("alloy");
         if (file.isEmpty() && metaData) {
@@ -539,8 +519,7 @@ public final class ClaferCommand {
 
     static boolean isBooleanFlag(String name) {
         if (name.startsWith("--")) name = resolveLongOption(name).orElse(name);
-        return Flags.containsKey(name) && !Set.of("help", "version", "numeric-version").contains(Flags.get(name))
-                || LegacyFlags.contains(name);
+        return Flags.containsKey(name) && !Set.of("help", "version", "numeric-version").contains(Flags.get(name));
     }
 
     static boolean booleanValue(String value) {
@@ -902,43 +881,14 @@ public final class ClaferCommand {
     }
 
     // ------------------------------------------------------------------
-    // Forwarding
+    // Retired output contracts
     // ------------------------------------------------------------------
 
-    /**
-     * Runs the compiler with the arguments, its output on this one's.
-     */
-    private int forward(List<String> args, String why) {
-        return forward(args, why, Optional.empty());
-    }
-
-    private int forward(List<String> args, String why, Optional<String> stdin) {
-        List<String> command = new ArrayList<>();
-        command.add(executable);
-        command.addAll(args);
-        try {
-            ProcessBuilder builder = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.INHERIT);
-            if (stdin.isEmpty()) builder.redirectInput(ProcessBuilder.Redirect.INHERIT);
-            Process p = builder.start();
-            if (stdin.isPresent()) Thread.startVirtualThread(() -> {
-                try (var target = p.getOutputStream()) {
-                    target.write(stdin.get().getBytes(StandardCharsets.UTF_8));
-                } catch (IOException ignored) {
-                    // The compiler may reject arguments before reading its input.
-                }
-            });
-            p.getInputStream().transferTo(out);
-            out.flush();
-            return p.waitFor();
-        } catch (IOException e) {
-            out.print("\nError...\nThe Java frontend does not implement " + why + ", which needs the compiler "
-                    + executable + ", but it cannot be run: " + e.getMessage() + "\n");
-            out.flush();
-            return 1;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return 1;
-        }
+    private int retiredModes(List<String> modes) {
+        if (modes.contains("choco")) return usageError("Choco JavaScript export (-m choco) has been retired. "
+                + "Solve the source directly with clafersg --file model.cfr. Existing .js models remain supported. "
+                + "For historical export, use a separately installed legacy Clafer release.");
+        return usageError("The AlloyLtl output mode has been retired; use -m alloy for native Alloy 6 output.");
     }
 
     /**
@@ -1015,7 +965,8 @@ public final class ClaferCommand {
                  --timeout-analysis=INT
                                       Accepted; it changes nothing.
 
-            Known legacy modes/options are forwarded to clafer. Unknown options and unsupported Alloy
-            constructs report native errors before any output artifacts are written.
+            Retired -m choco and -m AlloyLtl requests report migration guidance.
+            Unknown options and unsupported Alloy constructs report native errors before writing output.
+            No request invokes the Haskell compiler.
             """;
 }

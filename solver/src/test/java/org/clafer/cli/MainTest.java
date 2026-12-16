@@ -455,20 +455,29 @@ public class MainTest {
         assertFalse(run.output(), run.output().contains("Generated "));
     }
 
-    // --haskell-frontend: the compiler's output, with the imports of the command line
+    // Retired selection is rejected before touching source, old JavaScript or output files.
     @Test
-    public void testHaskellFrontend() throws Exception {
+    public void testRetiredHaskellFrontend() throws Exception {
         Path dir = Files.createTempDirectory("cfr");
         File model = cfr(dir, "model.cfr", "A\n");
-        Run run = chocosolverWithStub(dir, MODEL, "--file", model.getPath(), "-n", "1", "--haskell-frontend",
-                "--import", "lib.cfr");
-        assertEquals(run.output(), 0, run.exitCode());
-        assertTrue(run.output(), run.output().contains("age"));
-        assertEquals("-k -m choco --import=lib.cfr " + model.getPath() + "\n", calls(dir));
-        // the compiler's errors, as before the Java frontend
-        run = chocosolverWithStub(dir, null, "--file", model.getPath(), "--haskell-frontend");
-        assertEquals(run.output(), 1, run.exitCode());
-        assertTrue(run.output(), run.output().contains("stub: the model has errors\nClafer compilation failed."));
+        Path js = dir.resolve("model.js");
+        Files.writeString(js, MODEL);
+        for (String backend : List.of("auto", "choco", "z3", "alloy")) {
+            Run run = chocosolverWithStub(dir, MODEL, "--file", model.getPath(), "--backend", backend,
+                    "--haskell-frontend", "--output", dir.resolve("output.txt").toString());
+            assertEquals(run.output(), 1, run.exitCode());
+            assertTrue(run.output(), run.output().contains("--haskell-frontend has been retired"));
+            assertEquals("", calls(dir));
+            assertEquals(MODEL, Files.readString(js));
+            assertFalse(Files.exists(dir.resolve("output.txt")));
+        }
+        Run javascript = chocosolverWithStub(dir, MODEL, "--file", js.toString(), "--haskell-frontend");
+        assertEquals(1, javascript.exitCode());
+        assertEquals("", calls(dir));
+        Run nativeJs = chocosolverWithStub(dir, null, "--file", js.toString(), "-n", "1");
+        assertEquals(nativeJs.output(), 0, nativeJs.exitCode());
+        assertTrue(nativeJs.output(), nativeJs.output().contains("age"));
+        assertEquals("", calls(dir));
     }
 
     // A Choco escape runs natively and must never invoke the compiler stub.

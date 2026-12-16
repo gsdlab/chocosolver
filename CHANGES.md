@@ -1,6 +1,8 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* Retire Choco JavaScript export (`-m choco`), historical `-m AlloyLtl`, and `clafersg --haskell-frontend` with native migration errors. No compiler request dispatches to Haskell; existing `.js` input and native Choco escapes remain supported. Retired requests preserve previous outputs. Combined release acceptance now requires an empty compiler fallback inventory, the strict retirement cases, the real Gitit smoke and the real VS Code extension host. Optional legacy claferIG installations and deployment migration remain separate.
+* Live experimental-layout comparisons now require explicit `-Dclafer.live=true`, like the other live Haskell oracles; normal builds use independent frozen references and native semantic checks.
 * Add combined release acceptance: build one Java archive, run installed-tool/editor checks and full IDE, Configurator, MooVisualizer and Gitit browser smokes against it, and require complete matching reports for pinned consumer revisions. This checks native release workflows without declaring legacy compiler or claferIG retirement.
 * Ecore conversion resolves relative input paths before invoking EMF, fixing filenames containing spaces.
 * Assemble Java-only release archives with Unix/Windows launchers, pinned Alloy and Ecore tools, and checksums. CI exercises the extracted tools and consumer integrations on Linux, Windows and Apple Silicon, plus an unprivileged Java runtime image with Graphviz on Linux. Release publication remains manual.

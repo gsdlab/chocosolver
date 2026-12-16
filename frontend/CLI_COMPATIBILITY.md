@@ -33,17 +33,14 @@ and `runValidate` in
 Native validation intentionally checks in-memory results before publishing them;
 it does not depend on the Haskell compiler, and graph validation need not save SVG.
 
-## Remaining fallback boundaries
+## Compatibility after compiler cutover
 
-The historical experimental layout option (`--nl`)
-and legacy Choco JavaScript generation (`-m choco`) still
-need separate compatibility decisions or ports. These paths remain explicit fallback boundaries.
-
-`--numeric-version` prints the same version and build date as `-V`, without
-`claferc v`. Mode names are case-insensitive, including `-m HTML`, combined
-modes and file `//# OPTIONS` lines. Repeated aliases select each mode once.
-Ecore conversion (`-e`/`--ecore2clafer`) still delegates to Haskell and is
-covered by the retirement fallback inventory.
+`--numeric-version` prints the version and build date without `claferc v`.
+Mode names are case-insensitive, including combined modes and model options.
+Ecore conversion, experimental layout and formatted help now run natively.
+`-m choco` and historical `-m AlloyLtl` return migration errors; they never
+invoke Haskell. Use direct `.cfr` solving and native `-m alloy`, respectively.
+Existing JavaScript input remains supported by `clafersg`.
 
 ## Native inheritance flattening
 
@@ -75,16 +72,14 @@ long options are accepted (matching cmdargs, e.g., `--self`, `--add-com`, `--con
 `--meta`, `--num`, `--trace=5`); exact names take precedence over longer options with
 the same prefix (such as `--import`). Boolean values retain cmdargs forms
 (`true/false`, `yes/no`, `on/off`, `1/0`, case-insensitive), and scope-strategy
-names are case-insensitive. Recognized legacy requests (including unique prefixes of
-legacy long options) still forward the original arguments, but a malformed argument
-cannot be hidden by an earlier legacy flag. The legacy set includes Ecore conversion,
-experimental layout, Choco JavaScript, the historical AlloyLtl mode, and
-cmdargs-specific formatted help such as `--help=html` (plain `--help` is native).
+names are case-insensitive. Native compatibility flags retain these forms. A
+malformed argument is reported even if a retired output mode appeared earlier.
+Formatted help remains native, including `--help=html`.
 
 Unsupported Alloy constructs fail natively for both individual and combined
 outputs. Java returns failure even where Haskell printed “output unavailable”
 and returned success without an artifact. Diagnostics use the original file/line/column when the generator knows
 the failing node, including imported declarations. No output artifacts are
 published and stdin requests behave the same way. Haskell is not a numeric
-fallback for Alloy. The solver's explicit Haskell frontend and error-recovery
-policy are unchanged and remain in the retirement inventory.
+fallback for Alloy. Neither compiler commands nor solver source loading can
+invoke Haskell; `--haskell-frontend` returns migration guidance.

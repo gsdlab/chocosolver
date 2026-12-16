@@ -52,7 +52,7 @@ public class LegacyCompilerCliTest {
         for (String bad : List.of("unknown", "-5", "+5")) {
             var invalid = run("", "--help=" + bad);
             assertEquals(1, invalid.code());
-            assertTrue(invalid.out(), invalid.out().contains("unrecognised help format"));
+            assertTrue(invalid.out(), invalid.out().contains("Invalid help format"));
         }
     }
 

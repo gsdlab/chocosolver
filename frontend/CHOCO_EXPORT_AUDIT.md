@@ -4,21 +4,20 @@ Audited 2026-12-16 for compiler retirement. `-m choco` generates a JavaScript
 model; it is distinct from selecting the Choco solver, reading an existing `.js`
 model, or running a `[choco| ... |]` escape.
 
-## Recommendation
+## Cutover decision
 
-Keep JavaScript input and the frozen reference models. Do not remove the
-`compiler-choco-javascript` fallback entry or claim export parity yet. Current
-interactive solving does not need generated JavaScript, but default compilation
-in both VS Code and Sublime still requests it at the audited release revisions.
-VS Code has a pending migration; Sublime needs one. Older wrappers and optional
-benchmark/reference-generation workflows also consume exported models.
+The Java tools retire `-m choco` export and `--haskell-frontend` with native
+migration errors. Existing `.js` input, native Choco escapes and the independent
+frozen references remain supported. Historical export consumers must migrate to
+source input or use an explicitly selected legacy release.
 
-A native exporter is therefore not a prerequisite for the migrated web/editor
-**solving** path. Before retiring the export contract itself, migrate the current
-editor defaults and make an explicit compatibility decision for export users:
-provide a native exporter, or document an intentional retirement with access to
-the legacy compiler. This audit changes neither the export behavior nor `.js`
-input support. It does not infer that external users no longer need the format.
+The inventory below preserves the source-linked audit at the revisions shown;
+it is not a claim that every migration has shipped. VS Code's migration is now
+merged; [Sublime's migration](https://github.com/gsdlab/ClaferToolsST/pull/11), the
+[Java-only benchmark](https://github.com/gsdlab/chocosolver/pull/130), web/wiki
+migrations and deployment changes must accompany the intended release. No native
+JavaScript exporter is promised. Private configurations and external consumers
+were not audited and must select the appropriate release explicitly.
 
 ## Current applications
 
@@ -33,8 +32,8 @@ input support. It does not infer that external users no longer need the format.
 | ClaferWiki | Rendering uses the compiler API at the [release adapter](https://github.com/gsdlab/claferwiki/blob/091fd5f7d8606f1853af12cc0734a7fb9c018a01/src/Network/Gitit/Plugin/ClaferWiki.hs). | No `.js` consumer was found in its source. [claferwiki#30](https://github.com/gsdlab/claferwiki/pull/30) moves rendering to `claferc --wiki`. The Gitit host itself still uses Haskell. |
 
 The web configurations already use `.cfr` on their release branches; the pending
-migration PRs concern which compiler produces the other artifacts. In contrast,
-VS Code's default compilation still requests `.js` until its migration lands.
+migration PRs concern which compiler produces the other artifacts. At the audited revision,
+VS Code's default compilation still requested `.js`; its merged migration removes that default.
 [Installation coverage](https://github.com/gsdlab/chocosolver/pull/124) exercises
 the proposed consumer revisions, not a claim that those PRs are merged.
 
@@ -43,7 +42,7 @@ the proposed consumer revisions, not a claim that those PRs are merged.
 | Consumer | Evidence | Treatment |
 | --- | --- | --- |
 | `clafersg` and the JavaScript API | [CLI dispatch](../solver/src/main/java/org/clafer/cli/Utils.java) and [Rhino model reader](../solver/src/main/java/org/clafer/javascript/Javascript.java) accept existing and handwritten JavaScript. | Retain input/API support independently of the exporter. Reading an existing file does not invoke Haskell. |
-| Solver frontend recovery and Choco escapes | [#121](https://github.com/gsdlab/chocosolver/pull/121) runs escapes natively; [#125](https://github.com/gsdlab/chocosolver/pull/125) removes automatic Haskell retries. | These pending PRs eliminate automatic generation for solving. The explicit `--haskell-frontend` option still generates `.js` and needs a separate retirement decision. |
+| Solver frontend recovery and Choco escapes | [#121](https://github.com/gsdlab/chocosolver/pull/121) runs escapes natively; [#125](https://github.com/gsdlab/chocosolver/pull/125) removes automatic Haskell retries. | These pending PRs eliminate automatic generation for solving. The cutover rejects `--haskell-frontend`; historical behavior needs a separate legacy release. |
 | Java conformance fixtures | [CfrConformanceTest](../solver/src/test/java/org/clafer/frontend/CfrConformanceTest.java), [ExplicitCoreTest](../solver/src/test/java/org/clafer/frontend/ExplicitCoreTest.java) and [ExplicitRoundTripTest](../solver/src/test/java/org/clafer/frontend/ExplicitRoundTripTest.java) read `.js.reg` artifacts. | Retain the frozen independent oracle from [#123](https://github.com/gsdlab/chocosolver/pull/123). Reading fixtures is not a runtime export dependency; refreshing the Haskell reference remains an explicit maintenance operation. |
 | Haskell regression generation | [Positive-suite compilation](https://github.com/gsdlab/clafer/blob/83085855355374e5c3769912b60ede83a4c9c7f3/test/Makefile) requests `-m=choco`; [regression comparison](https://github.com/gsdlab/clafer/blob/83085855355374e5c3769912b60ede83a4c9c7f3/test/diff-regressions.sh) includes `.js`. | Keep in the legacy reference environment. A Java-only build must not regenerate these references with the implementation it is testing. |
 | Optional benchmarks | [Search-strategy runner](../solver/src/test/benchmark/run.sh) generates `.js` and identifies objectives in it; [frontend comparison](../benchmarking/frontend-speed/run.sh) measures the Haskell compiler and JavaScript loading. | The strategy runner needs direct native input or pre-generated fixtures before it becomes Java-only. The comparison deliberately requires Haskell and should remain an optional legacy experiment. Neither belongs in the Java-only release gate. |
@@ -61,18 +60,15 @@ were not counted as model consumers.
 
 ## Release implications and scope
 
-A separate Java-only bundle can serve migrated `.cfr` workflows and retain the
-`.js` reader without providing a native exporter. It must document that
-`claferc -m choco`, explicit legacy frontend selection, unmigrated editor defaults,
-and historical wrappers still require compatibility work. Do not install a
-`clafer` alias that implies full compatibility or silently replace an existing
-legacy installation. Include the Java Ecore converter and Alloy validator where
-those features are advertised; they are separate from Choco export.
+The Java distribution supports migrated `.cfr` workflows and existing `.js`
+input. It reports migration errors for retired export/frontend selection, rather
+than silently forwarding to a compiler found on PATH. Unmigrated editor settings,
+MPS examples and historical wrappers need updated arguments or an explicit legacy
+installation. No `clafer` alias is installed. The bundle includes separate Java
+Ecore conversion and Alloy validation tools.
 
-The audit inspected public release branches where present, otherwise public
-default branches, plus the linked pending migration revisions. Source links pin
-the inspected revisions. The private `clafer-tools` parent repository, deployed
-server configurations, user-edited editor settings, and external scripts were
-not available for inspection. Their owners need to confirm the remaining export
-contract before it can be removed. Static Alloy/claferIG migration is a separate
-phase and is not certified by this audit.
+The audit inspected the public revisions linked above. The private `clafer-tools`
+parent repository, deployed configurations, user settings and external scripts
+were not available. Their owners must check deployment cutover. Optional static
+Alloy/claferIG migration remains separate; claferIG still links the legacy
+compiler library and requires a matching legacy installation.

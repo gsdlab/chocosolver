@@ -19,6 +19,7 @@ public class ExperimentalLayoutConformanceTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
     @Test public void positiveCorpusMatchesTheLegacyExperimentalResolver() throws Exception {
+        assumeTrue("Live reference checks require -Dclafer.live=true", Boolean.getBoolean("clafer.live"));
         Path positive = Path.of(System.getProperty("clafer.dir", "../../clafer"), "test/positive").toAbsolutePath();
         assumeTrue(Files.isDirectory(positive));
         String compiler = ClaferExecutable.find();

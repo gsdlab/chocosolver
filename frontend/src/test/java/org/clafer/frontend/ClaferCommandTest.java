@@ -251,12 +251,11 @@ public class ClaferCommandTest {
         assertEquals(0, run("--import=" + new File(folder.getRoot(), "lib.cfr").getPath(),
                 "--mo=clafer", "--no-s", "--cons", withImport).code());
 
-        // Legacy long-option prefixes and formatted help prefixes still forward
-        for (List<String> legacy : List.of(List.of("--fl", htmlModel), List.of("--ec", htmlModel),
-                List.of("--new", htmlModel), List.of("--he=html"))) {
-            assertEquals(legacy.toString(), new Run(3, "clafer " + String.join(" ", legacy) + "\n"),
-                    run(legacy.toArray(String[]::new)));
-        }
+        // Previously forwarded flags now retain abbreviation support in Java.
+        assertEquals(run("--flatten-inheritance", htmlModel), run("--fl", htmlModel));
+        assertEquals(run("--new-layout", htmlModel), run("--new", htmlModel));
+        assertEquals(run("--ecore2clafer", htmlModel), run("--ec", htmlModel));
+        assertEquals(run("--help=html"), run("--he=html"));
 
         // Ambiguous prefixes and malformed forms fail natively without starting Haskell
         for (List<String> bad : List.of(List.of("--add", htmlModel), List.of("--co", htmlModel),
@@ -302,26 +301,36 @@ public class ClaferCommandTest {
     }
 
     @Test
-    public void testForwarded() throws IOException {
+    public void retiredModesFailWithoutChangingArtifacts() throws IOException {
         String m = model("f.cfr", "A\n");
-        List<List<String>> forwarded = new ArrayList<>();
-        for (String mode : List.of("choco")) {
-            forwarded.add(List.of("-m", mode, m));
+        String js = model("f.js", "preserved historical JavaScript\n");
+        String html = model("f.html", "preserved previous output\n");
+        for (List<String> args : List.of(List.of("-m", "choco", m), List.of("--mode=CHOCO", m),
+                List.of("-m", "alloy", "-m", "choco", "-m", "html", m),
+                List.of("-m", "AlloyLtl", m))) {
+            Run result = run(args.toArray(String[]::new));
+            assertEquals(result.out(), 1, result.code());
+            assertTrue(result.out(), result.out().contains("retired"));
+            assertFalse(new File(folder.getRoot(), "f.als").exists());
+            assertEquals("preserved historical JavaScript\n", read(js));
+            assertEquals("preserved previous output\n", read(html));
         }
-        forwarded.add(List.of("-m", "alloy", "-m", "alloyltl", m));
-        for (String option : List.<String>of()) {
-            forwarded.add(List.of("-m", "clafer", option, m));
-        }
-        for (List<String> args : forwarded) {
-            assertEquals(args.toString(), new Run(3, "clafer " + String.join(" ", args) + "\n"),
-                    run(args.toArray(String[]::new)));
-        }
-        // a mode of the model's options, which the command line's overrides, and an import of a URL in it
-        String json = model("g.cfr", "//# OPTIONS -m choco\nA\n");
-        assertEquals(new Run(3, "clafer " + json + "\n"), run(json));
-        assertEquals(0, run("-m", "clafer", "-s", json).code());
+        Run stdin = runWithInput("A\n", "-m", "choco", "-o");
+        assertEquals(1, stdin.code());
+        assertTrue(stdin.out(), stdin.out().contains("clafersg --file"));
+        String options = model("g.cfr", "//# OPTIONS -m choco\nA\n");
+        assertEquals(1, run(options).code());
+        assertEquals(0, run("-m", "clafer", "-s", options).code());
         assertTrue(new File(folder.getRoot(), "g.des.cfr").isFile());
-        // the restrictions of the imports are read: the import is outside the root
+        model("library.cfr", "//# OPTIONS -m choco\nabstract Base\n");
+        String imported = model("imported.cfr", "//# OPTIONS --import=library.cfr\nA : Base\n");
+        assertTrue(run(imported).out().contains("retired"));
+        assertEquals(0, run("-m", "json", imported).code());
+    }
+
+    @Test
+    public void modelOptionsRespectImportRestrictions() throws IOException {
+        String m = model("f.cfr", "A\n");
         String imports = model("r.cfr", "//# OPTIONS --import=f.cfr\nB\n");
         assertEquals(new Run(1, "\nError...\n" + imports + ": the import " + m
                 + " is outside the folders from which files can be imported\n"),
@@ -352,8 +361,7 @@ public class ClaferCommandTest {
                 new PrintStream(bytes, true, StandardCharsets.UTF_8), folder.getRoot() + "/missing")
                 .run(List.of("-m", "choco", m));
         assertEquals(1, code);
-        assertTrue(bytes.toString(), bytes.toString().startsWith("\nError...\nThe Java frontend does not implement"
-                + " the mode choco, which needs the compiler " + folder.getRoot() + "/missing, but it cannot be run"));
+        assertTrue(bytes.toString(), bytes.toString().contains("Choco JavaScript export (-m choco) has been retired"));
     }
 
     @Test
