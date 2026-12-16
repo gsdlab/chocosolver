@@ -794,3 +794,7 @@ The normal build uses the [bundled reference suite](reference/README.md), captur
 Formatted help runs without Haskell: `--help=html`, `--help=text`, `--help=all`, `--help=one`, `--help=def`, or a wrap width such as `--help=80`. Selectors can be combined with commas. The content describes the Java compiler; HTML is an escaped preformatted block, and wrapping keeps whole words.
 
 `--nl` / `--new-layout` follows the [experimental Haskell resolver](https://github.com/gsdlab/clafer/blob/160d8512936e6fa20afc4f85b53a4f17b891f344/src/Language/Clafer/Front/LayoutResolver.hs): only spaces count for indentation, empty lines are removed and exact `//# FRAGMENT` lines become a space before layout, and brackets inside comments, strings and escape bodies still affect its bracket counter. It is deliberately distinct from normal layout. `--no-layout` takes precedence. Native diagnostics retain the original source positions, including blank lines and imports; malformed trailing indentation reports an error where the legacy resolver could crash.
+
+### Java-only installation checks
+
+CI exercises the installed compiler, solvers, language server and [editor/web integrations](ci/installation/README.md) with isolated compiler lookup. Linux also runs the real wiki adapter. The checks cover supported native paths; the retirement inventory continues to track remaining legacy dependencies.

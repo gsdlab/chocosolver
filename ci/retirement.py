@@ -15,11 +15,12 @@ def require(condition, message):
 
 
 class Suite:
-    def __init__(self, root, directory):
+    def __init__(self, root, directory, installed=None):
         self.root, self.directory = root, directory
         self.results = []
-        self.bundle = directory / "installed tools"
-        self.bundle.mkdir()
+        self.bundle = installed if installed is not None else directory / "installed tools"
+        if installed is None:
+            self.bundle.mkdir()
         self.attempts = directory / "compiler-attempts"
         trap_body = ('@echo off\n@echo attempted>>"%CLAFER_RETIREMENT_ATTEMPTS%"\n@exit /b 86\n'
                      if os.name == "nt" else
@@ -40,6 +41,8 @@ class Suite:
         self.env["JAVA_TOOL_OPTIONS"] = f'-Dclafer.executable="{self.trap}"'
         self.env.pop("JDK_JAVA_OPTIONS", None)
         self.env.pop("_JAVA_OPTIONS", None)
+        if installed is not None:
+            return
         for module, tool in (("frontend", "claferc"), ("solver", "clafersg")):
             jars = list((root / module / "target").glob("*-jar-with-dependencies.jar"))
             require(len(jars) == 1, f"Build exactly one packaged {tool} JAR first")

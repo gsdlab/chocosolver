@@ -69,6 +69,18 @@ jobs:
           else
             python ci/retirement.py . --report target/retirement.json
           fi
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Fetch pinned compiler consumers
+        run: python ci/installation/fetch.py ../installation-consumers
+      - name: Verify Java-only installation
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            python ci/installation/verify.py . --consumers ../installation-consumers --wiki-adapter ../claferwiki --ghc /usr/bin/ghc --report target/installation.json
+          else
+            python ci/installation/verify.py . --consumers ../installation-consumers --report target/installation.json
+          fi
       - name: Save test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -77,4 +89,5 @@ jobs:
           path: |
             chocosolver/**/target/surefire-reports/
             chocosolver/target/retirement.json
+            chocosolver/target/installation.json
           if-no-files-found: warn

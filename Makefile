@@ -17,16 +17,16 @@ clean:
 	mvn clean
 
 install:
-	mkdir -p $(to)
-	cp -f README.md $(to)/clafersg-README.md
-	cp -f solver/target/clafersg-0.6.1-jar-with-dependencies.jar $(to)/clafersg.jar
-	cp -f solver/clafersg $(to)/clafersg
-	cp -f lsp/target/clafer-language-server-0.6.1-jar-with-dependencies.jar $(to)/clafer-ls.jar
-	cp -f lsp/clafer-ls $(to)/clafer-ls
-	cp -f frontend/target/clafer-frontend-0.6.1-jar-with-dependencies.jar $(to)/claferc.jar
-	cp -f frontend/claferc $(to)/claferc
+	mkdir -p "$(to)"
+	cp -f README.md "$(to)/clafersg-README.md"
+	cp -f solver/target/clafersg-0.6.1-jar-with-dependencies.jar "$(to)/clafersg.jar"
+	cp -f solver/clafersg "$(to)/clafersg"
+	cp -f lsp/target/clafer-language-server-0.6.1-jar-with-dependencies.jar "$(to)/clafer-ls.jar"
+	cp -f lsp/clafer-ls "$(to)/clafer-ls"
+	cp -f frontend/target/clafer-frontend-0.6.1-jar-with-dependencies.jar "$(to)/claferc.jar"
+	cp -f frontend/claferc "$(to)/claferc"
 
 snapshotInstall:
-	mkdir -p $(to)
-	cp -f README.md $(to)/clafersg-README.md
-	cp -f solver/target/clafersg-0.6.1-SNAPSHOT-jar-with-dependencies.jar $(to)/clafersg.jar
+	mkdir -p "$(to)"
+	cp -f README.md "$(to)/clafersg-README.md"
+	cp -f solver/target/clafersg-0.6.1-SNAPSHOT-jar-with-dependencies.jar "$(to)/clafersg.jar"
