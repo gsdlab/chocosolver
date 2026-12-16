@@ -3,6 +3,7 @@ package org.clafer.cli;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -20,9 +21,9 @@ import org.clafer.ig.Repl;
 import org.clafer.ig.SolutionView;
 
 /**
- * A temporal model, whose solutions are traces: clafersg solves it with Alloy
- * 6 in the JVM, as claferIG does, in the REPL ({@code --repl}) or by
- * printing the traces (up to {@code -n}).
+ * Alloy solving for rich Clafer models: static instances or temporal traces,
+ * in the JVM, with claferIG-compatible output and REPL commands.
+ * Automatic backend selection uses this path only for temporal models.
  */
 final class Temporal {
 
@@ -81,16 +82,12 @@ final class Temporal {
         return ToIr.toIr(loadFiles(file, options));
     }
 
-    /** Explicit selection of the existing temporal Alloy backend, including assertion validation. */
+    /** Explicit Alloy selection for static or temporal models, including assertion validation. */
     static void runSelected(File file, OptionSet options, PrintStream out) throws Exception {
         if (!file.getName().endsWith(".cfr") || options.has("haskell-frontend") || Utils.isExplicitModel(file, options))
             throw new IllegalArgumentException("--backend alloy requires a rich .cfr model and the Java frontend");
         ToIr.Result ir = load(file, options);
         if (!ir.messages().isEmpty()) throw new IllegalArgumentException(String.join("\n", ir.messages()));
-        if (ir.model().options().traceLength().isEmpty())
-            throw new IllegalArgumentException("--backend alloy requires a temporal model; use --backend choco or --backend z3 for static models");
-        if (!ir.model().objectives().isEmpty())
-            throw new IllegalArgumentException("Alloy does not optimize objectives; use --backend z3 or --backend choco for static optimization");
         if (options.has("v")) {
             AlloyBackend backend = backend(file, ir, options);
             try {
@@ -128,7 +125,7 @@ final class Temporal {
         if (options.has("minint")) {
             bitwidth = Math.max(bitwidth, AlloyBackend.requiredBitwidth(-(long) (int) options.valueOf("minint") - 1));
         }
-        AlloyBackend backend = new AlloyBackend(loader, file.getName(),
+        AlloyBackend backend = new AlloyBackend(loader, file.getPath(),
                 // --json names the instances by their UIDs, as claferIG's
                 new AlloyBackend.Options(bitwidth, options.has("useuids") || options.has("json"),
                         options.has("addtypes")));
@@ -140,7 +137,7 @@ final class Temporal {
     }
 
     /**
-     * The REPL of the traces, as claferIG's.
+     * The REPL of instances or traces, as claferIG's.
      */
     static void runREPL(File file, ToIr.Result ir, OptionSet options) throws Exception {
         new Repl(backend(file, ir, options), new Repl.Io(
@@ -149,7 +146,7 @@ final class Temporal {
     }
 
     /**
-     * Prints the traces, up to {@code -n}, as claferIG shows them.
+     * Prints instances or traces, up to {@code -n}, as claferIG shows them.
      */
     static void runNormal(File file, ToIr.Result ir, OptionSet options, PrintStream out) throws Exception {
         int n = options.has("n") ? (int) options.valueOf("n") : -1;
@@ -157,7 +154,10 @@ final class Temporal {
         try {
             System.out.println("Instantiating...");
             backend.prepare();
-            Repl.Io io = new Repl.Io(null, out, System.err);
+            Repl.Io io = new Repl.Io(null,
+                    options.has("json") || options.has("noprint")
+                            ? new PrintStream(OutputStream.nullOutputStream()) : out,
+                    System.err);
             int index = 0;
             while (n < 0 || index < n) {
                 Backend.Shown shown = backend.next(io);
@@ -166,13 +166,16 @@ final class Temporal {
                 }
                 index++;
                 if (options.has("json")) {
-                    // one line of JSON for each trace, as claferIG's REPL shows it
+                    // one line of JSON for each solution, as claferIG's REPL shows it
                     out.println(JsonGenerator.solutionJSON(shown.solution(), backend::jsonInfo));
                 } else if (!options.has("noprint")) {
-                    out.println(SolutionView.showSolution(index, shown.solution()));
+                    out.println(options.has("dot") ? SolutionView.solutionDot(shown.solution())
+                            : SolutionView.showSolution(index, shown.solution()));
                 }
             }
-            System.out.println("Generated " + index + " trace(s) within the scopes and the maximum trace length\n");
+            System.out.println("Generated " + index + (backend.isDynamic()
+                    ? " trace(s) within the scopes and the maximum trace length\n"
+                    : " instance(s) within the scopes\n"));
         } finally {
             backend.quit();
         }
