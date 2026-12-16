@@ -1,16 +1,5 @@
 [
   {
-    "id": "compiler-flatten-inheritance",
-    "tool": "claferc",
-    "args": [
-      "-i",
-      "model.cfr"
-    ],
-    "model": "abstract A\n  child ?\nB : A\n",
-    "reason": "The inheritance-flattening option is forwarded.",
-    "action": "Port -i or explicitly retire its output contract."
-  },
-  {
     "id": "compiler-experimental-layout",
     "tool": "claferc",
     "args": [

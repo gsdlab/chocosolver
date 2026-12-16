@@ -2,6 +2,7 @@
 
 * Minor release with Clafer 0.6.1.
 * `claferc --numeric-version` reports its version and build date natively. Output mode names are case-insensitive, including the `-m HTML` used by ClaferIDE. The retirement suite checks both without Haskell and records the remaining Ecore conversion dependency.
+* `claferc -i` / `--flatten-inheritance` expands safe concrete specializations natively, including nested members and inherited constraints, with collision-free copy UIDs and original source positions. Recursive families and observable type identities retain inheritance; this deliberately avoids the legacy flattener dropping references or breaking copied constraints.
 * Alloy `.map.json` spans retain complete generated expressions and their grouping parentheses, fixing unbalanced highlights ([#114](https://github.com/gsdlab/chocosolver/issues/114)). Legacy `.map` traces and solver diagnostic mappings remain unchanged.
 * Export typed model JSON natively with the compiler `iModule` schema and original Java source positions.
 * Generate combined native compiler outputs in one invocation, preparing every artifact before writing and forwarding the complete request when Haskell fallback is needed.

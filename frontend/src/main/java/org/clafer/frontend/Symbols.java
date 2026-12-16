@@ -370,7 +370,11 @@ public final class Symbols {
      * @return its symbols
      */
     public static Result analyze(Model model) {
-        return new Analysis().run(model);
+        return analyze(model, Map.of());
+    }
+
+    static Result analyze(Model model, Map<Node, String> uids) {
+        return new Analysis().run(model, uids);
     }
 
     private static final class Analysis {
@@ -381,11 +385,12 @@ public final class Symbols {
         private final List<Diagnostic> diagnostics = new ArrayList<>();
         private final Set<ClaferSymbol> resolving = Collections.newSetFromMap(new IdentityHashMap<>());
 
-        Result run(Model model) {
+        Result run(Model model, Map<Node, String> uids) {
             for (Declaration d : model.declarations()) {
                 declare(d);
             }
             assignUids();
+            for (ClaferSymbol c : all) c.uid = uids.getOrDefault(c.declaration(), c.uid);
             for (ClaferSymbol c : all) {
                 resolveSuper(c);
             }

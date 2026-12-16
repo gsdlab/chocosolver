@@ -42,7 +42,7 @@ import org.clafer.alloy.AlloyGenerator;
  * Unsupported requests are forwarded to {@code clafer} on the path, with the same
  * arguments: a model that the Alloy generator does not translate (e.g., with a
  * decimal), {@code -m choco}, and the options
- * that the Java side does not implement (e.g., {@code -i}, {@code --nl}), and any argument that it
+ * that the Java side does not implement (e.g., {@code --nl}), and any argument that it
  * does not read, so that
  * the compiler gives its own message for it. The executable is
  * {@link ClaferExecutable#find()}: {@code -Dclafer.executable}, or {@code clafer} next to
@@ -87,7 +87,7 @@ public final class ClaferCommand {
      */
     record Args(List<String> modes, boolean console, boolean skipResolver, boolean explicit, boolean core,
             boolean provenance, boolean noStats, boolean metaData, boolean mapping, boolean keepUnused, boolean noLayout,
-            boolean checkDuplicates, boolean checkAfm, boolean validate, Optional<String> toolDir,
+            boolean checkDuplicates, boolean checkAfm, boolean flatten, boolean validate, Optional<String> toolDir,
             OptionalInt traceLength, Optional<Boolean> simpleScopes, OptionalLong minInt, OptionalLong maxInt,
             Optional<Integer> decimalDigits, List<String> imports, List<String> files, boolean help,
             boolean version, boolean numericVersion, List<String> importRoots, boolean publicImports, Optional<String> importBase,
@@ -103,6 +103,7 @@ public final class ClaferCommand {
             Map.entry("--skip-resolver", "f"), Map.entry("-f", "f"),
             Map.entry("--explicit", "explicit"), Map.entry("--core", "core"),
             Map.entry("--record-provenance", "provenance"),
+            Map.entry("--flatten-inheritance", "i"), Map.entry("-i", "i"),
             Map.entry("--keep-unused", "k"), Map.entry("-k", "k"),
             Map.entry("--no-stats", "s"), Map.entry("-s", "s"),
             Map.entry("--validate", "validate"), Map.entry("-v", "validate"),
@@ -244,7 +245,7 @@ public final class ClaferCommand {
         return new Args(List.copyOf(modes), flags.contains("o"), flags.contains("f"), flags.contains("explicit"),
                 flags.contains("core"), flags.contains("provenance"), flags.contains("s"), flags.contains("meta"),
                 flags.contains("mapping"), flags.contains("k"), flags.contains("l"), flags.contains("c"), flags.contains("afm"),
-                flags.contains("validate"), toolDir, tl, simple, minInt, maxInt,
+                flags.contains("i"), flags.contains("validate"), toolDir, tl, simple, minInt, maxInt,
                 digits, List.copyOf(imports), List.copyOf(files), flags.contains("help"), flags.contains("version"),
                 flags.contains("numeric-version"), List.copyOf(roots), flags.contains("public"), base, forward,
                 flags.stream().filter(f -> Set.of("self-contained", "add-comments", "add-graph", "show-references").contains(f))
@@ -321,6 +322,7 @@ public final class ClaferCommand {
         boolean validate = cli.validate();
         Optional<String> toolDir = cli.toolDir();
         boolean keepUnused = cli.keepUnused();
+        boolean flatten = cli.flatten();
         boolean explicit = cli.explicit();
         boolean noLayout = cli.noLayout();
         Set<String> rendering = new LinkedHashSet<>(cli.rendering());
@@ -336,6 +338,7 @@ public final class ClaferCommand {
             }
             a.modes().stream().filter(m -> !fileModes.contains(m)).forEach(fileModes::add);
             keepUnused |= a.keepUnused();
+            flatten |= a.flatten();
             noLayout |= a.noLayout() && !a.explicit();
             if (f == root) {
                 console |= a.console();
@@ -365,6 +368,7 @@ public final class ClaferCommand {
         ModelOptions o = files.options();
         Set<String> others = new LinkedHashSet<>(o.others());
         if (keepUnused) others.add("-k");
+        if (flatten) others.add("-i");
         if (noLayout) others.add("-l");
         if (cli.checkDuplicates()) others.add("-c");
         if (cli.checkAfm()) others.add("--check-afm");
@@ -489,6 +493,19 @@ public final class ClaferCommand {
 
     private Map<String, String> presentationOutputs(ToIr.Result result, List<String> modes,
             Set<String> options, String name, String stats) throws IOException {
+        if (!modes.contains("html") && !modes.contains("graph") && !modes.contains("cvlgraph")) {
+            return Map.of();
+        }
+        // Presentation depicts authored declarations; copied UIDs share positions
+        // and must not replace the original HTML anchors or diagram nodes.
+        if (result.messages().isEmpty() && result.files().options().others().contains("-i")) {
+            ModelFiles files = result.files();
+            ModelOptions o = files.options();
+            Set<String> flags = new HashSet<>(o.others());
+            flags.remove("-i");
+            result = ToIr.toIr(new ModelFiles(files.files(), new ModelOptions(o.core(), o.traceLength(),
+                    o.minInt(), o.maxInt(), o.decimalDigits(), o.simpleScopes(), o.imports(), flags), files.errors()));
+        }
         boolean success = result.messages().isEmpty();
         Map<String, String> outputs = new java.util.LinkedHashMap<>();
         String graph = success && (modes.contains("graph") || options.contains("add-graph"))
@@ -884,6 +901,8 @@ public final class ClaferCommand {
                  --import-root=DIR    Allow only local imports inside DIR. Can be repeated.
                  --public-imports     Allow only URL imports from public addresses.
                  --import-base=URL    The URL from which the model's text was read.
+              -i --flatten-inheritance
+                                      Inline concrete specializations; preserve recursive or referenced types.
               -k --keep-unused        Keep the abstract clafers that nothing needs in the Alloy model.
                  --timeout-analysis=INT
                                       Accepted; it changes nothing.
