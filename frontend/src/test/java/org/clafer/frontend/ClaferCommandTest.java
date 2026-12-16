@@ -244,6 +244,15 @@ public class ClaferCommandTest {
                 .contains("but 5 steps"));
         assertEquals(runWithInput("abstract A\nB\n", "-m", "alloy", "-so"),
                 runWithInput("abstract A\nB\n", "-k", "--keep=false", "-m", "alloy", "-so"));
+        String flatModel = "abstract A\n  child ?\nB : A\n";
+        Run flatRun = runWithInput(flatModel, "--fl", "-m", "clafer", "-so");
+        assertEquals(flatRun.out(), 0, flatRun.code());
+        assertTrue(flatRun.out(), flatRun.out().contains("child__2"));
+        assertFalse(flatRun.out(), flatRun.out().contains("B : A"));
+        assertEquals(runWithInput(flatModel, "-m", "clafer", "-so"),
+                runWithInput(flatModel, "-i", "--fl=false", "-m", "clafer", "-so"));
+        assertEquals(runWithInput(flatModel, "-m", "clafer", "-so"),
+                runWithInput("//# OPTIONS -i --fl=false\n" + flatModel, "-m", "clafer", "-so"));
 
         // Exact match takes precedence over longer options sharing the prefix
         model("lib.cfr", "B\n");
