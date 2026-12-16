@@ -1,0 +1,45 @@
+name: Temporal semantics
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: temporal-semantics-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  equivalence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Check oracle failure handling
+        run: python3 -m unittest discover -s ci -p test_temporal_semantics.py
+      - name: Build the Java compiler
+        run: mvn -B -ntp -pl frontend -am -DskipTests package
+      - name: Install nuXmv for academic semantic verification
+        run: |
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/nuxmv.tar.xz" https://nuxmv.fbk.eu/downloads/2.2.0/nuXmv-2.2.0-linux64.tar.xz
+          echo "d31709895ae2d7737e1e3c59eec9442c76527d2273380eaff6f3aea8cce9f946  $RUNNER_TEMP/nuxmv.tar.xz" | sha256sum --check
+          tar -xJf "$RUNNER_TEMP/nuxmv.tar.xz" -C "$RUNNER_TEMP"
+      - name: Prove Java temporal expansions with Haskell blocked
+        run: |
+          python3 ci/temporal_semantics.py \
+            --jar frontend/target/clafer-frontend-0.6.1-jar-with-dependencies.jar \
+            --nuxmv "$RUNNER_TEMP/nuXmv-2.2.0-linux64/usr/local/bin/nuXmv" \
+            --keep target/temporal-semantics
+      - name: Save formulas and counterexamples
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: temporal-semantics
+          path: target/temporal-semantics/
+          if-no-files-found: warn
