@@ -77,5 +77,36 @@ class AcceptanceTest(unittest.TestCase):
             acceptance.run('installation', archive, self.expected, self.directory, report)
         self.assertEqual(json.loads(report.read_text())['status'], 'failed')
 
+    def test_aggregate_rejects_empty_expected_checksum_and_empty_bundle_manifest(self):
+        with self.assertRaisesRegex(RuntimeError, 'SHA-256'):
+            acceptance.aggregate(self.reports, '', self.result)
+        for component in acceptance.COMPONENTS:
+            p = self.reports / (component + '.json'); report = json.loads(p.read_text())
+            report['bundle_manifest'] = {'version': '0.6.1', 'files': {}}
+            self.write(component, report)
+        with self.assertRaisesRegex(RuntimeError, 'contents'):
+            self.finish()
+
+    def test_bundle_integrity_rejects_extra_or_modified_files(self):
+        bundle = self.directory / 'bundle'; bundle.mkdir()
+        (bundle / 'claferc.jar').write_bytes(b'jar')
+        manifest = {'version': '0.6.1', 'files': {'claferc.jar': acceptance.digest(bundle / 'claferc.jar')}}
+        (bundle / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+        acceptance.verify_bundle_unchanged(bundle, manifest)
+        (bundle / 'injected.jar').write_bytes(b'extra')
+        with self.assertRaisesRegex(RuntimeError, 'altered'):
+            acceptance.verify_bundle_unchanged(bundle, manifest)
+        (bundle / 'injected.jar').unlink()
+        (bundle / 'claferc.jar').write_bytes(b'modified')
+        with self.assertRaisesRegex(RuntimeError, 'modified'):
+            acceptance.verify_bundle_unchanged(bundle, manifest)
+
+    def test_sublime_unittest_log_rejects_zero_or_skipped_tests(self):
+        acceptance.verify_unittest_log('test_ok ... ok\n\nRan 3 tests in 0.100s\n\nOK\n')
+        with self.assertRaisesRegex(RuntimeError, 'no tests'):
+            acceptance.verify_unittest_log('Ran 0 tests in 0.000s\n\nOK\n')
+        with self.assertRaisesRegex(RuntimeError, 'skipped'):
+            acceptance.verify_unittest_log('test_x ... skipped\n\nRan 1 test in 0.001s\n\nOK (skipped=1)\n')
+
 
 if __name__ == '__main__': unittest.main()

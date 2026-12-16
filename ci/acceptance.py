@@ -40,6 +40,28 @@ def verify_checkout(directory, revision):
             'Modified consumer sources: ' + directory.name)
 
 
+def verify_consumers_tree(consumers, manifest):
+    for name, source in manifest.items():
+        verify_checkout(consumers / name, source['revision'])
+    common = manifest['ClaferToolsUICommonPlatform']['revision']
+    for app in APPS:
+        verify_checkout(consumers / app / 'Server/commons', common)
+
+
+def verify_bundle_unchanged(bundle, bundle_manifest):
+    actual = {p.relative_to(bundle).as_posix() for p in bundle.rglob('*') if p.is_file()}
+    require(actual == set(bundle_manifest['files']) | {'manifest.json'}, 'Consumer altered release bundle contents')
+    require(json.loads((bundle / 'manifest.json').read_text(encoding='utf-8')) == bundle_manifest,
+            'Consumer modified release manifest')
+    for name, expected_file in bundle_manifest['files'].items():
+        require(digest(bundle / name) == expected_file, 'Consumer modified release file: ' + name)
+
+
+def verify_unittest_log(text):
+    require(re.search(r'^Ran [1-9]\d* tests? in ', text, re.MULTILINE), 'Sublime integration ran no tests')
+    require(not re.search(r'\bskipped\b', text, re.IGNORECASE), 'Sublime integration was skipped')
+
+
 def prepare(directory):
     manifest = pins()
     fetch(directory, manifest)
@@ -54,6 +76,10 @@ def prepare(directory):
 def command(args, cwd, env, log):
     with log.open('w', encoding='utf-8') as output:
         result = subprocess.run(args, cwd=cwd, env=env, stdout=output, stderr=subprocess.STDOUT, timeout=600)
+    if result.returncode != 0:
+        tail = '\n'.join(log.read_text(encoding='utf-8', errors='replace').splitlines()[-80:])
+        if tail:
+            print(tail, file=sys.stderr, flush=True)
     require(result.returncode == 0, 'Acceptance check failed: ' + log.stem)
 
 
@@ -65,8 +91,7 @@ def run(component, archive, expected, consumers, report_path):
     try:
         require(re.fullmatch(r'[0-9a-f]{64}', expected), 'Expected archive SHA-256 is required')
         require(digest(archive) == expected, 'Acceptance archive checksum mismatch')
-        for name, source in manifest.items():
-            verify_checkout(consumers / name, source['revision'])
+        verify_consumers_tree(consumers, manifest)
         with tempfile.TemporaryDirectory(prefix='clafer acceptance with spaces ') as temporary:
             directory = Path(temporary).resolve()
             bundle, bundle_manifest = extract(archive, directory / 'extracted')
@@ -87,17 +112,15 @@ def run(component, archive, expected, consumers, report_path):
                 command(['npm', 'run', 'test:smoke'], consumers / component / 'Server', env, log)
             elif component == 'ClaferToolsST':
                 command([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-v'], consumers / component, env, log)
-                require('skipped' not in log.read_text(encoding='utf-8'), 'Sublime integration was skipped')
+                verify_unittest_log(log.read_text(encoding='utf-8'))
             elif component == 'claferwiki':
                 command(['stack', '--system-ghc', 'exec', '--', 'npm', 'run', 'test:smoke'], consumers / component, env, log)
             else:
                 raise ValueError('Unknown acceptance component')
-            # A consumer must not replace or rewrite the bundle it was given.
-            for name, expected_file in bundle_manifest['files'].items():
-                require(digest(bundle / name) == expected_file, 'Consumer modified release file: ' + name)
+            # A consumer must not replace, add or rewrite any file in the bundle it was given.
+            verify_bundle_unchanged(bundle, bundle_manifest)
             require(digest(archive) == expected, 'Release archive changed during acceptance')
-        for name, source in manifest.items():
-            verify_checkout(consumers / name, source['revision'])
+        verify_consumers_tree(consumers, manifest)
         report['status'] = 'passed'
     except Exception as error:
         report['error'] = str(error)
@@ -107,6 +130,7 @@ def run(component, archive, expected, consumers, report_path):
 
 
 def aggregate(directory, expected, output):
+    require(re.fullmatch(r'[0-9a-f]{64}', expected), 'Expected archive SHA-256 is required')
     manifest = pins()
     reports = [json.loads(path.read_text(encoding='utf-8')) for path in directory.rglob('*.json')]
     require(sorted(r.get('component', '') for r in reports) == sorted(COMPONENTS),
@@ -116,7 +140,9 @@ def aggregate(directory, expected, output):
         require(report.get('archive_sha256') == expected, 'Components tested different release archives')
         require(report.get('consumers') == manifest, 'Components tested different consumer revisions')
         require(report.get('scope') == 'native-release-workflows', 'Unexpected acceptance scope')
-        require(report.get('bundle_manifest') == reports[0].get('bundle_manifest') and report.get('bundle_manifest'),
+        bundle_manifest = report.get('bundle_manifest')
+        require(isinstance(bundle_manifest, dict) and bool(bundle_manifest.get('files'))
+                and bundle_manifest == reports[0].get('bundle_manifest'),
                 'Components tested different bundle contents')
     result = {'version': 1, 'native_release_accepted': True, 'haskell_retirement_declared': False,
               'archive_sha256': expected, 'consumers': manifest, 'components': list(COMPONENTS),
