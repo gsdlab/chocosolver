@@ -24,7 +24,18 @@ jobs:
       - name: Check oracle failure handling
         run: python3 -m unittest discover -s ci -p test_temporal_semantics.py
       - name: Build the Java compiler
-        run: mvn -B -ntp -pl frontend -am -DskipTests package
+        run: |
+          for attempt in 1 2 3; do
+            if mvn -B -ntp -pl frontend -am -DskipTests package 2>&1 | tee "$RUNNER_TEMP/temporal-build.log"; then
+              exit 0
+            fi
+            # Retry Maven Central throttling only; compiler errors remain fatal.
+            if ! grep -Eq 'HTTP Status: 429|status 429' "$RUNNER_TEMP/temporal-build.log"; then
+              exit 1
+            fi
+            if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 15))"; fi
+          done
+          exit 1
       - name: Install nuXmv for academic semantic verification
         run: |
           sudo apt-get update
