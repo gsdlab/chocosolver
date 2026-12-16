@@ -78,12 +78,50 @@ public class AlloySolutionImporterTest {
         assertTrue(json, json.startsWith("{\"states\":"));
     }
 
+    @Test public void unionReferencesRefNamedClafersAndBuiltinAtomsImportCleanly() throws Exception {
+        String unionSource = "//# OPTIONS --tl=2\nabstract T\nA : T\nB : T\nC : T\n"
+                + "Holder\n  target -> A ++ B\n[ G some Holder.target ]\n";
+        var unionModel = ToIr.toIr(unionSource);
+        assertTrue(unionModel.messages().toString(), unionModel.messages().isEmpty());
+        String unionXml = solve(AlloyGenerator.translate(
+                unionModel.model(), unionModel.scopes().orElseThrow().clafers(), 2).code());
+        assertTrue(unionXml, unionXml.split("<types>", -1).length >= 3);
+        var unionImported = read(unionSource, unionXml, true, false);
+        String unionJson = JsonGenerator.solutionJSON(unionImported.solution(), unionImported.infos()::get);
+        assertTrue(unionJson, unionJson.contains("\"ident\":\"target\""));
+
+        String refNamedSource = "//# OPTIONS --tl=1\nmy_ref -> integer\nr_x -> integer\n[ G my_ref = 3 && r_x = 2 ]\n";
+        var refNamedModel = ToIr.toIr(refNamedSource);
+        assertTrue(refNamedModel.messages().toString(), refNamedModel.messages().isEmpty());
+        String refNamedXml = solve(AlloyGenerator.translate(
+                refNamedModel.model(), refNamedModel.scopes().orElseThrow().clafers(), 1).code());
+        var refNamedImported = read(refNamedSource, refNamedXml, false, false);
+        String refNamedText = SolutionView.solutionText(refNamedImported.solution());
+        assertTrue(refNamedText, refNamedText.contains("my_ref -> 3"));
+        assertTrue(refNamedText, refNamedText.contains("r_x -> 2"));
+
+        String legacyWithIntAtoms = "<alloy><instance>"
+                + "<sig label=\"Int\" ID=\"0\" builtin=\"yes\"><atom label=\"-1\"/><atom label=\"0\"/><atom label=\"1\"/></sig>"
+                + "<sig label=\"this/x\" ID=\"1\"><atom label=\"x$0\"/></sig>"
+                + "<field label=\"x_ref\" ID=\"2\" parentID=\"1\"><tuple><atom label=\"x$0\"/><atom label=\"1\"/></tuple>"
+                + "<types><type ID=\"1\"/><type ID=\"0\"/></types></field>"
+                + "</instance></alloy>";
+        var intImported = read("x -> integer\n", legacyWithIntAtoms, false, true);
+        assertEquals("x -> 1\n", SolutionView.solutionText(intImported.solution()));
+        var intJson = read("x -> integer\n", legacyWithIntAtoms, true, false);
+        assertTrue(JsonGenerator.solutionJSON(intJson.solution(), intJson.infos()::get).contains("\"value\":1"));
+    }
+
     @Test public void malformedOrMismatchedXmlIsRejected() throws Exception {
         String valid = solve("one sig A { r_B: one B }\none sig B {}\nrun {}\n");
         for (String xml : List.of("<alloy/>", "<other/>", "<alloy>",
                 "<!DOCTYPE alloy [<!ENTITY x SYSTEM 'file:///not-readable'>]><alloy>&x;</alloy>",
                 valid.replace("this/A", "this/Unknown"),
                 valid.replace("label=\"B$0\"", "label=\"A$0\""),
+                "<alloy><instance><sig label=\"Int\" ID=\"0\"/><sig label=\"this/A\" ID=\"1\"><atom label=\"B$0\"/></sig>"
+                        + "<sig label=\"this/B\" ID=\"2\"/></instance></alloy>",
+                "<alloy><instance tracelength=\"1\"><sig label=\"Int\" ID=\"0\"/>"
+                        + "<sig label=\"this/A\" ID=\"1\"><atom label=\"A$0\"/></sig></instance></alloy>",
                 valid.replace("<instance ", "<instance tracelength=\"1\" looplength=\"9\" "),
                 valid.replace("<types>", "<types><type ID=\"0\"/>"))) {
             try {

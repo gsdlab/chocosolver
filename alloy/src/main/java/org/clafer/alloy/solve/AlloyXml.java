@@ -36,6 +36,41 @@ public final class AlloyXml {
     private AlloyXml() {
     }
 
+    private static final Set<String> BUILTINS = Set.of("Int", "seq/Int", "univ", "String");
+
+    private enum FieldKind {
+        REFERENCE, CONTAINMENT, PARENT, UNKNOWN
+    }
+
+    private static FieldKind classifyField(String label, Set<String> clafers) {
+        if (label.endsWith("_ref") && clafers.contains(label.substring(0, label.length() - 4))) {
+            return FieldKind.REFERENCE;
+        }
+        if (label.startsWith("r_") && clafers.contains(label.substring(2))) {
+            return FieldKind.CONTAINMENT;
+        }
+        if (label.startsWith("p_") && clafers.contains(label.substring(2))) {
+            return FieldKind.PARENT;
+        }
+        return FieldKind.UNKNOWN;
+    }
+
+    private static boolean isReferenceField(String label, Set<String> clafers) {
+        FieldKind kind = classifyField(label, clafers);
+        if (kind != FieldKind.UNKNOWN) {
+            return kind == FieldKind.REFERENCE;
+        }
+        return label.endsWith("_ref") && !label.startsWith("r_") && !label.startsWith("p_");
+    }
+
+    private static boolean isContainmentField(String label, Set<String> clafers) {
+        FieldKind kind = classifyField(label, clafers);
+        if (kind != FieldKind.UNKNOWN) {
+            return kind == FieldKind.CONTAINMENT;
+        }
+        return label.startsWith("r_");
+    }
+
     // ----------------------------------------------------------------------
     // Solution.hs
     // ----------------------------------------------------------------------
@@ -81,8 +116,8 @@ public final class AlloyXml {
         }
         List<Field> fields = new ArrayList<>();
         for (Element f : children(instance, "field")) {
-            List<Element> types = children(f, "types").stream().flatMap(t -> children(t, "type").stream()).toList();
-            int toType = Integer.parseInt(types.get(1).getAttribute("ID"));
+            List<Element> typeGroups = children(f, "types");
+            int toType = Integer.parseInt(children(typeGroups.get(0), "type").get(1).getAttribute("ID"));
             List<String[]> tuples = new ArrayList<>();
             for (Element t : children(f, "tuple")) {
                 List<Element> atoms = children(t, "atom");
@@ -122,9 +157,12 @@ public final class AlloyXml {
         return i < 0 ? new Id(label, 0) : new Id(label.substring(0, i), Integer.parseInt(label.substring(i + 1)));
     }
 
-    private static FamilyTree buildFamilyTree(Instance solution, List<Field> fields) {
+    private static FamilyTree buildFamilyTree(Instance solution, List<Field> fields, Set<String> clafers) {
         FamilyTree tree = new FamilyTree();
         for (Sig s : solution.sigs()) {
+            if (BUILTINS.contains(s.label())) {
+                continue;
+            }
             for (String a : s.atoms()) {
                 Id id = labelAsId(a);
                 tree.roots.put(id, new ClaferNode(id, s.id()));
@@ -132,7 +170,7 @@ public final class AlloyXml {
         }
         // the fields and their tuples in order: foldr of the prepending addChild
         for (Field f : fields) {
-            boolean value = f.label().endsWith("_ref");
+            boolean value = isReferenceField(f.label(), clafers);
             for (String[] t : f.tuples()) {
                 Id from = labelAsId(t[0]);
                 Id to = labelAsId(t[1]);
@@ -154,15 +192,16 @@ public final class AlloyXml {
      * ({@code p_c0_name}) of the atoms are static, and do not belong to the
      * tree.
      */
-    private static ClaferModel buildStateModel(Instance solution) {
+    private static ClaferModel buildStateModel(Instance solution, Set<String> clafers) {
         List<Field> fields = solution.fields().stream()
-                .filter(f -> f.label().startsWith("r_") || f.label().endsWith("_ref")).toList();
-        FamilyTree tree = buildFamilyTree(solution, fields);
+                .filter(f -> isContainmentField(f.label(), clafers) || isReferenceField(f.label(), clafers))
+                .toList();
+        FamilyTree tree = buildFamilyTree(solution, fields, clafers);
         return buildClafers(solution, tree, tree.children(new Id("root", 0)));
     }
 
-    private static ClaferModel buildClaferModel(Instance solution) {
-        FamilyTree tree = buildFamilyTree(solution, solution.fields());
+    private static ClaferModel buildClaferModel(Instance solution, Set<String> clafers) {
+        FamilyTree tree = buildFamilyTree(solution, solution.fields(), clafers);
         return buildClafers(solution, tree, new ArrayList<>(tree.roots.values()));
     }
 
@@ -221,13 +260,14 @@ public final class AlloyXml {
 
     private static Solution toSolution(Element alloy, boolean dynamic, Naming naming) {
         List<Element> instances = children(alloy, "instance");
+        Set<String> clafers = naming.clafers().keySet();
         if (!dynamic) {
             Instance instance = parseInstance(instances.get(0));
             // The Java solver shares the rooted encoding with temporal models, but its
             // static relations are immutable. Parent fields are inverse containment,
             // not children. Keep accepting legacy static XML without that synthetic root.
             boolean rooted = instance.sigs().stream().anyMatch(s -> s.label().equals("this/root"));
-            ClaferModel model = rooted ? buildStateModel(instance) : buildClaferModel(instance);
+            ClaferModel model = rooted ? buildStateModel(instance, clafers) : buildClaferModel(instance, clafers);
             return new Solution.Instance(Sugarer.sugarInstance(naming, model));
         }
         // the state to which its last state loops back: Alloy gives the length of the trace and of its loop
@@ -237,7 +277,7 @@ public final class AlloyXml {
             loopState = Integer.parseInt(instances.get(0).getAttribute("tracelength"))
                     - Integer.parseInt(instances.get(0).getAttribute("looplength"));
         }
-        List<ClaferModel> states = instances.stream().map(i -> buildStateModel(parseInstance(i))).toList();
+        List<ClaferModel> states = instances.stream().map(i -> buildStateModel(parseInstance(i), clafers)).toList();
         return new Solution.Trace(Sugarer.sugarStates(naming, states), loopState);
     }
 
@@ -252,6 +292,8 @@ public final class AlloyXml {
             for (Element state : states) validateInstance(state, dynamic, naming);
             Element first = states.getFirst();
             if (first.hasAttribute("tracelength") || first.hasAttribute("looplength")) {
+                require(first.hasAttribute("tracelength") && first.hasAttribute("looplength"),
+                        "both tracelength and looplength attributes are required");
                 int length = Integer.parseInt(first.getAttribute("tracelength"));
                 int loop = Integer.parseInt(first.getAttribute("looplength"));
                 require(length == states.size(), "trace length does not match the number of states");
@@ -271,23 +313,23 @@ public final class AlloyXml {
         Map<Integer, String> types = new HashMap<>();
         Set<String> atoms = new HashSet<>();
         Set<Integer> ids = new HashSet<>();
+        Set<String> clafers = naming.clafers().keySet();
         boolean rooted = false;
         for (Element sig : children(state, "sig")) {
             int id = Integer.parseInt(sig.getAttribute("ID"));
             require(ids.add(id), "duplicate signature ID " + id);
             String label = sig.getAttribute("label");
             types.put(id, label);
-            boolean builtin = Set.of("Int", "seq/Int", "univ", "String").contains(label);
+            boolean builtin = BUILTINS.contains(label);
             String name = label.startsWith("this/") ? label.substring(5) : label;
             rooted |= label.equals("this/root");
-            require(builtin || name.equals("root") || naming.clafers().containsKey(name),
+            require(builtin || name.equals("root") || clafers.contains(name),
                     "signature " + label + " is not in the supplied Clafer model");
             for (Element atom : children(sig, "atom")) {
                 String value = atom.getAttribute("label");
                 if (!builtin) {
                     Id parsed = labelAsId(value);
-                    require(parsed.ordinal() >= 0 && (parsed.name().equals("root")
-                                    || naming.clafers().containsKey(parsed.name())),
+                    require(parsed.ordinal() >= 0 && parsed.name().equals(name),
                             "unknown Clafer atom " + value);
                 }
                 atoms.add(value);
@@ -301,24 +343,29 @@ public final class AlloyXml {
             int id = Integer.parseInt(field.getAttribute("ID"));
             require(ids.add(id), "duplicate signature or field ID " + id);
             String label = field.getAttribute("label");
-            boolean ref = label.endsWith("_ref");
-            boolean parent = label.startsWith("p_");
-            String owner = ref ? label.substring(0, label.length() - 4)
-                    : label.startsWith("r_") || parent ? label.substring(2) : "";
-            require(naming.clafers().containsKey(owner), "unsupported field " + label);
+            FieldKind kind = classifyField(label, clafers);
+            require(kind != FieldKind.UNKNOWN, "unsupported field " + label);
+            boolean ref = kind == FieldKind.REFERENCE;
+            boolean parent = kind == FieldKind.PARENT;
             List<Element> alternatives = children(field, "types");
-            require(alternatives.size() == 1, "expected one binary type for field " + label);
-            List<Element> columns = children(alternatives.getFirst(), "type");
-            require(columns.size() == 2, "expected a binary field: " + label);
-            int from = Integer.parseInt(columns.get(0).getAttribute("ID"));
-            int to = Integer.parseInt(columns.get(1).getAttribute("ID"));
-            require(types.containsKey(from) && types.containsKey(to), "unknown field type: " + label);
+            require(!alternatives.isEmpty(), "expected at least one binary type for field " + label);
+            Boolean targetsInt = null;
+            for (Element alternative : alternatives) {
+                List<Element> columns = children(alternative, "type");
+                require(columns.size() == 2, "expected a binary field: " + label);
+                int from = Integer.parseInt(columns.get(0).getAttribute("ID"));
+                int to = Integer.parseInt(columns.get(1).getAttribute("ID"));
+                require(types.containsKey(from) && types.containsKey(to), "unknown field type: " + label);
+                boolean isInt = types.get(to).equals("Int");
+                require(targetsInt == null || targetsInt == isInt, "inconsistent field target types: " + label);
+                targetsInt = isInt;
+            }
             for (Element tuple : children(field, "tuple")) {
                 List<Element> values = children(tuple, "atom");
                 require(values.size() == 2, "expected a binary tuple in " + label);
                 String a = values.get(0).getAttribute("label"), b = values.get(1).getAttribute("label");
                 require(atoms.contains(a), "unknown source atom " + a);
-                if (ref && types.get(to).equals("Int")) Integer.parseInt(b);
+                if (ref && Boolean.TRUE.equals(targetsInt)) Integer.parseInt(b);
                 else require(atoms.contains(b), "unknown target atom " + b);
                 if (!ref && !(rooted && parent)) children.computeIfAbsent(a, k -> new HashSet<>()).add(b);
             }

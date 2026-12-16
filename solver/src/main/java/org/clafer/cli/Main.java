@@ -2,8 +2,11 @@ package org.clafer.cli;
 
 
 import java.io.File;
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.Properties;
 import joptsimple.OptionException;
@@ -93,6 +96,12 @@ public class Main
     }
 
     public static void main(String[] args) throws Exception {
+        if (!StandardCharsets.UTF_8.equals(System.out.charset())) {
+            System.setOut(new PrintStream(new FileOutputStream(FileDescriptor.out), true, StandardCharsets.UTF_8));
+        }
+        if (!StandardCharsets.UTF_8.equals(System.err.charset())) {
+            System.setErr(new PrintStream(new FileOutputStream(FileDescriptor.err), true, StandardCharsets.UTF_8));
+        }
         try {
             run(args);
         } catch (AstException | AnalysisException e) {
