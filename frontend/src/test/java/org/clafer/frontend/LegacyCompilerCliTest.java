@@ -30,30 +30,49 @@ public class LegacyCompilerCliTest {
     }
 
     @Test public void helpSelectorsRunWithoutACompilerOrModel() {
-        for (String format : List.of("all", "one", "def", "text", "80", "all,40", "0")) {
+        for (String format : List.of("all", "one", "def", "text", "80", "all,40", "0", "ALL,TEXT", "html,40")) {
             var result = run("", "--help=" + format);
             assertEquals(result.out(), 0, result.code());
             assertTrue(result.out(), result.out().contains("claferc"));
             assertTrue(result.out(), result.out().contains("--ecore2clafer"));
+            assertFalse(result.out(), result.out().startsWith("<pre class=\"cmdargs\">"));
         }
-        var html = run("", "-?=html");
-        assertEquals(html.out(), 0, html.code());
-        assertTrue(html.out(), html.out().startsWith("<pre class=\"cmdargs\">"));
+        for (String flag : List.of("-?=html", "--help=HTML", "--help=40,HTML")) {
+            var html = run("", flag);
+            assertEquals(html.out(), 0, html.code());
+            assertTrue(html.out(), html.out().startsWith("<pre class=\"cmdargs\">"));
+        }
+        var grouped = run("", "-?s");
+        assertEquals(grouped.out(), 0, grouped.code());
+        assertTrue(grouped.out(), grouped.out().contains("claferc"));
+        var attached = run("", "-?html");
+        assertEquals(1, attached.code());
+        assertFalse(attached.out(), attached.out().startsWith("<pre class=\"cmdargs\">"));
         assertEquals("<pre class=\"cmdargs\">a &lt; b &amp; c</pre>\n", CompilerHelp.render("a < b & c", "html"));
-        var invalid = run("", "--help=unknown");
-        assertEquals(1, invalid.code());
-        assertTrue(invalid.out(), invalid.out().contains("unrecognised help format"));
+        for (String bad : List.of("unknown", "-5", "+5")) {
+            var invalid = run("", "--help=" + bad);
+            assertEquals(1, invalid.code());
+            assertTrue(invalid.out(), invalid.out().contains("unrecognised help format"));
+        }
     }
 
     @Test public void experimentalLayoutPreservesTheLegacyIndentationRules() {
         var nested = run("A\n  B\n    C\n  D\nE\n", "--nl", "-m", "clafer", "-so");
         assertEquals(nested.out(), 0, nested.code());
         assertEquals(nested.out(), run("A\n  B\n    C\n  D\nE\n", "-m", "clafer", "-so").out());
-        // Unlike the ordinary lexer layout, --nl counts spaces only.
+        // Unlike the ordinary lexer layout, --nl / -n counts spaces only.
         assertEquals(run("A\nB\n", "-m", "clafer", "-so").out(),
                 run("A\n\tB\n", "--new-layout", "-m", "clafer", "-so").out());
+        assertEquals(run("A\nB\n", "-m", "clafer", "-so").out(),
+                run("A\n\tB\n", "-n", "-m", "clafer", "-so").out());
+        assertEquals(run("A\nB\n", "-m", "clafer", "-so").out(),
+                run("A\n\tB\n", "--nl=on", "-m", "clafer", "-so").out());
+        assertEquals(run("A\n  B\n", "-m", "clafer", "-so").out(),
+                run("A\n\tB\n", "--nl=off", "-m", "clafer", "-so").out());
         assertEquals(run("A\n  B\n", "-m", "clafer", "-so").out(),
                 run("A\n\n  B\n", "--nl", "-m", "clafer", "-so").out());
+        assertEquals(run("A\n  B\n  C\n", "-m", "clafer", "-so").out(),
+                run("A\r\n  B\r\n\r\n  C\r\n", "--nl", "-m", "clafer", "-so").out());
         assertEquals(run("A { B }\n", "-l", "-m", "clafer", "-so").out(),
                 run("A { B }\n", "--nl", "-l", "-m", "clafer", "-so").out());
     }
@@ -68,12 +87,17 @@ public class LegacyCompilerCliTest {
         var normal = ToIr.toIr("//# OPTIONS --nl=false\nA\n\tB\n");
         assertTrue(normal.messages().toString(), normal.messages().isEmpty());
         assertFalse(ModelOptions.of("//# OPTIONS --new-layout=false\nA\n").others().contains("--nl"));
+        assertFalse(ModelOptions.of("//# OPTIONS --nl=off\nA\n").others().contains("--nl"));
+        assertTrue(ModelOptions.of("//# OPTIONS --nl=on\nA\n").others().contains("--nl"));
+        assertTrue(ModelOptions.of("//# OPTIONS -n\nA\n").others().contains("--nl"));
         // The legacy character pass counts brackets even inside quoted text.
         var bad = run("A\n  s -> string = \"[\"\n", "--nl", "-m", "clafer", "-so");
         assertEquals(bad.out(), 1, bad.code());
         assertTrue(bad.out(), bad.out().contains("Experimental layout"));
         var fragment = run("// heading\n//# FRAGMENT\n", "--nl", "-m", "clafer", "-so");
         assertEquals(fragment.out(), 1, fragment.code());
+        var crlfFragment = run("// heading\r\n//# FRAGMENT\r\n", "--nl", "-m", "clafer", "-so");
+        assertEquals(crlfFragment.out(), 1, crlfFragment.code());
     }
 
     @Test public void rawAlloyUsesTheSameExperimentalLayoutAsTheModel() {
@@ -97,6 +121,12 @@ public class LegacyCompilerCliTest {
         assertEquals(1, run("", "-e").code());
         assertTrue(run("", "-e", "missing.ecore").out().contains("ECore model not found"));
         assertEquals(0, run("A\n", "--ecore2clafer=false", "-m", "clafer", "-so").code());
+        assertEquals(0, run("A\n", "--ecore2clafer=off", "-m", "clafer", "-so").code());
+        Path impDir = temporary.newFolder("ecore-import").toPath();
+        Files.writeString(impDir.resolve("lib.cfr"), "//# OPTIONS --ecore2clafer=false\nL\n");
+        Path impModel = Files.writeString(impDir.resolve("m.cfr"), "//# OPTIONS --import=lib.cfr\nA\n");
+        var imported = run("", "-m", "clafer", "-so", impModel.toString());
+        assertEquals(imported.out(), 0, imported.code());
     }
 
     @Test public void shippedEcoreConverterWorksOnModernJava() throws Exception {

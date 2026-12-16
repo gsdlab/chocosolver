@@ -25,6 +25,12 @@ final class ExperimentalLayout {
         for (int i = 0; i < source.length();) {
             int cp = source.codePointAt(i);
             i += Character.charCount(cp);
+            // Windows CRLF files retain '\r' in Java; skip it before '\n' so blank
+            // lines and //# FRAGMENT match GHC text-mode input while preserving spans.
+            if (cp == '\r' && i < source.length() && source.charAt(i) == '\n') {
+                col++;
+                continue;
+            }
             int endRow = cp == '\n' ? row + 1 : row;
             int endCol = cp == '\n' ? 1 : cp == '\t' ? ((col + 7) / 8) * 8 + 1 : col + 1;
             CharacterAt c = new CharacterAt(cp, new SourceSpan(row, col, endRow, endCol));

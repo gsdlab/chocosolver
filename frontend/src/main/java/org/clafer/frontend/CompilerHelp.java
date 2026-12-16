@@ -8,13 +8,18 @@ final class CompilerHelp {
         boolean html = false;
         int width = Integer.MAX_VALUE;
         for (String part : format.split(",")) {
-            switch (part) {
+            switch (part.toLowerCase(java.util.Locale.ROOT)) {
                 case "", "all", "one", "def" -> { /* one command, with no hidden modes */ }
                 case "html" -> html = true;
                 case "text" -> html = false;
                 default -> {
-                    try { width = Math.max(1, Integer.parseInt(part)); }
-                    catch (NumberFormatException e) {
+                    if (!part.chars().allMatch(c -> c >= '0' && c <= '9')) {
+                        throw new IllegalArgumentException("unrecognised help format, expected one of: all one def html text <NUMBER>");
+                    }
+                    try {
+                        width = Math.max(1, Integer.parseInt(part));
+                        html = false;
+                    } catch (NumberFormatException e) {
                         throw new IllegalArgumentException("unrecognised help format, expected one of: all one def html text <NUMBER>");
                     }
                 }

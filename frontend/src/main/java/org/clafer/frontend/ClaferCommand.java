@@ -111,7 +111,7 @@ public final class ClaferCommand {
             Map.entry("--check-duplicates", "c"), Map.entry("-c", "c"),
             Map.entry("--check-afm", "afm"), Map.entry("--afm", "afm"),
             Map.entry("--ecore2clafer", "ecore"), Map.entry("-e", "ecore"),
-            Map.entry("--new-layout", "nl"), Map.entry("--nl", "nl"),
+            Map.entry("--new-layout", "nl"), Map.entry("--nl", "nl"), Map.entry("-n", "nl"),
             Map.entry("--help", "help"), Map.entry("-?", "help"),
             Map.entry("--version", "version"), Map.entry("-V", "version"),
             Map.entry("--self-contained", "self-contained"), Map.entry("--add-comments", "add-comments"),
@@ -183,9 +183,8 @@ public final class ClaferCommand {
                 // short flags, which may be grouped (-so), and -mclafer or -m clafer
                 for (int j = 1; j < arg.length() && forward.isEmpty(); j++) {
                     String name = "-" + arg.charAt(j);
-                    if (name.equals("-?") && arg.length() > j + 1) {
-                        String rest = arg.substring(j + 1);
-                        given.add(new String[]{"help", rest.startsWith("=") ? rest.substring(1) : rest});
+                    if (name.equals("-?") && arg.startsWith("=", j + 1)) {
+                        given.add(new String[]{"help", arg.substring(j + 2)});
                         break;
                     } else if (Valued.containsKey(name)) {
                         String rest = arg.substring(j + 1);
@@ -241,8 +240,8 @@ public final class ClaferCommand {
                         case "tooldir" -> toolDir = Optional.of(value);
                         case "help" -> { flags.add("help"); helpFormat = Optional.of(value == null ? "" : value); }
                         case "ecore", "nl" -> {
-                            if (value == null || Set.of("true", "yes", "1").contains(value.toLowerCase(java.util.Locale.ROOT))) flags.add(key);
-                            else if (Set.of("false", "no", "0").contains(value.toLowerCase(java.util.Locale.ROOT))) flags.remove(key);
+                            if (value == null || Set.of("true", "yes", "on", "1").contains(value.toLowerCase(java.util.Locale.ROOT))) flags.add(key);
+                            else if (Set.of("false", "no", "off", "0").contains(value.toLowerCase(java.util.Locale.ROOT))) flags.remove(key);
                             else forward = Optional.of("the option " + arg + " with the value " + value);
                         }
                         default -> flags.add(key);
@@ -297,7 +296,7 @@ public final class ClaferCommand {
             return forward(args, cli.forward().get());
         }
         if (cli.help()) {
-            try { out.print(CompilerHelp.render(Help, cli.helpFormat().orElse(""))); return 0; }
+            try { out.print(CompilerHelp.render(Help, cli.helpFormat().orElse(""))); out.flush(); return 0; }
             catch (IllegalArgumentException e) { return error(e.getMessage()); }
         }
         if (cli.version()) {
@@ -883,8 +882,8 @@ public final class ClaferCommand {
               -c --check-duplicates   Reject duplicate declaration names.
                  --check-afm          Check attributed feature model cardinalities.
               -e --ecore2clafer       Run ecore2clafer.jar directly with Java on the input file.
-                 --nl --new-layout    Use the legacy experimental character-based layout resolver.
-                 --help[=FORMAT]      Help as html, text, all, one, def, or a wrap width; combine with commas.
+              -n --nl --new-layout    Use the legacy experimental character-based layout resolver.
+              -? --help[=FORMAT]      Help as html, text, all, one, def, or a wrap width; combine with commas.
               -l --no-layout          Read explicit braces; indentation does not create blocks.
               -v --validate           Validate generated outputs before writing them.
                  --tooldir=DIR        Directory containing alloy6.2.0.jar or ecore2clafer.jar.

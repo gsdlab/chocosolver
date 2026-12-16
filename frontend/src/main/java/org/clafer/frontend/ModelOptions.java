@@ -76,9 +76,15 @@ public record ModelOptions(boolean core, OptionalInt traceLength, OptionalLong m
             try {
                 switch (name) {
                     case "--core" -> core = true;
-                    case "--nl", "--new-layout" -> {
-                        if (value == null || Set.of("true", "yes", "1").contains(value.toLowerCase(java.util.Locale.ROOT))) others.add("--nl");
-                        else others.remove("--nl");
+                    case "--nl", "--new-layout", "-n" -> {
+                        if (value == null || Set.of("true", "yes", "on", "1").contains(value.toLowerCase(java.util.Locale.ROOT))) others.add("--nl");
+                        else if (Set.of("false", "no", "off", "0").contains(value.toLowerCase(java.util.Locale.ROOT))) others.remove("--nl");
+                        else others.add(name);
+                    }
+                    case "--ecore2clafer", "-e" -> {
+                        if (value == null || Set.of("true", "yes", "on", "1").contains(value.toLowerCase(java.util.Locale.ROOT))) others.add("--ecore2clafer");
+                        else if (Set.of("false", "no", "off", "0").contains(value.toLowerCase(java.util.Locale.ROOT))) others.remove("--ecore2clafer");
+                        else others.add(name);
                     }
                     case "--tl" -> tl = OptionalInt.of(Integer.parseInt(value));
                     case "--minint" -> minInt = OptionalLong.of(Long.parseLong(value));
@@ -105,7 +111,7 @@ public record ModelOptions(boolean core, OptionalInt traceLength, OptionalLong m
      * The options that the frontend reads by their short names.
      */
     private static final java.util.Map<String, String> Aliases = java.util.Map.of("--check-duplicates", "-c",
-            "--skip-resolver", "-f", "--no-layout", "-l", "--new-layout", "--nl", "--afm", "--check-afm");
+            "--skip-resolver", "-f", "--no-layout", "-l", "--new-layout", "--nl", "-n", "--nl", "--afm", "--check-afm");
 
     /**
      * @return {@code --explicit}: the model is an explicit model, whose

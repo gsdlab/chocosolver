@@ -29,6 +29,7 @@ final class EcoreConversion {
             process = new ProcessBuilder(command).redirectErrorStream(true).start();
             process.getOutputStream().close();
             process.getInputStream().transferTo(out);
+            out.flush();
             return process.waitFor();
         } catch (IOException e) {
             return error(out, "Cannot run the ECore converter: " + e.getMessage());
@@ -70,5 +71,9 @@ final class EcoreConversion {
         }
     }
 
-    private static int error(PrintStream out, String message) { out.println("Error...\n" + message); return 1; }
+    private static int error(PrintStream out, String message) {
+        out.print("\nError...\n" + message + "\n");
+        out.flush();
+        return 1;
+    }
 }
