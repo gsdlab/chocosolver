@@ -29,6 +29,9 @@ public class Main
             {
                 accepts( "all", "Save the instances, or the traces of a temporal model, to <model>.1.data, <model>.2.data, ... (at most -n of them), as claferIG's --all: with the scopes of the model's .cfr-scope file, if it exists, otherwise with the given global scope (default 1)." )
                     .withOptionalArg().ofType( Integer.class ).defaultsTo( 1 ).describedAs( "global scope" );
+                acceptsAll(java.util.List.of("alloysolution", "alloy-solution"),
+                        "Import a saved Alloy XML solution using --file model.cfr, without solving.")
+                    .withRequiredArg().ofType(File.class).describedAs("Alloy XML file");
                 accepts( "addtypes", "Add the super clafer of each clafer to the prettified output (the default output always has them)." );
                 accepts("backend", "Solver: auto (Choco for static, Z3 for static real/double, Alloy for temporal), choco, alloy, or z3.")
                     .withRequiredArg().defaultsTo("auto").describedAs("auto|choco|alloy|z3");
@@ -154,6 +157,16 @@ public class Main
 
         if (!inputFile.exists()) {
             usageError("the input file does not exist: " + inputFile.getPath());
+            return;
+        }
+
+        if (options.has("alloysolution")) {
+            try {
+                AlloyImport.run(inputFile, options);
+            } catch (Exception e) {
+                System.err.println("clafersg: " + e.getMessage());
+                System.exit(1);
+            }
             return;
         }
 

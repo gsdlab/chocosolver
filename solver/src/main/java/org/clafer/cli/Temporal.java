@@ -78,7 +78,7 @@ final class Temporal {
                 Frontend.restrictions(options));
     }
 
-    private static ToIr.Result load(File file, OptionSet options) {
+    static ToIr.Result load(File file, OptionSet options) {
         return ToIr.toIr(loadFiles(file, options));
     }
 

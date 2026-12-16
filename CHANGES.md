@@ -23,6 +23,7 @@
 * Bundle a frozen Haskell reference corpus for parser, compiler-output and backend conformance checks. Normal tests require neither a Haskell compiler nor a separate Clafer checkout; intentional semantic differences remain explicit.
 * Alloy `.map.json` spans retain complete generated expressions and their grouping parentheses, fixing unbalanced highlights ([#114](https://github.com/gsdlab/chocosolver/issues/114)). Legacy `.map` traces and solver diagnostic mappings remain unchanged.
 * Export typed model JSON natively with the compiler `iModule` schema and original Java source positions.
+* `clafersg --alloysolution` / `--alloy-solution` imports saved static Alloy instances and temporal traces using the original Clafer source, including imports, names, references and string literals. Text, JSON and DOT output need no solver or Haskell process; malformed or mismatched XML is rejected before overwriting an output file.
 * Generate combined native compiler outputs in one invocation, preparing every artifact before writing and forwarding the complete request when Haskell fallback is needed.
 * Align compiler conformance checks with the merged Clafer fixtures and retained `let` bindings. Alloy set quantifiers apply to the whole conditional expression.
 * Accept Unicode in comments, strings and backend escapes, preserving code-point source positions and UTF-16 editor ranges. Identifier rules remain unchanged. Constraint labels retain complete Unicode text and tab alignment for Alloy and REPL diagnostics.
