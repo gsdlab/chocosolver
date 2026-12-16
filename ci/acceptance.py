@@ -130,7 +130,7 @@ def run(component, archive, expected, consumers, report_path):
             elif component in APPS:
                 command(['npm', 'run', 'test:smoke'], consumers / component / 'Server', env, log)
             elif component == 'clafer-vscode':
-                command(['npm', 'test'], consumers / component, env, report_path.with_suffix('.commands.log'))
+                command(['node', '--test', 'test/compiler.mjs'], consumers / component, env, report_path.with_suffix('.commands.log'))
                 command(['xvfb-run', '-a', 'npm', 'run', 'test:host'], consumers / component, env, log)
                 verify_vscode_reports(consumers / component)
             elif component == 'ClaferToolsST':
