@@ -75,6 +75,7 @@ jobs:
       - name: Fetch pinned consumer sources
         run: python ci/acceptance.py prepare --consumers acceptance-consumers
       - name: Install Graphviz
+        if: matrix.component != 'installation' && matrix.component != 'ClaferToolsST'
         run: sudo apt-get update && sudo apt-get install -y graphviz libgmp-dev zlib1g-dev
       - name: Install web/browser dependencies
         if: matrix.component != 'installation' && matrix.component != 'ClaferToolsST'
