@@ -18,13 +18,14 @@ def isolated_environment(suite):
     runtime = suite.directory / 'runtime commands'
     runtime.mkdir()
     if os.name != 'nt':
+        (runtime / 'java').symlink_to(Path(suite.java).resolve())
         for name in ('dirname', 'readlink', 'uname', 'dot'):
             executable = shutil.which(name)
             if executable:
                 (runtime / name).symlink_to(executable)
-    paths = [suite.bundle, suite.shim, Path(suite.java).parent, runtime]
-    if os.name == 'nt':
-        paths.append(Path(os.environ['SystemRoot']) / 'System32')
+        paths = [suite.bundle, suite.shim, runtime]
+    else:
+        paths = [suite.bundle, suite.shim, Path(suite.java).parent, runtime, Path(os.environ['SystemRoot']) / 'System32']
     suite.env['PATH'] = os.pathsep.join(map(str, paths))
     for name in ('ghc', 'runghc', 'cabal', 'stack'):
         require(shutil.which(name, path=suite.env['PATH']) is None, 'Unexpected Haskell build tool on isolated PATH')
@@ -35,8 +36,9 @@ def isolated_environment(suite):
 
 def language_server(suite):
     messages = queue.Queue()
+    command = [str(suite.bundle / 'clafer-ls')] if os.name != 'nt' else [suite.java, '-jar', str(suite.bundle / 'clafer-ls.jar')]
     with (suite.directory / 'language-server.log').open('wb') as errors:
-        child = subprocess.Popen([suite.java, '-jar', str(suite.bundle / 'clafer-ls.jar')],
+        child = subprocess.Popen(command,
                                  cwd=suite.directory, env=suite.env, stdin=subprocess.PIPE,
                                  stdout=subprocess.PIPE, stderr=errors)
         def read():
@@ -117,12 +119,17 @@ def verify_consumers(suite, consumers):
     node = shutil.which('node')
     require(node, 'Node is required for editor/web integration tests')
     manifest = json.loads(Path(__file__).with_name('consumers.json').read_text())
+    common_revision = manifest['ClaferToolsUICommonPlatform']['revision']
     for name, source in manifest.items():
         checkout = consumers / name
         actual = subprocess.check_output(['git', '-C', str(checkout), 'rev-parse', 'HEAD'], text=True).strip()
         require(actual == source['revision'], 'Unexpected consumer revision: ' + name)
         require(not subprocess.check_output(['git', '-C', str(checkout), 'status', '--porcelain', '--untracked-files=no']),
                 'Modified consumer sources: ' + name)
+        if name in ('ClaferIDE', 'ClaferConfigurator', 'ClaferMooVisualizer'):
+            entry = subprocess.check_output(['git', '-C', str(checkout), 'ls-tree', 'HEAD', 'Server/commons'], text=True).split()
+            require(len(entry) >= 3 and entry[2] == common_revision,
+                    f'{name} Server/commons pin does not match ClaferToolsUICommonPlatform ({common_revision})')
     run = subprocess.run([node, str(Path(__file__).with_name('consumers.cjs')), str(consumers),
                           str(suite.bundle), str(suite.directory / 'consumer models')], env=suite.env,
                          capture_output=True, text=True, encoding='utf-8', timeout=240)
@@ -148,6 +155,9 @@ def main():
         require(installed.returncode == 0, 'Installation failed\n' + installed.stdout)
         require(all((bundle / (name + '.jar')).is_file() for name in ('claferc', 'clafersg', 'clafer-ls')),
                 'Installation is incomplete')
+        if os.name != 'nt':
+            require(all((bundle / name).is_file() and os.access(bundle / name, os.X_OK) for name in ('claferc', 'clafersg', 'clafer-ls')),
+                    'Installed Unix launchers are missing or not executable')
         checks = directory / 'checks'; checks.mkdir()
         suite = Suite(root, checks, installed=bundle)
         isolated_environment(suite)
