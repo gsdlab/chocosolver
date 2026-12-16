@@ -5,8 +5,8 @@ import subprocess
 import sys
 
 
-def fetch(destination):
-    manifest = json.loads(Path(__file__).with_name('consumers.json').read_text())
+def fetch(destination, manifest=None):
+    manifest = manifest if manifest is not None else json.loads(Path(__file__).with_name('consumers.json').read_text())
     destination.mkdir(parents=True, exist_ok=True)
     for name, source in manifest.items():
         target = destination / name
