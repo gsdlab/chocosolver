@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   equivalence:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,6 +27,8 @@ jobs:
         run: mvn -B -ntp -pl frontend -am -DskipTests package
       - name: Install nuXmv for academic semantic verification
         run: |
+          sudo apt-get update
+          sudo apt-get install -y libxml2
           curl --fail --location --retry 3 --output "$RUNNER_TEMP/nuxmv.tar.xz" https://nuxmv.fbk.eu/downloads/2.2.0/nuXmv-2.2.0-linux64.tar.xz
           echo "d31709895ae2d7737e1e3c59eec9442c76527d2273380eaff6f3aea8cce9f946  $RUNNER_TEMP/nuxmv.tar.xz" | sha256sum --check
           tar -xJf "$RUNNER_TEMP/nuxmv.tar.xz" -C "$RUNNER_TEMP"
