@@ -6,7 +6,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assume.assumeTrue;
+import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
@@ -44,7 +44,7 @@ public class ScopeConformanceTest {
     @Test
     public void testScopeFile() throws IOException, InterruptedException {
         File expected = expected();
-        org.junit.Assert.assertTrue("Missing frozen scope reference: " + expected, expected.isFile());
+        assertTrue("Missing frozen scope reference: " + expected, expected.isFile());
         ToIr.Result result = ToIr.read(model.getPath());
         assertEquals(List.of(), result.messages());
         assertEquals(FrozenCommandConformanceTest.read(expected.toPath()).getProperty("artifact.des.cfr-scope"),
@@ -53,7 +53,7 @@ public class ScopeConformanceTest {
 
     @Test
     public void testSomeModels() {
-        assumeTrue(new File(ClaferParserConformanceTest.clafer(), "test/positive").isDirectory());
+        assertTrue("Missing frozen positive models", new File(ClaferParserConformanceTest.clafer(), "test/positive").isDirectory());
         assertEquals(true, models().size() > 200);
     }
 }

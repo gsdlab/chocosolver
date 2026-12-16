@@ -53,9 +53,16 @@ public class FrozenCommandConformanceTest {
         String name = fixture.getFileName().toString().replaceFirst("\\.properties$", "");
         Path work = temporary.newFolder().toPath();
         Path inputs = ClaferParserConformanceTest.clafer().toPath().resolve("test/positive");
-        try (var files = Files.list(inputs)) {
-            for (Path input : files.filter(p -> p.toString().endsWith(".cfr") || p.toString().endsWith(".cfr-scope")).toList())
-                Files.copy(input, work.resolve(input.getFileName()));
+        Path sourceModel = inputs.resolve(name);
+        if (ModelOptions.of(Files.readString(sourceModel, StandardCharsets.UTF_8)).imports().isEmpty()) {
+            Files.copy(sourceModel, work.resolve(name));
+            Path scopeFile = inputs.resolve(name.substring(0, name.length() - 4) + ".cfr-scope");
+            if (Files.exists(scopeFile)) Files.copy(scopeFile, work.resolve(scopeFile.getFileName()));
+        } else {
+            try (var files = Files.list(inputs)) {
+                for (Path input : files.filter(p -> p.toString().endsWith(".cfr") || p.toString().endsWith(".cfr-scope")).toList())
+                    Files.copy(input, work.resolve(input.getFileName()));
+            }
         }
         Path model = work.resolve(name);
         if (mode.equals("alloy") && expected.getProperty("stdout").contains("Alloy output unavailable because the model contains:")) {
@@ -64,7 +71,10 @@ public class FrozenCommandConformanceTest {
             ToIr.Result ir = ToIr.read(model.toString());
             assertEquals(List.of(), ir.messages());
             try {
-                AlloyGenerator.generate(ir.model(), ir.scopes().orElseThrow().clafers(), 10, false, false);
+                int traceLength = ir.files().options().traceLength().orElse(10);
+                boolean keepUnused = ir.files().options().others().contains("-k")
+                        || ir.files().options().others().contains("--keep-unused");
+                AlloyGenerator.generate(ir.model(), ir.scopes().orElseThrow().clafers(), traceLength, keepUnused, false);
                 fail("Expected native rejection of the unsupported Alloy construct");
             } catch (AlloyGenerator.UnsupportedModel error) {
                 assertTrue(error.getMessage(), expected.getProperty("stdout").contains(error.getMessage()));

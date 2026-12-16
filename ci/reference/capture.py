@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -77,7 +78,9 @@ def main():
                 run = subprocess.run([str(compiler), *flags, model.name], cwd=work,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
                 def text(data):
-                    return data.decode('utf-8').replace('\r\n', '\n').replace(str(work) + '/', '')
+                    return (data.decode('utf-8').replace('\r\n', '\n')
+                            .replace(str(work) + os.sep, '')
+                            .replace(work.as_posix() + '/', ''))
                 values = {'exit': run.returncode, 'stdout': text(run.stdout)}
                 for suffix in OUTPUTS:
                     artifact = work / (model.stem + suffix)

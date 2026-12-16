@@ -41,6 +41,23 @@ class ReferenceIntegrityTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'inventory changed'):
             verify(self.root)
 
+    def test_broken_symlink_fails(self):
+        try:
+            (self.root / 'dangling').symlink_to('does-not-exist')
+        except OSError:
+            self.skipTest('symlinks are not permitted in this environment')
+        with self.assertRaisesRegex(RuntimeError, 'inventory changed'):
+            verify(self.root)
+
+    def test_missing_license_fails_even_if_manifest_is_edited(self):
+        manifest_path = self.root / 'manifest.json'
+        manifest = json.loads(manifest_path.read_text())
+        del manifest['files']['LICENSE']
+        (self.root / 'LICENSE').unlink()
+        manifest_path.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(RuntimeError, 'Missing reference license'):
+            verify(self.root)
+
 
 if __name__ == '__main__':
     unittest.main()

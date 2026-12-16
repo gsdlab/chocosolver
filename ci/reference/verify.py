@@ -12,9 +12,11 @@ def verify(root):
     if manifest['version'] != 1 or manifest['source'] != {
             'repository': 'https://github.com/gsdlab/clafer', 'revision': REVISION}:
         raise RuntimeError('Unexpected reference source')
-    actual = {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()} - {'manifest.json'}
+    actual = {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file() or p.is_symlink()} - {'manifest.json'}
     if actual != set(manifest['files']):
         raise RuntimeError('Frozen reference file inventory changed')
+    if 'LICENSE' not in manifest['files'] or not (root / 'LICENSE').is_file():
+        raise RuntimeError('Missing reference license')
     for name, expected in manifest['files'].items():
         path = root / name
         if path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
