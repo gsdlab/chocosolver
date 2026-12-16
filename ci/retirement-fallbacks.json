@@ -80,18 +80,5 @@
     "model": "A\n",
     "reason": "The explicit legacy frontend switch starts Haskell.",
     "action": "Deprecate and remove the legacy switch at retirement."
-  },
-  {
-    "id": "solver-error-recovery",
-    "tool": "clafersg",
-    "args": [
-      "--backend",
-      "choco",
-      "--file",
-      "model.cfr"
-    ],
-    "model": "A : Missing\n",
-    "reason": "Java model rejection tries Haskell, even when the final error hides the attempt.",
-    "action": "Remove the recovery dependency once frontend parity is established."
   }
 ]

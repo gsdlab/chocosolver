@@ -185,11 +185,10 @@ Option                                  Description
 --file <File: Clafer model file (.cfr), Input file in .cfr or .js format.
   explicit or not, or Clafer Javascript
   file (.js)>
---haskell-frontend                      Compile the .cfr model with the Haskell compiler (clafer
-                                          -m choco), as before chocosolver 0.6.0, rather than with
-                                          the Java frontend. Without it, the Haskell compiler
-                                          compiles only the models that the Java frontend
-                                          rejects. Choco escapes run natively.
+--haskell-frontend                      Explicitly compile the .cfr model with the legacy
+                                          Haskell compiler (clafer -m choco). By default, Java
+                                          diagnostics are final and Haskell is never invoked
+                                          automatically.
 --help                                  Show help.
 --import <Clafer file or URL>           Compile the .cfr model together with the given Clafer
                                           file or URL, relative to the current directory
@@ -243,7 +242,7 @@ The last mode is selected when no `-v` and `--repl` are given and the model does
 A `.cfr` file is compiled by the Java frontend (chocosolver 0.6.0), in the same JVM, without writing a `.js` file: it reads the model and its imports, resolves it and computes its scopes as the Clafer compiler does, so it gives the same instances as `model.js`, and the compiler's errors at their positions, e.g., `model.cfr:3:6: Name resolver: 'c' not found ...`. The REPL's `reload` compiles the `.cfr` file again.
 Choco escapes (`[choco| ... |]`) run in Rhino after the Java frontend constructs the model. All bodies are concatenated in import/source order, without added separators, and share one JavaScript context. Declarations are available as `$uid` (for example `$Car`); escapes can add constraints, declarations, scopes, objectives and assertions through the existing JavaScript API. Imported blocks follow the same import restrictions as the rest of the model. Script errors identify the source location and do not retry compilation with Haskell.
 
-The Clafer compiler (`clafer -k -m choco model.cfr`, which writes `model.js`) is still selected explicitly with `--haskell-frontend`, or tried when the Java frontend rejects a model before escape execution. If Haskell compiles that model, chocosolver reports the Java errors and solves the compiler's output; otherwise the Java errors are reported.
+The Haskell compiler (`clafer -k -m choco model.cfr`, which writes `model.js`) runs only when explicitly selected with `--haskell-frontend`. Otherwise Java diagnostics are final: invalid syntax, unresolved names, import errors and unsupported constructs return a nonzero status without retrying another compiler or generating legacy JavaScript.
 
 Choco does not solve temporal models: `clafersg` solves them with Alloy 6.2.0, in the same JVM, as claferIG does (the module `alloy/`). It prints the traces, up to `-n`, and `clafersg --repl` on a temporal model is claferIG's REPL, with its traces, unsat cores, near-misses and `check`, `fork`, `config` and `tl`. On a static model, the REPL also has claferIG's `d`, `e`, `f`, `dot`, `scope` and `check`, which checks each assertion on its own within the scopes and shows a counterexample of each one that fails. `--diff` starts the REPL in the diff view, and a temporal model takes `--scope`, `--maxint` and `--minint` as a static one does.
 
@@ -747,8 +746,9 @@ rules; use Z3 when strict singleton extraction from string collections matters.
 The historical `ToIr.LetMode.SUBSTITUTE` remains available only as an explicit
 Java compatibility option. It is not selected by a source CLI or the language
 server and can change temporal meaning or erase unused undefined operands.
-Automatic fallback to the Haskell compiler is refused for an unsupported model
-with `let`; `--haskell-frontend` explicitly selects that compiler's legacy semantics.
+`clafersg` never retries a rejected model with Haskell; `--haskell-frontend`
+explicitly selects that compiler's legacy semantics. Compiler modes still listed
+in `ci/retirement-fallbacks.json` retain their separate compatibility forwarding.
 
 ## Semantic Differences with the Alloy backend
 
