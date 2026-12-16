@@ -1,6 +1,7 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* Audit Choco JavaScript export consumers, including the remaining Sublime and VS Code compilation defaults, historical wrappers and reference tooling. Web backend examples now select native Clafer source; JavaScript input and the export compatibility boundary are retained.
 * `claferc` handles Ecore conversion, formatted help and experimental `--nl` layout without the Haskell compiler. Conversion invokes `ecore2clafer.jar` directly, preserves paths with spaces and reports converter failures. Experimental layout preserves the legacy character-level rules while keeping native diagnostics at original source locations.
 * Verify the installed Java tools with isolated compiler lookup, real editor/web compiler integrations, the language server and wiki adapter. Installation now preserves destination paths containing spaces.
 * `claferc --numeric-version` reports its version and build date natively. Output mode names are case-insensitive, including the `-m HTML` used by ClaferIDE. The retirement suite checks both without Haskell and records the remaining Ecore conversion dependency.
