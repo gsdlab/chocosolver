@@ -41,6 +41,12 @@ public class Main
                     .withRequiredArg().ofType( Integer.class );
                 accepts( "diff", "In the REPL, show each next instance, or state of a trace, as its changes from the previous one ('d' toggles it), as claferIG's --diff." );
                 accepts( "dot", "Show the solutions as Graphviz graphs, and save them to <model>.<n>.dot with --all, as claferIG's --dot." );
+                acceptsAll(java.util.List.of("i", "flatten-inheritance"), "Expand safe inheritance using the Java compiler.");
+                acceptsAll(java.util.List.of("l", "no-layout"), "Ignore indentation and use explicit braces.");
+                acceptsAll(java.util.List.of("c", "check-duplicates"), "Require unique declaration names, including imports.");
+                acceptsAll(java.util.List.of("f", "skip-resolver"), "Treat declaration names as UIDs; require unique names without apostrophes.");
+                acceptsAll(java.util.List.of("ss", "scope-strategy"), "Compiler scope analysis: none or simple; overrides file options.")
+                        .withRequiredArg().describedAs("none|simple");
                 accepts( "explicit", "The .cfr model is an explicit model (as 'clafer -m clafer' prints it): read it directly, without the Clafer compiler. A model whose first line is '//# OPTIONS --explicit' is one without this option." );
                 accepts( "haskell-frontend", "Retired: remove this option to compile .cfr with Java." );
                 accepts( "import-root", "Allow only local imports inside DIR (repeatable), as clafer's --import-root." )
@@ -157,6 +163,13 @@ public class Main
 
         if (!inputFile.exists()) {
             usageError("the input file does not exist: " + inputFile.getPath());
+            return;
+        }
+
+        try {
+            CompilerOptions.validate(inputFile, options);
+        } catch (Exception e) {
+            usageError(e.getMessage());
             return;
         }
 

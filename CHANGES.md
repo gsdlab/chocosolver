@@ -36,6 +36,7 @@
 * Run normal CI on Linux, Windows and Apple Silicon macOS 15 (`macos-15`). Intel macOS compatibility checks are available through the [manual workflow option](README.md#continuous-integration).
 * Document the Z3 cardinality-encoding latency trade-off from [#75](https://github.com/gsdlab/chocosolver/pull/75) and repeated release controls for driver optimization, doorLocks, and driverPowerWindow.
 * Z3 preserves frontend-inferred declaration scopes when a global scope is supplied, matching Choco. For example, `A 3` remains satisfiable with `--scope 1`; named scope-file bounds still override inference ([#99](https://github.com/gsdlab/chocosolver/issues/99)).
+* `clafersg` accepts the compiler options `-i`/`--flatten-inheritance`, `-l`/`--no-layout`, `-c`/`--check-duplicates`, `-f`/`--skip-resolver` and `--ss`/`--scope-strategy` for rich Java input. Choco, Alloy and Z3 share the options during loading, metadata generation and reloads. Explicit command-line scope strategies override file options; `none` and `simple` are supported, while `full` is rejected.
 
 # chocosolver version 0.6.0, Nov 29, 2026
 

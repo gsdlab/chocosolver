@@ -13,7 +13,6 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import joptsimple.OptionSet;
 import org.clafer.alloy.solve.AlloyBackend;
-import org.clafer.frontend.ModelFiles;
 import org.clafer.frontend.ToIr;
 import org.clafer.ig.Backend;
 import org.clafer.ig.JsonGenerator;
@@ -57,7 +56,7 @@ final class Temporal {
             if (Utils.isExplicitModel(file, options)) {
                 return Optional.empty();
             }
-            ModelFiles files = loadFiles(file, options);
+            ModelFiles files = CompilerOptions.read(file, options);
             if (ChocoEscapes.hasEscapes(files)) {
                 return Optional.empty();
             }
@@ -69,17 +68,8 @@ final class Temporal {
         }
     }
 
-    private static ModelFiles loadFiles(File file, OptionSet options) {
-        List<String> imports = new ArrayList<>();
-        for (Object i : options.valuesOf("import")) {
-            imports.add(i.toString());
-        }
-        return ModelFiles.read(file.getPath(), imports, p -> Optional.empty(),
-                Frontend.restrictions(options));
-    }
-
     static ToIr.Result load(File file, OptionSet options) {
-        return ToIr.toIr(loadFiles(file, options));
+        return ToIr.toIr(CompilerOptions.read(file, options));
     }
 
     /** Explicit Alloy selection for static or temporal models, including assertion validation. */

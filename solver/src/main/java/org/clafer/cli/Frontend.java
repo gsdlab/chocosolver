@@ -78,7 +78,10 @@ public final class Frontend {
 
     private static JavascriptFile readWithJava(File file, List<String> imports,
             ModelFiles.ImportOptions restrictions, PrintStream warnings) throws ModelException {
-        ModelFiles files = ModelFiles.read(file.getPath(), imports, p -> Optional.empty(), restrictions);
+        return readWithJava(file, ModelFiles.read(file.getPath(), imports, p -> Optional.empty(), restrictions), warnings);
+    }
+
+    private static JavascriptFile readWithJava(File file, ModelFiles files, PrintStream warnings) throws ModelException {
         ToIr.Result ir = ToIr.toIr(files);
         if (warnings != null) reportWarnings(ir, warnings);
         List<String> errors = ir.messages();
@@ -115,7 +118,7 @@ public final class Frontend {
             throw new ModelException(LegacyFrontendMessage);
         }
         try {
-            return readWithJava(file, imports, restrictions(options), System.err);
+            return readWithJava(file, CompilerOptions.read(file, options), System.err);
         } catch (RuntimeException e) {
             throw new ModelException("The Java frontend failed on the model: " + e);
         }
