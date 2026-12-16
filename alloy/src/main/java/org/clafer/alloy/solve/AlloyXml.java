@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -51,7 +53,11 @@ public final class AlloyXml {
             DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
             f.setExpandEntityReferences(false);
             f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-            return f.newDocumentBuilder().parse(new InputSource(new StringReader(xml))).getDocumentElement();
+            f.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_DTD, "");
+            f.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+            var builder = f.newDocumentBuilder();
+            builder.setErrorHandler(new org.xml.sax.helpers.DefaultHandler());
+            return builder.parse(new InputSource(new StringReader(xml))).getDocumentElement();
         } catch (ParserConfigurationException | SAXException | IOException e) {
             throw new IllegalArgumentException("Not Alloy's XML of a solution: " + e.getMessage(), e);
         }
@@ -210,10 +216,18 @@ public final class AlloyXml {
      * The instance of a static model, or the trace of a dynamic model.
      */
     public static Solution toSolution(String xml, boolean dynamic, Naming naming) {
-        Element alloy = parse(xml);
+        return toSolution(parse(xml), dynamic, naming);
+    }
+
+    private static Solution toSolution(Element alloy, boolean dynamic, Naming naming) {
         List<Element> instances = children(alloy, "instance");
         if (!dynamic) {
-            ClaferModel model = buildClaferModel(parseInstance(instances.get(0)));
+            Instance instance = parseInstance(instances.get(0));
+            // The Java solver shares the rooted encoding with temporal models, but its
+            // static relations are immutable. Parent fields are inverse containment,
+            // not children. Keep accepting legacy static XML without that synthetic root.
+            boolean rooted = instance.sigs().stream().anyMatch(s -> s.label().equals("this/root"));
+            ClaferModel model = rooted ? buildStateModel(instance) : buildClaferModel(instance);
             return new Solution.Instance(Sugarer.sugarInstance(naming, model));
         }
         // the state to which its last state loops back: Alloy gives the length of the trace and of its loop
@@ -226,4 +240,99 @@ public final class AlloyXml {
         List<ClaferModel> states = instances.stream().map(i -> buildStateModel(parseInstance(i))).toList();
         return new Solution.Trace(Sugarer.sugarStates(naming, states), loopState);
     }
+
+    /** Read a saved witness, validating the XML shape and names without solving its constraints. */
+    public static Solution importSolution(String xml, boolean dynamic, Naming naming) {
+        Element alloy = parse(xml);
+        try {
+            require(alloy.getTagName().equals("alloy"), "expected an <alloy> document");
+            List<Element> states = children(alloy, "instance");
+            require(!states.isEmpty(), "the document contains no instance");
+            require(dynamic || states.size() == 1, "a static model cannot import a multi-state trace");
+            for (Element state : states) validateInstance(state, dynamic, naming);
+            Element first = states.getFirst();
+            if (first.hasAttribute("tracelength") || first.hasAttribute("looplength")) {
+                int length = Integer.parseInt(first.getAttribute("tracelength"));
+                int loop = Integer.parseInt(first.getAttribute("looplength"));
+                require(length == states.size(), "trace length does not match the number of states");
+                require(loop >= 1 && loop <= length, "invalid trace loop length");
+            }
+            return toSolution(alloy, dynamic, naming);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            throw new IllegalArgumentException("Cannot import Alloy solution: " + e.getMessage(), e);
+        }
+    }
+
+    private static void require(boolean condition, String message) {
+        if (!condition) throw new IllegalArgumentException(message);
+    }
+
+    private static void validateInstance(Element state, boolean dynamic, Naming naming) {
+        Map<Integer, String> types = new HashMap<>();
+        Set<String> atoms = new HashSet<>();
+        Set<Integer> ids = new HashSet<>();
+        boolean rooted = false;
+        for (Element sig : children(state, "sig")) {
+            int id = Integer.parseInt(sig.getAttribute("ID"));
+            require(ids.add(id), "duplicate signature ID " + id);
+            String label = sig.getAttribute("label");
+            types.put(id, label);
+            boolean builtin = Set.of("Int", "seq/Int", "univ", "String").contains(label);
+            String name = label.startsWith("this/") ? label.substring(5) : label;
+            rooted |= label.equals("this/root");
+            require(builtin || name.equals("root") || naming.clafers().containsKey(name),
+                    "signature " + label + " is not in the supplied Clafer model");
+            for (Element atom : children(sig, "atom")) {
+                String value = atom.getAttribute("label");
+                if (!builtin) {
+                    Id parsed = labelAsId(value);
+                    require(parsed.ordinal() >= 0 && (parsed.name().equals("root")
+                                    || naming.clafers().containsKey(parsed.name())),
+                            "unknown Clafer atom " + value);
+                }
+                atoms.add(value);
+            }
+        }
+        require(types.containsValue("Int"), "missing Int signature");
+        require(!dynamic || rooted, "temporal solutions require the synthetic root signature");
+        require(!rooted || atoms.contains("root$0"), "missing root atom");
+        Map<String, Set<String>> children = new HashMap<>();
+        for (Element field : children(state, "field")) {
+            int id = Integer.parseInt(field.getAttribute("ID"));
+            require(ids.add(id), "duplicate signature or field ID " + id);
+            String label = field.getAttribute("label");
+            boolean ref = label.endsWith("_ref");
+            boolean parent = label.startsWith("p_");
+            String owner = ref ? label.substring(0, label.length() - 4)
+                    : label.startsWith("r_") || parent ? label.substring(2) : "";
+            require(naming.clafers().containsKey(owner), "unsupported field " + label);
+            List<Element> alternatives = children(field, "types");
+            require(alternatives.size() == 1, "expected one binary type for field " + label);
+            List<Element> columns = children(alternatives.getFirst(), "type");
+            require(columns.size() == 2, "expected a binary field: " + label);
+            int from = Integer.parseInt(columns.get(0).getAttribute("ID"));
+            int to = Integer.parseInt(columns.get(1).getAttribute("ID"));
+            require(types.containsKey(from) && types.containsKey(to), "unknown field type: " + label);
+            for (Element tuple : children(field, "tuple")) {
+                List<Element> values = children(tuple, "atom");
+                require(values.size() == 2, "expected a binary tuple in " + label);
+                String a = values.get(0).getAttribute("label"), b = values.get(1).getAttribute("label");
+                require(atoms.contains(a), "unknown source atom " + a);
+                if (ref && types.get(to).equals("Int")) Integer.parseInt(b);
+                else require(atoms.contains(b), "unknown target atom " + b);
+                if (!ref && !(rooted && parent)) children.computeIfAbsent(a, k -> new HashSet<>()).add(b);
+            }
+        }
+        Set<String> done = new HashSet<>();
+        for (String atom : children.keySet()) checkAcyclic(atom, children, new HashSet<>(), done);
+    }
+
+    private static void checkAcyclic(String atom, Map<String, Set<String>> children, Set<String> path, Set<String> done) {
+        if (done.contains(atom)) return;
+        require(path.add(atom), "cyclic containment at " + atom);
+        for (String child : children.getOrDefault(atom, Set.of())) checkAcyclic(child, children, path, done);
+        path.remove(atom);
+        done.add(atom);
+    }
+
 }

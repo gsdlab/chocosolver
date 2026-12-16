@@ -65,7 +65,7 @@ final class Temporal {
         }
     }
 
-    private static ToIr.Result load(File file, OptionSet options) {
+    static ToIr.Result load(File file, OptionSet options) {
         List<String> imports = new ArrayList<>();
         for (Object i : options.valuesOf("import")) {
             imports.add(i.toString());

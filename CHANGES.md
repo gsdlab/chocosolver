@@ -1,6 +1,7 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* `clafersg --alloysolution` / `--alloy-solution` imports saved static Alloy instances and temporal traces using the original Clafer source, including imports, names, references and string literals. Text, JSON and DOT output need no solver or Haskell process; malformed or mismatched XML is rejected before overwriting an output file.
 * `claferc --numeric-version` reports its version and build date natively. Output mode names are case-insensitive, including the `-m HTML` used by ClaferIDE. The retirement suite checks both without Haskell and records the remaining Ecore conversion dependency.
 * `claferc -i` / `--flatten-inheritance` expands safe concrete specializations natively, including nested members and inherited constraints, with collision-free copy UIDs and original source positions. Recursive families and observable type identities retain inheritance; this deliberately avoids the legacy flattener dropping references or breaking copied constraints.
 * `claferc` returns failure and reports unknown, ambiguous, or malformed arguments and unsupported Alloy constructs natively, including original source locations when available, without invoking Haskell or writing partial outputs. Unique prefixes of long options remain accepted (matching `cmdargs`). Explicit legacy requests remain delegated; the retirement gate now checks these errors with Haskell blocked.

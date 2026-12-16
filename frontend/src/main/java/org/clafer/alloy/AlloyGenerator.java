@@ -246,7 +246,7 @@ public final class AlloyGenerator {
             }
         }
         Map<Integer, String> strings = new LinkedHashMap<>();
-        in.strings().forEach((text, i) -> strings.put(i, text));
+        in.strings().forEach((text, i) -> strings.put(i, org.clafer.frontend.Lexer.unescape(text)));
         return new Translation(result.code(), List.copyOf(mapping), strings, Map.copyOf(in.names()),
                 List.copyOf(assertions), AlloyInput.maxInModel(rich));
     }

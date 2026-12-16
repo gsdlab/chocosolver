@@ -249,6 +249,21 @@ The Clafer compiler (`clafer -k -m choco model.cfr`, which writes `model.js`) co
 
 Choco does not solve temporal models: `clafersg` solves them with Alloy 6.2.0, in the same JVM, as claferIG does (the module `alloy/`). It prints the traces, up to `-n`, and `clafersg --repl` on a temporal model is claferIG's REPL, with its traces, unsat cores, near-misses and `check`, `fork`, `config` and `tl`. On a static model, the REPL also has claferIG's `d`, `e`, `f`, `dot`, `scope` and `check`, which checks each assertion on its own within the scopes and shows a counterexample of each one that fails. `--diff` starts the REPL in the diff view, and a temporal model takes `--scope`, `--maxint` and `--minint` as a static one does.
 
+Saved Alloy solutions can be decoded without running a solver:
+
+```sh
+clafersg --file model.cfr --alloy-solution saved.xml
+clafersg --file model.cfr --alloysolution saved.xml --json --output saved.json
+clafersg --file model.cfr --alloysolution saved.xml --dot
+```
+
+Use the original rich `.cfr` source, including its imports and compiler options,
+so names and encoded string literals match the saved XML. Both legacy static
+instances and Java-generated instances/traces are supported. Import checks the
+XML structure and model names; it does not re-solve the model or certify that a
+saved witness satisfies subsequently changed constraints. Solver controls such
+as scopes, enumeration and `--repl` cannot be combined with import.
+
 clafersg takes claferIG's `--useuids`, `--json`, `--all`, `--savedir` and `--dot`, for static and temporal models, with claferIG's names of the instances (`Car$1`, by the UID with `--useuids`: `Car__name$1`), its JSON (`ident`, `uid`, `super`, `reference`, `cardMin`, `cardMax`, `value` and `elements`; a trace's `states` and `loop`) and its files (`model.cfr.1.data`, ...). A trace is claferIG's, byte for byte, since Alloy finds it for both; the instances of a static model are Choco's, so their order and the order of the children may differ from claferIG's, which finds them with Alloy.
 Select `--backend z3` to solve static or temporal models containing `real` and `double`.
 The default `--backend auto` selects Z3 for static models whose only Choco capability
