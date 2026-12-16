@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -81,6 +82,41 @@ class Suite:
         self.results.append({"case": "detector-control", "status": "blocked", "exit": run.returncode})
 
     def native(self):
+        version, _ = self.run("compiler-numeric-version", "claferc", ["--numeric-version"])
+        require(re.fullmatch(r"\d+\.\d+\.\d+\.\d{4}-\d{2}-\d{2}\n", version.stdout),
+                "Numeric version must retain the build date and omit the tool name")
+        self.run("compiler-uppercase-html", "claferc", ["-m", "HTML", "-so"],
+                 source="A\n", contains=('id="A"',))
+        _, flattened = self.run("compiler-flatten-inheritance", "claferc",
+                                ["-i", "-m", "clafer", "-m", "json", "-m", "alloy", "-as", "model.cfr"],
+                                files={"model.cfr": "abstract A\n  child ?\n  [some child]\nB : A\nC : A\n"})
+        explicit = (flattened / "model.des.cfr").read_text(encoding="utf-8")
+        require("B : A" not in explicit and "some this.child__2" in explicit and "some this.child__3" in explicit,
+                "Flattening lost inherited constraints or did not expand the hierarchy")
+        require("child__2" in (flattened / "model.json").read_text(encoding="utf-8"), "JSON lost inherited members")
+        mappings = json.loads((flattened / "model.map.json").read_text(encoding="utf-8"))["mappings"]
+        require(any(m["source"] for m in mappings), "Flattened Alloy lost source positions")
+        for bound, expected in (("1", "0"), ("?", "1")):
+            self.run("solver-flatten-" + expected, "clafersg", ["--backend", "choco", "--file", "model.cfr", "-n", "1"],
+                     files={"model.cfr": "//# OPTIONS -i\nabstract A\n  child " + bound + "\n  [no child]\nB : A\n"},
+                     contains=("Generated " + expected + " instance(s)",))
+        self.run("solver-flatten-parent", "clafersg", ["--backend", "choco", "--file", "model.cfr"],
+                 files={"model.cfr": "//# OPTIONS -i\nextra ?\nabstract Top\n  [some parent]\ntop1 : Top\ntop2 : Top\n"},
+                 contains=("Generated 2 instance(s)",))
+        self.run("compiler-abbreviated-options", "claferc", ["--cons", "--no-s", "--mo=HTML"],
+                 source="A\n", contains=('id="A"',))
+        for name, args, source, message in (
+            ("unknown-option", ["--retirement-unknown", "model.cfr"], "A\n", "Unknown option"),
+            ("ambiguous-option", ["--add", "model.cfr"], "A\n", "Ambiguous option"),
+            ("missing-option-value", ["--mode"], "A\n", "requires a value"),
+            ("invalid-option-value", ["--tl=bad", "model.cfr"], "A\n", "Invalid numeric value"),
+            ("unknown-mode", ["-m", "missing", "model.cfr"], "A\n", "Unknown output mode"),
+            ("file-options", ["model.cfr"], "//# OPTIONS --unknown\nA\n", "model.cfr:1"),
+            ("alloy-numeric-limit", ["-m", "alloy", "-m", "html", "model.cfr"], "x -> decimal = 0.1\n",
+             "Alloy generation does not support"),
+        ):
+            _, work = self.run("compiler-" + name, "claferc", args, files={"model.cfr": source}, code=1, contains=(message,))
+            require({p.name for p in work.iterdir()} == {"model.cfr"}, name + ": diagnostic left generated artifacts")
         source = "//# OPTIONS --import=lib.cfr\nA : Base\n[ some A.child ]\n"
         files = {"lib.cfr": "abstract Base\n  child ?\n", "model.cfr": source}
         run, work = self.run("combined-imports", "claferc",
@@ -103,6 +139,11 @@ class Suite:
             self.run("core-stdin" if core else "rich-stdin", "claferc", args,
                      source="enum T = a | b\nfinalref value -> integer := 1\n",
                      contains=("iModule", "//# OPTIONS --explicit"))
+        self.run("experimental-layout", "claferc", ["--nl", "-m", "clafer", "-so"],
+                 source="A\n  B\nC\n", contains=("A", "B", "C"))
+        self.run("formatted-help", "claferc", ["--help=html"], contains=("<pre", "claferc", "--ecore2clafer"))
+        self.run("ecore-diagnostic", "claferc", ["-e", "--tooldir=missing-tools", "model.ecore"],
+                 files={"model.ecore": "<model/>"}, code=1, contains=("ECore converter not found",))
         self.run("no-layout", "claferc", ["-m", "clafer", "-lvso"], source="A { B ? }\n", contains=("B 0..1",))
         self.run("import-diagnostic", "claferc", ["-m", "clafer", "model.cfr"],
                  files={"model.cfr": "//# OPTIONS --import=lib.cfr\nA\n", "lib.cfr": "[ missing ]\n"},
@@ -145,6 +186,17 @@ class Suite:
                 "Raw Alloy lost source mapping")
         self.run("solver-alloy-escapes", "clafersg", ["--backend", "alloy", "--file", "model.cfr", "-n", "1"],
                  files={"model.cfr": "A\n[ G some A ]\n[alloy|fact Raw { no A }|]\n"}, contains=("Generated 0 trace(s)",))
+        for unsat in (False, True):
+            self.run("choco-escapes-unsat" if unsat else "choco-escapes-sat", "clafersg",
+                     ["--backend", "choco", "--file", "model.cfr", "-n", "1"],
+                     files={"lib.cfr": "[choco|var target = |]\n",
+                            "model.cfr": "//# OPTIONS --import=lib.cfr\nA\n[choco|$A;\n"
+                                         + ("Constraint(none(global(target)));" if unsat else "Constraint(some(global(target)));")
+                                         + "|]\n"},
+                     contains=(f"Generated {0 if unsat else 1} instance(s)",))
+        self.run("choco-escape-error", "clafersg", ["--file", "model.cfr"],
+                 files={"model.cfr": "A\n[choco|\nmissingEscapeFunction();\n|]\n"},
+                 code=1, contains=("model.cfr:3:", "Choco escape", "missingEscapeFunction"))
         self.run("z3-unsat", "clafersg", ["--backend", "z3", "--file", "model.cfr", "-n", "1"],
                  files={"model.cfr": "A\n[ no A ]\n"}, contains=("Generated 0 instance(s)",))
         if os.name != "nt":

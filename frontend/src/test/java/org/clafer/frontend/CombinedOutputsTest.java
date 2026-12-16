@@ -78,17 +78,24 @@ public class CombinedOutputsTest {
         assertFalse(Files.exists(temporary.getRoot().toPath().resolve("model.des.cfr")));
         assertFalse(Files.exists(temporary.getRoot().toPath().resolve("model.dot")));
     }
-    @Test public void unsupportedAlloyDoesNotLeavePartialArtifactsOrLoseStdin() throws Exception {
+    @Test public void unsupportedAlloyFailsNativelyWithoutPartialArtifacts() throws Exception {
         Path source = model("x -> decimal = 0.1\n");
         Run run = nativeRun("", "-m", "clafer", "-m", "html", "-m", "alloy", source.toString());
         assertNotEquals(0, run.code());
         assertFalse(Files.exists(temporary.getRoot().toPath().resolve("model.des.cfr")));
         assertFalse(Files.exists(temporary.getRoot().toPath().resolve("model.html")));
+        String input = "x -> decimal = 0.1\n";
+        run = nativeRun(input, "-m", "clafer", "-m", "alloy", "-s");
+        assertEquals(run.out(), 1, run.code());
+        assertTrue(run.out(), run.out().contains("Compile error at <stdin>:1:"));
+        assertTrue(run.out(), run.out().contains("Alloy generation does not support"));
+    }
+    @Test public void explicitLegacyRequestStillReceivesConsumedStdin() throws Exception {
         assumeFalse(File.separatorChar == '\\');
         Path stub = Files.writeString(temporary.getRoot().toPath().resolve("compiler"), "#!/bin/sh\ncat\n");
         assertTrue(stub.toFile().setExecutable(true));
-        String input = "x -> decimal = 0.1\n";
-        run = run(input, stub.toString(), "-m", "clafer", "-m", "alloy", "-s");
+        String input = "//# OPTIONS -m choco\nA\n";
+        Run run = run(input, stub.toString(), "-s");
         assertEquals(run.out(), 0, run.code());
         assertEquals(input, run.out());
     }
