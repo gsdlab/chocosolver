@@ -168,7 +168,8 @@ public class ClaferCommandTest {
         String m = model("usage.cfr", "A\n");
         for (List<String> args : List.of(List.of("--unknown", m), List.of("-sx", m),
                 List.of("--ss=other", m), List.of("--tl=nan", m), List.of("--tl=999999999999", m),
-                List.of("--mode=missing", m), List.of("-m"), List.of("--mode="), List.of("--tl"), List.of("--version=false"), List.of("--help=bad"),
+                List.of("--mode=missing", m), List.of("-m"), List.of("--mode="), List.of("-m=", m), List.of("--tl"),
+                List.of("--version=false"), List.of("--help=bad"), List.of("--help="), List.of("--help=html,"),
                 List.of("--console-output=bad", m), List.of(m, m),
                 List.of("--nl", "--unknown", m), List.of("-m", "choco", "--unknown", m))) {
             Run result = run(args.toArray(String[]::new));
@@ -176,6 +177,8 @@ public class ClaferCommandTest {
             assertTrue(result.out(), result.out().contains("Use --help"));
             assertFalse(result.out(), result.out().contains("clafer -"));
         }
+        assertTrue(run("-m=", m).out().contains("requires a value"));
+        assertTrue(run("--help=bad").out().contains("Invalid help format"));
     }
 
     @Test public void booleanValuesAndScopeCaseRemainCompatible() throws IOException {
@@ -195,15 +198,21 @@ public class ClaferCommandTest {
         assertFalse(read(m.replace(".cfr", ".des.cfr")).contains("--core"));
         assertFalse(ModelOptions.of("//# OPTIONS --skip-resolver=false\n").skipResolver());
         assertTrue(ModelOptions.of("//# OPTIONS --tooldir=no\n").others().contains("--tooldir"));
+        String unused = "abstract A\nB\n";
+        assertEquals(runWithInput(unused, "-m", "alloy", "-so"),
+                runWithInput(unused, "-k", "--keep-unused=false", "-m", "alloy", "-so"));
+        assertEquals(runWithInput(unused, "-m", "alloy", "-so"),
+                runWithInput("//# OPTIONS -k --keep-unused=false\n" + unused, "-m", "alloy", "-so"));
     }
 
     @Test public void fileOptionErrorsNameTheSource() throws IOException {
-        for (String option : List.of("--unknown", "--mode=missing", "--tl=bad", "--help")) {
+        for (String option : List.of("--unknown", "--mode=missing", "--tl=bad", "--help", "--help=html",
+                "--import", "--import=", "--nl --help", "--nl other.cfr")) {
             String m = model("options.cfr", "//# OPTIONS " + option + "\nA\n");
             Run result = run(m);
-            assertEquals(result.out(), 1, result.code());
-            assertTrue(result.out(), result.out().contains(m + ":1"));
-            assertTrue(result.out(), result.out().contains("Use --help"));
+            assertEquals(option + ": " + result.out(), 1, result.code());
+            assertTrue(option + ": " + result.out(), result.out().contains(m + ":1"));
+            assertTrue(option + ": " + result.out(), result.out().contains("Use --help"));
         }
     }
 
@@ -226,9 +235,12 @@ public class ClaferCommandTest {
         }
         forwarded.add(List.of("-m", "alloy", "-m", "alloyltl", m));
         forwarded.add(List.of("--help=html"));
+        forwarded.add(List.of("--help=all,text"));
+        forwarded.add(List.of("--help=html,80"));
+        forwarded.add(List.of("--help=HTML"));
         forwarded.add(List.of("--nl=false", m));
         // Explicitly retained legacy options.
-        for (String option : List.of("-i", "--nl", "--new-layout", "-e", "--ecore2clafer")) {
+        for (String option : List.of("-i", "-n", "--nl", "--new-layout", "-e", "--ecore2clafer")) {
             forwarded.add(List.of("-m", "clafer", option, m));
         }
         for (List<String> args : forwarded) {

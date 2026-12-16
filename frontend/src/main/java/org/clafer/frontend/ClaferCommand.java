@@ -130,7 +130,7 @@ public final class ClaferCommand {
     // Explicit compatibility boundaries; everything else is a native usage error.
     // Native flags take precedence as the remaining ports land.
     private static final Set<String> LegacyFlags = Set.of("-i", "--flatten-inheritance",
-            "--nl", "--new-layout", "-e", "--ecore2clafer");
+            "-n", "--nl", "--new-layout", "-e", "--ecore2clafer");
     private static final Set<String> KnownModes = Set.of("alloy", "alloyltl", "choco", "clafer", "json", "html", "graph", "cvlgraph");
 
     /**
@@ -177,10 +177,11 @@ public final class ClaferCommand {
                 } else if (Valued.containsKey(name)) {
                     String value = eq >= 0 ? arg.substring(eq + 1) : i + 1 < args.size() ? args.get(++i) : null;
                     given.add(new String[]{Valued.get(name), value});
-                } else if (name.equals("--help") && eq >= 0
-                        && (Set.of("all", "one", "def", "html", "text").contains(arg.substring(eq + 1))
-                        || arg.substring(eq + 1).matches("[0-9]+"))) {
-                    given.add(new String[]{"legacy", arg});
+                } else if (name.equals("--help") && eq >= 0) {
+                    String value = arg.substring(eq + 1);
+                    if (!isHelpFormat(value)) usageError = Optional.of("Invalid help format for --help: " + value);
+                    else if (inFile) given.add(new String[]{"help", null});
+                    else given.add(new String[]{"legacy", arg});
                 } else if (LegacyFlags.contains(name)) {
                     if (eq >= 0 && !isBoolean(arg.substring(eq + 1)))
                         usageError = Optional.of("Invalid boolean value for " + name + ": " + arg.substring(eq + 1));
@@ -195,10 +196,11 @@ public final class ClaferCommand {
                     String name = "-" + arg.charAt(j);
                     if (Valued.containsKey(name)) {
                         String rest = arg.substring(j + 1);
-                        if (rest.startsWith("=")) {
+                        boolean assigned = rest.startsWith("=");
+                        if (assigned) {
                             rest = rest.substring(1);
                         }
-                        String value = !rest.isEmpty() ? rest : i + 1 < args.size() ? args.get(++i) : null;
+                        String value = assigned || !rest.isEmpty() ? rest : i + 1 < args.size() ? args.get(++i) : null;
                         given.add(new String[]{Valued.get(name), value});
                         break;
                     } else if (Flags.containsKey(name)) {
@@ -356,11 +358,11 @@ public final class ClaferCommand {
             if (a.usageError().isPresent()) return usageError(a.usageError().get() + " in " + f.path() + ":1");
             Optional<String> invalidFileMode = unknownMode(a.modes());
             if (invalidFileMode.isPresent()) return usageError("Unknown output mode " + invalidFileMode.get() + " in " + f.path() + ":1");
-            if (a.forward().isPresent()) {
-                return forward(args, a.forward().get() + " in " + f.path(), stdinText);
-            }
             if (!a.files().isEmpty() || a.help() || a.version() || a.numericVersion()) {
                 return usageError("File names, help and version queries are not allowed in the options of " + f.path() + ":1");
+            }
+            if (a.forward().isPresent()) {
+                return forward(args, a.forward().get() + " in " + f.path(), stdinText);
             }
             a.modes().stream().filter(m -> !fileModes.contains(m)).forEach(fileModes::add);
             keepUnused |= a.keepUnused();
@@ -493,6 +495,15 @@ public final class ClaferCommand {
         return value == null || Set.of("true", "yes", "on", "1").contains(value.toLowerCase(java.util.Locale.ROOT));
     }
 
+    private static boolean isHelpFormat(String value) {
+        if (value.isEmpty()) return false;
+        for (String part : value.split(",", -1)) {
+            String lower = part.toLowerCase(java.util.Locale.ROOT);
+            if (!Set.of("all", "one", "def", "html", "text").contains(lower) && !lower.matches("[0-9]+")) return false;
+        }
+        return true;
+    }
+
     private static Optional<String> unknownMode(List<String> modes) {
         return modes.stream().filter(m -> !KnownModes.contains(m.toLowerCase(java.util.Locale.ROOT))).findFirst();
     }
@@ -506,8 +517,8 @@ public final class ClaferCommand {
         if (failure.span().isEmpty()) return error(message);
         SourceSpan span = failure.span().get();
         ModelFiles.Position position = files.position(span.line());
-        out.println("\nCompile error at " + position.path() + ":" + position.line() + ":" + span.column() + "...");
-        out.println(message);
+        out.print("\nCompile error at " + position.path() + ":" + position.line() + ":" + span.column() + "...\n");
+        out.print(message + "\n");
         out.flush();
         return 1;
     }
@@ -584,8 +595,7 @@ public final class ClaferCommand {
         try {
             // The compiler emits modes in this order, regardless of argument order.
             if (modes.contains("alloy")) {
-                boolean keepUnused = options.others().contains("-k") || options.others().contains("--keep-unused")
-                        || args.contains("-k") || args.contains("--keep-unused");
+                boolean keepUnused = options.others().contains("-k") || options.others().contains("--keep-unused");
                 AlloyGenerator.CompilerOutput generated = AlloyGenerator.compile(result.model(), result.scopes().orElseThrow().clafers(),
                         options.traceLength().orElse(10), keepUnused, validate, AlloyGenerator.escapes(files.text()));
                 String prefix = noStats ? "" : "/*\n" + stats + "*/\n";
@@ -648,8 +658,7 @@ public final class ClaferCommand {
      */
     private int alloy(List<String> args, ToIr.Result result, ModelFiles files, ModelOptions options,
             boolean console, boolean noStats, String file) {
-        boolean keepUnused = options.others().contains("-k") || options.others().contains("--keep-unused")
-                || args.contains("-k") || args.contains("--keep-unused");
+        boolean keepUnused = options.others().contains("-k") || options.others().contains("--keep-unused");
         String code;
         try {
             code = AlloyGenerator.generate(result.model(), result.scopes().orElseThrow().clafers(),

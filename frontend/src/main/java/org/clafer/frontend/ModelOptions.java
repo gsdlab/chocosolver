@@ -81,7 +81,10 @@ public record ModelOptions(boolean core, OptionalInt traceLength, OptionalLong m
                     case "--maxint" -> maxInt = OptionalLong.of(Long.parseLong(value));
                     case "--decimal-digits" -> digits = Optional.of(Integer.parseInt(value));
                     case "--ss" -> simple = !"none".equalsIgnoreCase(value);
-                    case "--import" -> imports.add(value);
+                    case "--import" -> {
+                        if (value == null || value.isEmpty()) others.add(name);
+                        else imports.add(value);
+                    }
                     default -> {
                         String option = Aliases.getOrDefault(name, name);
                         if (ClaferCommand.isBooleanFlag(name) && value != null && ClaferCommand.isBoolean(value)
@@ -106,7 +109,8 @@ public record ModelOptions(boolean core, OptionalInt traceLength, OptionalLong m
      * The options that the frontend reads by their short names.
      */
     private static final java.util.Map<String, String> Aliases = java.util.Map.of("--check-duplicates", "-c",
-            "--skip-resolver", "-f", "--no-layout", "-l", "--new-layout", "--nl", "--afm", "--check-afm");
+            "--keep-unused", "-k", "--skip-resolver", "-f", "--no-layout", "-l",
+            "-n", "--nl", "--new-layout", "--nl", "--afm", "--check-afm");
 
     /**
      * @return {@code --explicit}: the model is an explicit model, whose
