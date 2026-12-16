@@ -5,7 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.clafer.javascript.Javascript;
 import org.clafer.javascript.JavascriptFile;
-import org.clafer.frontend.ClaferLexer;
+import org.clafer.frontend.ClaferParser;
 import org.clafer.frontend.ModelFiles;
 import org.clafer.frontend.SourceSpan;
 import org.clafer.frontend.TokenKind;
@@ -24,7 +24,7 @@ final class ChocoEscapes {
     public static JavascriptFile apply(ModelFiles files, JavascriptFile seed) throws Failure {
         StringBuilder script = new StringBuilder();
         List<Block> blocks = new ArrayList<>();
-        for (var token : ClaferLexer.lex(files.text()).others()) {
+        for (var token : ClaferParser.parse(files.text()).comments()) {
             if (token.kind() == TokenKind.ESCAPE && token.text().startsWith("[choco|")) {
                 String body = token.text().substring(7, token.text().length() - 2);
                 blocks.add(new Block(script.length(), body, token.span()));
