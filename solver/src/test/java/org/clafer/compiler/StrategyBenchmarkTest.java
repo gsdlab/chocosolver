@@ -62,8 +62,13 @@ public class StrategyBenchmarkTest {
     @Test public void unsatisfiabilityAndInstanceCapsRemainDistinct() throws Exception {
         Path impossible = model("impossible.cfr", "A\n[ no A ]\n");
         assertTrue(StrategyBenchmark.run(impossible.toFile(), 100, 5000).startsWith("done,0,"));
-        Path capped = model("capped.cfr", "A ?\n");
-        assertTrue(StrategyBenchmark.run(capped.toFile(), 1, 5000).startsWith("limit,1,"));
+        assertTrue(StrategyBenchmark.run(impossible.toFile(), 100, 5000, true).startsWith("done,0,"));
+        Path two = model("two.cfr", "A ?\n");
+        // First-N workload (A) completes once N instances are found.
+        assertTrue(StrategyBenchmark.run(two.toFile(), 1, 5000, false).startsWith("done,1,"));
+        // Exhaustive workloads (B/C) mark a cap as incomplete only when more instances remain.
+        assertTrue(StrategyBenchmark.run(two.toFile(), 1, 5000, true).startsWith("limit,1,"));
+        assertTrue(StrategyBenchmark.run(two.toFile(), 2, 5000, true).startsWith("done,2,"));
     }
 
     @Test public void commandReportsFailuresAndKeepsCsvNamesIntact() throws Exception {

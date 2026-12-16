@@ -20,6 +20,7 @@ def main():
         sources.mkdir()
         fixtures = {
             'optional.cfr': 'A ?\n',
+            'twelve.cfr': 'x -> integer\n[ x >= 0 && x <= 11 ]\n',
             'unsat.cfr': 'A\n[ no A ]\n',
             'imported.cfr': '//# OPTIONS --import=lib/objectives.cfr\nA\n',
             'lib/objectives.cfr': 'value -> integer\n[ value >= 0 && value <= 2 ]\n<< maximize value >>\n',
@@ -54,16 +55,23 @@ def main():
             require(all(len(row) == 8 for row in rows), 'Malformed CSV output')
             data = {row[0]: row for row in rows}
             expected = {'imported'} if workload == 'C' else {
-                'optional', 'unsat', 'imported', 'invalid, model', 'temporal'}
+                'optional', 'twelve', 'unsat', 'imported', 'invalid, model', 'temporal'}
             require(len(rows) == len(expected) and set(data) == expected,
                     f'Workload {workload} dropped or misclassified models')
             require(data['imported'][2:4] == ['done', '1'] and data['imported'][7] == '[2]',
                     'Imported objective was not optimized')
             if workload != 'C':
                 require(data['optional'][2:4] == ['done', '2'], 'Wrong native instance count')
+                require(data['twelve'][2:4] == ['done', '10' if workload == 'A' else '12'],
+                        f'Wrong workload {workload} completion status or count for twelve')
                 require(data['unsat'][2:4] == ['done', '0'], 'Unsatisfiability was reported as failure')
                 for name in ('invalid, model', 'temporal'):
                     require(data[name][2] == 'error', 'Rejected model was silently skipped or accepted')
+        summary = subprocess.run(
+            ['python3', str(root / 'solver/src/test/benchmark/analyze.py'), str(results)],
+            capture_output=True, text=True, check=True, timeout=30)
+        require('=== Workload A: 6 models, 4 finished by every strategy' in summary.stdout,
+                'analyze.py did not count completed Workload A models:\n' + summary.stdout)
         log = root / 'solver/target/benchmark/logs/A.minDomLB.invalid, model.log'
         require('Missing' in log.read_text(encoding='utf-8'), 'Source diagnostic was lost')
     print('Java-only benchmark integration passed')

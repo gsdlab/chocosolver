@@ -51,7 +51,7 @@ done
 
 optimization=()
 for cfr in "${models[@]}"; do
-    name=$(basename "$cfr" .cfr)
+    name=$(basename -- "$cfr" .cfr)
     if kind=$("$timer" -k 5s 60s "${benchmark[@]}" --classify "$cfr" 2>"$out/logs/classify.$name.log"); then
         case "$kind" in
             optimization) optimization+=("$cfr");;
@@ -66,15 +66,17 @@ echo "${#models[@]} models, ${#optimization[@]} with objectives"
 
 # One JVM per model, with an untimed warm-up and a separate timed run.
 bench() {
-    local strategy=$1 workload=$2 n=$3 limit=$4
-    shift 4
+    local strategy=$1 workload=$2 n=$3 limit=$4 mode=$5
+    shift 5
     local csv="$out/results/$workload.$strategy.csv"
     local cfr name output row code status quoted
+    local extra=()
+    if [ -n "$mode" ]; then extra=("$mode"); fi
     : > "$csv"
     for cfr in "$@"; do
-        name=$(basename "$cfr" .cfr)
+        name=$(basename -- "$cfr" .cfr)
         if output=$("$timer" -k 5s "$(( limit * 3 / 1000 + 10 ))s" "${benchmark[@]}" \
-            "$strategy" "$n" "$limit" "$cfr" 2>"$out/logs/$workload.$strategy.$name.log"); then
+            "${extra[@]}" "$strategy" "$n" "$limit" "$cfr" 2>"$out/logs/$workload.$strategy.$name.log"); then
             row=$(printf '%s\n' "$output" | tail -n 1)
             if [ -z "$row" ] || [[ "$row" == model,strategy,status,* ]]; then
                 echo "Missing benchmark result for $cfr" >&2
@@ -92,13 +94,13 @@ bench() {
 }
 
 workload() {
-    local name=$1 n=$2 limit=$3
-    shift 3
+    local name=$1 n=$2 limit=$3 mode=$4
+    shift 4
     [ $# -gt 0 ] || return 0
     local strategy pid failed=0
     local pids=()
     for strategy in "${strategies[@]}"; do
-        bench "$strategy" "$name" "$n" "$limit" "$@" &
+        bench "$strategy" "$name" "$n" "$limit" "$mode" "$@" &
         pids+=("$!")
     done
     for pid in "${pids[@]}"; do
@@ -108,6 +110,6 @@ workload() {
     echo "workload $name done"
 }
 
-workload A 10 10000 "${models[@]}"
-workload B 100000 30000 "${models[@]}"
-workload C 100000 60000 "${optimization[@]}"
+workload A 10 10000 "" "${models[@]}"
+workload B 100000 30000 --exhaustive "${models[@]}"
+workload C 100000 60000 --exhaustive "${optimization[@]}"

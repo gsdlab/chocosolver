@@ -66,15 +66,17 @@ public class StrategyBenchmark {
             }
             return;
         }
-        if (args.length < 4 || !STRATEGIES.containsKey(args[0])) {
-            System.err.println("Usage: StrategyBenchmark <strategy> <n> <timeLimitMs> <model.cfr|model.js>...");
+        boolean exhaustive = args.length > 0 && args[0].equals("--exhaustive");
+        int offset = exhaustive ? 1 : 0;
+        if (args.length - offset < 4 || !STRATEGIES.containsKey(args[offset])) {
+            System.err.println("Usage: StrategyBenchmark [--exhaustive] <strategy> <n> <timeLimitMs> <model.cfr|model.js>...");
             System.err.println("       StrategyBenchmark --classify <model.cfr|model.js>");
             System.err.println("Strategies: " + STRATEGIES.keySet());
             System.exit(2);
         }
-        String strategy = args[0];
-        int n = Integer.parseInt(args[1]);
-        long timeLimit = Long.parseLong(args[2]);
+        String strategy = args[offset];
+        int n = Integer.parseInt(args[offset + 1]);
+        long timeLimit = Long.parseLong(args[offset + 2]);
         if (n <= 0 || timeLimit <= 0) {
             throw new IllegalArgumentException("Instance and time limits must be positive");
         }
@@ -82,13 +84,13 @@ public class StrategyBenchmark {
         ClaferCompiler.intStrategyOverride = STRATEGIES.get(strategy);
         try {
             System.out.println("model,strategy,status,instances,ms,nodes,fails,front");
-            for (int i = 3; i < args.length; i++) {
+            for (int i = offset + 3; i < args.length; i++) {
                 File file = new File(args[i]);
                 String name = file.getName().replaceFirst("\\.(cfr|js)$", "");
                 String row;
                 try {
-                    run(file, n, timeLimit);
-                    row = run(file, n, timeLimit);
+                    run(file, n, timeLimit, exhaustive);
+                    row = run(file, n, timeLimit, exhaustive);
                 } catch (Exception | StackOverflowError e) {
                     System.err.println(file + ": " + e);
                     row = "error,0,0,0,0," + e.getClass().getSimpleName();
@@ -117,6 +119,10 @@ public class StrategyBenchmark {
     }
 
     static String run(File file, int n, long timeLimit) throws Exception {
+        return run(file, n, timeLimit, false);
+    }
+
+    static String run(File file, int n, long timeLimit, boolean exhaustive) throws Exception {
         JavascriptFile model = read(file);
         Objective[] objectives = model.getObjectives();
         // The default integer range of the command line (see Utils.resolveScopes).
@@ -138,7 +144,9 @@ public class StrategyBenchmark {
                     front.add(Arrays.toString(((ClaferOptimizer) search).optimalValues()).replace(", ", " "));
                 }
             }
-            if (instances == n || solver.isStopCriterionMet()) {
+            if (exhaustive && instances == n && search.find()) {
+                status = "limit";
+            } else if (solver.isStopCriterionMet()) {
                 status = "limit";
             }
         } catch (ReachedLimitException e) {

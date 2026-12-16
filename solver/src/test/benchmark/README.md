@@ -28,8 +28,10 @@ imported objectives, to select workload C. It runs three workloads:
 Each model runs in its own JVM, after one untimed warm-up run. The timed interval
 measures search, excluding frontend loading and solver construction. The integer
 range remains -128..127, as in the previous runner. Both warm-up and measurement
-are covered by the outer process deadline. An instance or time cap is reported as
-`limit`; a capped enumeration is not a completed count or Pareto front.
+are covered by the outer process deadline. Reaching workload A's 10-instance target
+within the time limit completes as `done`; hitting a time limit, or exceeding the
+100000-instance cap in exhaustive workloads B and C (`--exhaustive`), is reported
+as `limit` so a capped enumeration is not treated as a completed count or Pareto front.
 
 Invalid models and constructs unsupported by the native Choco frontend produce
 `error` rows in A/B and diagnostics under `solver/target/benchmark/logs`. Models
