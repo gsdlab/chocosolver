@@ -855,12 +855,14 @@ public final class ClaferCommand {
                  --self-contained     Include the document header and stylesheet.
                  --add-comments       Preserve source comments and HTML directives.
                  --add-graph          Render GRAPH/CVLGRAPH/SUMMARY directives with Graphviz (dot).
-                                      Mode names are case-insensitive (e.g., HTML).
-                                      Repeat -m to combine JSON, explicit, Alloy, HTML and diagram outputs.
               -m json                 The typed model, written to FILE.json; --core lowers rich constructs.
               -m clafer               The explicit model, written to FILE.des.cfr.
                  --core               The core model, written to FILE.core.cfr or FILE.json.
                  --record-provenance  With --core, source origins in explicit comments and JSON.
+
+            Mode names are case-insensitive (e.g., -m HTML). Repeat -m to combine JSON, explicit,
+            Alloy, HTML and diagram outputs.
+
               -a --alloy-mapping      Write Alloy traces (FILE.map) and source locations (FILE.map.json).
                  --meta-data          The name map (FILE.cfr-map), Alloy scopes (FILE.cfr-scope),
                                       and explicit scopes (FILE.des.cfr-scope or FILE.core.cfr-scope).
