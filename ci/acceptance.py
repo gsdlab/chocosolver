@@ -89,7 +89,7 @@ def run(component, archive, expected, consumers, report_path):
                 command([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-v'], consumers / component, env, log)
                 require('skipped' not in log.read_text(encoding='utf-8'), 'Sublime integration was skipped')
             elif component == 'claferwiki':
-                command(['stack', 'exec', '--', 'npm', 'run', 'test:smoke'], consumers / component, env, log)
+                command(['stack', '--system-ghc', 'exec', '--', 'npm', 'run', 'test:smoke'], consumers / component, env, log)
             else:
                 raise ValueError('Unknown acceptance component')
             # A consumer must not replace or rewrite the bundle it was given.
