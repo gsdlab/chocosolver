@@ -49,8 +49,11 @@ def verify_consumers_tree(consumers, manifest):
 
 
 def verify_bundle_unchanged(bundle, bundle_manifest):
+    expected_files = set(bundle_manifest['files']) | {'manifest.json'}
     actual = {p.relative_to(bundle).as_posix() for p in bundle.rglob('*') if p.is_file()}
-    require(actual == set(bundle_manifest['files']) | {'manifest.json'}, 'Consumer altered release bundle contents')
+    require(actual == expected_files,
+            f'Consumer altered release bundle contents (extra={sorted(actual - expected_files)}, '
+            f'missing={sorted(expected_files - actual)})')
     require(json.loads((bundle / 'manifest.json').read_text(encoding='utf-8')) == bundle_manifest,
             'Consumer modified release manifest')
     for name, expected_file in bundle_manifest['files'].items():

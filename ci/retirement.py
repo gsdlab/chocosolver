@@ -25,7 +25,9 @@ class Suite:
         trap_body = ('@echo off\n@echo attempted>>"%CLAFER_RETIREMENT_ATTEMPTS%"\n@exit /b 86\n'
                      if os.name == "nt" else
                      '#!/bin/sh\nprintf "attempted\\n" >> "$CLAFER_RETIREMENT_ATTEMPTS"\nexit 86\n')
-        self.trap = directory / ("blocked-compiler.cmd" if os.name == "nt" else "blocked-compiler")
+        trap_dir = directory / "blocked compiler"
+        trap_dir.mkdir()
+        self.trap = trap_dir / ("blocked-compiler.cmd" if os.name == "nt" else "blocked-compiler")
         self.trap.write_text(trap_body, encoding="utf-8")
         self.trap.chmod(0o755)
         self.shim = directory / "blocked-path"
