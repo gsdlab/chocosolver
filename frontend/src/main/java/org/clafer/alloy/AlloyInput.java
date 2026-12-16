@@ -59,14 +59,22 @@ import org.clafer.frontend.ToCore;
 final class AlloyInput {
 
     /**
-     * A construct that the port does not translate: the model goes to the
-     * compiler.
+     * A construct that the port does not translate, with its source when known.
      */
     static final class Unsupported extends RuntimeException {
 
-        Unsupported(String message) {
+        private final SourceSpan span;
+
+        Unsupported(String message) { this(message, null); }
+
+        Unsupported(String message, SourceSpan span) {
             super(message, null, false, false);
+            this.span = span;
         }
+
+        SourceSpan span() { return span; }
+
+        Unsupported at(SourceSpan source) { return span == null ? new Unsupported(getMessage(), source) : this; }
     }
 
     /**
@@ -243,7 +251,7 @@ final class AlloyInput {
                     c.ref().ifPresent(r -> {
                         switch (r.target().text()) {
                             case "real", "double", "decimal" -> throw new Unsupported("a reference to a "
-                                    + r.target().text());
+                                    + r.target().text(), r.target().span());
                             default -> {
                             }
                         }
@@ -259,9 +267,9 @@ final class AlloyInput {
 
     private static void unavailable(Exp e) {
         switch (e) {
-            case Ir.DecimalLit x -> throw new Unsupported("a decimal literal");
-            case Ir.DoubleLit x -> throw new Unsupported("a real or double literal");
-            case Ir.Unary u when u.op() == Ir.UnaryOp.PRODUCT -> throw new Unsupported("the product operator");
+            case Ir.DecimalLit x -> throw new Unsupported("a decimal literal", x.span());
+            case Ir.DoubleLit x -> throw new Unsupported("a real or double literal", x.span());
+            case Ir.Unary u when u.op() == Ir.UnaryOp.PRODUCT -> throw new Unsupported("the product operator", u.span());
             default -> mapChildren(e, x -> {
                 unavailable(x);
                 return x;
@@ -737,6 +745,14 @@ final class AlloyInput {
      * context of a clafer (Alloy name).
      */
     private PExp conv(Exp e, String ctx, Map<String, IType> locals) {
+        try {
+            return convert(e, ctx, locals);
+        } catch (Unsupported failure) {
+            throw failure.at(e.span());
+        }
+    }
+
+    private PExp convert(Exp e, String ctx, Map<String, IType> locals) {
         SourceSpan s = e.span();
         return switch (e) {
             case Ir.This x -> new PExp(clafer(ctx), x, s, new IClaferId(AlloyLtl.thisIdent, true, false));
@@ -788,7 +804,7 @@ final class AlloyInput {
                     case MAX -> new PExp(TPrim.TInteger, x, s, new IFunExp("max", List.of(a)));
                     case MIN -> new PExp(TPrim.TInteger, x, s, new IFunExp("min", List.of(a)));
                     case SUM -> new PExp(TPrim.TInteger, x, s, new IFunExp("sum", List.of(dref(x, a))));
-                    case PRODUCT -> throw new Unsupported("the product operator");
+                    case PRODUCT -> throw new Unsupported("the product operator", x.span());
                     default -> throw new Unsupported("the operator " + x.op().syntax().trim());
                 };
             }
@@ -815,8 +831,8 @@ final class AlloyInput {
                     new IDeclPExp(x.quantifier(), List.of(), conv(x.set(), ctx, locals)));
             case Ir.Temporal x -> new PExp(TPrim.TBoolean, x, s, new IFunExp(x.op().keyword(),
                     x.args().stream().map(a -> conv(a, ctx, locals)).toList()));
-            case Ir.DecimalLit x -> throw new Unsupported("a decimal literal");
-            case Ir.DoubleLit x -> throw new Unsupported("a real or double literal");
+            case Ir.DecimalLit x -> throw new Unsupported("a decimal literal", x.span());
+            case Ir.DoubleLit x -> throw new Unsupported("a real or double literal", x.span());
             case Ir.Call x -> {
                 if (lowering.markers.contains(x.function())) yield conv(x.args().getFirst(), ctx, locals);
                 if (!x.isLet()) throw new Unsupported("the function " + x.function());

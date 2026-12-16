@@ -1,16 +1,5 @@
 [
   {
-    "id": "compiler-flatten-inheritance",
-    "tool": "claferc",
-    "args": [
-      "-i",
-      "model.cfr"
-    ],
-    "model": "abstract A\n  child ?\nB : A\n",
-    "reason": "The inheritance-flattening option is forwarded.",
-    "action": "Port -i or explicitly retire its output contract."
-  },
-  {
     "id": "compiler-experimental-layout",
     "tool": "claferc",
     "args": [
@@ -20,6 +9,16 @@
     "model": "A\n",
     "reason": "The experimental layout option is forwarded.",
     "action": "Compare its semantics and replace or retire --nl."
+  },
+  {
+    "id": "compiler-formatted-help",
+    "tool": "claferc",
+    "args": [
+      "--help=html"
+    ],
+    "model": "A\n",
+    "reason": "Cmdargs-specific help formats still delegate to the legacy compiler.",
+    "action": "Port or retire formatted --help requests; plain --help is native."
   },
   {
     "id": "compiler-choco-javascript",
@@ -34,29 +33,15 @@
     "action": "Audit consumers before porting or retiring JavaScript generation."
   },
   {
-    "id": "compiler-alloy-numeric-limit",
+    "id": "compiler-ecore-conversion",
     "tool": "claferc",
     "args": [
-      "-m",
-      "alloy",
-      "-m",
-      "html",
-      "model.cfr"
-    ],
-    "model": "x -> decimal = 0.1\n",
-    "reason": "Unsupported Alloy numeric input is forwarded before any artifacts are written.",
-    "action": "Choose a native diagnostic/backend policy; this is not evidence that Haskell supports it."
-  },
-  {
-    "id": "compiler-unknown-option",
-    "tool": "claferc",
-    "args": [
-      "--retirement-unknown",
+      "--ecore2clafer",
       "model.cfr"
     ],
     "model": "A\n",
-    "reason": "Unknown CLI options are forwarded.",
-    "action": "Replace compatibility forwarding with a native usage error when retiring Haskell."
+    "reason": "Ecore conversion still invokes the legacy compiler and its converter.",
+    "action": "Audit Ecore consumers before porting or retiring -e/--ecore2clafer."
   },
   {
     "id": "solver-explicit-haskell",
