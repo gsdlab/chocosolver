@@ -1,6 +1,7 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* Add combined release acceptance: build one Java archive, run installed-tool/editor checks and full IDE, Configurator, MooVisualizer and Gitit browser smokes against it, and require complete matching reports for pinned consumer revisions. This checks native release workflows without declaring legacy compiler or claferIG retirement.
 * Ecore conversion resolves relative input paths before invoking EMF, fixing filenames containing spaces.
 * Assemble Java-only release archives with Unix/Windows launchers, pinned Alloy and Ecore tools, and checksums. CI exercises the extracted tools and consumer integrations on Linux, Windows and Apple Silicon, plus an unprivileged Java runtime image with Graphviz on Linux. Release publication remains manual.
 * Verify the installed Java tools with isolated compiler lookup, real editor/web compiler integrations, the language server and wiki adapter. Installation now preserves destination paths containing spaces.
