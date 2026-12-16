@@ -19,20 +19,13 @@ import org.clafer.scope.ScopeFile;
 
 /**
  * Reads a {@code .cfr} model that is not an explicit model: with the Java
- * frontend ({@link ToIr}, then {@link ToAst}) in this JVM, or, when the Java
- * frontend cannot take the model, with the Haskell compiler
- * ({@code clafer -k -m choco}), whose {@code .js} file is read with Rhino. The compiler is
- * {@link ClaferExecutable#find()}: {@code clafer} next to {@code clafersg.jar}, as in Clafer
- * Tools, or on the {@code PATH}.
+ * frontend ({@link ToIr}, then {@link ToAst}) in this JVM. Java diagnostics and
+ * failures are final; compilation is never retried with another frontend.
+ * With explicit {@code --haskell-frontend}, the Haskell compiler
+ * ({@code clafer -k -m choco}) writes a {@code .js} file which is read with Rhino.
+ * That compiler is {@link ClaferExecutable#find()}: {@code clafer} next to
+ * {@code clafersg.jar}, as in Clafer Tools, or on the {@code PATH}.
  * <p>
- * The Haskell compiler reads the model when:
- * <ul>
- * <li>{@code --haskell-frontend} is given;</li>
- * <li>the Java frontend reports errors or fails: if the compiler compiles the
- * model, chocosolver solves its output and says that the Java frontend
- * rejected the model; otherwise the Java frontend's errors are the
- * model's.</li>
- * </ul>
  * The imports are read as the compiler reads them, URLs included, with the
  * restrictions of {@code --import-root}, {@code --public-imports} and
  * {@code --import-base} ({@link ModelFiles.ImportOptions}).
@@ -111,7 +104,7 @@ public final class Frontend {
      *
      * @param file the model
      * @param options the command line
-     * @param out where the fallback to the Haskell compiler is reported
+     * @param out command output stream, retained for API compatibility
      * @return the model, its scopes, objectives and assertions
      * @throws ModelException with the errors of the model
      */
@@ -124,47 +117,15 @@ public final class Frontend {
         if (options.has("haskell-frontend")) {
             return haskell(file, options);
         }
-        List<String> errors;
         try {
             return readWithJava(file, imports, restrictions(options), System.err);
-        } catch (ChocoEscapes.Failure e) {
-            // An escape has native semantics and may already have run. Never run
-            // it again through another compiler after a script error.
-            throw e;
-        } catch (ModelException e) {
-            errors = List.of(e.getMessage());
         } catch (RuntimeException e) {
-            errors = List.of("The Java frontend failed on the model: " + e);
+            throw new ModelException("The Java frontend failed on the model: " + e);
         }
-        rejectCaptureFallback(file, imports, restrictions(options), String.join("\n", errors));
-        // the compiler is the reference: a model that it compiles is a model
-        JavascriptFile compiled;
-        try {
-            compiled = haskell(file, options);
-        } catch (ModelException | IOException e) {
-            throw new ModelException(String.join("\n", errors) + "\nClafer compilation failed. Aborting...");
-        }
-        out.println("The Java frontend rejected the model, which the Haskell compiler (clafer) compiles;"
-                + " please report this problem at https://github.com/gsdlab/chocosolver/issues:");
-        for (String error : errors) {
-            out.println(error);
-        }
-        out.println("Solving the Haskell compiler's output.");
-        return compiled;
     }
 
     static void reportWarnings(ToIr.Result ir, PrintStream out) {
         ir.warnings().forEach(w -> out.println("Warning: " + ir.files().format(w)));
-    }
-
-    private static void rejectCaptureFallback(File file, List<String> imports,
-            ModelFiles.ImportOptions restrictions, String reason) throws ModelException {
-        ModelFiles files = ModelFiles.read(file.getPath(), imports, p -> Optional.empty(), restrictions);
-        if (org.clafer.frontend.ClaferLexer.lex(files.text()).tokens().stream()
-                .anyMatch(t -> t.kind() == org.clafer.frontend.TokenKind.KEYWORD && t.text().equals("let"))) {
-            throw new ModelException(reason + "\nCannot fall back automatically: the Haskell compiler substitutes let bindings. "
-                    + "Use --haskell-frontend only if that legacy meaning is intended.");
-        }
     }
 
     /**

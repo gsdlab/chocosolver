@@ -202,6 +202,18 @@ class Suite:
                  code=1, contains=("model.cfr:3:", "Choco escape", "missingEscapeFunction"))
         self.run("z3-unsat", "clafersg", ["--backend", "z3", "--file", "model.cfr", "-n", "1"],
                  files={"model.cfr": "A\n[ no A ]\n"}, contains=("Generated 0 instance(s)",))
+        for backend in ("auto", "choco"):
+            for name, files, diagnostic in (
+                ("invalid-super", {"model.cfr": "A : Missing\n"}, "Missing"),
+                ("invalid-syntax", {"model.cfr": "A {\n"}, "Expected '}'"),
+                ("invalid-capture", {"model.cfr": "[ let unused = missing in 1 = 1 ]\n"}, "missing"),
+                ("invalid-import", {"model.cfr": "//# OPTIONS --import=lib.cfr\nA\n",
+                                    "lib.cfr": "[ missing ]\n"}, "lib.cfr:1:"),
+            ):
+                _, work = self.run("solver-" + backend + "-" + name, "clafersg",
+                                   ["--backend", backend, "--file", "model.cfr"],
+                                   files=files, code=1, contains=(diagnostic,))
+                require(not (work / "model.js").exists(), "Native rejection wrote legacy JavaScript")
         if os.name != "nt":
             self.run("compiler-launcher", "claferc", ["-m", "json", "-so"], source="A\n", contains=("iModule",), launcher=True)
             self.run("solver-launcher", "clafersg", ["--backend", "choco", "--file", "model.cfr", "-n", "1"],
