@@ -37,3 +37,5 @@ Supply only applicable options; repeat file options for the other applications, 
 4. Michał chooses whether each optional claferIG integration stays on a separate legacy deployment. Only then should he publish/install the candidate, restart the affected services and check their real workflows. Keep the previous service configuration available for rollback until the new deployment is accepted.
 
 This preparation does not ask other contributors to migrate Michał's deployment or require him to share private configurations. A clean inspection is useful evidence for the selected inputs, not a declaration that every consumer or installation has migrated.
+
+The [upgrade acceptance suite](../ci/upgrade/README.md) rehearses the user/workspace changes with a real editor and retained legacy files in disposable directories. Its results supplement, rather than perform, the deployment steps above.
