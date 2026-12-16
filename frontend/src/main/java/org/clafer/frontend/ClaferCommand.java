@@ -493,6 +493,9 @@ public final class ClaferCommand {
 
     private Map<String, String> presentationOutputs(ToIr.Result result, List<String> modes,
             Set<String> options, String name, String stats) throws IOException {
+        if (!modes.contains("html") && !modes.contains("graph") && !modes.contains("cvlgraph")) {
+            return Map.of();
+        }
         // Presentation depicts authored declarations; copied UIDs share positions
         // and must not replace the original HTML anchors or diagram nodes.
         if (result.messages().isEmpty() && result.files().options().others().contains("-i")) {

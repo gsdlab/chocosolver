@@ -58,9 +58,10 @@ skipping existing names; source positions and authored names are retained.
 The copy naming/order reference is
 [ResolverInheritance.hs](https://github.com/gsdlab/clafer/blob/160d8512/src/Language/Clafer/Intermediate/ResolverInheritance.hs).
 This is deliberately conservative rather than byte-for-byte legacy flattening:
-recursive families, externally referenced abstract types/members, enums, nested
-abstract types, shadowed members, and abstract references/initializers/transitions
-or explicit multiplicities retain inheritance. Their ancestors and abstract
+recursive families, referenced abstract types/members (including internal
+references to abstract descendants), capture-prone external references, enums,
+nested abstract types, shadowed members, and abstract references, initializers,
+transitions, goals, assertions or explicit multiplicities retain inheritance. Their ancestors and abstract
 specializations also retain it. Expanding those cases needs additional identity
 and expression rewriting; retaining the hierarchy preserves their semantics and
 does not invoke Haskell. In particular, the legacy flattener can drop an inherited

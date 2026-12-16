@@ -39,10 +39,50 @@ public class FlattenInheritanceTest {
                 "abstract A\nB : A\nr -> A\n",
                 "abstract A -> int := 1\nB : A\n",
                 "enum Color = Red | Blue\nx -> Color\n",
-                "abstract Outer\n  container\n    abstract Inner\n    use : Inner\nFirst : Outer\nSecond : Outer\n")) {
+                "abstract Outer\n  container\n    abstract Inner\n    use : Inner\nFirst : Outer\nSecond : Outer\n",
+                "abstract A\n  Target\n  r -> Target\nB : A\n",
+                "abstract A\n  box\n    Target\n  r -> box.Target\nB : A\n",
+                "abstract Item\nabstract A\n  P : Item\n  Q : Item\n  r -> P ++ Q\nB : A\n",
+                "abstract A\n  x -> int\n  << minimize x >>\nB : A\nC : A\n",
+                "abstract A\n  x ?\n  assert [ some x ]\nB : A\nC : A\n")) {
             assertEquals(ExplicitPrinter.print(ToIr.toIr(source).model(), false),
                     ExplicitPrinter.print(compile(source).model(), false));
         }
+    }
+
+    @Test public void preservesPrimitiveSupersOnConcreteDeclarations() {
+        String top = "x : integer\n[ x = 1 ]\n";
+        assertEquals(ExplicitPrinter.print(ToIr.toIr(top).model(), false),
+                ExplicitPrinter.print(compile(top).model(), false));
+        String inherited = "abstract A\n  x : integer\n  s : string\n  [ x = 1 ]\nB : A\n";
+        String text = ExplicitPrinter.print(compile(inherited).model(), false);
+        assertFalse(text, text.contains(" : A"));
+        assertTrue(text, text.contains("x__2 -> int 1..1"));
+        assertTrue(text, text.contains("s__2 -> string 1..1"));
+        assertTrue(text, text.contains("this.x__2.dref = 1"));
+    }
+
+    @Test public void retainsInheritanceWhenExternalNameWouldBeCaptured() {
+        for (String source : List.of(
+                "abstract Lib\n  v -> int\nK : Lib\nabstract A\n  [ v = 1 ]\nOuter\n  v -> string\n  B : A\n",
+                "abstract Lib\n  v -> int\nK : Lib\nabstract A\n  [ v = 1 ]\nB : A\n  v -> string\n",
+                "abstract Lib\n  v -> int\nK : Lib\nTarget\n  v -> string\nabstract A\n  [ v = 1 ]\nB : A -> Target\n",
+                "abstract Lib\n  v ?\nK : Lib\nabstract A\n  [ some v ]\nB : A\n  v ?\n",
+                "abstract Lib\n  v -> int\nK : Lib\nabstract A\n  sub\n    [ some v ]\nB : A\n  v -> string\n",
+                "abstract A\n  sub\n    [ #B = 2 ]\nB : A 2\n")) {
+            assertEquals(source, ExplicitPrinter.print(ToIr.toIr(source).model(), false),
+                    ExplicitPrinter.print(compile(source).model(), false));
+        }
+    }
+
+    @Test public void retainsClaferUseSourceSpanWhenSuperIsRetained() {
+        String source = "abstract A -> int\nBox\n  `A\n";
+        ToIr.Result flat = compile(source);
+        // Line 1 is //# OPTIONS --flatten-inheritance, line 2 is abstract A, line 4 is `A.
+        assertTrue(flat.names().uses().toString(),
+                flat.names().uses().keySet().stream().anyMatch(s -> s.line() == 4));
+        assertFalse(flat.names().uses().toString(),
+                flat.names().uses().keySet().stream().anyMatch(s -> s.line() == 2));
     }
 
     @Test public void nativeCliCombinedOutputsRetainTypedCopies() {
@@ -74,7 +114,8 @@ public class FlattenInheritanceTest {
         assertTrue(probe.waitFor(30, java.util.concurrent.TimeUnit.SECONDS));
         assertEquals(0, probe.exitValue());
         for (String source : List.of("abstract A\n  child ?\nB : A\nC : A\n",
-                "abstract A\n  child ?\n    nested\nB : A\nC : A\nchild__2 ?\n")) {
+                "abstract A\n  child ?\n    nested\nB : A\nC : A\nchild__2 ?\n",
+                "abstract A\n  x : integer\nB : A\n")) {
             Process p = new ProcessBuilder("clafer", "-i", "-m", "clafer", "-so").redirectErrorStream(true).start();
             try {
                 p.getOutputStream().write(source.getBytes(StandardCharsets.UTF_8));

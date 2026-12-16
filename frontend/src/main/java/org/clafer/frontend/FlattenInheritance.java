@@ -31,13 +31,14 @@ final class FlattenInheritance {
     private FlattenInheritance(Symbols.Result symbols, Names names) {
         this.symbols = symbols;
         symbols.all().forEach(c -> taken.add(c.uid()));
-        // References and initial values belong to the abstract instance. Keep its
-        // identity rather than silently dropping them when removing a super edge.
+        // References, initializers, transitions, explicit bounds, goals and assertions
+        // belong to the abstract family; keep its identity rather than duplicating or dropping them.
         for (ClaferSymbol c : symbols.all()) {
             if (c.isAbstract() && (c.isEnum() || c.reference().isPresent()
                     || c.initializer().isPresent() || c.parent().isPresent()
                     || c.writtenCard().isPresent()
-                    || c.declaration() instanceof Clafer d && d.transition().isPresent())) retain(c);
+                    || c.declaration() instanceof Clafer d && d.transition().isPresent()
+                    || hasGoalOrAssertion(c.declaration()))) retain(c);
         }
         // Shadowed member names are distinct relations in the unflattened model;
         // placing them in one block would turn legal shadowing into a duplicate.
@@ -49,15 +50,63 @@ final class FlattenInheritance {
                 }
             }
         }
+        // Reference targets resolve globally against abstract trees first, so a
+        // reference targeting a member of an abstract family (even from inside it)
+        // must keep that family intact instead of pointing copies at a dead abstract.
+        List<SourceSpan> refSpans = new ArrayList<>();
+        for (ClaferSymbol owner : symbols.all()) {
+            owner.reference().ifPresent(r -> {
+                refSpans.add(r.span());
+                r.clafer().ifPresent(this::retainWithAncestors);
+            });
+        }
         // A written super is precisely the edge being expanded. Other mentions of
         // an abstract type (or an externally named inherited member) need its identity.
+        Map<ClaferSymbol, Set<String>> externalNames = new IdentityHashMap<>();
         for (var use : names.uses().entrySet()) {
+            SourceSpan span = use.getKey();
             if (symbols.all().stream().anyMatch(c -> c.superExp()
-                    .map(e -> contains(e.span(), use.getKey())).orElse(false))) continue;
+                    .map(e -> contains(e.span(), span)).orElse(false))) continue;
             ClaferSymbol c = use.getValue();
             if (c.isAbstract()) retain(c);
+            boolean inRef = refSpans.stream().anyMatch(rs -> contains(rs, span));
             for (ClaferSymbol p = c.parent().orElse(null); p != null; p = p.parent().orElse(null)) {
-                if (p.isAbstract() && !contains(p.declaration().span(), use.getKey())) retain(p);
+                if (p.isAbstract() && (inRef || !contains(p.declaration().span(), span))) retain(p);
+            }
+            for (ClaferSymbol a : symbols.all()) {
+                if (a.isAbstract() && contains(a.declaration().span(), span) && !isWithin(c, a)) {
+                    externalNames.computeIfAbsent(a, k -> new HashSet<>()).add(c.name());
+                }
+            }
+        }
+        // Propagate external name uses across abstract supers and concrete children
+        // of enclosing abstract clafers, then retain any abstract whose external
+        // references would be lexically captured inside a concrete specialization.
+        boolean propagated;
+        do {
+            propagated = false;
+            for (ClaferSymbol c : symbols.all()) {
+                if (c.superClafer().isEmpty()) continue;
+                Set<String> fromSuper = externalNames.get(c.superClafer().get());
+                if (fromSuper == null || fromSuper.isEmpty()) continue;
+                if (c.isAbstract()) {
+                    if (externalNames.computeIfAbsent(c, k -> new HashSet<>()).addAll(fromSuper)) propagated = true;
+                } else {
+                    for (ClaferSymbol p = c.parent().orElse(null); p != null; p = p.parent().orElse(null)) {
+                        if (p.isAbstract() && externalNames.computeIfAbsent(p, k -> new HashSet<>()).addAll(fromSuper))
+                            propagated = true;
+                    }
+                }
+            }
+        } while (propagated);
+        for (ClaferSymbol b : symbols.all()) {
+            if (b.isAbstract() || b.superClafer().isEmpty()) continue;
+            for (ClaferSymbol a = b.superClafer().orElse(null); a != null; a = a.superClafer().orElse(null)) {
+                Set<String> ext = externalNames.get(a);
+                if (ext != null && !ext.isEmpty()) {
+                    Set<String> scopeNames = introducedNames(b, a);
+                    if (ext.stream().anyMatch(scopeNames::contains)) retain(a);
+                }
             }
         }
         for (ClaferSymbol c : symbols.all()) {
@@ -97,6 +146,56 @@ final class FlattenInheritance {
     private void retain(ClaferSymbol c) {
         if (c.isAbstract()) retained.add(c);
         else c.superClafer().ifPresent(this::retain);
+    }
+
+    private void retainWithAncestors(ClaferSymbol c) {
+        for (ClaferSymbol p = c; p != null; p = p.parent().orElse(null)) {
+            if (p.isAbstract()) retain(p);
+        }
+    }
+
+    private static boolean hasGoalOrAssertion(Node n) {
+        for (Element e : block(n)) {
+            if (e instanceof Goal || e instanceof Assertion || hasGoalOrAssertion(e)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isWithin(ClaferSymbol symbol, ClaferSymbol ancestor) {
+        for (ClaferSymbol p = symbol; p != null; p = p.parent().orElse(null)) {
+            if (p == ancestor) return true;
+        }
+        return false;
+    }
+
+    private Set<String> introducedNames(ClaferSymbol b, ClaferSymbol ancestor) {
+        Set<String> out = new HashSet<>();
+        out.add(b.name());
+        for (ClaferSymbol s = b; s != null && s != ancestor; s = s.superClafer().orElse(null)) {
+            for (ClaferSymbol child : s.children()) out.add(child.name());
+        }
+        addTargetChildren(b, out, new HashSet<>());
+        for (ClaferSymbol p = b.parent().orElse(null); p != null; p = p.parent().orElse(null)) {
+            out.add(p.name());
+            for (ClaferSymbol ps = p; ps != null; ps = ps.superClafer().orElse(null)) {
+                for (ClaferSymbol child : ps.children()) out.add(child.name());
+            }
+            addTargetChildren(p, out, new HashSet<>());
+        }
+        return out;
+    }
+
+    private void addTargetChildren(ClaferSymbol c, Set<String> out, Set<ClaferSymbol> seen) {
+        for (ClaferSymbol s = c; s != null && seen.add(s); s = s.superClafer().orElse(null)) {
+            Optional<ClaferSymbol> target = s.reference().flatMap(Symbols.Reference::clafer);
+            if (target.isPresent()) {
+                ClaferSymbol t = target.get();
+                for (ClaferSymbol ts = t; ts != null; ts = ts.superClafer().orElse(null)) {
+                    for (ClaferSymbol child : ts.children()) out.add(child.name());
+                }
+                addTargetChildren(t, out, seen);
+            }
+        }
     }
 
     private boolean depends(ClaferSymbol start, ClaferSymbol at, Set<ClaferSymbol> seen) {
@@ -158,9 +257,13 @@ final class FlattenInheritance {
             modifiers.add(new TempModifier(span, TempModifierKind.Final));
         Optional<Super> superExp = remaining == null ? Optional.empty()
                 : source instanceof Clafer d ? d.superClafer()
-                : Optional.of(new Super(span, id(remaining.nameSpan(), remaining.name())));
+                : Optional.of(new Super(((ClaferUse) source).name().span(),
+                        new ClaferId(((ClaferUse) source).name().span(), ((ClaferUse) source).name())));
+        Optional<Reference> reference = source instanceof Clafer d && d.reference().isPresent()
+                ? d.reference().map(r -> new Reference(r.span(), r.bag(), expression(r.exp())))
+                : c.reference().map(r -> new Reference(r.span(), !r.isSet(), expression(r.target())));
         Clafer result = new Clafer(span, false, modifiers, group, new Ident(c.nameSpan(), c.name()), superExp,
-                source instanceof Clafer d ? d.reference().map(r -> new Reference(r.span(), r.bag(), expression(r.exp()))) : Optional.empty(),
+                reference,
                 Optional.of(interval(span, c.card())),
                 source instanceof Clafer d ? d.init().map(i -> new Init(i.span(), i.how(), expression(i.exp()))) : Optional.empty(),
                 source instanceof Clafer d ? d.transition().map(t -> new ClaferTransition(t.span(),
@@ -191,10 +294,6 @@ final class FlattenInheritance {
     private static String keyword(Symbols.Interval i) {
         if (i.low() == 1) return i.high() == 1 ? "xor" : "or";
         return i.high() == 1 ? "mux" : "opt";
-    }
-
-    private static ClaferId id(SourceSpan span, String name) {
-        return new ClaferId(span, new Name(span, List.of(new Ident(span, name))));
     }
 
     private static Exp expression(Exp e) {
