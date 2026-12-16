@@ -118,12 +118,27 @@ public final class AlloySession {
     private Util.State<StateExtra> state;
 
     public AlloySession() {
-        // Use fastest
-        options.coreMinimization = 2;
-        // The minisat prover computes unsat cores. Alloy has none for Windows, so instances come from SAT4J there.
-        // The optimized build of the prover is given in the system property alloy.native.lib.minisatprover.
+        this(defaultSolver());
+    }
+
+    AlloySession(SATFactory solver) {
+        options.coreMinimization = 2; // fastest
+        options.solver = solver;
+    }
+
+    private static SATFactory defaultSolver() {
+        // The prover is not available on every platform (notably Windows).
         SATFactory prover = new FixedMiniSatProver.Factory();
-        options.solver = prover.isPresent() ? prover : SATFactory.get("sat4j");
+        return prover.isPresent() ? prover : SATFactory.get("sat4j");
+    }
+
+    /** Whether the original model is UNSAT at the current scopes, independently of enumeration. */
+    public boolean isUnsatisfiable() {
+        return resolved != null && !resolved.satisfiable();
+    }
+
+    public boolean supportsUnsatCores() {
+        return options.solver.prover();
     }
 
     /**
@@ -343,7 +358,7 @@ public final class AlloySession {
      */
     public void saveState() {
         state = Util.saveState(sigs, new StateExtra(rep.minimizedBefore, rep.minimizedAfter, ans, resolved, command,
-                givenTraces, exhausted));
+                givenTraces, givenConfigurations, shown, stale, exhausted));
     }
 
     /**
@@ -357,6 +372,9 @@ public final class AlloySession {
         resolved = extra.resolved();
         command = extra.command();
         givenTraces = extra.givenTraces();
+        givenConfigurations = extra.givenConfigurations();
+        shown = extra.shown();
+        stale = extra.stale();
         exhausted = extra.exhausted();
     }
 
@@ -391,8 +409,8 @@ public final class AlloySession {
      */
     public List<int[]> unsatCore() {
         List<int[]> core = new ArrayList<>();
-        if (ans == resolved && !ans.satisfiable()) {
-            Set<Pos> unsatCore = ans.highLevelCore().a;
+        if (isUnsatisfiable() && supportsUnsatCores()) {
+            Set<Pos> unsatCore = resolved.highLevelCore().a;
             for (Pos p : unsatCore) {
                 // The second column is one less than it should be.
                 core.add(new int[]{p.y, p.x, p.y2, p.x2 + 1});
@@ -405,7 +423,7 @@ public final class AlloySession {
     // AlloyIG's helpers
     // ----------------------------------------------------------------------
     private record StateExtra(int minimizedBefore, int minimizedAfter, A4Solution answer, A4Solution resolved,
-            Command command, Expr givenTraces, boolean exhausted) {
+            Command command, Expr givenTraces, Expr givenConfigurations, A4Solution shown, boolean stale, boolean exhausted) {
     }
 
     private static CommandScope setCommandScopeSize(int scopeSize, CommandScope cs) throws ErrorSyntax {
