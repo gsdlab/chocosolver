@@ -12,19 +12,6 @@
     "action": "Audit consumers before porting or retiring JavaScript generation."
   },
   {
-    "id": "solver-choco-escapes",
-    "tool": "clafersg",
-    "args": [
-      "--backend",
-      "choco",
-      "--file",
-      "model.cfr"
-    ],
-    "model": "A\n[choco|// legacy code\n|]\n",
-    "reason": "Choco JavaScript escapes require Haskell compilation.",
-    "action": "Port the escape contract or retire it after auditing consumers."
-  },
-  {
     "id": "solver-explicit-haskell",
     "tool": "clafersg",
     "args": [
@@ -35,18 +22,5 @@
     "model": "A\n",
     "reason": "The explicit legacy frontend switch starts Haskell.",
     "action": "Deprecate and remove the legacy switch at retirement."
-  },
-  {
-    "id": "solver-error-recovery",
-    "tool": "clafersg",
-    "args": [
-      "--backend",
-      "choco",
-      "--file",
-      "model.cfr"
-    ],
-    "model": "A : Missing\n",
-    "reason": "Java model rejection tries Haskell, even when the final error hides the attempt.",
-    "action": "Remove the recovery dependency once frontend parity is established."
   }
 ]

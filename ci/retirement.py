@@ -190,8 +190,31 @@ class Suite:
                 "Raw Alloy lost source mapping")
         self.run("solver-alloy-escapes", "clafersg", ["--backend", "alloy", "--file", "model.cfr", "-n", "1"],
                  files={"model.cfr": "A\n[ G some A ]\n[alloy|fact Raw { no A }|]\n"}, contains=("Generated 0 trace(s)",))
+        for unsat in (False, True):
+            self.run("choco-escapes-unsat" if unsat else "choco-escapes-sat", "clafersg",
+                     ["--backend", "choco", "--file", "model.cfr", "-n", "1"],
+                     files={"lib.cfr": "[choco|var target = |]\n",
+                            "model.cfr": "//# OPTIONS --import=lib.cfr\nA\n[choco|$A;\n"
+                                         + ("Constraint(none(global(target)));" if unsat else "Constraint(some(global(target)));")
+                                         + "|]\n"},
+                     contains=(f"Generated {0 if unsat else 1} instance(s)",))
+        self.run("choco-escape-error", "clafersg", ["--file", "model.cfr"],
+                 files={"model.cfr": "A\n[choco|\nmissingEscapeFunction();\n|]\n"},
+                 code=1, contains=("model.cfr:3:", "Choco escape", "missingEscapeFunction"))
         self.run("z3-unsat", "clafersg", ["--backend", "z3", "--file", "model.cfr", "-n", "1"],
                  files={"model.cfr": "A\n[ no A ]\n"}, contains=("Generated 0 instance(s)",))
+        for backend in ("auto", "choco"):
+            for name, files, diagnostic in (
+                ("invalid-super", {"model.cfr": "A : Missing\n"}, "Missing"),
+                ("invalid-syntax", {"model.cfr": "A {\n"}, "Expected '}'"),
+                ("invalid-capture", {"model.cfr": "[ let unused = missing in 1 = 1 ]\n"}, "missing"),
+                ("invalid-import", {"model.cfr": "//# OPTIONS --import=lib.cfr\nA\n",
+                                    "lib.cfr": "[ missing ]\n"}, "lib.cfr:1:"),
+            ):
+                _, work = self.run("solver-" + backend + "-" + name, "clafersg",
+                                   ["--backend", backend, "--file", "model.cfr"],
+                                   files=files, code=1, contains=(diagnostic,))
+                require(not (work / "model.js").exists(), "Native rejection wrote legacy JavaScript")
         if os.name != "nt":
             self.run("compiler-launcher", "claferc", ["-m", "json", "-so"], source="A\n", contains=("iModule",), launcher=True)
             self.run("solver-launcher", "clafersg", ["--backend", "choco", "--file", "model.cfr", "-n", "1"],
