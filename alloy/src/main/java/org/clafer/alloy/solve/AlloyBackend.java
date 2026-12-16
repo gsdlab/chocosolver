@@ -90,6 +90,7 @@ public final class AlloyBackend implements Backend {
     private final Map<String, Integer> scopes = new TreeMap<>();
     private int globalScope;
     private int maxTraceLength;
+    private Integer initialMaxTraceLength;
     private boolean capturedLets;
     private Map<String, Long> captureScopes;
 
@@ -111,6 +112,12 @@ public final class AlloyBackend implements Backend {
         ir = loader.load();
         maxTraceLength = ir.model().options().traceLength().orElse(10);
         capturedLets = containsLet(ir.model());
+        if (initialMaxTraceLength != null) {
+            if (ir.model().options().traceLength().isEmpty()) {
+                throw new IllegalArgumentException("--tl requires a temporal Alloy model");
+            }
+            maxTraceLength = initialMaxTraceLength;
+        }
         translation = AlloyGenerator.translate(ir.model(), ir.scopes().orElseThrow().clafers(), maxTraceLength,
                 AlloyGenerator.escapes(ir.files().text()));
         // the integer range of the options (--maxint, --minint) raises the bitwidth
@@ -220,6 +227,17 @@ public final class AlloyBackend implements Backend {
         if (scope > allowedMaxInt(bitwidth)) {
             setBitwidth(requiredBitwidth(scope));
         }
+    }
+
+    /** Sets the command-line trace bound, retaining it when the model is reloaded. */
+    public void setInitialMaxTraceLength(int value) {
+        if (value < 1) throw new IllegalArgumentException("--tl must be positive");
+        if (ir.model().options().traceLength().isEmpty()) {
+            throw new IllegalArgumentException("--tl requires a temporal Alloy model");
+        }
+        initialMaxTraceLength = value;
+        maxTraceLength = value;
+        session.setMaxTraceLength(value);
     }
 
     /**

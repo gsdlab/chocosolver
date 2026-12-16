@@ -171,6 +171,7 @@ Option                                  Description
 --addtypes                              Add the super clafer of each clafer to the prettified
                                           output (the default output always has them).
 --backend <auto|choco|alloy|z3>          Solver selection (default: auto).
+-b, --bitwidth <integer>               Alloy bitwidth (4..30, default 4).
 --decimal-digits <Integer>              Specify the number of fractional digits of decimals
                                           (overrides the model's).
 --diff                                  In the REPL, show each next instance, or state of a trace,
@@ -265,8 +266,13 @@ a Z3 hint when a static model fails only because Choco cannot solve these types.
 `--backend choco` explicitly selects static Choco solving; `--backend alloy`
 selects the existing temporal Alloy backend for rich `.cfr` input. Z3 supports
 bounded temporal traces with future and past operators, lifetime cancellation,
-and the shared trace views and exploration commands. `--tl N` overrides its
-trace bound, which defaults to 10. Temporal objectives require
+and the shared trace views and exploration commands. `--tl N` overrides the
+trace bound for Z3 or Alloy temporal models, including automatic Alloy selection.
+For Alloy, `-b N` / `--bitwidth N` sets the initial integer bitwidth (default 4).
+Literals, scopes and `--minint` / `--maxint` may raise it; the resulting signed
+range is not an exact interval constraint. These flags do not switch a static
+model away from its default backend: select Alloy explicitly to use bitwidth.
+Temporal objectives require
 `--z3-temporal-objectives initial` or `--z3-temporal-objectives worst`.
 
 ```sh
