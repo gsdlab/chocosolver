@@ -1,0 +1,532 @@
+open util/integer
+pred show {}
+
+
+fact { #Boolean = 0 }
+abstract sig Boolean
+{}
+
+fact { #Integer = 0 }
+abstract sig Integer
+{}
+
+fact { #String_1 = 0 }
+abstract sig String_1
+{}
+
+fact { #UnlimitedNatural = 0 }
+abstract sig UnlimitedNatural
+{}
+
+fact { #Sequence = 0 }
+abstract sig Sequence
+{}
+
+fact { #Set = 0 }
+abstract sig Set
+{}
+
+fact { #Element = 0 }
+abstract sig Element
+{ r_ownedElement : set ownedElement
+, r_owner : lone owner }
+{ all disj x, y : this.@r_ownedElement | (x.@ownedElement_ref) != (y.@ownedElement_ref) 
+  all  x : this.@r_ownedElement | this in (((x.@ownedElement_ref).@r_owner).@owner_ref)
+  all  x : this.@r_owner | this in (((x.@owner_ref).@r_ownedElement).@ownedElement_ref) }
+
+sig ownedElement
+{ ownedElement_ref : one Element }
+{ one @r_ownedElement.this }
+
+sig owner
+{ owner_ref : one Element }
+{ one @r_owner.this }
+
+fact { #NamedElement = 0 }
+abstract sig NamedElement extends Element
+{ r_name : lone name
+, r_qualifiedName : lone qualifiedName
+, r_visibility : lone visibility }
+
+sig name extends String_1
+{}
+{ one @r_name.this }
+
+sig qualifiedName extends String_1
+{}
+{ one @r_qualifiedName.this }
+
+sig visibility
+{ visibility_ref : one VisibilityKind }
+{ one @r_visibility.this }
+
+fact { #ValueSpecification = 0 }
+abstract sig ValueSpecification extends NamedElement
+{}
+
+fact { #DirectedRelationship = 0 }
+abstract sig DirectedRelationship
+{ r_DirectedRelationship__relatedElement : some DirectedRelationship__relatedElement
+, r_source : some source
+, r_target : some target }
+{ all disj x, y : this.@r_DirectedRelationship__relatedElement | (x.@DirectedRelationship__relatedElement_ref) != (y.@DirectedRelationship__relatedElement_ref) 
+  all disj x, y : this.@r_source | (x.@source_ref) != (y.@source_ref) 
+  all disj x, y : this.@r_target | (x.@target_ref) != (y.@target_ref)  }
+
+sig DirectedRelationship__relatedElement
+{ DirectedRelationship__relatedElement_ref : one Element }
+{ one @r_DirectedRelationship__relatedElement.this }
+
+sig source
+{ source_ref : one Element }
+{ one @r_source.this }
+
+sig target
+{ target_ref : one Element }
+{ one @r_target.this }
+
+fact { #Class = 0 }
+abstract sig Class extends Classifier
+{ r_isActive : lone isActive
+, r_superClass : set superClass
+, r_nestedClassifier : set nestedClassifier }
+{ all disj x, y : this.@r_superClass | (x.@superClass_ref) != (y.@superClass_ref)  }
+
+sig isActive
+{}
+{ one @r_isActive.this }
+
+sig superClass
+{ superClass_ref : one Class }
+{ one @r_superClass.this }
+
+sig nestedClassifier extends Classifier
+{}
+{ one @r_nestedClassifier.this }
+
+fact { #Property = 0 }
+abstract sig Property extends StructuralFeature
+{ r_default : lone default
+, r_isComposite : lone isComposite
+, r_Property__isDerived : lone Property__isDerived
+, r_isDerivedUnion : lone isDerivedUnion
+, r_aggregation : lone aggregation
+, r_class : lone class
+, r_opposite : lone opposite
+, r_owningAssociation : lone owningAssociation
+, r_redefinedProperty : set redefinedProperty
+, r_subsettedProperty : set subsettedProperty
+, r_datatype : lone datatype
+, r_association : lone association
+, r_defaultValue : lone defaultValue
+, r_qualifier : set qualifier
+, r_associationEnd : lone associationEnd }
+{ all  x : this.@r_owningAssociation | this in ((x.@owningAssociation_ref).@r_ownedEnd)
+  all disj x, y : this.@r_redefinedProperty | (x.@redefinedProperty_ref) != (y.@redefinedProperty_ref) 
+  all disj x, y : this.@r_subsettedProperty | (x.@subsettedProperty_ref) != (y.@subsettedProperty_ref) 
+  all  x : this.@r_datatype | this in ((x.@datatype_ref).@r_ownedAttribute)
+  all  x : this.@r_association | this in (((x.@association_ref).@r_memberEnd).@memberEnd_ref)
+  all  x : this.@r_associationEnd | this in ((x.@associationEnd_ref).@r_qualifier) }
+
+sig default extends String_1
+{}
+{ one @r_default.this }
+
+sig isComposite
+{}
+{ one @r_isComposite.this }
+
+sig Property__isDerived
+{}
+{ one @r_Property__isDerived.this }
+
+sig isDerivedUnion
+{}
+{ one @r_isDerivedUnion.this }
+
+sig aggregation
+{ aggregation_ref : one AggregationKind }
+{ one @r_aggregation.this }
+
+sig class
+{ class_ref : one Class }
+{ one @r_class.this }
+
+sig opposite
+{ opposite_ref : one Property }
+{ one @r_opposite.this }
+
+sig owningAssociation
+{ owningAssociation_ref : one Association }
+{ one @r_owningAssociation.this }
+
+sig redefinedProperty
+{ redefinedProperty_ref : one Property }
+{ one @r_redefinedProperty.this }
+
+sig subsettedProperty
+{ subsettedProperty_ref : one Property }
+{ one @r_subsettedProperty.this }
+
+sig datatype
+{ datatype_ref : one DataType }
+{ one @r_datatype.this }
+
+sig association
+{ association_ref : one Association }
+{ one @r_association.this }
+
+sig defaultValue extends ValueSpecification
+{}
+{ one @r_defaultValue.this }
+
+sig qualifier extends Property
+{}
+{ one @r_qualifier.this
+  (this.~@r_qualifier) in ((this.@r_associationEnd).@associationEnd_ref) }
+
+sig associationEnd
+{ associationEnd_ref : one Property }
+{ one @r_associationEnd.this }
+
+fact { #Enumeration = 0 }
+abstract sig Enumeration extends DataType
+{ r_ownedLiteral : set ownedLiteral }
+
+sig ownedLiteral extends EnumerationLiteral
+{}
+{ one @r_ownedLiteral.this
+  (this.~@r_ownedLiteral) in ((this.@r_enumeration).@enumeration_ref) }
+
+fact { #DataType = 0 }
+abstract sig DataType extends Classifier
+{ r_ownedAttribute : set ownedAttribute }
+
+sig ownedAttribute extends Property
+{}
+{ one @r_ownedAttribute.this
+  (this.~@r_ownedAttribute) in ((this.@r_datatype).@datatype_ref) }
+
+fact { #EnumerationLiteral = 0 }
+abstract sig EnumerationLiteral extends InstanceSpecification
+{ r_enumeration : lone enumeration }
+{ all  x : this.@r_enumeration | this in ((x.@enumeration_ref).@r_ownedLiteral) }
+
+sig enumeration
+{ enumeration_ref : one Enumeration }
+{ one @r_enumeration.this }
+
+fact { #PrimitiveType = 0 }
+abstract sig PrimitiveType extends DataType
+{}
+
+fact { #Classifier = 0 }
+abstract sig Classifier extends NamedElement
+{ r_isAbstract : lone isAbstract
+, r_feature : set feature
+, r_inheritedMember : set inheritedMember
+, r_Classifier__general : set Classifier__general
+, r_Classifier__generalization : set Classifier__generalization
+, r_attribute : set attribute
+, r_redefinedClassifier : set redefinedClassifier
+, r_powertypeExtent : set powertypeExtent }
+{ all disj x, y : this.@r_feature | (x.@feature_ref) != (y.@feature_ref) 
+  all  x : this.@r_feature | this in (((x.@feature_ref).@r_featuringClassifier).@featuringClassifier_ref)
+  all disj x, y : this.@r_inheritedMember | (x.@inheritedMember_ref) != (y.@inheritedMember_ref) 
+  all disj x, y : this.@r_Classifier__general | (x.@Classifier__general_ref) != (y.@Classifier__general_ref) 
+  all disj x, y : this.@r_attribute | (x.@attribute_ref) != (y.@attribute_ref) 
+  all disj x, y : this.@r_redefinedClassifier | (x.@redefinedClassifier_ref) != (y.@redefinedClassifier_ref) 
+  all disj x, y : this.@r_powertypeExtent | (x.@powertypeExtent_ref) != (y.@powertypeExtent_ref) 
+  all  x : this.@r_powertypeExtent | this in (((x.@powertypeExtent_ref).@r_powertype).@powertype_ref) }
+
+sig isAbstract
+{}
+{ one @r_isAbstract.this }
+
+sig feature
+{ feature_ref : one Feature }
+{ one @r_feature.this }
+
+sig inheritedMember
+{ inheritedMember_ref : one NamedElement }
+{ one @r_inheritedMember.this }
+
+sig Classifier__general
+{ Classifier__general_ref : one Classifier }
+{ one @r_Classifier__general.this }
+
+sig Classifier__generalization extends Generalization
+{}
+{ one @r_Classifier__generalization.this
+  (this.~@r_Classifier__generalization) in ((this.@r_specific).@specific_ref) }
+
+sig attribute
+{ attribute_ref : one Property }
+{ one @r_attribute.this }
+
+sig redefinedClassifier
+{ redefinedClassifier_ref : one Classifier }
+{ one @r_redefinedClassifier.this }
+
+sig powertypeExtent
+{ powertypeExtent_ref : one GeneralizationSet }
+{ one @r_powertypeExtent.this }
+
+fact { #Feature = 0 }
+abstract sig Feature extends NamedElement
+{ r_isStatic : lone isStatic
+, r_featuringClassifier : set featuringClassifier }
+{ all disj x, y : this.@r_featuringClassifier | (x.@featuringClassifier_ref) != (y.@featuringClassifier_ref) 
+  all  x : this.@r_featuringClassifier | this in (((x.@featuringClassifier_ref).@r_feature).@feature_ref) }
+
+sig isStatic
+{}
+{ one @r_isStatic.this }
+
+sig featuringClassifier
+{ featuringClassifier_ref : one Classifier }
+{ one @r_featuringClassifier.this }
+
+abstract sig VisibilityKind
+{}
+
+one sig package extends VisibilityKind
+{}
+
+one sig private_1 extends VisibilityKind
+{}
+
+one sig protected extends VisibilityKind
+{}
+
+one sig public extends VisibilityKind
+{}
+
+fact { #LiteralBoolean = 0 }
+abstract sig LiteralBoolean extends LiteralSpecification
+{ r_LiteralBoolean__value : lone LiteralBoolean__value }
+
+sig LiteralBoolean__value
+{}
+{ one @r_LiteralBoolean__value.this }
+
+fact { #LiteralSpecification = 0 }
+abstract sig LiteralSpecification extends ValueSpecification
+{}
+
+fact { #LiteralString = 0 }
+abstract sig LiteralString extends LiteralSpecification
+{ r_LiteralString__value : lone LiteralString__value }
+
+sig LiteralString__value extends String_1
+{}
+{ one @r_LiteralString__value.this }
+
+fact { #LiteralNull = 0 }
+abstract sig LiteralNull extends LiteralSpecification
+{}
+
+fact { #LiteralInteger = 0 }
+abstract sig LiteralInteger extends LiteralSpecification
+{ r_LiteralInteger__value : lone LiteralInteger__value }
+
+sig LiteralInteger__value
+{ LiteralInteger__value_ref : one Integer }
+{ one @r_LiteralInteger__value.this }
+
+fact { #LiteralUnlimitedNatural = 0 }
+abstract sig LiteralUnlimitedNatural extends LiteralSpecification
+{ r_LiteralUnlimitedNatural__value : lone LiteralUnlimitedNatural__value }
+
+sig LiteralUnlimitedNatural__value extends UnlimitedNatural
+{}
+{ one @r_LiteralUnlimitedNatural__value.this }
+
+fact { #StructuralFeature = 0 }
+abstract sig StructuralFeature extends Feature
+{ r_isReadOnly : lone isReadOnly
+, r_isOrdered : lone isOrdered
+, r_isUnique : lone isUnique
+, r_lower : lone lower
+, r_upper : lone upper
+, r_upperValue : lone upperValue
+, r_lowerValue : lone lowerValue }
+
+sig isReadOnly
+{}
+{ one @r_isReadOnly.this }
+
+sig isOrdered
+{}
+{ one @r_isOrdered.this }
+
+sig isUnique
+{}
+{ one @r_isUnique.this }
+
+sig lower
+{ lower_ref : one Integer }
+{ one @r_lower.this }
+
+sig upper extends UnlimitedNatural
+{}
+{ one @r_upper.this }
+
+sig upperValue extends ValueSpecification
+{}
+{ one @r_upperValue.this }
+
+sig lowerValue extends ValueSpecification
+{}
+{ one @r_lowerValue.this }
+
+fact { #InstanceSpecification = 0 }
+abstract sig InstanceSpecification extends NamedElement
+{ r_slot : set slot
+, r_classifier : set classifier
+, r_specification : lone specification }
+{ all disj x, y : this.@r_classifier | (x.@classifier_ref) != (y.@classifier_ref)  }
+
+sig slot extends Slot
+{}
+{ one @r_slot.this
+  (this.~@r_slot) in ((this.@r_owningInstance).@owningInstance_ref) }
+
+sig classifier
+{ classifier_ref : one Classifier }
+{ one @r_classifier.this }
+
+sig specification extends ValueSpecification
+{}
+{ one @r_specification.this }
+
+fact { #Slot = 0 }
+abstract sig Slot extends Element
+{ r_owningInstance : one owningInstance
+, r_Slot__value : set Slot__value
+, r_definingFeature : one definingFeature }
+{ all  x : this.@r_owningInstance | this in ((x.@owningInstance_ref).@r_slot) }
+
+sig owningInstance
+{ owningInstance_ref : one InstanceSpecification }
+{ one @r_owningInstance.this }
+
+sig Slot__value extends ValueSpecification
+{}
+{ one @r_Slot__value.this }
+
+sig definingFeature
+{ definingFeature_ref : one StructuralFeature }
+{ one @r_definingFeature.this }
+
+fact { #InstanceValue = 0 }
+abstract sig InstanceValue extends ValueSpecification
+{ r_instance : one instance }
+
+sig instance
+{ instance_ref : one InstanceSpecification }
+{ one @r_instance.this }
+
+fact { #Generalization = 0 }
+abstract sig Generalization extends DirectedRelationship
+{ r_isSubstitutable : lone isSubstitutable
+, r_specific : one specific
+, r_Generalization__general : one Generalization__general
+, r_generalizationSet : set generalizationSet }
+{ all  x : this.@r_specific | this in ((x.@specific_ref).@r_Classifier__generalization)
+  all disj x, y : this.@r_generalizationSet | (x.@generalizationSet_ref) != (y.@generalizationSet_ref) 
+  all  x : this.@r_generalizationSet | this in (((x.@generalizationSet_ref).@r_GeneralizationSet__generalization).@GeneralizationSet__generalization_ref) }
+
+sig isSubstitutable
+{}
+{ one @r_isSubstitutable.this }
+
+sig specific
+{ specific_ref : one Classifier }
+{ one @r_specific.this }
+
+sig Generalization__general
+{ Generalization__general_ref : one Classifier }
+{ one @r_Generalization__general.this }
+
+sig generalizationSet
+{ generalizationSet_ref : one GeneralizationSet }
+{ one @r_generalizationSet.this }
+
+fact { #Association = 0 }
+abstract sig Association extends Classifier
+{ r_Association__relatedElement : some Association__relatedElement
+, r_Association__isDerived : lone Association__isDerived
+, r_ownedEnd : set ownedEnd
+, r_endType : some endType
+, r_memberEnd : set memberEnd }
+{ all disj x, y : this.@r_Association__relatedElement | (x.@Association__relatedElement_ref) != (y.@Association__relatedElement_ref) 
+  all disj x, y : this.@r_endType | (x.@endType_ref) != (y.@endType_ref) 
+  2 <= #r_memberEnd
+  all disj x, y : this.@r_memberEnd | (x.@memberEnd_ref) != (y.@memberEnd_ref) 
+  all  x : this.@r_memberEnd | this in (((x.@memberEnd_ref).@r_association).@association_ref)
+  ((#(this.@r_memberEnd)) > 2) => (((this.@r_memberEnd).@memberEnd_ref) in (this.@r_ownedEnd)) }
+
+sig Association__relatedElement
+{ Association__relatedElement_ref : one Element }
+{ one @r_Association__relatedElement.this }
+
+sig Association__isDerived
+{}
+{ one @r_Association__isDerived.this }
+
+sig ownedEnd extends Property
+{}
+{ one @r_ownedEnd.this
+  (this.~@r_ownedEnd) in ((this.@r_owningAssociation).@owningAssociation_ref) }
+
+sig endType
+{ endType_ref : one NamedElement }
+{ one @r_endType.this }
+
+sig memberEnd
+{ memberEnd_ref : one Property }
+{ one @r_memberEnd.this }
+
+fact { #ExtensionEnd = 0 }
+abstract sig ExtensionEnd extends Property
+{}
+
+abstract sig AggregationKind
+{}
+
+one sig composite extends AggregationKind
+{}
+
+one sig none_1 extends AggregationKind
+{}
+
+one sig shared extends AggregationKind
+{}
+
+fact { #GeneralizationSet = 0 }
+abstract sig GeneralizationSet extends NamedElement
+{ r_isCovering : lone isCovering
+, r_isDisjoint : lone isDisjoint
+, r_powertype : lone powertype
+, r_GeneralizationSet__generalization : set GeneralizationSet__generalization }
+{ all  x : this.@r_powertype | this in (((x.@powertype_ref).@r_powertypeExtent).@powertypeExtent_ref)
+  all disj x, y : this.@r_GeneralizationSet__generalization | (x.@GeneralizationSet__generalization_ref) != (y.@GeneralizationSet__generalization_ref) 
+  all  x : this.@r_GeneralizationSet__generalization | this in (((x.@GeneralizationSet__generalization_ref).@r_generalizationSet).@generalizationSet_ref) }
+
+sig isCovering
+{}
+{ one @r_isCovering.this }
+
+sig isDisjoint
+{}
+{ one @r_isDisjoint.this }
+
+sig powertype
+{ powertype_ref : one Classifier }
+{ one @r_powertype.this }
+
+sig GeneralizationSet__generalization
+{ GeneralizationSet__generalization_ref : one Generalization }
+{ one @r_GeneralizationSet__generalization.this }
+

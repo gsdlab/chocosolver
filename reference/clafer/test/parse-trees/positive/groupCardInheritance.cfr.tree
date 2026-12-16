@@ -1,0 +1,10 @@
+abstract or Port {
+  input output 
+}
+abstract xor RelayPort : Port {
+  relay 
+}
+req : RelayPort {
+  flow [flow]
+}
+assert [no req . input]assert [no req . output]assert [no req . relay]assert [one req . flow]

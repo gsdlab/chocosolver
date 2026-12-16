@@ -1,0 +1,7 @@
+abstract Person {
+  abstract Head 
+}
+Ella : Person {
+  Head : Head h : Ella . Head 
+}
+

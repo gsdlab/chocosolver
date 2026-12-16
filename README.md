@@ -139,11 +139,11 @@ Development versions from branches `develop` should work well together but this 
 The compiler also supports native [model JSON](frontend/MODEL_JSON.md), including
 combined output requests alongside explicit models, Alloy and presentation.
 
-Conformance tests use the compiler revision pinned in
-[CI](.github/workflows/ci.yml). Set `clafer.dir` to a checkout of that revision;
-if `clafer` is on `PATH`, build it from the same revision for the live output
-comparisons. The corpus includes captured `let` bindings and decoded JavaScript
-strings, which are compared directly without compatibility rewrites.
+Conformance tests use the [bundled frozen reference](reference/README.md), including
+captured `let` bindings and decoded JavaScript strings. No Haskell compiler or
+neighboring checkout is needed. Optional live comparisons require
+`-Dclafer.live=true` and the matching pinned compiler on `PATH`.
+
 
 
 ### Continuous integration
@@ -782,6 +782,10 @@ a general overflow guarantee for every arithmetic operation.
 
 * Visit [language's website](http://clafer.org).
 * Report issues to [issue tracker](https://github.com/gsdlab/chocosolver/issues)
+
+### Frozen compiler reference
+
+The normal build uses the [bundled reference suite](reference/README.md), captured from the pinned Haskell compiler. It needs neither a Haskell compiler nor a neighboring Clafer checkout. Parser, scopes, CLI artifacts and solver comparisons run against these independent fixtures; intentional bug fixes have explicit semantic checks.
 
 ### Remaining legacy compiler options
 

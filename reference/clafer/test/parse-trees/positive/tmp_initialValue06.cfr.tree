@@ -1,0 +1,10 @@
+A {
+  y -> integer x -> integer ? := y + 1 {
+    y -> integer 
+  }
+  z -> integer := this . y [F (x = 5 && x . y = 7)] 
+}
+abstract Val -> integer := 2 v1 : Val B {
+  v2 : Val 
+}
+[F v1 = 4]

@@ -1,0 +1,17 @@
+open util/integer
+pred show {}
+
+
+one sig A
+{ r_x : one x
+, r_y : one y }
+{ ((1.plus[2]).mul[3]) = 9
+  ((this.@r_x).@x_ref) = ((-1.mul[((6.plus[(5.minus[4])]).mul[3])]).div[(2.plus[1])])
+  ((this.@r_y).@y_ref) = ((this.@r_x).@x_ref) }
+
+one sig x
+{ x_ref : one Int }
+
+one sig y
+{ y_ref : one Int }
+

@@ -1,0 +1,13 @@
+open util/integer
+pred show {}
+
+
+lone sig a
+{ a_ref : one Int
+, r_b : lone b }
+
+lone sig b
+{}
+{ one r_b
+  ((this.~@r_b).@a_ref) = 4 }
+

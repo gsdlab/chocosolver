@@ -1,0 +1,1 @@
+abstract Ref -> integer r : Ref -> integer [G r . dref = 1]assert [G (all q : Ref | q . dref = 1)]

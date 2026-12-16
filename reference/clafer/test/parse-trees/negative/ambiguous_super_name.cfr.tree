@@ -1,0 +1,7 @@
+A {
+  abstract T 
+}
+B {
+  abstract T 
+}
+x : T

@@ -1,0 +1,13 @@
+defaultScope(1);
+stringLength(16);
+
+$A = Abstract("A");
+$A__b = $A.addChild("A__b").withCard(1, 1);
+$root__a = Clafer("root__a").withCard(1, 1);
+$a__b = $root__a.addChild("a__b").withCard(1, 1);
+$root__b = Abstract("root__b");
+$c = Clafer("c").withCard(1, 1);
+$c__b = $c.addChild("c__b").withCard(1, 1);
+$b__a = $c__b.addChild("b__a").withCard(1, 1);
+$root__a.extending($A);
+$c__b.extending($root__b);

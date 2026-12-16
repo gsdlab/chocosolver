@@ -1,0 +1,10 @@
+open util/integer
+pred show {}
+
+
+one sig A
+{}
+
+one sig B
+{}
+
