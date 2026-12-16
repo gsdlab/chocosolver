@@ -27,11 +27,11 @@ def main():
             require(result.returncode == status and all(text in output for text in expected),
                     'Java runtime image check failed\n' + output)
             return result
-        run(['sh', '-ec', 'test "$(id -u)" = 10001; for tool in clafer ghc cabal stack mvn node python3; do '
+        run(['sh', '-ec', 'test "$(id -u)" = 10001; for tool in clafer claferIG ghc cabal stack mvn node python3; do '
              'if command -v "$tool"; then exit 1; fi; done; java -version'], ('version "21.',))
         for tool in ('claferc', 'clafersg', 'clafer-ls'):
             run([tool, '--version'], (tool + ' v',))
-        for backend in ('choco', 'z3'):
+        for backend in ('choco', 'alloy', 'z3'):
             run(['clafersg', '--backend', backend, '--file', 'model.cfr', '-n', '1'], ('Generated 1 instance(s)',))
         run(['clafersg', '--backend', 'alloy', '--file', 'temporal.cfr', '-n', '1'], ('Generated 1 trace(s)',))
         run(['claferc', '-m', 'html', '--self-contained', '--add-comments', '--add-graph', 'model.cfr'])

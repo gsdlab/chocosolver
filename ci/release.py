@@ -66,8 +66,10 @@ def extract(archive, destination):
         require(all((bundle / (name + suffix)).is_file() for suffix in ('', '.cmd', '.jar')), 'Missing tool: ' + name)
         if os.name != 'nt':
             require(os.access(bundle / name, os.X_OK), 'Launcher lost executable mode')
-    require(not any((bundle / (name + suffix)).exists() for name in ('clafer', 'claferIG', 'ghc', 'stack', 'cabal')
-                    for suffix in ('', '.exe', '.cmd', '.bat')), 'Bundle contains a legacy compiler/toolchain')
+    forbidden = {name + suffix for name in ('clafer', 'claferig', 'ghc', 'stack', 'cabal')
+                 for suffix in ('', '.exe', '.cmd', '.bat')}
+    require(not ({p.name.lower() for p in bundle.iterdir()} & forbidden),
+            'Bundle contains a legacy compiler/toolchain')
     return bundle, manifest
 
 

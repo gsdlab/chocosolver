@@ -1,5 +1,6 @@
 """Exercise the claferIG replacements through the installed clafersg command."""
 import json
+import re
 from retirement import require
 
 LEGACY_XML = ('<alloy><instance><sig label="Int" ID="0"/>'
@@ -69,14 +70,22 @@ def verify(suite):
                           ['--backend', 'alloy', '--file', model, '--repl', '--ss=simple', '-l'],
                           files={model: 'A 2\n  B\n[ #B = 1 ]\n'},
                           source='S 3\ns A 2\nsaveScopes\nr\nn\nq\n',
-                          contains=('Global scope set to 3', 'Scope of A (A) changed to 2', '=== Instance'))
-    require(repl.stdout.count('B') >= 2, 'Reload lost the compiler options')
+                          contains=('Global scope set to 3', 'Scope of A (A) changed to 2', 'Scopes saved', '=== Instance'))
+    repl_output = repl.stdout + repl.stderr
+    require('Unhandled command' not in repl_output and 'Unknown command' not in repl_output,
+            'Scope/reload REPL rejected a command\n' + repl_output)
+    after_reload = repl.stdout.split('Scopes saved', 1)[1]
+    require('=== Instance' in after_reload and re.search(r'(?m)^B(?:\$\d+)?\b', after_reload),
+            'Reload lost the compiler options\n' + after_reload)
     require((work / (model + '-scope')).is_file(), 'REPL saved scopes outside the model directory')
-    suite.run('alloy-trace-options', 'clafersg',
-              ['--backend', 'alloy', '--file', 'model.cfr', '--tl=2', '--repl'],
-              files={'model.cfr': 'A ?\n[ initially no A ]\n[ X some A ]\n'},
-              source='tl 2\nr\nn\nfork 1\nq\n',
-              contains=('=== Trace', '--- State 1 ---', 'maximum trace length is 2'))
+    trace_repl, _ = suite.run('alloy-trace-options', 'clafersg',
+                              ['--backend', 'alloy', '--file', 'model.cfr', '--tl=2', '--repl'],
+                              files={'model.cfr': 'A ?\n[ initially no A ]\n[ X some A ]\n'},
+                              source='tl 2\nr\nn\nfork 1\nq\n',
+                              contains=('=== Trace', '--- State 1 ---', 'maximum trace length is 2'))
+    trace_output = trace_repl.stdout + trace_repl.stderr
+    require('Unhandled command' not in trace_output and 'Unknown command' not in trace_output,
+            'Trace REPL rejected a command\n' + trace_output)
 
     # Independent saved XML, with an intentionally contradicted source constraint: import decodes,
     # it must not silently solve the current model instead of displaying the saved witness.
