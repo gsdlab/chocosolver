@@ -37,6 +37,14 @@ Binary distributions of the release 0.5.4 of Clafer Tools can be downloaded from
 1. download the binaries and unpack `<target directory>` of your choice
 2. add the `<target directory>` to your system path so that the executables can be found
 
+### Java-only release candidates
+
+The Java tools can be packaged as ZIP/TAR archives with Unix and Windows launchers,
+the Alloy validator and Ecore converter, or as a Java runtime image with Graphviz.
+See [the release guide](release/README.md) for assembly, installation and verification.
+CI uploads tested archives as workflow artifacts; it does not publish releases.
+The bundle requires Java 21 and does not install the legacy `clafer` command.
+
 ### Integration with text editors:
 
 * VS Code: [clafer-vscode](https://github.com/gsdlab/clafer-vscode), which runs the language server below.

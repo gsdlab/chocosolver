@@ -1,6 +1,8 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* Ecore conversion resolves relative input paths before invoking EMF, fixing filenames containing spaces.
+* Assemble Java-only release archives with Unix/Windows launchers, pinned Alloy and Ecore tools, and checksums. CI exercises the extracted tools and consumer integrations on Linux, Windows and Apple Silicon, plus an unprivileged Java runtime image with Graphviz on Linux. Release publication remains manual.
 * Verify the installed Java tools with isolated compiler lookup, real editor/web compiler integrations, the language server and wiki adapter. Installation now preserves destination paths containing spaces.
 * `claferc --numeric-version` reports its version and build date natively. Output mode names are case-insensitive, including the `-m HTML` used by ClaferIDE. The retirement suite checks both without Haskell and records the remaining Ecore conversion dependency.
 * `claferc` handles Ecore conversion, formatted help and experimental `--nl` layout without the Haskell compiler. Conversion invokes `ecore2clafer.jar` directly, preserves paths with spaces and reports converter failures. Experimental layout preserves the legacy character-level rules while keeping native diagnostics at original source locations.

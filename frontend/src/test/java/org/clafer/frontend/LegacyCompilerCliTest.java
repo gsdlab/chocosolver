@@ -132,17 +132,24 @@ public class LegacyCompilerCliTest {
     @Test public void shippedEcoreConverterWorksOnModernJava() throws Exception {
         Path reference = Path.of(System.getProperty("clafer.dir", "../../clafer"));
         assumeTrue(Files.isRegularFile(reference.resolve("ecore2clafer.jar")));
-        Path model = Files.writeString(temporary.newFile("model.ecore").toPath(), """
-                <?xml version="1.0" encoding="UTF-8"?>
-                <ecore:EPackage xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI"
-                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore"
-                  name="example" nsURI="http://example.org/test" nsPrefix="example">
-                  <eClassifiers xsi:type="ecore:EClass" name="Person"/>
-                </ecore:EPackage>
-                """);
-        var result = run("", "-e", "--tooldir=" + reference, model.toString());
-        assertEquals(result.out(), 0, result.code());
-        assertTrue(result.out(), result.out().contains("abstract Person"));
+        Path directory = Files.createTempDirectory(Path.of("."), "ecore models ");
+        Path model = directory.resolve("model with spaces.ecore");
+        try {
+            Files.writeString(model, """
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <ecore:EPackage xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI"
+                      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore"
+                      name="example" nsURI="http://example.org/test" nsPrefix="example">
+                      <eClassifiers xsi:type="ecore:EClass" name="Person"/>
+                    </ecore:EPackage>
+                    """);
+            var result = run("", "-e", "--tooldir=" + reference, model.toString());
+            assertEquals(result.out(), 0, result.code());
+            assertTrue(result.out(), result.out().contains("abstract Person"));
+        } finally {
+            Files.deleteIfExists(model);
+            Files.deleteIfExists(directory);
+        }
     }
 
     private static void writeConverter(Path tools, int status) throws Exception {

@@ -24,7 +24,8 @@ final class EcoreConversion {
         try {
             libraries = Files.createTempDirectory("clafer-ecore");
             List<String> command = command(javaExecutable, jar, libraries);
-            command.add(input.toString());
+            // EMF 2.x misresolves escaped characters in relative file URIs.
+            command.add(input.toAbsolutePath().normalize().toString());
             out.println("Converting " + input + " into Clafer");
             process = new ProcessBuilder(command).redirectErrorStream(true).start();
             process.getOutputStream().close();
