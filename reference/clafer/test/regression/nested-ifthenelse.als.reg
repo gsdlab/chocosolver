@@ -1,0 +1,29 @@
+open util/integer
+pred show {}
+
+
+lone sig x
+{}
+
+lone sig y
+{}
+
+lone sig z
+{}
+
+lone sig w
+{}
+
+lone sig u
+{}
+
+lone sig o
+{}
+
+lone sig p
+{}
+
+lone sig h
+{}
+
+fact { (some h) <=> (((some x) => (some z) else (some y)) => ((some x) => (some y)) else ((no w) => ((some z) => (some u) else (some o)) else (some p))) }

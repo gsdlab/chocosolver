@@ -1,0 +1,10 @@
+scope({$e:0});
+defaultScope(1);
+stringLength(16);
+
+$a = Clafer("a").withCard(1, 1);
+$b = $a.addChild("b").withCard(0, 1);
+$c = $a.addChild("c").withCard(0, 1);
+$d = Clafer("d").withCard(1, 1);
+$e = Clafer("e").withCard(0, 0);
+$f = Clafer("f").withCard(1, 1);

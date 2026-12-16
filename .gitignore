@@ -2,3 +2,5 @@ target
 nb-configuration.xml
 nbactions.xml
 solver/src/test/resources/user.properties
+
+__pycache__/

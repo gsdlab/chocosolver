@@ -139,11 +139,11 @@ Development versions from branches `develop` should work well together but this 
 The compiler also supports native [model JSON](frontend/MODEL_JSON.md), including
 combined output requests alongside explicit models, Alloy and presentation.
 
-Conformance tests use the compiler revision pinned in
-[CI](.github/workflows/ci.yml). Set `clafer.dir` to a checkout of that revision;
-if `clafer` is on `PATH`, build it from the same revision for the live output
-comparisons. The corpus includes captured `let` bindings and decoded JavaScript
-strings, which are compared directly without compatibility rewrites.
+Conformance tests use the [bundled frozen reference](reference/README.md), including
+captured `let` bindings and decoded JavaScript strings. No Haskell compiler or
+neighboring checkout is needed. Optional live comparisons require
+`-Dclafer.live=true` and the matching pinned compiler on `PATH`.
+
 
 
 ### Continuous integration
@@ -782,3 +782,19 @@ a general overflow guarantee for every arithmetic operation.
 
 * Visit [language's website](http://clafer.org).
 * Report issues to [issue tracker](https://github.com/gsdlab/chocosolver/issues)
+
+### Frozen compiler reference
+
+The normal build uses the [bundled reference suite](reference/README.md), captured from the pinned Haskell compiler. It needs neither a Haskell compiler nor a neighboring Clafer checkout. Parser, scopes, CLI artifacts and solver comparisons run against these independent fixtures; intentional bug fixes have explicit semantic checks.
+
+### Remaining legacy compiler options
+
+`claferc -e --tooldir=DIR model.ecore` invokes `DIR/ecore2clafer.jar` with Java and returns the converter's exit status. The converter is still a separate tool; its bundled EMF libraries are loaded directly for compatibility with Java 21. Paths containing spaces are passed as single arguments. Missing input or converter files are native errors.
+
+Formatted help runs without Haskell: `--help=html`, `--help=text`, `--help=all`, `--help=one`, `--help=def`, or a wrap width such as `--help=80`. Selectors can be combined with commas. The content describes the Java compiler; HTML is an escaped preformatted block, and wrapping keeps whole words.
+
+`--nl` / `--new-layout` follows the [experimental Haskell resolver](https://github.com/gsdlab/clafer/blob/160d8512936e6fa20afc4f85b53a4f17b891f344/src/Language/Clafer/Front/LayoutResolver.hs): only spaces count for indentation, empty lines are removed and exact `//# FRAGMENT` lines become a space before layout, and brackets inside comments, strings and escape bodies still affect its bracket counter. It is deliberately distinct from normal layout. `--no-layout` takes precedence. Native diagnostics retain the original source positions, including blank lines and imports; malformed trailing indentation reports an error where the legacy resolver could crash.
+
+### Java-only installation checks
+
+CI exercises the installed compiler, solvers, language server and [editor/web integrations](ci/installation/README.md) with isolated compiler lookup. Linux also runs the real wiki adapter. The checks cover supported native paths; the retirement inventory continues to track remaining legacy dependencies.

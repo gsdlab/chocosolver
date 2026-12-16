@@ -1,0 +1,38 @@
+abstract Service {
+  requirements : Requirements machine -> Machine [this in machine . services]
+}
+abstract Requirements {
+  cpu ->> integer 
+}
+abstract Resources : Requirements abstract Machine {
+  services -> Service * [all s : services | s . machine = this]isFree ? [isFree <=> no services]limits : Resources utilization : Resources {
+    [cpu = sum services . requirements . cpu][cpu < limits . cpu]
+  }
+  }
+abstract Task {
+  total_free : integer = # Machine . isFree 
+}
+MyTask : Task {
+  GoogleCA : Machine {
+    [limits . cpu = 10]
+  }
+  GoogleNY : Machine {
+    [limits . cpu = 16]
+  }
+  GoogleTX : Machine {
+    [limits . cpu = 14]
+  }
+  MailService : Service {
+    [requirements . cpu = 4]
+  }
+  SearchService : Service {
+    [requirements . cpu = 3]
+  }
+  CalendarService : Service {
+    [requirements . cpu = 1]
+  }
+  DriveService : Service {
+    [requirements . cpu = 2]
+  }
+  }
+<< max MyTask . total_free >>

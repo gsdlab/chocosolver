@@ -1,0 +1,34 @@
+abstract 1 .. 1 TrafficLight_1 0 .. * {
+  1 .. 1 on 0 .. 1 {
+    1 .. 1 normal 0 .. 1 {
+      0 .. * green 0 .. 1 {
+        [some this => X some this . parent . yellow]
+      }
+      0 .. * yellow 0 .. 1 {
+        [some this => X some this . parent . red]
+      }
+      0 .. * red 0 .. 1 {
+        [some this => X some this . parent . green]
+      }
+      [some this && ! (previous some this)=> some this . green]
+    }
+    1 .. 1 flashing 0 .. 1 {
+      0 .. * yellow_on 0 .. 1 {
+        [some this => X some this . parent . yellow_off]
+      }
+      0 .. * yellow_off 0 .. 1 {
+        [some this => X some this . parent . yellow_on]
+      }
+      [some this => some this U some this . parent . normal][some this && ! (previous some this)=> some this . yellow_on]
+    }
+    [some this => some this U some this . parent . off][some this && ! (previous some this)=> some this . normal]
+  }
+  0 .. * off 0 .. 1 {
+    [some this => X some this . parent . on]
+  }
+  [some this && ! (previous some this)=> some this . on]
+}
+1 .. 1 t1 : TrafficLight_1 1 .. 1 {
+  [some this && ! (previous some this)=> (some this . on => (some this && some this . on)U (some this . on . flashing && (some this && some this . on . flashing)U (some this . on . flashing . yellow_on && (some this && some this . on . flashing . yellow_on)U (some this . on . flashing . yellow_off && (some this && some this . on . flashing . yellow_off)U some this . on . flashing . yellow_on))))]
+}
+

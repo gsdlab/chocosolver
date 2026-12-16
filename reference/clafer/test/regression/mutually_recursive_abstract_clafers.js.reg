@@ -1,0 +1,12 @@
+scope({$A:2});
+defaultScope(1);
+stringLength(16);
+
+$A = Abstract("A");
+$b = $A.addChild("b").withCard(1, 1);
+$B = Abstract("B");
+$a = $B.addChild("a").withCard(1, 1);
+$x = Clafer("x").withCard(1, 1);
+$b.extending($B);
+$a.extending($A);
+$x.extending($A);

@@ -1,0 +1,7 @@
+abstract 0 .. * Tools 0 .. * {
+  }
+[# Tools >= 3 && # Tools <= 6]0 .. * hammer : Tools 0 .. * {
+  }
+0 .. * saw : Tools 0 .. 4 {
+  }
+[! (previous some root)=> # hammer = 3 && no saw][! (previous some root)=> X # saw = 4]assert [G (# Tools >= 3 && # Tools <= 6)] assert [! (previous some root)=> X # hammer <= 2]

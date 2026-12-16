@@ -1,0 +1,4 @@
+[no EU]tl : TrafficLight_2 {
+  [initially (green --> yellow --> red --> green)] 
+}
+

@@ -1,0 +1,7 @@
+abstract A {
+  Item 
+}
+abstract B : A {
+  Item 
+}
+C : B

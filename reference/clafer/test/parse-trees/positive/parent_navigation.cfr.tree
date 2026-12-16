@@ -1,0 +1,15 @@
+claferA {
+  claferB {
+    [parent]claferC {
+      [parent . claferC . parent][parent . claferC]
+    }
+    }
+  }
+Person {
+  maritalStatus {
+    married {
+      [parent . parent]
+    }
+    }
+  }
+
