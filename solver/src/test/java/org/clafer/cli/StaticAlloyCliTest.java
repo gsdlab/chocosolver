@@ -150,7 +150,7 @@ public class StaticAlloyCliTest {
         file = model("//# OPTIONS --explicit\n0..* A 1..1 {}\n");
         run(file, "", "-n", "1").failure().contains("requires a rich .cfr model");
         file = model("A\n");
-        run(file, "", "--haskell-frontend", "-n", "1").failure().contains("Java frontend");
+        run(file, "", "--haskell-frontend", "-n", "1").failure().contains("has been retired");
         // Auto-routed temporal models must report Alloy load errors cleanly without a stack trace
         // and must not misclassify [choco| in comments/strings as a Choco escape.
         file = model("A ?\n[ G some A ]\n<< maximize #A >>\n");

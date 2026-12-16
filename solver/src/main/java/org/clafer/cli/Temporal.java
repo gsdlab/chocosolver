@@ -56,7 +56,7 @@ final class Temporal {
             if (Utils.isExplicitModel(file, options)) {
                 return Optional.empty();
             }
-            ModelFiles files = CompilerOptions.read(file, options);
+            var files = CompilerOptions.read(file, options);
             if (ChocoEscapes.hasEscapes(files)) {
                 return Optional.empty();
             }

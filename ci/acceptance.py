@@ -109,7 +109,8 @@ def run(component, archive, expected, consumers, report_path):
             directory = Path(temporary).resolve()
             bundle, bundle_manifest = extract(archive, directory / 'extracted')
             report['bundle_manifest'] = bundle_manifest
-            env = {**os.environ, 'CLAFER_TOOLS': str(bundle), 'CLAFER_TEST_BUNDLE': str(bundle)}
+            env = {**os.environ, 'CLAFER_TOOLS': str(bundle), 'CLAFER_TEST_BUNDLE': str(bundle),
+                   'CLAFER_TEST_SOLVER': str(bundle / 'clafersg.jar')}
             log = report_path.with_suffix('.log')
             if component == 'installation':
                 checks = directory / 'checks'; checks.mkdir()
@@ -122,12 +123,14 @@ def run(component, archive, expected, consumers, report_path):
                 require(not remaining, 'Compiler retirement still has fallback dependencies')
                 report['remaining_fallbacks'] = remaining
                 report['compiler_retirement_checks_passed'] = True
+                report['alloy_retirement_checks_passed'] = True
                 verify_consumers(suite, consumers, {name: manifest[name] for name in INSTALLATION})
                 require(not suite.attempts.exists(), 'Installation attempted Haskell compilation')
                 report['cases'] = suite.results
             elif component in APPS:
                 command(['npm', 'run', 'test:smoke'], consumers / component / 'Server', env, log)
             elif component == 'clafer-vscode':
+                command(['npm', 'test'], consumers / component, env, report_path.with_suffix('.commands.log'))
                 command(['xvfb-run', '-a', 'npm', 'run', 'test:host'], consumers / component, env, log)
                 verify_vscode_reports(consumers / component)
             elif component == 'ClaferToolsST':
@@ -167,10 +170,11 @@ def aggregate(directory, expected, output):
     installation = next(r for r in reports if r['component'] == 'installation')
     require(installation.get('compiler_retirement_checks_passed') is True
             and installation.get('remaining_fallbacks') == [], 'Strict compiler retirement checks are missing or incomplete')
+    require(installation.get('alloy_retirement_checks_passed') is True, 'Packaged Alloy retirement checks are missing')
     result = {'version': 1, 'native_release_accepted': True, 'compiler_retirement_ready': True,
               'haskell_retirement_declared': False,
               'archive_sha256': expected, 'consumers': manifest, 'components': list(COMPONENTS),
-              'remaining_scope': 'Optional legacy claferIG/compiler installations; private deployment cutover'}
+              'remaining_scope': 'Real editor Alloy terminal/upgrade coverage; private deployment cutover'}
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     print('Combined native release acceptance passed')

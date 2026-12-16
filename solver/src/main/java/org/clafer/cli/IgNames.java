@@ -54,9 +54,7 @@ final class IgNames {
      */
     static IgNames of(File file, JavascriptFile javascriptFile, OptionSet options) {
         Map<String, JsonGenerator.Info> infos = fromAst(javascriptFile.getModel());
-        if (!javascriptFile.hasChocoEscapes()) {
-            ir(file, options).ifPresent(ir -> infos.putAll(JsonGenerator.infos(ir.names().clafers())));
-        }
+        ir(file, options).ifPresent(ir -> infos.putAll(JsonGenerator.infos(ir.names().clafers())));
         Map<String, Sugarer.ClaferInfo> clafers = new HashMap<>();
         infos.forEach((uid, i) -> clafers.put(uid, new Sugarer.ClaferInfo(i.ident(), i.superUid(),
                 i.reference())));
