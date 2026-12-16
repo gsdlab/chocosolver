@@ -31,7 +31,8 @@ public class ChocoEscapesTest {
     @Test public void constraintsUseTheNativeDeclarations() throws Exception {
         assertEquals(1, solutions(read("A\n[choco|Constraint(some(global($A)));|]\n")));
         assertEquals(0, solutions(read("A\n[choco|Constraint(none(global($A)));|]\n")));
-        assertEquals(0, solutions(read("//# OPTIONS --keep_unused\nabstract T\nA : T\n[choco|Constraint(none(global($T)));|]\n")));
+        assertEquals(0, solutions(read("//# OPTIONS --keep-unused\nabstract T\nA : T\n[choco|Constraint(none(global($T)));|]\n")));
+        assertEquals(1, solutions(read("abstract Unused\nA\n[choco|var B = Clafer('B').extending($Unused).withCard(1,1); Constraint(some(global($Unused)));|]\n")));
         assertEquals(0, solutions(read("A\n  child\nB\n  child\n[choco|Constraint(none(global($A__child)));|]\n")));
     }
 
@@ -107,6 +108,13 @@ public class ChocoEscapesTest {
         } catch (ChocoEscapes.Failure e) {
             assertTrue(e.getMessage(), e.getMessage().contains(":3:"));
             assertTrue(e.getMessage(), e.getMessage().contains("Choco escape"));
+        }
+        try {
+            read("A\n[choco|var broken = 1 +|]\n[choco||]\n");
+            fail("Expected an EOF script syntax error");
+        } catch (ChocoEscapes.Failure e) {
+            assertTrue(e.getMessage(), e.getMessage().contains(":2:"));
+            assertFalse(e.getMessage(), e.getMessage().contains(":3:"));
         }
     }
 }

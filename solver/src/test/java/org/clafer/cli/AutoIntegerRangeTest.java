@@ -39,6 +39,11 @@ public class AutoIntegerRangeTest {
         assertEquals(escaped.toString(), 1, escaped.code());
         assertTrue(escaped.err(), escaped.err().contains("outside the representable integer range"));
         assertFalse(escaped.err(), escaped.err().contains("Falling back"));
+
+        var numeric = run("x -> real\n[choco|Constraint(none(global($x)));|]\n", "", "--backend", "auto", "--noprint");
+        assertEquals(numeric.toString(), 1, numeric.code());
+        assertTrue(numeric.out(), numeric.out().contains("does not solve real"));
+        assertFalse(numeric.out(), numeric.out().contains("Solving with Z3"));
     }
 
     @Test public void explicitChocoAndUnsupportedZ3OptionsRemainErrors() throws Exception {

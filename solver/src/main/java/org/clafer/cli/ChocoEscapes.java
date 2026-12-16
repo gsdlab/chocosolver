@@ -5,7 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.clafer.javascript.Javascript;
 import org.clafer.javascript.JavascriptFile;
-import org.clafer.frontend.ClaferParser;
+import org.clafer.frontend.ClaferLexer;
 import org.clafer.frontend.ModelFiles;
 import org.clafer.frontend.SourceSpan;
 import org.clafer.frontend.TokenKind;
@@ -21,10 +21,17 @@ final class ChocoEscapes {
 
     private record Block(int offset, String body, SourceSpan span) {}
 
+    static boolean hasEscapes(ModelFiles files) {
+        for (var token : ClaferLexer.lex(files.text()).others()) {
+            if (token.kind() == TokenKind.ESCAPE && token.text().startsWith("[choco|")) return true;
+        }
+        return false;
+    }
+
     public static JavascriptFile apply(ModelFiles files, JavascriptFile seed) throws Failure {
         StringBuilder script = new StringBuilder();
         List<Block> blocks = new ArrayList<>();
-        for (var token : ClaferParser.parse(files.text()).comments()) {
+        for (var token : ClaferLexer.lex(files.text()).others()) {
             if (token.kind() == TokenKind.ESCAPE && token.text().startsWith("[choco|")) {
                 String body = token.text().substring(7, token.text().length() - 2);
                 blocks.add(new Block(script.length(), body, token.span()));
@@ -61,9 +68,13 @@ final class ChocoEscapes {
     }
 
     private static Block blockAt(List<Block> blocks, int offset) {
-        Block result = blocks.getFirst();
-        for (Block block : blocks) if (block.offset() <= offset) result = block;
-        return result;
+        Block fallback = blocks.getFirst();
+        for (Block block : blocks) {
+            int end = block.offset() + block.body().length();
+            if (offset >= block.offset() && offset < end) return block;
+            if (block.offset() <= offset && !block.body().isEmpty()) fallback = block;
+        }
+        return fallback;
     }
 
     private static String position(ModelFiles files, Block block, int offset) {
