@@ -106,12 +106,22 @@ public final class ClaferParser {
      * @return its tree, comments and errors
      */
     public static Result parse(String source) {
-        return parse(source, ModelOptions.of(source).noLayout());
+        return parse(source, ModelOptions.of(source));
     }
 
     /** Parse explicit braces without interpreting indentation when --no-layout is set. */
     public static Result parse(String source, boolean noLayout) {
-        ClaferLexer.Result lexed = ClaferLexer.lex(source);
+        return parse(source, noLayout, false);
+    }
+
+    /** Parse with the combined model/command-line layout options. No-layout takes precedence over --nl. */
+    public static Result parse(String source, ModelOptions options) {
+        return parse(source, options.noLayout(), options.others().contains("--nl"));
+    }
+
+    private static Result parse(String source, boolean noLayout, boolean experimental) {
+        ClaferLexer.Result lexed = experimental && !noLayout ? ExperimentalLayout.lex(source) : ClaferLexer.lex(source);
+        noLayout |= experimental;
         Layout.Result laid = noLayout ? new Layout.Result(lexed.tokens(), List.of()) : Layout.resolve(lexed);
         ClaferParser parser = new ClaferParser(laid.tokens());
         parser.diagnostics.addAll(lexed.diagnostics());

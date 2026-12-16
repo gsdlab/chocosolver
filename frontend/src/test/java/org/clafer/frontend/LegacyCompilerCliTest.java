@@ -1,0 +1,131 @@
+package org.clafer.frontend;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.jar.Attributes;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
+import java.util.jar.Manifest;
+import javax.tools.ToolProvider;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
+
+public class LegacyCompilerCliTest {
+    @Rule public TemporaryFolder temporary = new TemporaryFolder();
+    private record Run(int code, String out) {}
+
+    private Run run(String source, String... args) {
+        var bytes = new ByteArrayOutputStream();
+        int code = new ClaferCommand(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8)),
+                new PrintStream(bytes, true, StandardCharsets.UTF_8), "unavailable-legacy-compiler").run(List.of(args));
+        return new Run(code, bytes.toString(StandardCharsets.UTF_8).replace("\r\n", "\n"));
+    }
+
+    @Test public void helpSelectorsRunWithoutACompilerOrModel() {
+        for (String format : List.of("all", "one", "def", "text", "80", "all,40", "0")) {
+            var result = run("", "--help=" + format);
+            assertEquals(result.out(), 0, result.code());
+            assertTrue(result.out(), result.out().contains("claferc"));
+            assertTrue(result.out(), result.out().contains("--ecore2clafer"));
+        }
+        var html = run("", "-?=html");
+        assertEquals(html.out(), 0, html.code());
+        assertTrue(html.out(), html.out().startsWith("<pre class=\"cmdargs\">"));
+        assertEquals("<pre class=\"cmdargs\">a &lt; b &amp; c</pre>\n", CompilerHelp.render("a < b & c", "html"));
+        var invalid = run("", "--help=unknown");
+        assertEquals(1, invalid.code());
+        assertTrue(invalid.out(), invalid.out().contains("unrecognised help format"));
+    }
+
+    @Test public void experimentalLayoutPreservesTheLegacyIndentationRules() {
+        var nested = run("A\n  B\n    C\n  D\nE\n", "--nl", "-m", "clafer", "-so");
+        assertEquals(nested.out(), 0, nested.code());
+        assertEquals(nested.out(), run("A\n  B\n    C\n  D\nE\n", "-m", "clafer", "-so").out());
+        // Unlike the ordinary lexer layout, --nl counts spaces only.
+        assertEquals(run("A\nB\n", "-m", "clafer", "-so").out(),
+                run("A\n\tB\n", "--new-layout", "-m", "clafer", "-so").out());
+        assertEquals(run("A\n  B\n", "-m", "clafer", "-so").out(),
+                run("A\n\n  B\n", "--nl", "-m", "clafer", "-so").out());
+        assertEquals(run("A { B }\n", "-l", "-m", "clafer", "-so").out(),
+                run("A { B }\n", "--nl", "-l", "-m", "clafer", "-so").out());
+    }
+
+    @Test public void experimentalLayoutUsesOriginalPositionsAndHonorsFileOptions() throws Exception {
+        Path folder = temporary.newFolder().toPath();
+        Files.writeString(folder.resolve("lib.cfr"), "//# OPTIONS --nl\n\nBase\n  Child : Missing\n");
+        Path model = Files.writeString(folder.resolve("model.cfr"), "//# OPTIONS --nl --import=lib.cfr\nA\n");
+        var result = run("", "-m", "clafer", model.toString());
+        assertEquals(result.out(), 1, result.code());
+        assertTrue(result.out(), result.out().contains("lib.cfr:4:"));
+        var normal = ToIr.toIr("//# OPTIONS --nl=false\nA\n\tB\n");
+        assertTrue(normal.messages().toString(), normal.messages().isEmpty());
+        assertFalse(ModelOptions.of("//# OPTIONS --new-layout=false\nA\n").others().contains("--nl"));
+        // The legacy character pass counts brackets even inside quoted text.
+        var bad = run("A\n  s -> string = \"[\"\n", "--nl", "-m", "clafer", "-so");
+        assertEquals(bad.out(), 1, bad.code());
+        assertTrue(bad.out(), bad.out().contains("Experimental layout"));
+        var fragment = run("// heading\n//# FRAGMENT\n", "--nl", "-m", "clafer", "-so");
+        assertEquals(fragment.out(), 1, fragment.code());
+    }
+
+    @Test public void rawAlloyUsesTheSameExperimentalLayoutAsTheModel() {
+        String source = "A\n[alloy|\n  fact Raw { no A }\n|]\n";
+        var options = ModelOptions.of("//# OPTIONS --nl\n" + source);
+        var escape = org.clafer.alloy.AlloyGenerator.escapes(source, options).getFirst();
+        assertEquals("\n  \nfact Raw { no A }\n\n", escape.code());
+        assertEquals(2, escape.source().line());
+    }
+
+    @Test public void ecoreUsesJavaWithIntactPathsAndReturnsConverterFailures() throws Exception {
+        Path tools = temporary.newFolder("tools with spaces").toPath();
+        Path input = Files.writeString(temporary.newFolder("models with spaces").toPath().resolve("model.ecore"), "model");
+        writeConverter(tools, 0);
+        var converted = run("", "-e", "--tooldir", tools.toString(), input.toString());
+        assertEquals(converted.out(), 0, converted.code());
+        assertTrue(converted.out(), converted.out().contains("ARG=" + input));
+        writeConverter(tools, 7);
+        var failed = run("", "--ecore2clafer", "--tooldir=" + tools, input.toString());
+        assertEquals(failed.out(), 7, failed.code());
+        assertEquals(1, run("", "-e").code());
+        assertTrue(run("", "-e", "missing.ecore").out().contains("ECore model not found"));
+        assertEquals(0, run("A\n", "--ecore2clafer=false", "-m", "clafer", "-so").code());
+    }
+
+    @Test public void shippedEcoreConverterWorksOnModernJava() throws Exception {
+        Path reference = Path.of(System.getProperty("clafer.dir", "../../clafer"));
+        assumeTrue(Files.isRegularFile(reference.resolve("ecore2clafer.jar")));
+        Path model = Files.writeString(temporary.newFile("model.ecore").toPath(), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <ecore:EPackage xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore"
+                  name="example" nsURI="http://example.org/test" nsPrefix="example">
+                  <eClassifiers xsi:type="ecore:EClass" name="Person"/>
+                </ecore:EPackage>
+                """);
+        var result = run("", "-e", "--tooldir=" + reference, model.toString());
+        assertEquals(result.out(), 0, result.code());
+        assertTrue(result.out(), result.out().contains("abstract Person"));
+    }
+
+    private static void writeConverter(Path tools, int status) throws Exception {
+        Path source = Files.writeString(tools.resolve("Converter.java"),
+                "public class Converter { public static void main(String[] a) { System.out.println(\"ARG=\"+a[0]); System.exit(" + status + "); }}");
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, source.toString()));
+        Manifest manifest = new Manifest();
+        manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+        manifest.getMainAttributes().put(Attributes.Name.MAIN_CLASS, "Converter");
+        try (var jar = new JarOutputStream(Files.newOutputStream(tools.resolve("ecore2clafer.jar")), manifest)) {
+            jar.putNextEntry(new JarEntry("Converter.class"));
+            Files.copy(tools.resolve("Converter.class"), jar);
+            jar.closeEntry();
+        }
+    }
+}

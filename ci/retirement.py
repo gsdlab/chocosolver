@@ -103,6 +103,11 @@ class Suite:
             self.run("core-stdin" if core else "rich-stdin", "claferc", args,
                      source="enum T = a | b\nfinalref value -> integer := 1\n",
                      contains=("iModule", "//# OPTIONS --explicit"))
+        self.run("experimental-layout", "claferc", ["--nl", "-m", "clafer", "-so"],
+                 source="A\n  B\nC\n", contains=("A", "B", "C"))
+        self.run("formatted-help", "claferc", ["--help=html"], contains=("<pre", "claferc", "--ecore2clafer"))
+        self.run("ecore-diagnostic", "claferc", ["-e", "--tooldir=missing-tools", "model.ecore"],
+                 files={"model.ecore": "<model/>"}, code=1, contains=("ECore converter not found",))
         self.run("no-layout", "claferc", ["-m", "clafer", "-lvso"], source="A { B ? }\n", contains=("B 0..1",))
         self.run("import-diagnostic", "claferc", ["-m", "clafer", "model.cfr"],
                  files={"model.cfr": "//# OPTIONS --import=lib.cfr\nA\n", "lib.cfr": "[ missing ]\n"},

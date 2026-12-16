@@ -159,8 +159,8 @@ public class ClaferCommandTest {
         // what the Alloy generator does not translate: an escape, the product operator
         forwarded.add(List.of(model("p.cfr", "x -> integer 2..2\n<< maximize product x >>\n")));
         // the options that the Java side does not implement, and those it does not know
-        for (String option : List.of("-i", "--nl",
-                "-e", "--unknown", "-x",
+        for (String option : List.of("-i",
+                "--unknown", "-x",
                 "--ss=other")) {
             forwarded.add(List.of("-m", "clafer", option, m));
         }

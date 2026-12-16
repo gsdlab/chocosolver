@@ -76,6 +76,10 @@ public record ModelOptions(boolean core, OptionalInt traceLength, OptionalLong m
             try {
                 switch (name) {
                     case "--core" -> core = true;
+                    case "--nl", "--new-layout" -> {
+                        if (value == null || Set.of("true", "yes", "1").contains(value.toLowerCase(java.util.Locale.ROOT))) others.add("--nl");
+                        else others.remove("--nl");
+                    }
                     case "--tl" -> tl = OptionalInt.of(Integer.parseInt(value));
                     case "--minint" -> minInt = OptionalLong.of(Long.parseLong(value));
                     case "--maxint" -> maxInt = OptionalLong.of(Long.parseLong(value));

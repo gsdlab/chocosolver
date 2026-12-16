@@ -41,7 +41,7 @@ import org.clafer.alloy.AlloyGenerator;
  * Unsupported requests are forwarded to {@code clafer} on the path, with the same
  * arguments: a model that the Alloy generator does not translate (e.g., with a
  * decimal), {@code -m choco}, and the options
- * that the Java side does not implement (e.g., {@code -i}, {@code --nl}), and any argument that it
+ * that the Java side does not implement (e.g., {@code -i}), and any argument that it
  * does not read, so that
  * the compiler gives its own message for it. The executable is
  * {@link ClaferExecutable#find()}: {@code -Dclafer.executable}, or {@code clafer} next to
@@ -89,7 +89,7 @@ public final class ClaferCommand {
             boolean checkDuplicates, boolean checkAfm, boolean validate, Optional<String> toolDir,
             OptionalInt traceLength, Optional<Boolean> simpleScopes, OptionalLong minInt, OptionalLong maxInt,
             Optional<Integer> decimalDigits, List<String> imports, List<String> files, boolean help,
-            boolean version, List<String> importRoots, boolean publicImports, Optional<String> importBase,
+            boolean version, Optional<String> helpFormat, boolean ecore, boolean newLayout, List<String> importRoots, boolean publicImports, Optional<String> importBase,
             Optional<String> forward, Set<String> rendering) {
     }
 
@@ -110,6 +110,8 @@ public final class ClaferCommand {
             Map.entry("--no-layout", "l"), Map.entry("-l", "l"),
             Map.entry("--check-duplicates", "c"), Map.entry("-c", "c"),
             Map.entry("--check-afm", "afm"), Map.entry("--afm", "afm"),
+            Map.entry("--ecore2clafer", "ecore"), Map.entry("-e", "ecore"),
+            Map.entry("--new-layout", "nl"), Map.entry("--nl", "nl"),
             Map.entry("--help", "help"), Map.entry("-?", "help"),
             Map.entry("--version", "version"), Map.entry("-V", "version"),
             Map.entry("--self-contained", "self-contained"), Map.entry("--add-comments", "add-comments"),
@@ -148,6 +150,7 @@ public final class ClaferCommand {
         Optional<String> base = Optional.empty();
         Optional<String> forward = Optional.empty();
         Optional<String> toolDir = Optional.empty();
+        Optional<String> helpFormat = Optional.empty();
         boolean onlyFiles = false;
         for (int i = 0; i < args.size() && forward.isEmpty(); i++) {
             String arg = args.get(i);
@@ -164,7 +167,11 @@ public final class ClaferCommand {
             if (arg.startsWith("--")) {
                 int eq = arg.indexOf('=');
                 String name = eq < 0 ? arg : arg.substring(0, eq);
-                if (Flags.containsKey(name) && eq < 0) {
+                if (name.equals("--help") && eq >= 0) {
+                    given.add(new String[]{"help", arg.substring(eq + 1)});
+                } else if (Set.of("--ecore2clafer", "--nl", "--new-layout").contains(name) && eq >= 0) {
+                    given.add(new String[]{Flags.get(name), arg.substring(eq + 1)});
+                } else if (Flags.containsKey(name) && eq < 0) {
                     given.add(new String[]{Flags.get(name), null});
                 } else if (Valued.containsKey(name)) {
                     String value = eq >= 0 ? arg.substring(eq + 1) : i + 1 < args.size() ? args.get(++i) : null;
@@ -176,7 +183,11 @@ public final class ClaferCommand {
                 // short flags, which may be grouped (-so), and -mclafer or -m clafer
                 for (int j = 1; j < arg.length() && forward.isEmpty(); j++) {
                     String name = "-" + arg.charAt(j);
-                    if (Valued.containsKey(name)) {
+                    if (name.equals("-?") && arg.length() > j + 1) {
+                        String rest = arg.substring(j + 1);
+                        given.add(new String[]{"help", rest.startsWith("=") ? rest.substring(1) : rest});
+                        break;
+                    } else if (Valued.containsKey(name)) {
                         String rest = arg.substring(j + 1);
                         if (rest.startsWith("=")) {
                             rest = rest.substring(1);
@@ -228,6 +239,12 @@ public final class ClaferCommand {
                         case "root" -> roots.add(value);
                         case "base" -> base = Optional.of(value);
                         case "tooldir" -> toolDir = Optional.of(value);
+                        case "help" -> { flags.add("help"); helpFormat = Optional.of(value == null ? "" : value); }
+                        case "ecore", "nl" -> {
+                            if (value == null || Set.of("true", "yes", "1").contains(value.toLowerCase(java.util.Locale.ROOT))) flags.add(key);
+                            else if (Set.of("false", "no", "0").contains(value.toLowerCase(java.util.Locale.ROOT))) flags.remove(key);
+                            else forward = Optional.of("the option " + arg + " with the value " + value);
+                        }
                         default -> flags.add(key);
                     }
                 } catch (NumberFormatException e) {
@@ -243,7 +260,7 @@ public final class ClaferCommand {
                 flags.contains("mapping"), flags.contains("k"), flags.contains("l"), flags.contains("c"), flags.contains("afm"),
                 flags.contains("validate"), toolDir, tl, simple, minInt, maxInt,
                 digits, List.copyOf(imports), List.copyOf(files), flags.contains("help"), flags.contains("version"),
-                List.copyOf(roots), flags.contains("public"), base, forward,
+                helpFormat, flags.contains("ecore"), flags.contains("nl"), List.copyOf(roots), flags.contains("public"), base, forward,
                 flags.stream().filter(f -> Set.of("self-contained", "add-comments", "add-graph", "show-references").contains(f))
                         .collect(java.util.stream.Collectors.toUnmodifiableSet()));
     }
@@ -280,12 +297,16 @@ public final class ClaferCommand {
             return forward(args, cli.forward().get());
         }
         if (cli.help()) {
-            out.print(Help);
-            return 0;
+            try { out.print(CompilerHelp.render(Help, cli.helpFormat().orElse(""))); return 0; }
+            catch (IllegalArgumentException e) { return error(e.getMessage()); }
         }
         if (cli.version()) {
             out.println(version());
             return 0;
+        }
+        if (cli.ecore()) {
+            if (cli.files().isEmpty()) return error("Provide a file name of an ECore model.");
+            return EcoreConversion.run(Path.of(cli.files().getFirst()), Path.of(cli.toolDir().orElse(".")), out);
         }
         if (!cli.modes().isEmpty() && !isOwnMode(cli.modes())) {
             return forward(args, "the mode " + String.join(", ", cli.modes()));
@@ -320,6 +341,7 @@ public final class ClaferCommand {
         boolean keepUnused = cli.keepUnused();
         boolean explicit = cli.explicit();
         boolean noLayout = cli.noLayout();
+        boolean newLayout = cli.newLayout();
         Set<String> rendering = new LinkedHashSet<>(cli.rendering());
         ModelFiles.ModelFile root = files.files().get(files.files().size() - 1);
         List<String> fileModes = new ArrayList<>();
@@ -328,12 +350,13 @@ public final class ClaferCommand {
             if (a.forward().isPresent()) {
                 return forward(args, a.forward().get() + " in " + f.path(), stdinText);
             }
-            if (!a.files().isEmpty() || a.help() || a.version()) {
+            if (!a.files().isEmpty() || a.help() || a.version() || a.ecore()) {
                 return forward(args, "the options of " + f.path(), stdinText);
             }
             a.modes().stream().filter(m -> !fileModes.contains(m)).forEach(fileModes::add);
             keepUnused |= a.keepUnused();
             noLayout |= a.noLayout() && !a.explicit();
+            newLayout |= a.newLayout();
             if (f == root) {
                 console |= a.console();
                 core |= a.core();
@@ -363,6 +386,7 @@ public final class ClaferCommand {
         Set<String> others = new LinkedHashSet<>(o.others());
         if (keepUnused) others.add("-k");
         if (noLayout) others.add("-l");
+        if (newLayout) others.add("--nl");
         if (cli.checkDuplicates()) others.add("-c");
         if (cli.checkAfm()) others.add("--check-afm");
         boolean simple = o.simpleScopes();
@@ -398,7 +422,7 @@ public final class ClaferCommand {
         }
         if (!result.diagnostics().isEmpty()) {
             Diagnostic d = result.diagnostics().get(0);
-            boolean parse = !ClaferParser.parse(files.text(), files.options().noLayout()).diagnostics().isEmpty();
+            boolean parse = !ClaferParser.parse(files.text(), files.options()).diagnostics().isEmpty();
             ModelFiles.Position p = files.position(d.span().line());
             String at = p.path() + ":" + p.line() + ":" + d.span().column();
             out.print("\n" + (parse ? "Parse failed at " : "Compile error at ") + at + "...\n");
@@ -426,7 +450,7 @@ public final class ClaferCommand {
             code = ExplicitPrinter.print(model, false);
         }
         if (!noStats) {
-            Syntax.Model source = ClaferParser.parse(files.text(), files.options().noLayout()).model();
+            Syntax.Model source = ClaferParser.parse(files.text(), files.options()).model();
             out.print(Statistics.of(result) + Warnings.of(result, source, options.skipResolver()) + "\n");
         }
         String base = dropExtension(file.isEmpty() ? "" : ModelFiles.localName(file));
@@ -518,7 +542,7 @@ public final class ClaferCommand {
         String name = base.isEmpty() ? "model" : Path.of(base).getFileName().toString();
         String stats = Statistics.of(result)
                 + (modes.contains("alloy") ? largeScopes(result, files) : "")
-                + Warnings.of(result, ClaferParser.parse(files.text(), files.options().noLayout()).model(), options.skipResolver());
+                + Warnings.of(result, ClaferParser.parse(files.text(), files.options()).model(), options.skipResolver());
         Map<String, String> outputs = new java.util.LinkedHashMap<>();
         Map<String, String> sidecars = new java.util.LinkedHashMap<>();
         try {
@@ -527,7 +551,7 @@ public final class ClaferCommand {
                 boolean keepUnused = options.others().contains("-k") || options.others().contains("--keep-unused")
                         || args.contains("-k") || args.contains("--keep-unused");
                 AlloyGenerator.CompilerOutput generated = AlloyGenerator.compile(result.model(), result.scopes().orElseThrow().clafers(),
-                        options.traceLength().orElse(10), keepUnused, validate, AlloyGenerator.escapes(files.text()));
+                        options.traceLength().orElse(10), keepUnused, validate, AlloyGenerator.escapes(files.text(), files.options()));
                 String prefix = noStats ? "" : "/*\n" + stats + "*/\n";
                 outputs.put("als", prefix + generated.code());
                 if (metaData) sidecars.put("cfr-scope", AlloyMetadata.scopes(generated.scopes()));
@@ -597,7 +621,7 @@ public final class ClaferCommand {
         String code;
         try {
             code = AlloyGenerator.generate(result.model(), result.scopes().orElseThrow().clafers(),
-                    options.traceLength().orElse(10), keepUnused, false, AlloyGenerator.escapes(files.text()));
+                    options.traceLength().orElse(10), keepUnused, false, AlloyGenerator.escapes(files.text(), files.options()));
         } catch (AlloyGenerator.UnsupportedModel e) {
             if (containsLet(result.model())) {
                 return error(e.getMessage() + ". The Alloy generator cannot translate this model; "
@@ -607,7 +631,7 @@ public final class ClaferCommand {
         }
         String stats = "";
         if (!noStats) {
-            Syntax.Model source = ClaferParser.parse(files.text(), files.options().noLayout()).model();
+            Syntax.Model source = ClaferParser.parse(files.text(), files.options()).model();
             stats = Statistics.of(result) + largeScopes(result, files)
                     + Warnings.of(result, source, options.skipResolver());
             out.print(stats + "\n");
@@ -858,9 +882,12 @@ public final class ClaferCommand {
               -s --no-stats           Don't print the statistics.
               -c --check-duplicates   Reject duplicate declaration names.
                  --check-afm          Check attributed feature model cardinalities.
+              -e --ecore2clafer       Run ecore2clafer.jar directly with Java on the input file.
+                 --nl --new-layout    Use the legacy experimental character-based layout resolver.
+                 --help[=FORMAT]      Help as html, text, all, one, def, or a wrap width; combine with commas.
               -l --no-layout          Read explicit braces; indentation does not create blocks.
               -v --validate           Validate generated outputs before writing them.
-                 --tooldir=DIR        Directory containing alloy6.2.0.jar for Alloy validation.
+                 --tooldir=DIR        Directory containing alloy6.2.0.jar or ecore2clafer.jar.
               -f --skip-resolver      The names are the UIDs.
                  --explicit           The model is an explicit model: -f -l --ss=none.
                  --ss=none|simple     The scope strategy.
