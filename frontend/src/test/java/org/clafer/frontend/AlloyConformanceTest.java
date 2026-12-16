@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import org.clafer.alloy.AlloyGenerator;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeFalse;
 import static org.junit.Assume.assumeTrue;
 import org.junit.Test;
@@ -33,7 +34,9 @@ import org.junit.runners.Parameterized.Parameters;
  * <li>{@code claferc -m alloy} gives what {@code clafer -m alloy -m alloyltl}
  * gives, the compiler's temporal generator, static models included: the
  * standard output, the exit code and {@code P.als}. Without {@code clafer}
- * on the path, this part is skipped.</li>
+ * on the path, this part is skipped. Unsupported models must produce no
+ * Alloy artifact on either side; Java reports a native nonzero diagnostic
+ * where Haskell prints its unavailable-output notice and returns success.</li>
  * </ul>
  */
 @RunWith(Parameterized.class)
@@ -147,9 +150,18 @@ public class AlloyConformanceTest {
         File java = copy("java");
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         int code = new ClaferCommand(new ByteArrayInputStream(new byte[0]),
-                new PrintStream(bytes, true, StandardCharsets.UTF_8), "clafer")
+                new PrintStream(bytes, true, StandardCharsets.UTF_8), "unavailable-legacy-compiler")
                 .run(List.of("-m", "alloy", new File(java, name).getPath()));
         Outcome actual = outcome(java, code, bytes.toString(StandardCharsets.UTF_8));
-        assertEquals(expected, actual);
+        if (expected.out().contains("Alloy output unavailable because the model contains:")) {
+            assertEquals("none", expected.als());
+            assertEquals("none", actual.als());
+            assertEquals(actual.out(), 1, actual.code());
+            String prefix = "Alloy generation does not support ";
+            assertTrue(actual.out(), actual.out().contains(prefix));
+            String reason = actual.out().substring(actual.out().indexOf(prefix) + prefix.length()).strip();
+            reason = reason.substring(0, reason.length() - 1); // terminal period
+            assertTrue(expected.out() + actual.out(), expected.out().contains(reason));
+        } else assertEquals(expected, actual);
     }
 }

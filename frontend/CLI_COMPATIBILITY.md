@@ -37,9 +37,7 @@ it does not depend on the Haskell compiler, and graph validation need not save S
 
 The historical experimental layout option (`--nl`)
 and legacy Choco JavaScript generation (`-m choco`) still
-need separate compatibility decisions or ports. Unsupported Alloy constructs
-and unknown options retain the established fallback/error behavior. These paths
-are not part of the native compatibility guarantee above.
+need separate compatibility decisions or ports. These paths remain explicit fallback boundaries.
 
 `--numeric-version` prints the same version and build date as `-V`, without
 `claferc v`. Mode names are case-insensitive, including `-m HTML`, combined
@@ -67,3 +65,26 @@ and expression rewriting; retaining the hierarchy preserves their semantics and
 does not invoke Haskell. In particular, the legacy flattener can drop an inherited
 reference and reject a copied constraint; Java preserves the reference hierarchy
 and resolves copied constraints against the new parent.
+
+## Native diagnostics
+
+Unknown options/modes, ambiguous long-option prefixes, missing or malformed values,
+invalid scope strategies, and multiple input files fail with a native usage error and
+`--help` guidance. File-option errors identify the source file. Unique prefixes of
+long options are accepted (matching cmdargs, e.g., `--self`, `--add-com`, `--cons`,
+`--meta`, `--num`, `--trace=5`); exact names take precedence over longer options with
+the same prefix (such as `--import`). Boolean values retain cmdargs forms
+(`true/false`, `yes/no`, `on/off`, `1/0`, case-insensitive), and scope-strategy
+names are case-insensitive. Recognized legacy requests (including unique prefixes of
+legacy long options) still forward the original arguments, but a malformed argument
+cannot be hidden by an earlier legacy flag. The legacy set includes Ecore conversion,
+experimental layout, Choco JavaScript, the historical AlloyLtl mode, and
+cmdargs-specific formatted help such as `--help=html` (plain `--help` is native).
+
+Unsupported Alloy constructs fail natively for both individual and combined
+outputs. Java returns failure even where Haskell printed “output unavailable”
+and returned success without an artifact. Diagnostics use the original file/line/column when the generator knows
+the failing node, including imported declarations. No output artifacts are
+published and stdin requests behave the same way. Haskell is not a numeric
+fallback for Alloy. The solver's explicit Haskell frontend and error-recovery
+policy are unchanged and remain in the retirement inventory.
