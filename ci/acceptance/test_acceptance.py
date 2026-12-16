@@ -129,5 +129,18 @@ class AcceptanceTest(unittest.TestCase):
         suite.detector_control()
         acceptance.verify_bundle_unchanged(bundle, manifest)
 
+    def test_vscode_reports_require_both_passing_profiles(self):
+        repo = self.directory / 'clafer-vscode'
+        results = repo / 'test-results/extension-host'
+        results.mkdir(parents=True)
+        (results / 'compiler.json').write_text(json.dumps({'profile': 'compiler', 'status': 'passed', 'checks': ['ok']}), encoding='utf-8')
+        with self.assertRaisesRegex(RuntimeError, 'language-server'):
+            acceptance.verify_vscode_reports(repo)
+        (results / 'language-server.json').write_text(json.dumps({'profile': 'language-server', 'status': 'passed', 'checks': []}), encoding='utf-8')
+        with self.assertRaisesRegex(RuntimeError, 'did not pass'):
+            acceptance.verify_vscode_reports(repo)
+        (results / 'language-server.json').write_text(json.dumps({'profile': 'language-server', 'status': 'passed', 'checks': ['ok']}), encoding='utf-8')
+        acceptance.verify_vscode_reports(repo)
+
 
 if __name__ == '__main__': unittest.main()

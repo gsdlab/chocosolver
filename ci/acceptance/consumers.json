@@ -1,7 +1,7 @@
 {
   "clafer-vscode": {
     "repository": "gsdlab/clafer-vscode",
-    "revision": "50b11670be5be26e924b27df318bfb3e269a13ba",
+    "revision": "23f8dc9c75d2a2a3287d23372b0279d8bb43c8e6",
     "review": "https://github.com/gsdlab/clafer-vscode/pull/10"
   },
   "ClaferToolsUICommonPlatform": {

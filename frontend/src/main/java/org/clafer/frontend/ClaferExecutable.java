@@ -7,8 +7,9 @@ import java.security.CodeSource;
 import java.util.Optional;
 
 /**
- * The legacy Haskell {@code clafer} executable: {@code clafersg} runs it only with
- * explicit {@code --haskell-frontend}; {@code claferc} uses it for modes it forwards:
+ * Locates an externally installed legacy Haskell {@code clafer} executable for
+ * explicit opt-in live conformance tests and source compatibility. Neither
+ * {@code claferc} nor {@code clafersg} invokes it at runtime:
  * <ul>
  * <li>{@code -Dclafer.executable}, if it is set;</li>
  * <li>otherwise {@code clafer} next to the jar of this class, as in Clafer Tools, where both

@@ -65,6 +65,16 @@ def verify_unittest_log(text):
     require(not re.search(r'\bskipped\b', text, re.IGNORECASE), 'Sublime integration was skipped')
 
 
+def verify_vscode_reports(directory):
+    results = directory / 'test-results/extension-host'
+    for profile in ('compiler', 'language-server'):
+        path = results / (profile + '.json')
+        require(path.is_file(), 'Missing VS Code extension-host report: ' + profile)
+        report = json.loads(path.read_text(encoding='utf-8'))
+        require(report.get('profile') == profile and report.get('status') == 'passed' and bool(report.get('checks')),
+                'VS Code extension-host profile did not pass: ' + profile)
+
+
 def prepare(directory):
     manifest = pins()
     fetch(directory, manifest)
@@ -119,6 +129,7 @@ def run(component, archive, expected, consumers, report_path):
                 command(['npm', 'run', 'test:smoke'], consumers / component / 'Server', env, log)
             elif component == 'clafer-vscode':
                 command(['xvfb-run', '-a', 'npm', 'run', 'test:host'], consumers / component, env, log)
+                verify_vscode_reports(consumers / component)
             elif component == 'ClaferToolsST':
                 command([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-v'], consumers / component, env, log)
                 verify_unittest_log(log.read_text(encoding='utf-8'))

@@ -330,6 +330,7 @@ public class ClaferCommandTest {
             Run result = run(args.toArray(String[]::new));
             assertEquals(result.out(), 1, result.code());
             assertTrue(result.out(), result.out().contains("retired"));
+            assertFalse(result.out(), result.out().contains(".. Use --help"));
             assertFalse(new File(folder.getRoot(), "f.als").exists());
             assertEquals("preserved historical JavaScript\n", read(js));
             assertEquals("preserved previous output\n", read(html));
