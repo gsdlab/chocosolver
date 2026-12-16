@@ -282,6 +282,20 @@ each Z3 check in milliseconds; `--z3-improvement-limit` bounds guided improvemen
 per Pareto vector. See the [Z3 guide](z3/README.md) for the batch API, scope precedence,
 limits, strict definedness and deliberate differences from Alloy arithmetic.
 
+Rich `.cfr` input also accepts the compiler switches used by claferIG:
+`-i` / `--flatten-inheritance`, `-l` / `--no-layout`, `-c` / `--check-duplicates`,
+`-f` / `--skip-resolver` and `--ss` / `--scope-strategy`. They apply to Choco,
+Alloy and Z3, including reloads and instance metadata. `-f` requires unique UID
+names without apostrophes; it does not disable semantic checking. Flattening
+uses the Java compiler's safe expansion, retaining observable or recursive types.
+
+`--ss=none` disables compiler scope inference; `--ss=simple` enables it and is
+the default. An explicit command-line strategy overrides `//# OPTIONS` values.
+Solver scope files and `--scope` still control solving separately. The legacy
+`full` strategy is unsupported and gives an error. These source options require
+rich Java input and cannot be combined with JavaScript, `--explicit` or
+`--haskell-frontend`.
+
 The [backend benchmark suite](solver/src/test/benchmark/backends/README.md) compares
 published models and generated size sweeps across Z3, Choco and Alloy, including
 complete Pareto fronts, temporal bounds, encoding limits and whole-process timeouts.

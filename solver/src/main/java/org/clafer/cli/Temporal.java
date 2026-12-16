@@ -6,14 +6,12 @@ import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import joptsimple.OptionSet;
 import org.clafer.alloy.solve.AlloyBackend;
-import org.clafer.frontend.ModelFiles;
 import org.clafer.frontend.ToIr;
 import org.clafer.ig.Backend;
 import org.clafer.ig.JsonGenerator;
@@ -65,13 +63,8 @@ final class Temporal {
         }
     }
 
-    private static ToIr.Result load(File file, OptionSet options) {
-        List<String> imports = new ArrayList<>();
-        for (Object i : options.valuesOf("import")) {
-            imports.add(i.toString());
-        }
-        return ToIr.toIr(ModelFiles.read(file.getPath(), imports, p -> Optional.empty(),
-                Frontend.restrictions(options)));
+    static ToIr.Result load(File file, OptionSet options) {
+        return ToIr.toIr(CompilerOptions.read(file, options));
     }
 
     /** Explicit selection of the existing temporal Alloy backend, including assertion validation. */

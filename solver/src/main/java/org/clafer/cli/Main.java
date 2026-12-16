@@ -35,6 +35,12 @@ public class Main
                     .withRequiredArg().ofType( Integer.class );
                 accepts( "diff", "In the REPL, show each next instance, or state of a trace, as its changes from the previous one ('d' toggles it), as claferIG's --diff." );
                 accepts( "dot", "Show the solutions as Graphviz graphs, and save them to <model>.<n>.dot with --all, as claferIG's --dot." );
+                acceptsAll(java.util.List.of("i", "flatten-inheritance"), "Expand safe inheritance using the Java compiler.");
+                acceptsAll(java.util.List.of("l", "no-layout"), "Ignore indentation and use explicit braces.");
+                acceptsAll(java.util.List.of("c", "check-duplicates"), "Require unique declaration names, including imports.");
+                acceptsAll(java.util.List.of("f", "skip-resolver"), "Treat declaration names as UIDs; require unique names without apostrophes.");
+                acceptsAll(java.util.List.of("ss", "scope-strategy"), "Compiler scope analysis: none or simple; overrides file options.")
+                        .withRequiredArg().describedAs("none|simple");
                 accepts( "explicit", "The .cfr model is an explicit model (as 'clafer -m clafer' prints it): read it directly, without the Clafer compiler. A model whose first line is '//# OPTIONS --explicit' is one without this option." );
                 accepts( "haskell-frontend", "Compile the .cfr model with the Haskell compiler (clafer -m choco), as before chocosolver 0.6.0, rather than with the Java frontend. Without it, the Haskell compiler compiles only the models that the Java frontend rejects. Choco escapes run natively." );
                 accepts( "import-root", "Allow only local imports inside DIR (repeatable), as clafer's --import-root." )
@@ -143,6 +149,13 @@ public class Main
         }
 
         String backend = (String) options.valueOf("backend");
+        try {
+            CompilerOptions.validate(inputFile, options);
+        } catch (Exception e) {
+            usageError(e.getMessage());
+            return;
+        }
+
         if (!java.util.Set.of("auto", "choco", "alloy", "z3").contains(backend)) {
             usageError("unknown backend " + backend + "; choose auto, choco, alloy, or z3");
             return;
