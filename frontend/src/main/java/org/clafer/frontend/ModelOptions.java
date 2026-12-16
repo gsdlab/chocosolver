@@ -68,19 +68,22 @@ public record ModelOptions(boolean core, OptionalInt traceLength, OptionalLong m
                 name = arg.substring(0, eq);
                 value = arg.substring(eq + 1);
             }
-            boolean takesValue = Set.of("--tl", "--minint", "--maxint", "--decimal-digits", "--ss", "--import")
-                    .contains(name);
+            if (name.startsWith("--")) {
+                name = ClaferCommand.resolveLongOption(name).orElse(name);
+            }
+            boolean takesValue = Set.of("--tl", "--trace-len", "--minint", "--maxint", "--decimal-digits",
+                    "--ss", "--scope-strategy", "--import").contains(name);
             if (takesValue && value == null && i + 1 < args.size()) {
                 value = args.get(++i);
             }
             try {
                 switch (name) {
                     case "--core" -> core = ClaferCommand.booleanValue(value);
-                    case "--tl" -> tl = OptionalInt.of(Integer.parseInt(value));
+                    case "--tl", "--trace-len" -> tl = OptionalInt.of(Integer.parseInt(value));
                     case "--minint" -> minInt = OptionalLong.of(Long.parseLong(value));
                     case "--maxint" -> maxInt = OptionalLong.of(Long.parseLong(value));
                     case "--decimal-digits" -> digits = Optional.of(Integer.parseInt(value));
-                    case "--ss" -> simple = !"none".equalsIgnoreCase(value);
+                    case "--ss", "--scope-strategy" -> simple = !"none".equalsIgnoreCase(value);
                     case "--import" -> {
                         if (value == null || value.isEmpty()) others.add(name);
                         else imports.add(value);
@@ -108,9 +111,20 @@ public record ModelOptions(boolean core, OptionalInt traceLength, OptionalLong m
     /**
      * The options that the frontend reads by their short names.
      */
-    private static final java.util.Map<String, String> Aliases = java.util.Map.of("--check-duplicates", "-c",
-            "--keep-unused", "-k", "--skip-resolver", "-f", "--no-layout", "-l",
-            "-n", "--nl", "--new-layout", "--nl", "--afm", "--check-afm");
+    private static final java.util.Map<String, String> Aliases = java.util.Map.ofEntries(
+            java.util.Map.entry("--check-duplicates", "-c"),
+            java.util.Map.entry("--keep-unused", "-k"),
+            java.util.Map.entry("--skip-resolver", "-f"),
+            java.util.Map.entry("--no-layout", "-l"),
+            java.util.Map.entry("-n", "--nl"),
+            java.util.Map.entry("--new-layout", "--nl"),
+            java.util.Map.entry("--afm", "--check-afm"),
+            java.util.Map.entry("--validate", "-v"),
+            java.util.Map.entry("--console-output", "-o"),
+            java.util.Map.entry("--no-stats", "-s"),
+            java.util.Map.entry("--alloy-mapping", "-a"),
+            java.util.Map.entry("--show-references", "--sr"),
+            java.util.Map.entry("-e", "--ecore2clafer"));
 
     /**
      * @return {@code --explicit}: the model is an explicit model, whose

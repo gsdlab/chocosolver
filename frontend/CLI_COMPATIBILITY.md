@@ -47,15 +47,18 @@ covered by the retirement fallback inventory.
 
 ## Native diagnostics
 
-Unknown options/modes, missing or malformed values, invalid scope strategies,
-and multiple input files fail with a native usage error and `--help` guidance.
-File-option errors identify the source file. Boolean values retain cmdargs forms
+Unknown options/modes, ambiguous long-option prefixes, missing or malformed values,
+invalid scope strategies, and multiple input files fail with a native usage error and
+`--help` guidance. File-option errors identify the source file. Unique prefixes of
+long options are accepted (matching cmdargs, e.g., `--self`, `--add-com`, `--cons`,
+`--meta`, `--num`, `--trace=5`); exact names take precedence over longer options with
+the same prefix (such as `--import`). Boolean values retain cmdargs forms
 (`true/false`, `yes/no`, `on/off`, `1/0`, case-insensitive), and scope-strategy
-names are case-insensitive. Recognized legacy requests still
-forward the original arguments, but a malformed argument cannot be hidden by an
-earlier legacy flag. The legacy set includes Ecore conversion, experimental
-layout, Choco JavaScript, the historical AlloyLtl mode, and cmdargs-specific
-formatted help such as `--help=html` (plain `--help` is native).
+names are case-insensitive. Recognized legacy requests (including unique prefixes of
+legacy long options) still forward the original arguments, but a malformed argument
+cannot be hidden by an earlier legacy flag. The legacy set includes Ecore conversion,
+experimental layout, Choco JavaScript, the historical AlloyLtl mode, and
+cmdargs-specific formatted help such as `--help=html` (plain `--help` is native).
 
 Unsupported Alloy constructs fail natively for both individual and combined
 outputs. Java returns failure even where Haskell printed “output unavailable”

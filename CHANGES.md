@@ -2,7 +2,7 @@
 
 * Minor release with Clafer 0.6.1.
 * `claferc --numeric-version` reports its version and build date natively. Output mode names are case-insensitive, including the `-m HTML` used by ClaferIDE. The retirement suite checks both without Haskell and records the remaining Ecore conversion dependency.
-* `claferc` returns failure and reports unknown/malformed arguments and unsupported Alloy constructs natively, including original source locations when available, without invoking Haskell or writing partial outputs. Explicit legacy requests remain delegated; the retirement gate now checks these errors with Haskell blocked.
+* `claferc` returns failure and reports unknown, ambiguous, or malformed arguments and unsupported Alloy constructs natively, including original source locations when available, without invoking Haskell or writing partial outputs. Unique prefixes of long options remain accepted (matching `cmdargs`). Explicit legacy requests remain delegated; the retirement gate now checks these errors with Haskell blocked.
 * Alloy `.map.json` spans retain complete generated expressions and their grouping parentheses, fixing unbalanced highlights ([#114](https://github.com/gsdlab/chocosolver/issues/114)). Legacy `.map` traces and solver diagnostic mappings remain unchanged.
 * Export typed model JSON natively with the compiler `iModule` schema and original Java source positions.
 * Generate combined native compiler outputs in one invocation, preparing every artifact before writing and forwarding the complete request when Haskell fallback is needed.

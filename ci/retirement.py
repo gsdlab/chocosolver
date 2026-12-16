@@ -87,8 +87,11 @@ class Suite:
                 "Numeric version must retain the build date and omit the tool name")
         self.run("compiler-uppercase-html", "claferc", ["-m", "HTML", "-so"],
                  source="A\n", contains=('id="A"',))
+        self.run("compiler-abbreviated-options", "claferc", ["--cons", "--no-s", "--mo=HTML"],
+                 source="A\n", contains=('id="A"',))
         for name, args, source, message in (
             ("unknown-option", ["--retirement-unknown", "model.cfr"], "A\n", "Unknown option"),
+            ("ambiguous-option", ["--add", "model.cfr"], "A\n", "Ambiguous option"),
             ("missing-option-value", ["--mode"], "A\n", "requires a value"),
             ("invalid-option-value", ["--tl=bad", "model.cfr"], "A\n", "Invalid numeric value"),
             ("unknown-mode", ["-m", "missing", "model.cfr"], "A\n", "Unknown output mode"),

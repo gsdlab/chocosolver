@@ -206,14 +206,89 @@ public class ClaferCommandTest {
     }
 
     @Test public void fileOptionErrorsNameTheSource() throws IOException {
-        for (String option : List.of("--unknown", "--mode=missing", "--tl=bad", "--help", "--help=html",
-                "--import", "--import=", "--nl --help", "--nl other.cfr")) {
+        for (String option : List.of("--unknown", "--add", "--mode=missing", "--tl=bad", "--help", "--help=html",
+                "--he=html", "--numeric-version", "--num", "--import", "--import=", "--nl --help",
+                "--nl --numeric-version", "--nl other.cfr")) {
             String m = model("options.cfr", "//# OPTIONS " + option + "\nA\n");
             Run result = run(m);
             assertEquals(option + ": " + result.out(), 1, result.code());
             assertTrue(option + ": " + result.out(), result.out().contains(m + ":1"));
             assertTrue(option + ": " + result.out(), result.out().contains("Use --help"));
         }
+    }
+
+    @Test public void abbreviatedLongOptionsMatchCmdargsAndRejectAmbiguousPrefixes() throws IOException {
+        String htmlModel = model("abbr.cfr", "// a comment\nA\n");
+        String base = htmlModel.substring(0, htmlModel.length() - ".cfr".length());
+        // Examples reported against Haskell cmdargs
+        assertEquals(0, run("--self", "-m", "html", htmlModel).code());
+        assertTrue(read(base + ".html").contains("<!DOCTYPE html>"));
+        assertEquals(0, run("--add-com", "-m", "html", htmlModel).code());
+        assertTrue(read(base + ".html").contains("a comment"));
+        Run cons = run("--cons", htmlModel);
+        assertEquals(cons.out(), 0, cons.code());
+        assertTrue(cons.out(), cons.out().contains("pred show"));
+        assertFalse(new File(base + ".als").exists());
+        assertEquals(0, run("--meta", htmlModel).code());
+        assertTrue(new File(base + ".als").isFile());
+        assertTrue(new File(base + ".cfr-map").isFile());
+        assertTrue(new File(base + ".cfr-scope").isFile());
+
+        // Unique prefixes for native flags, valued options, version and help
+        assertEquals(run("--numeric-version"), run("--num"));
+        assertEquals(run("--version"), run("--ver"));
+        assertEquals(run("--help"), run("--he"));
+        assertEquals(runWithInput("A\n", "-m", "HTML", "-so"),
+                runWithInput("A\n", "--mo=HTML", "--no-s", "--cons"));
+        assertTrue(runWithInput("A ?\n[ G F A ]\n", "--trace=5", "--cons", "--no-s").out()
+                .contains("but 5 steps"));
+        assertEquals(runWithInput("abstract A\nB\n", "-m", "alloy", "-so"),
+                runWithInput("abstract A\nB\n", "-k", "--keep=false", "-m", "alloy", "-so"));
+
+        // Exact match takes precedence over longer options sharing the prefix
+        model("lib.cfr", "B\n");
+        String withImport = model("with-import.cfr", "A\n");
+        assertEquals(0, run("--import=" + new File(folder.getRoot(), "lib.cfr").getPath(),
+                "--mo=clafer", "--no-s", "--cons", withImport).code());
+
+        // Legacy long-option prefixes and formatted help prefixes still forward
+        for (List<String> legacy : List.of(List.of("--fl", htmlModel), List.of("--ec", htmlModel),
+                List.of("--new", htmlModel), List.of("--he=html"))) {
+            assertEquals(legacy.toString(), new Run(3, "clafer " + String.join(" ", legacy) + "\n"),
+                    run(legacy.toArray(String[]::new)));
+        }
+
+        // Ambiguous prefixes and malformed forms fail natively without starting Haskell
+        for (List<String> bad : List.of(List.of("--add", htmlModel), List.of("--co", htmlModel),
+                List.of("--v", htmlModel), List.of("--check", htmlModel), List.of("--im", "lib.cfr", htmlModel),
+                List.of("--no-", htmlModel), List.of("--=foo", htmlModel),
+                List.of("--num=true"), List.of("--he=bad"), List.of("--fl=bad", htmlModel))) {
+            Run result = run(bad.toArray(String[]::new));
+            assertEquals(bad + ": " + result.out(), 1, result.code());
+            assertTrue(bad + ": " + result.out(), result.out().contains("Use --help"));
+            assertFalse(bad + ": " + result.out(), result.out().contains("clafer -"));
+        }
+        Run ambiguous = run("--add", htmlModel);
+        assertTrue(ambiguous.out(), ambiguous.out().contains("Ambiguous option --add"));
+        assertTrue(ambiguous.out(), ambiguous.out().contains("--add-comments"));
+        assertTrue(ambiguous.out(), ambiguous.out().contains("--add-graph"));
+
+        // Abbreviated options in //# OPTIONS stay consistent between ModelOptions and ClaferCommand
+        String fileOpts = model("file-abbr.cfr", "//# OPTIONS --meta --trace=4 --scope=none -k --keep=false\nA ?\n[ G F A ]\n");
+        assertEquals(0, run("-s", fileOpts).code());
+        assertTrue(read(fileOpts.replace(".cfr", ".als")).contains("but 4 steps"));
+        assertTrue(new File(fileOpts.replace(".cfr", ".cfr-map")).isFile());
+        assertTrue(new File(fileOpts.replace(".cfr", ".cfr-scope")).isFile());
+        assertFalse(ModelOptions.of("//# OPTIONS --scope=none\n").simpleScopes());
+        assertEquals(4, ModelOptions.of("//# OPTIONS --trace=4\n").traceLength().getAsInt());
+        assertTrue(runWithInput("//# OPTIONS --val\nA\n", "-m", "clafer", "-so").out()
+                .contains("can only be given on the command line"));
+        String badImp = model("bad-imp.cfr", "//# OPTIONS --cons\nB\n");
+        String rootImp = model("root-imp.cfr", "//# OPTIONS --import=bad-imp.cfr\nA\n");
+        Run impErr = run("-m", "clafer", "-so", rootImp);
+        assertEquals(1, impErr.code());
+        assertTrue(impErr.out(), impErr.out().contains("not in an imported file"));
+        assertTrue(badImp.endsWith("bad-imp.cfr"));
     }
 
     @Test public void unsupportedAlloyNamesTheImportedSource() throws IOException {

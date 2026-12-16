@@ -131,7 +131,32 @@ public final class ClaferCommand {
     // Native flags take precedence as the remaining ports land.
     private static final Set<String> LegacyFlags = Set.of("-i", "--flatten-inheritance",
             "-n", "--nl", "--new-layout", "-e", "--ecore2clafer");
+    private static final List<String> LongOptions = java.util.stream.Stream
+            .of(Flags.keySet(), Valued.keySet(), LegacyFlags)
+            .flatMap(Set::stream)
+            .filter(o -> o.startsWith("--"))
+            .distinct()
+            .sorted()
+            .toList();
     private static final Set<String> KnownModes = Set.of("alloy", "alloyltl", "choco", "clafer", "json", "html", "graph", "cvlgraph");
+
+    /**
+     * Matches a long option by exact name first, then by prefix across native and
+     * legacy long options (cmdargs compatibility). Returns one element when unique,
+     * empty when unknown, or all sorted matches when ambiguous.
+     */
+    static List<String> matchLongOption(String name) {
+        if (!name.startsWith("--") || name.length() <= 2) return List.of();
+        if (Flags.containsKey(name) || Valued.containsKey(name) || LegacyFlags.contains(name)) {
+            return List.of(name);
+        }
+        return LongOptions.stream().filter(o -> o.startsWith(name)).toList();
+    }
+
+    static Optional<String> resolveLongOption(String name) {
+        List<String> matches = matchLongOption(name);
+        return matches.size() == 1 ? Optional.of(matches.get(0)) : Optional.empty();
+    }
 
     /**
      * Reads the arguments. Known legacy flags set {@link Args#forward};
@@ -170,25 +195,32 @@ public final class ClaferCommand {
             if (arg.startsWith("--")) {
                 int eq = arg.indexOf('=');
                 String name = eq < 0 ? arg : arg.substring(0, eq);
-                if (Flags.containsKey(name) && (eq < 0 || !Set.of("help", "version", "numeric-version").contains(Flags.get(name)))) {
-                    String value = eq < 0 ? null : arg.substring(eq + 1);
-                    if (value != null && !isBoolean(value)) usageError = Optional.of("Invalid boolean value for " + name + ": " + value);
-                    else given.add(new String[]{Flags.get(name), value});
-                } else if (Valued.containsKey(name)) {
-                    String value = eq >= 0 ? arg.substring(eq + 1) : i + 1 < args.size() ? args.get(++i) : null;
-                    given.add(new String[]{Valued.get(name), value});
-                } else if (name.equals("--help") && eq >= 0) {
-                    String value = arg.substring(eq + 1);
-                    if (!isHelpFormat(value)) usageError = Optional.of("Invalid help format for --help: " + value);
-                    else if (inFile) given.add(new String[]{"help", null});
-                    else given.add(new String[]{"legacy", arg});
-                } else if (LegacyFlags.contains(name)) {
-                    if (eq >= 0 && !isBoolean(arg.substring(eq + 1)))
-                        usageError = Optional.of("Invalid boolean value for " + name + ": " + arg.substring(eq + 1));
-                    else given.add(new String[]{"legacy", arg});
+                List<String> matches = matchLongOption(name);
+                if (matches.size() > 1) {
+                    usageError = Optional.of("Ambiguous option " + name + "; matches " + String.join(", ", matches));
+                } else if (matches.isEmpty()) {
+                    usageError = Optional.of("Unknown option " + arg);
                 } else {
-                    usageError = Optional.of(Flags.containsKey(name) || LegacyFlags.contains(name)
-                            ? "Option " + name + " does not take a value" : "Unknown option " + arg);
+                    String resolved = matches.get(0);
+                    if (Flags.containsKey(resolved) && (eq < 0 || !Set.of("help", "version", "numeric-version").contains(Flags.get(resolved)))) {
+                        String value = eq < 0 ? null : arg.substring(eq + 1);
+                        if (value != null && !isBoolean(value)) usageError = Optional.of("Invalid boolean value for " + name + ": " + value);
+                        else given.add(new String[]{Flags.get(resolved), value});
+                    } else if (Valued.containsKey(resolved)) {
+                        String value = eq >= 0 ? arg.substring(eq + 1) : i + 1 < args.size() ? args.get(++i) : null;
+                        given.add(new String[]{Valued.get(resolved), value});
+                    } else if (resolved.equals("--help") && eq >= 0) {
+                        String value = arg.substring(eq + 1);
+                        if (!isHelpFormat(value)) usageError = Optional.of("Invalid help format for --help: " + value);
+                        else if (inFile) given.add(new String[]{"help", null});
+                        else given.add(new String[]{"legacy", arg});
+                    } else if (LegacyFlags.contains(resolved)) {
+                        if (eq >= 0 && !isBoolean(arg.substring(eq + 1)))
+                            usageError = Optional.of("Invalid boolean value for " + name + ": " + arg.substring(eq + 1));
+                        else given.add(new String[]{"legacy", arg});
+                    } else {
+                        usageError = Optional.of("Option " + name + " does not take a value");
+                    }
                 }
             } else {
                 // short flags, which may be grouped (-so), and -mclafer or -m clafer
@@ -487,6 +519,7 @@ public final class ClaferCommand {
     }
 
     static boolean isBooleanFlag(String name) {
+        if (name.startsWith("--")) name = resolveLongOption(name).orElse(name);
         return Flags.containsKey(name) && !Set.of("help", "version", "numeric-version").contains(Flags.get(name))
                 || LegacyFlags.contains(name);
     }
