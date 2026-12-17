@@ -24,6 +24,7 @@ jobs:
       - name: Check oracle failure handling
         run: python3 -m unittest discover -s ci -p test_temporal_semantics.py
       - name: Build the Java compiler
+        shell: bash
         run: |
           for attempt in 1 2 3; do
             if mvn -B -ntp -pl frontend -am -DskipTests package 2>&1 | tee "$RUNNER_TEMP/temporal-build.log"; then

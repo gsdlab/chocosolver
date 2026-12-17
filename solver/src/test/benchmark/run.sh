@@ -36,7 +36,7 @@ mkdir -p "$out/results" "$out/logs"
 rm -f "$out/results/"*.csv "$out/logs/"*.log
 
 # Build reactor dependencies from this checkout, without installing them globally.
-mvn -f ../pom.xml -pl solver -am -B -q -DskipTests package dependency:build-classpath \
+mvn -f ../pom.xml -pl solver -am -B -q -DskipTests package org.apache.maven.plugins:maven-dependency-plugin:3.7.0:build-classpath \
     -Dmdep.outputFile=target/benchmark/classpath.txt
 classpath=target/classes:target/test-classes:$(cat "$out/classpath.txt")
 benchmark=(java -Xss64m -cp "$classpath" org.clafer.compiler.StrategyBenchmark)
