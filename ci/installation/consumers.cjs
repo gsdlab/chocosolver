@@ -9,20 +9,37 @@ const [sources, bundle, directory] = process.argv.slice(2).map(p => path.resolve
 fs.mkdirSync(directory, { recursive: true });
 const children = new Set();
 const invocations = [];
-function spawn(file, args, options) {
-  assert.match(path.basename(file), /^java(?:\.exe)?$/i);
-  assert.equal(args[0], '-jar');
-  assert.equal(path.resolve(args[1]), path.join(bundle, 'claferc.jar'));
-  assert.equal(options?.shell, undefined);
-  const child = childProcess.spawn(file, args, options);
-  children.add(child);
-  const invocation = { file, args: Array.from(args), output: '', code: null };
-  invocations.push(invocation);
-  child.stdout.on('data', data => invocation.output += data);
-  child.stderr.on('data', data => invocation.output += data);
-  child.on('error', error => { throw error; });
-  child.on('close', code => { invocation.code = code; children.delete(child); });
-  return child;
+const launcher = path.join(bundle, process.platform === 'win32' ? 'claferc.cmd' : 'claferc');
+const hasLauncher = fs.existsSync(launcher) && fs.statSync(launcher).isFile();
+function spawnWith(expectLauncher) {
+  return function spawn(file, args, options) {
+    assert.equal(options?.shell, undefined);
+    let commandLine = null;
+    if (expectLauncher) {
+      if (process.platform === 'win32') {
+        assert.match(path.basename(file), /^cmd(?:\.exe)?$/i);
+        assert.deepEqual(Array.from(args), ['/d', '/v:off', '/c', '%CLAFER_LAUNCHER_COMMAND%']);
+        commandLine = options?.env?.CLAFER_LAUNCHER_COMMAND;
+        assert.equal(typeof commandLine, 'string');
+        assert.ok(commandLine.startsWith('"' + launcher + '" '), 'Unexpected launcher command: ' + commandLine);
+      } else {
+        assert.equal(path.resolve(file), launcher);
+      }
+    } else {
+      assert.match(path.basename(file), /^java(?:\.exe)?$/i);
+      assert.equal(args[0], '-jar');
+      assert.equal(path.resolve(args[1]), path.join(bundle, 'claferc.jar'));
+    }
+    const child = childProcess.spawn(file, args, options);
+    children.add(child);
+    const invocation = { file, args: Array.from(args), commandLine, output: '', code: null };
+    invocations.push(invocation);
+    child.stdout.on('data', data => invocation.output += data);
+    child.stderr.on('data', data => invocation.output += data);
+    child.on('error', error => { throw error; });
+    child.on('close', code => { invocation.code = code; children.delete(child); });
+    return child;
+  };
 }
 function bounded(run) {
   let timer;
@@ -64,7 +81,7 @@ async function editor() {
   const context = { module: { exports: {} }, process, require: name => {
     if (name === 'vscode') return vscode;
     if (name === 'vscode-languageclient/node') return {};
-    if (name === 'child_process') return { ...childProcess, spawn };
+    if (name === 'child_process') return { ...childProcess, spawn: spawnWith(hasLauncher) };
     return realRequire(name);
   } };
   vm.runInNewContext(fs.readFileSync(path.join(source, 'extension.js'), 'utf8'), context);
@@ -82,7 +99,10 @@ async function editor() {
   settings = { arguments: ['-m', 'json', '-m', 'clafer'] };
   await command('clafer.validate');
   assert.ok(JSON.parse(fs.readFileSync(path.join(work, 'model.json'))).iModule);
-  assert.ok(invocations.at(-1).args.includes('--tooldir=' + bundle));
+  const last = invocations.at(-1);
+  assert.ok(last.commandLine !== null
+    ? last.commandLine.includes('"--tooldir=' + bundle + '"')
+    : last.args.includes('--tooldir=' + bundle));
 }
 
 async function web(name) {
@@ -98,7 +118,7 @@ async function web(name) {
       console: { log() {} }, require: name => {
         if (name.startsWith('./../')) return readConfig(name.slice(5));
         if (name === './core_lib') return core;
-        if (name === 'child_process') return { ...childProcess, spawn };
+        if (name === 'child_process') return { ...childProcess, spawn: spawnWith(false) };
         // Startup upload cleanup is outside this test; real model/artifact I/O remains intact.
         if (name === 'fs') return { ...fs, readdirSync: () => [] };
         if (['express', 'multer', 'express-rate-limit'].includes(name)) return {};
