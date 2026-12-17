@@ -1,0 +1,6 @@
+a {
+  xor b {
+    c --> d d 
+  }
+  }
+assert [all b1 : a . b | b1 . c => X (b1 . d || no b1 ** a . b)]

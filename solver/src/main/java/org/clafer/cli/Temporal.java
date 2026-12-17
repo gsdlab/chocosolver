@@ -46,8 +46,8 @@ final class Temporal {
 
     /**
      * The model, if it is a temporal {@code .cfr} model that the Java
-     * frontend reads: a model with errors, or that only the Haskell compiler
-     * reads, goes the static way, which reports them.
+     * frontend reads: a model with errors or Choco escapes goes the static
+     * way, which reports them.
      */
     static Optional<ToIr.Result> read(File file, OptionSet options) {
         if (!file.getName().endsWith(".cfr") || options.has("haskell-frontend")) {
@@ -57,7 +57,11 @@ final class Temporal {
             if (Utils.isExplicitModel(file, options)) {
                 return Optional.empty();
             }
-            ToIr.Result ir = load(file, options);
+            ModelFiles files = loadFiles(file, options);
+            if (ChocoEscapes.hasEscapes(files)) {
+                return Optional.empty();
+            }
+            ToIr.Result ir = ToIr.toIr(files);
             return ir.messages().isEmpty() && ir.model().options().traceLength().isPresent()
                     ? Optional.of(ir) : Optional.empty();
         } catch (Exception e) {
@@ -65,13 +69,17 @@ final class Temporal {
         }
     }
 
-    private static ToIr.Result load(File file, OptionSet options) {
+    private static ModelFiles loadFiles(File file, OptionSet options) {
         List<String> imports = new ArrayList<>();
         for (Object i : options.valuesOf("import")) {
             imports.add(i.toString());
         }
-        return ToIr.toIr(ModelFiles.read(file.getPath(), imports, p -> Optional.empty(),
-                Frontend.restrictions(options)));
+        return ModelFiles.read(file.getPath(), imports, p -> Optional.empty(),
+                Frontend.restrictions(options));
+    }
+
+    private static ToIr.Result load(File file, OptionSet options) {
+        return ToIr.toIr(loadFiles(file, options));
     }
 
     /** Explicit Alloy selection for static or temporal models, including assertion validation. */

@@ -39,7 +39,7 @@ public class Main
                 accepts( "diff", "In the REPL, show each next instance, or state of a trace, as its changes from the previous one ('d' toggles it), as claferIG's --diff." );
                 accepts( "dot", "Show the solutions as Graphviz graphs, and save them to <model>.<n>.dot with --all, as claferIG's --dot." );
                 accepts( "explicit", "The .cfr model is an explicit model (as 'clafer -m clafer' prints it): read it directly, without the Clafer compiler. A model whose first line is '//# OPTIONS --explicit' is one without this option." );
-                accepts( "haskell-frontend", "Compile the .cfr model with the Haskell compiler (clafer -m choco), as before chocosolver 0.6.0, rather than with the Java frontend. Without it, the Haskell compiler compiles only the models that the Java frontend cannot ([choco| |] escapes) or rejects." );
+                accepts( "haskell-frontend", "Explicitly compile the .cfr model with the legacy Haskell compiler (clafer -m choco). By default, Java diagnostics are final and Haskell is never invoked automatically." );
                 accepts( "import-root", "Allow only local imports inside DIR (repeatable), as clafer's --import-root." )
                     .withRequiredArg().describedAs( "DIR" );
                 accepts( "public-imports", "Allow only URL imports from public addresses, as clafer's --public-imports." );
@@ -184,7 +184,7 @@ public class Main
 
         String fileName = inputFile.toString();
         // a .cfr file that is not an explicit model is compiled first, by the Java frontend
-        // or, as its fallback, by the Haskell compiler (see Frontend)
+        // or by the Haskell compiler only with --haskell-frontend (see Frontend)
         boolean explicit = Utils.isExplicitModel(inputFile, options);
         // a temporal model's solutions are traces, which Alloy finds
         Optional<ToIr.Result> temporal = backend.equals("choco")
@@ -262,7 +262,7 @@ public class Main
 
         // A backend switch must not discard an already-started interactive session.
         boolean[] fallbackAllowed = {backend.equals("auto") && fileName.endsWith(".cfr")
-                && !options.has("haskell-frontend")};
+                && !options.has("haskell-frontend") && !javascriptFile.hasChocoEscapes()};
         try {
             if (options.has("v"))
                 Validate.runValidate(inputFile, javascriptFile, options, outStream);

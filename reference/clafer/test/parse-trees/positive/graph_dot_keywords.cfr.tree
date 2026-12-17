@@ -1,0 +1,13 @@
+abstract Node {
+  abstract Edge -> Node ? 
+}
+N1 : Node {
+  E1 : Edge -> N2 
+}
+N2 : Node graph {
+  node -> N1 edge -> N2 ? 
+}
+xor digraph {
+  subgraph -> Node strict 
+}
+

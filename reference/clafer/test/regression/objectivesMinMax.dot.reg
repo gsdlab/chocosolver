@@ -1,0 +1,12 @@
+digraph "objectivesMinMax"
+{
+rankdir=BT;
+ranksep=0.3;
+nodesep=0.1;
+graph [fontname=Sans fontsize=11];
+node [shape=box color=lightgray fontname=Sans fontsize=11 margin="0.02,0.02" height=0.2 ];
+edge [fontname=Sans fontsize=11];
+"x" [label="x -&gt; integer 3" URL="#x" tooltip="x -&gt; integer 3&#10;"];
+"total_x" [label="total_x -&gt; integer = sum x" URL="#total_x" tooltip="total_x -&gt; integer = sum x&#10;"];
+"y" [label="y" URL="#y" tooltip="y&#10;  total_y -&gt; integer = sum x&#10;"];
+}

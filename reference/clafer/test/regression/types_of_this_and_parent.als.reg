@@ -1,0 +1,13 @@
+open util/integer
+pred show {}
+
+
+one sig A
+{ r_b : lone b }
+{ some this }
+
+lone sig b
+{ b_ref : one A }
+{ one r_b
+  some this.~@r_b }
+

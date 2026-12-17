@@ -1,0 +1,7 @@
+xor TrafficLight_4 1 {
+  xor on {
+    normal flashing 
+  }
+  off [initially off][on . normal && X ! on => X (! on W on . normal)] [on . flashing && X ! on => X (! on W on . flashing)] 
+}
+

@@ -1,0 +1,22 @@
+open util/integer
+pred show {}
+
+
+fact { #Kernel = 0 }
+abstract sig Kernel
+{ r_memory : lone memory }
+
+sig memory
+{}
+{ one @r_memory.this }
+
+one sig Phone
+{ r_name : one name }
+{ some Kernel.@r_memory }
+
+one sig name
+{ name_ref : one Int }
+
+assert assertAt_9_10 { no Kernel }
+check assertAt_9_10 for 1 but 0 Kernel, 0 memory
+

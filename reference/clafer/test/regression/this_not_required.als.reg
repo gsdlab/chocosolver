@@ -1,0 +1,42 @@
+open util/integer
+pred show {}
+
+
+one sig Clafer1
+{ r_Clafer1__type : one Clafer1__type }
+
+one sig Clafer1__type
+{ r_Clafer1__type__Type1 : lone Clafer1__type__Type1
+, r_Clafer1__type__Type2 : lone Clafer1__type__Type2 }
+{ let children = (r_Clafer1__type__Type1 + r_Clafer1__type__Type2) | one children }
+
+lone sig Clafer1__type__Type1
+{}
+{ one r_Clafer1__type__Type1 }
+
+lone sig Clafer1__type__Type2
+{}
+{ one r_Clafer1__type__Type2 }
+
+one sig Clafer2
+{ r_clafer1 : one clafer1
+, r_Clafer2__type : one Clafer2__type }
+{ (some (this.@r_Clafer2__type).@r_Clafer2__type__Type1) => (some (((this.@r_clafer1).@clafer1_ref).@r_Clafer1__type).@r_Clafer1__type__Type2)
+  (some (this.@r_Clafer2__type).@r_Clafer2__type__Type1) => (some (((this.@r_clafer1).@clafer1_ref).@r_Clafer1__type).@r_Clafer1__type__Type2) }
+
+one sig clafer1
+{ clafer1_ref : one Clafer1 }
+
+one sig Clafer2__type
+{ r_Clafer2__type__Type1 : lone Clafer2__type__Type1
+, r_Clafer2__type__Type2 : lone Clafer2__type__Type2 }
+{ let children = (r_Clafer2__type__Type1 + r_Clafer2__type__Type2) | one children }
+
+lone sig Clafer2__type__Type1
+{}
+{ one r_Clafer2__type__Type1 }
+
+lone sig Clafer2__type__Type2
+{}
+{ one r_Clafer2__type__Type2 }
+

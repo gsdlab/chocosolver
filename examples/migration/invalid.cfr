@@ -1,0 +1,2 @@
+// This model intentionally fails name resolution.
+device : MissingType

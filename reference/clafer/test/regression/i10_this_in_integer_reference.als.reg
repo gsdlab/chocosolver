@@ -1,0 +1,11 @@
+open util/integer
+pred show {}
+
+
+one sig A
+{ r_x : one x }
+
+one sig x
+{ x_ref : one Int }
+{ (this.@x_ref) >= 0 }
+

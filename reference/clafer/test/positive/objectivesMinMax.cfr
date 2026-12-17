@@ -1,0 +1,24 @@
+x -> integer 3
+total_x -> integer = sum x
+y
+  total_y -> integer = sum x
+
+// minimize the maximum of a set
+<< min max x >>
+<< minimize max x >>
+
+// maximize the minimum of a set
+<< max min x >>
+<< maximize min x >>
+
+// minimize the sum of a set
+<< minimize sum x >>
+
+// maximize the product of a set
+<< maximize product x >>
+
+// minimize the number of elements of a set
+<< minimize # x >>
+
+<< minimize total_x >>
+<< minimize y.total_y >>

@@ -1,0 +1,7 @@
+go ? final xor sm {
+  initial a {
+    [go --> b]
+  }
+  b c 
+}
+assert [sm . a && go => X sm . b]

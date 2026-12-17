@@ -1,0 +1,4 @@
+A 2 {
+  x -> integer := 10 y -> integer ? := x + 1 zs -> integer 0 .. 2 := 1, 2 
+}
+abstract Val -> integer := 2 v1 : Val

@@ -35,7 +35,12 @@ public final class AlloyGenerator {
 
     /** Extract actual Alloy tokens in source/import order; comments, strings and Choco escapes are ignored. */
     public static List<Escape> escapes(String source) {
-        return org.clafer.frontend.ClaferLexer.lex(source).others().stream()
+        return escapes(source, org.clafer.frontend.ModelOptions.of(source));
+    }
+
+    /** Include experimental layout's legacy transformations when the compiler selects them. */
+    public static List<Escape> escapes(String source, org.clafer.frontend.ModelOptions options) {
+        return org.clafer.frontend.ClaferParser.parse(source, options).comments().stream()
                 .filter(t -> t.kind() == org.clafer.frontend.TokenKind.ESCAPE && t.text().startsWith("[alloy|"))
                 .map(t -> new Escape(t.text().substring(7, t.text().length() - 2).replace("\r\n", "\n"),
                         new SourceSpan(t.span().line(), t.span().column() + 7,
@@ -48,9 +53,14 @@ public final class AlloyGenerator {
      */
     public static final class UnsupportedModel extends Exception {
 
-        UnsupportedModel(String message) {
-            super(message);
+        private final SourceSpan span;
+
+        UnsupportedModel(AlloyInput.Unsupported failure) {
+            super(failure.getMessage());
+            span = failure.span();
         }
+
+        public java.util.Optional<SourceSpan> span() { return java.util.Optional.ofNullable(span); }
     }
 
     /**
@@ -77,7 +87,7 @@ public final class AlloyGenerator {
             return AlloyLtl.genAlloyLtlModule(in.statics(), in.staticRefs(), in.literals(), validate, in.root(),
                     in.scopes(), in.traceLength(), escapes).code();
         } catch (AlloyInput.Unsupported e) {
-            throw new UnsupportedModel(e.getMessage());
+            throw new UnsupportedModel(e);
         }
     }
 
@@ -144,7 +154,7 @@ public final class AlloyGenerator {
             return new CompilerOutput(output.code(), List.copyOf(mapping), java.util.Collections.unmodifiableMap(exportedScopes),
                     List.copyOf(sourceMapping));
         } catch (AlloyInput.Unsupported e) {
-            throw new UnsupportedModel(e.getMessage());
+            throw new UnsupportedModel(e);
         }
     }
 
@@ -215,7 +225,7 @@ public final class AlloyGenerator {
                     in.scopes(), in.traceLength(), escapes, rich.options().traceLength().isEmpty()
                             && org.clafer.frontend.Core.firstTemporal(rich).isEmpty());
         } catch (AlloyInput.Unsupported e) {
-            throw new UnsupportedModel(e.getMessage());
+            throw new UnsupportedModel(e);
         }
         Map<Object, SourceSpan> spans = new IdentityHashMap<>();
         List<Assertion> assertions = new ArrayList<>();

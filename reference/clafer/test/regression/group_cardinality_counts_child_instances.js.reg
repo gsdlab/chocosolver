@@ -1,0 +1,6 @@
+scope({$Item:5});
+defaultScope(1);
+stringLength(16);
+
+$A = Clafer("A").withCard(1, 1).withGroupCard(2, 3);
+$Item = $A.addChild("Item").withCard(1, 5);

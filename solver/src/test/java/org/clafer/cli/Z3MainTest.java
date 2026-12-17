@@ -350,7 +350,7 @@ public class Z3MainTest {
         Path file = model("[ let unused = missing in 1 = 1 ]\n");
         Run rejected = run("", "--backend", "choco", "--file", file.toString(), "-n", "1");
         assertNotEquals(rejected.output(), 0, rejected.status());
-        rejected.contains("Cannot fall back automatically").contains("missing");
+        rejected.contains("Name resolver: 'missing' not found");
     }
 
 }
