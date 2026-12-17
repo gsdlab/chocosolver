@@ -1,0 +1,11 @@
+digraph "nested_clafer_extends_enclosing_abstract"
+{
+rankdir=BT;
+ranksep=0.3;
+nodesep=0.1;
+graph [fontname=Sans fontsize=11];
+node [shape=box color=lightgray fontname=Sans fontsize=11 margin="0.02,0.02" height=0.2 ];
+edge [fontname=Sans fontsize=11];
+"Path" [label="abstract Path" URL="#Path" tooltip="abstract Path&#10;  p : Path ?&#10;  isDir ?&#10;  [ this.isDir => this.p ]&#10;"];
+"pth" [label="pth : Path" URL="#pth" tooltip="pth : Path&#10;"];
+}

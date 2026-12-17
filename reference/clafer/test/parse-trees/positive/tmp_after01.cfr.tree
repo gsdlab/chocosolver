@@ -1,0 +1,11 @@
+a ? {
+  xor b 1 {
+    c ? d ? [never d after c]
+  }
+  }
+assert [all b1 : a . b | never b1 . c && X b1 . d]final e {
+  final xor f 1 {
+    g ? h ? [never h after g]
+  }
+  }
+assert [never e . f . h after e . f . g]

@@ -1,0 +1,33 @@
+abstract Book {
+  title -> string {
+    subtitle -> string ? 
+  }
+  year -> integer page 2 .. * xor format {
+    paper {
+      hardcover ? 
+    }
+    electronic 
+  }
+  xor kind {
+    textbook manual reference fiction nonfiction other -> string 
+  }
+  authors -> Author + [year >= 5 => ISBN]ISBN -> string ? {
+    GS1 -> string ? [year >= 6 => GS1]
+  }
+  }
+abstract Person {
+  name -> string dob -> string ? 
+}
+abstract Author : Person {
+  books -> Book + 
+}
+GenerativeProgramming : Book {
+  [title = "name" no subtitle year = 5 # page = 4 paper nonfiction authors = Czarnecki, Eisenecker ISBN = "name" no GS1]
+}
+Czarnecki : Author {
+  [name = "name" GenerativeProgramming in books]
+}
+Eisenecker : Author {
+  [name = "name" GenerativeProgramming in books]
+}
+

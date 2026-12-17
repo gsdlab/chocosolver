@@ -1,0 +1,16 @@
+open util/integer
+pred show {}
+
+
+one sig a
+{ r_a__b : lone a__b }
+
+lone sig a__b
+{}
+{ one r_a__b }
+
+lone sig root__b
+{}
+
+fact { some a.@r_a__b }
+fact { some root__b }

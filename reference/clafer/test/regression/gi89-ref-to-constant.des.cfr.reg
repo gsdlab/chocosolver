@@ -1,0 +1,11 @@
+//# OPTIONS --explicit
+abstract 0..* ASIL ->> int 0..* {}
+0..* A : ASIL -> int 1..1 = 1 {}
+0..* B : ASIL -> int 1..1 = 2 {}
+0..* C : ASIL -> int 1..1 = 3 {}
+0..* D : ASIL -> int 1..1 = 4 {}
+
+assert [A.dref = 1]
+assert [B.dref = 2]
+assert [C.dref = 3]
+assert [D.dref = 4]

@@ -1,0 +1,12 @@
+abstract FunctionalArchitecture abstract Deployment {
+  abstract fa -> FunctionalArchitecture 
+}
+abstract PowerWindowFAA : FunctionalArchitecture abstract PowerWindowDpl : Deployment {
+  abstract fa : fa -> PowerWindowFAA 
+}
+System {
+  DriverPowerWindowFAA : PowerWindowFAA DriverPowerWindowDpl : PowerWindowDpl {
+    fa : fa -> DriverPowerWindowFAA 
+  }
+  }
+

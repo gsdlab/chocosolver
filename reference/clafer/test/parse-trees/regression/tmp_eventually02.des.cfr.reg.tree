@@ -1,0 +1,6 @@
+final 0 .. * a 1 .. 1 {
+  0 .. * b 1 .. 1 {
+    }
+  [F some this . b]
+}
+assert [F some a . b]

@@ -1,0 +1,13 @@
+2 .. 3 A {
+  b c 1 d 
+}
+xor E {
+  f g 
+}
+assert [f || g]assert [! (f && g)] D {
+  Z K ? 
+}
+assert [one D]assert [one Z]0 .. * L {
+  M N 
+}
+

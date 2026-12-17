@@ -1,0 +1,10 @@
+abstract Person {
+  Age -> integer 
+}
+Team {
+  Contractor : Person {
+    hiredIn -> integer 
+  }
+  Member -> Person 2 .. * 
+}
+Alice : Person Bob : Person
