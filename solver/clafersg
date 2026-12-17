@@ -2,13 +2,16 @@
 # clafersg: the Clafer generator, instance generation and optimization with Choco, and the traces of a
 # temporal model with Alloy (clafersg.jar, next to this script, which works through symlinks).
 dir="$(dirname "$(readlink -f "$0")")"
-# the MiniSat prover built with optimization, if it is installed next to clafersg, as for claferIG;
-# otherwise Alloy uses its own build, which is much slower
-case "$(uname -s)" in
-    Darwin) prover="$dir/lib/libminisatprover.dylib" ;;
-    *) prover="$dir/lib/libminisatprover.so" ;;
+# the MiniSat prover built with optimization for this OS and CPU, if it is installed next to clafersg
+# in lib/<os>-<arch>/; otherwise Alloy uses its own build, which is much slower
+case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64 | Linux-amd64) prover="$dir/lib/linux-x86_64/libminisatprover.so" ;;
+    Linux-aarch64 | Linux-arm64) prover="$dir/lib/linux-aarch64/libminisatprover.so" ;;
+    Darwin-arm64) prover="$dir/lib/macos-arm64/libminisatprover.dylib" ;;
+    Darwin-x86_64) prover="$dir/lib/macos-x86_64/libminisatprover.dylib" ;;
+    *) prover="" ;;
 esac
-if [ -f "$prover" ]; then
+if [ -n "$prover" ] && [ -f "$prover" ]; then
     exec java --enable-native-access=ALL-UNNAMED "-Dalloy.native.lib.minisatprover=$prover" \
         -jar "$dir/clafersg.jar" "$@"
 fi

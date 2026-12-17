@@ -120,13 +120,13 @@ jobs:
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: clafer-java
+          name: clafer-tools-java
           compression-level: 0
           retention-days: 7
           path: |
-            chocosolver/target/release/clafer-java-*.tar.gz
-            chocosolver/target/release/clafer-java-*.zip
-            chocosolver/target/release/SHA256SUMS
+            chocosolver/target/release/clafer-tools-java-*.tar.gz
+            chocosolver/target/release/clafer-tools-java-*.zip
+            chocosolver/target/release/clafer-tools-java-*.sha256
           if-no-files-found: error
       - name: Save test reports
         if: always()
