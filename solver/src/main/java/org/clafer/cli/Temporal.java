@@ -70,12 +70,7 @@ final class Temporal {
     }
 
     private static ModelFiles loadFiles(File file, OptionSet options) {
-        List<String> imports = new ArrayList<>();
-        for (Object i : options.valuesOf("import")) {
-            imports.add(i.toString());
-        }
-        return ModelFiles.read(file.getPath(), imports, p -> Optional.empty(),
-                Frontend.restrictions(options));
+        return CompilerOptions.read(file, options);
     }
 
     static ToIr.Result load(File file, OptionSet options) {

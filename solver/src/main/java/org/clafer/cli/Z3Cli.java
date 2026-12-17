@@ -19,8 +19,7 @@ final class Z3Cli {
     private static ModelFiles files(File file, OptionSet options) throws Exception {
         if (!file.getName().endsWith(".cfr") || options.has("haskell-frontend"))
             throw new IllegalArgumentException("--backend z3 requires a .cfr model and the Java frontend");
-        List<String> imports = options.valuesOf("import").stream().map(Object::toString).toList();
-        return ModelFiles.read(file.getPath(), imports, p -> Optional.empty(), Frontend.restrictions(options));
+        return CompilerOptions.read(file, options);
     }
 
     static ToIr.Result read(File file, OptionSet options) throws Exception {

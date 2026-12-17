@@ -185,6 +185,7 @@ Option                                  Description
                                           output (the default output always has them).
 --backend <auto|choco|alloy|z3>          Solver selection (default: auto).
 -b, --bitwidth <integer>               Alloy bitwidth (4..30, default 4).
+-c, --check-duplicates                  Require unique declaration names, including imports.
 --decimal-digits <Integer>              Specify the number of fractional digits of decimals
                                           (overrides the model's).
 --diff                                  In the REPL, show each next instance, or state of a trace,
@@ -196,6 +197,8 @@ Option                                  Description
                                           clafer' prints it): read it directly, without the
                                           Clafer compiler. A model whose first line is '//#
                                           OPTIONS --explicit' is one without this option.
+-f, --skip-resolver                     Treat declaration names as UIDs; require unique names
+                                          without apostrophes.
 --file <File: Clafer model file (.cfr), Input file in .cfr or .js format.
   explicit or not, or Clafer Javascript
   file (.js)>
@@ -204,6 +207,7 @@ Option                                  Description
                                           diagnostics are final and Haskell is never invoked
                                           automatically.
 --help                                  Show help.
+-i, --flatten-inheritance               Expand safe inheritance using the Java compiler.
 --import <Clafer file or URL>           Compile the .cfr model together with the given Clafer
                                           file or URL, relative to the current directory
                                           (repeatable); a model also imports files with
@@ -215,6 +219,7 @@ Option                                  Description
 -j, --json                              Show the solutions as JSON, one line for each, and save
                                           them so with --all, as claferIG's --json (which implies
                                           --useuids).
+-l, --no-layout                         Ignore indentation and use explicit braces.
 --maxint <Integer>                      Specify maximum integer value.
 --minint <Integer>                      Specify minimum integer value.
 --moo                                   Run in multi-objective optimization mode.
@@ -231,6 +236,8 @@ Option                                  Description
                                           file (by default, from the model's .cfr-scope file,
                                           e.g., model.cfr-scope, if it exists).
 --search <ClaferSearchStrategy>         PreferSmallerInstances/PreferLargerInstances/Random.
+--ss, --scope-strategy <none|simple>    Compiler scope analysis: none or simple; overrides file
+                                          options.
 --tl <Integer>                         Z3 maximum trace length (default: source value or 10).
 --timeout <Integer>                    Z3 timeout per check in milliseconds.
 --z3-encoding-timeout <Integer>         Cooperative Z3 construction deadline in milliseconds.
@@ -301,6 +308,20 @@ never means that no solution exists or an assertion holds. `--timeout` bounds
 each Z3 check in milliseconds; `--z3-improvement-limit` bounds guided improvements
 per Pareto vector. See the [Z3 guide](z3/README.md) for the batch API, scope precedence,
 limits, strict definedness and deliberate differences from Alloy arithmetic.
+
+Rich `.cfr` input also accepts the compiler switches used by claferIG:
+`-i` / `--flatten-inheritance`, `-l` / `--no-layout`, `-c` / `--check-duplicates`,
+`-f` / `--skip-resolver` and `--ss` / `--scope-strategy`. They apply to Choco,
+Alloy and Z3, including reloads and instance metadata. `-f` requires unique UID
+names without apostrophes; it does not disable semantic checking. Flattening
+uses the Java compiler's safe expansion, retaining observable or recursive types.
+
+`--ss=none` disables compiler scope inference; `--ss=simple` enables it and is
+the default. An explicit command-line strategy overrides `//# OPTIONS` values.
+Solver scope files and `--scope` still control solving separately. The legacy
+`full` strategy is unsupported and gives an error. These source options require
+rich Java input and cannot be combined with JavaScript, `--explicit` or
+`--haskell-frontend`.
 
 The [backend benchmark suite](solver/src/test/benchmark/backends/README.md) compares
 published models and generated size sweeps across Z3, Choco and Alloy, including
