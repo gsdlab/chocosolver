@@ -11,22 +11,22 @@
   },
   "ClaferIDE": {
     "repository": "gsdlab/ClaferIDE",
-    "revision": "746aa27ceb3fc7a8e2ec5b09bdef6c919b631d04",
+    "revision": "1f1fdba6a69783468969ba4320a7b10245c9d68d",
     "review": "https://github.com/gsdlab/ClaferIDE/pull/29"
   },
   "ClaferConfigurator": {
     "repository": "gsdlab/ClaferConfigurator",
-    "revision": "67caa68d5966c31f57656cb65f28f2b773247001",
+    "revision": "05d8a26095f0fe180ea8ca51b066fac3412d36a9",
     "review": "https://github.com/gsdlab/ClaferConfigurator/pull/21"
   },
   "ClaferMooVisualizer": {
     "repository": "gsdlab/ClaferMooVisualizer",
-    "revision": "61b4287916df77798b5a49ab240d5f8a283a38b8",
+    "revision": "aff2464caadab3f11885f93cdceca7559a60ebaf",
     "review": "https://github.com/gsdlab/ClaferMooVisualizer/pull/38"
   },
   "ClaferToolsST": {
     "repository": "gsdlab/ClaferToolsST",
-    "revision": "d4afc6d00d480aaed4a0703a176709a1c9c153ce",
+    "revision": "9310b15a11ac22ad4427172e12125f86ef87606c",
     "review": "https://github.com/gsdlab/ClaferToolsST/pull/11"
   },
   "claferwiki": {

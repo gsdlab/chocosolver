@@ -53,7 +53,8 @@ jobs:
   consumers:
     needs: package
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    # A cold Gitit/Pandoc build can exceed the normal consumer budget.
+    timeout-minutes: ${{ matrix.component == 'claferwiki' && 180 || 75 }}
     strategy:
       fail-fast: false
       matrix:
