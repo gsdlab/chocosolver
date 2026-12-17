@@ -183,7 +183,7 @@ def aggregate(directory, expected, output):
     result = {'version': 1, 'native_release_accepted': True, 'compiler_retirement_ready': True,
               'haskell_retirement_declared': False,
               'archive_sha256': expected, 'consumers': manifest, 'components': list(COMPONENTS),
-              'remaining_scope': 'Optional separate Haskell clafer/claferIG installations; real editor Alloy terminal/upgrade coverage; private deployment cutover'}
+              'remaining_scope': 'Optional separate Haskell clafer/claferIG installations; private deployment cutover'}
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     print('Combined native release acceptance passed')
