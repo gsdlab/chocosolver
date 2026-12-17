@@ -95,3 +95,20 @@ Linux. Use `--tooldir=/opt/clafer` for Alloy validation or Ecore conversion.
 The image contains the same tools as the archives, without Maven, Python, Node
 or GHC. CI builds and tests the Linux x86-64 image without pushing it to a
 registry. JavaScript/editor/web integration tests run outside the image.
+
+
+## Combined release acceptance
+
+The `Combined Java release acceptance` workflow packages the current Java revision once. Parallel jobs download that same archive and run the installed compiler/solver, bundled validation tools, language server, VS Code command integration, Sublime compiler integration, and the full ClaferIDE, ClaferConfigurator, ClaferMooVisualizer and Gitit browser smokes. Editor UI objects remain stubbed in their existing integration tests; the web servers and browsers are real. The existing release matrix continues to cover Windows and Apple Silicon; the full combined application run is Linux-only.
+
+`ci/acceptance/consumers.json` pins every consumer and its test harness to an immutable revision, with links to the corresponding reviews. ClaferIDE, ClaferConfigurator, ClaferMooVisualizer and ClaferToolsST use merged `release-0-6-1` revisions. Pending Alloy migrations are excluded until their compiler prerequisites and consumer changes have merged. Updating a pin requires rerunning acceptance. The applications' shared-platform submodules must match the recorded shared-platform revision. Gitit still uses GHC as its host; its plugin must not link the Haskell Clafer compiler, and the smoke blocks legacy compiler invocations.
+
+The wiki pin remains provisional: [claferwiki#32](https://github.com/gsdlab/claferwiki/pull/32) depends on [claferwiki#30](https://github.com/gsdlab/claferwiki/pull/30), and both must complete review and merge before this gate is ready to merge. Then update the wiki pin to the merged release revision and rerun the complete acceptance workflow. A passing run against the provisional pin does not clear that dependency.
+
+The Gitit consumer has a 180-minute job budget for a cold build of its Haskell host and dependencies; other consumers retain their 75-minute budget. The longer budget applies even when the Stack cache is empty.
+
+Every job verifies the archive checksum and the extracted file checksums. The final job requires a passing report for every component, matching archive contents and consumer revisions. Missing, skipped, failed, duplicate or mismatched reports cannot produce acceptance. Browser traces and process logs are retained separately from the final report.
+
+For local use, build and package the Java tools as described above, then run `python ci/acceptance.py prepare --consumers /path/to/consumers` into a new directory. Install each web application's locked npm dependencies and Playwright Chromium; build the pinned wiki's Gitit/plugin with Stack. Run `python ci/acceptance.py run --component NAME --archive ARCHIVE --sha256 CHECKSUM --consumers DIRECTORY --report REPORT` for every component listed by `--help`, and aggregate their reports with `python ci/acceptance.py aggregate --reports DIRECTORY --sha256 CHECKSUM --output REPORT`.
+
+The report deliberately distinguishes acceptance of these native workflows from full Haskell retirement. Legacy JavaScript export, explicit Haskell selection, claferIG behavior and private deployment cutover still require their own retirement decisions. This workflow neither publishes a release nor changes a deployment.

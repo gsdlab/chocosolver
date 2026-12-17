@@ -115,10 +115,10 @@ def language_server(suite):
             child.stdout.close()
 
 
-def verify_consumers(suite, consumers):
+def verify_consumers(suite, consumers, manifest=None):
     node = shutil.which('node')
     require(node, 'Node is required for editor/web integration tests')
-    manifest = json.loads(Path(__file__).with_name('consumers.json').read_text())
+    manifest = manifest if manifest is not None else json.loads(Path(__file__).with_name('consumers.json').read_text())
     common_revision = manifest['ClaferToolsUICommonPlatform']['revision']
     for name, source in manifest.items():
         checkout = consumers / name
