@@ -1,7 +1,7 @@
 """Run all release consumers against one checksummed, extracted Java archive.
 
 Gitit is still a Haskell host. Each runtime suite blocks the Haskell Clafer compiler.
-Passing this gate covers the selected native workflows, not legacy claferIG/export.
+Passing this gate covers the selected native workflows, not legacy claferIG or private deployment migration.
 """
 import argparse
 import json
@@ -20,7 +20,7 @@ from retirement import Suite, require
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / 'ci/acceptance/consumers.json'
 APPS = ('ClaferIDE', 'ClaferConfigurator', 'ClaferMooVisualizer')
-COMPONENTS = ('installation', *APPS, 'ClaferToolsST', 'claferwiki')
+COMPONENTS = ('installation', 'clafer-vscode', *APPS, 'ClaferToolsST', 'claferwiki')
 INSTALLATION = ('clafer-vscode', 'ClaferToolsUICommonPlatform', *APPS)
 
 
@@ -63,6 +63,16 @@ def verify_bundle_unchanged(bundle, bundle_manifest):
 def verify_unittest_log(text):
     require(re.search(r'^Ran [1-9]\d* tests? in ', text, re.MULTILINE), 'Sublime integration ran no tests')
     require(not re.search(r'\bskipped\b', text, re.IGNORECASE), 'Sublime integration was skipped')
+
+
+def verify_vscode_reports(directory):
+    results = directory / 'test-results/extension-host'
+    for profile in ('compiler', 'language-server'):
+        path = results / (profile + '.json')
+        require(path.is_file(), 'Missing VS Code extension-host report: ' + profile)
+        report = json.loads(path.read_text(encoding='utf-8'))
+        require(report.get('profile') == profile and report.get('status') == 'passed' and bool(report.get('checks')),
+                'VS Code extension-host profile did not pass: ' + profile)
 
 
 def prepare(directory):
@@ -108,11 +118,18 @@ def run(component, archive, expected, consumers, report_path):
                 suite.detector_control(); suite.attempts.unlink()
                 launchers(suite, bundle_manifest['version'])
                 suite.native(); bundled_tools(suite); language_server(suite)
+                remaining = suite.inventory()
+                require(not remaining, 'Compiler retirement still has fallback dependencies')
+                report['remaining_fallbacks'] = remaining
+                report['compiler_retirement_checks_passed'] = True
                 verify_consumers(suite, consumers, {name: manifest[name] for name in INSTALLATION})
                 require(not suite.attempts.exists(), 'Installation attempted Haskell compilation')
                 report['cases'] = suite.results
             elif component in APPS:
                 command(['npm', 'run', 'test:smoke'], consumers / component / 'Server', env, log)
+            elif component == 'clafer-vscode':
+                command(['xvfb-run', '-a', 'npm', 'run', 'test:host'], consumers / component, env, log)
+                verify_vscode_reports(consumers / component)
             elif component == 'ClaferToolsST':
                 command([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-v'], consumers / component, env, log)
                 verify_unittest_log(log.read_text(encoding='utf-8'))
@@ -147,9 +164,13 @@ def aggregate(directory, expected, output):
         require(isinstance(bundle_manifest, dict) and bool(bundle_manifest.get('files'))
                 and bundle_manifest == reports[0].get('bundle_manifest'),
                 'Components tested different bundle contents')
-    result = {'version': 1, 'native_release_accepted': True, 'haskell_retirement_declared': False,
+    installation = next(r for r in reports if r['component'] == 'installation')
+    require(installation.get('compiler_retirement_checks_passed') is True
+            and installation.get('remaining_fallbacks') == [], 'Strict compiler retirement checks are missing or incomplete')
+    result = {'version': 1, 'native_release_accepted': True, 'compiler_retirement_ready': True,
+              'haskell_retirement_declared': False,
               'archive_sha256': expected, 'consumers': manifest, 'components': list(COMPONENTS),
-              'remaining_scope': 'Legacy compiler/export and claferIG policy; private deployment cutover'}
+              'remaining_scope': 'Optional legacy claferIG/compiler installations; private deployment cutover'}
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     print('Combined native release acceptance passed')

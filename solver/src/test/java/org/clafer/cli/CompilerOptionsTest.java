@@ -150,7 +150,9 @@ public class CompilerOptionsTest {
         for (String extra : List.of("--explicit", "--haskell-frontend")) {
             Run result = run("", model, "-i", extra, "--output", output.toString());
             assertEquals(result.output(), 1, result.exit());
-            assertTrue(result.output(), result.output().contains("require a rich .cfr model"));
+            String diagnostic = extra.equals("--haskell-frontend")
+                    ? "--haskell-frontend has been retired" : "require a rich .cfr model";
+            assertTrue(result.output(), result.output().contains(diagnostic));
             assertEquals("keep me", Files.readString(output));
         }
         Run js = run("", file("model.js", "a = Clafer(\"a\");\n"), "-c");

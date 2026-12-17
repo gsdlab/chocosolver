@@ -48,7 +48,7 @@ public class Main
                 acceptsAll(java.util.List.of("ss", "scope-strategy"), "Compiler scope analysis: none or simple; overrides file options.")
                         .withRequiredArg().describedAs("none|simple");
                 accepts( "explicit", "The .cfr model is an explicit model (as 'clafer -m clafer' prints it): read it directly, without the Clafer compiler. A model whose first line is '//# OPTIONS --explicit' is one without this option." );
-                accepts( "haskell-frontend", "Explicitly compile the .cfr model with the legacy Haskell compiler (clafer -m choco). By default, Java diagnostics are final and Haskell is never invoked automatically." );
+                accepts( "haskell-frontend", "Retired: remove this option to compile .cfr with Java." );
                 accepts( "import-root", "Allow only local imports inside DIR (repeatable), as clafer's --import-root." )
                     .withRequiredArg().describedAs( "DIR" );
                 accepts( "public-imports", "Allow only URL imports from public addresses, as clafer's --public-imports." );
@@ -150,6 +150,10 @@ public class Main
             parser.printHelpOn(System.out);
             return;
         }
+        if (options.has("haskell-frontend")) {
+            usageError(Frontend.LegacyFrontendMessage);
+            return;
+        }
         if (!options.has( "file" )) {
             usageError("use --file to provide the input file");
             return;
@@ -240,7 +244,6 @@ public class Main
 
         String fileName = inputFile.toString();
         // a .cfr file that is not an explicit model is compiled first, by the Java frontend
-        // or by the Haskell compiler only with --haskell-frontend (see Frontend)
         boolean explicit = Utils.isExplicitModel(inputFile, options);
         // the REPL of a temporal model says it, as claferIG's
         if (fileName.endsWith(".cfr") && !explicit && !(temporal.isPresent() && options.has("repl")))

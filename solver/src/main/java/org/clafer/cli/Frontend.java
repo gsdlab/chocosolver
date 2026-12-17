@@ -9,10 +9,8 @@ import java.util.Optional;
 import joptsimple.OptionSet;
 import org.clafer.ast.ToAst;
 import org.clafer.compiler.ClaferOption;
-import org.clafer.frontend.ClaferExecutable;
 import org.clafer.frontend.ModelFiles;
 import org.clafer.frontend.ToIr;
-import org.clafer.javascript.Javascript;
 import org.clafer.javascript.JavascriptFile;
 import org.clafer.scope.Scope;
 import org.clafer.scope.ScopeFile;
@@ -21,10 +19,6 @@ import org.clafer.scope.ScopeFile;
  * Reads a {@code .cfr} model that is not an explicit model: with the Java
  * frontend ({@link ToIr}, then {@link ToAst}) in this JVM. Java diagnostics and
  * failures are final; compilation is never retried with another frontend.
- * With explicit {@code --haskell-frontend}, the Haskell compiler
- * ({@code clafer -k -m choco}) writes a {@code .js} file which is read with Rhino.
- * That compiler is {@link ClaferExecutable#find()}: {@code clafer} next to
- * {@code clafersg.jar}, as in Clafer Tools, or on the {@code PATH}.
  * <p>
  * The imports are read as the compiler reads them, URLs included, with the
  * restrictions of {@code --import-root}, {@code --public-imports} and
@@ -35,6 +29,9 @@ import org.clafer.scope.ScopeFile;
  * {@code -m clafer --meta-data}.
  */
 public final class Frontend {
+
+    static final String LegacyFrontendMessage = "--haskell-frontend has been retired. Remove it to compile .cfr with Java; "
+            + "existing .js input remains supported. For historical behavior, use a separate legacy Clafer release.";
 
     private Frontend() {
     }
@@ -118,7 +115,7 @@ public final class Frontend {
             imports.add(i.toString());
         }
         if (options.has("haskell-frontend")) {
-            return haskell(file, options);
+            throw new ModelException(LegacyFrontendMessage);
         }
         try {
             return readWithJava(file, CompilerOptions.read(file, options), System.err);
@@ -144,54 +141,4 @@ public final class Frontend {
         return new ModelFiles.ImportOptions(roots, options.has("public-imports"), base, true);
     }
 
-    /**
-     * Compiles the model with the Haskell compiler and reads its {@code .js}
-     * file, next to the model.
-     *
-     * @throws ModelException with the compiler's output, if it does not
-     * compile the model or cannot be run
-     */
-    private static JavascriptFile haskell(File file, OptionSet options) throws ModelException, IOException {
-        String fileName = file.getPath();
-        File jsFile = new File(fileName.substring(0, fileName.lastIndexOf('.')) + ".js");
-        jsFile.delete();
-        List<String> command = new ArrayList<>(List.of(ClaferExecutable.find(), "-k", "-m", "choco"));
-        for (Object i : options.valuesOf("import")) {
-            command.add("--import=" + i);
-        }
-        for (Object root : options.valuesOf("import-root")) {
-            command.add("--import-root=" + root);
-        }
-        if (options.has("public-imports")) {
-            command.add("--public-imports");
-        }
-        if (options.has("import-base")) {
-            command.add("--import-base=" + options.valueOf("import-base"));
-        }
-        command.add(fileName);
-        String output;
-        int exitValue;
-        try {
-            Process compiler = new ProcessBuilder(command).redirectErrorStream(true).start();
-            output = new String(compiler.getInputStream().readAllBytes());
-            exitValue = compiler.waitFor();
-        } catch (IOException e) {
-            throw new ModelException("Could not run the Clafer compiler (clafer): " + e.getMessage());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new ModelException("The Clafer compiler (clafer) was interrupted");
-        }
-        // clafer exits with 0 also when the model has no Choco output (e.g., temporal operators)
-        if (exitValue != 0 || !jsFile.exists()) {
-            throw new ModelException(output.strip() + "\nClafer compilation failed. Aborting...");
-        }
-        try {
-            return Javascript.readModel(jsFile);
-        } catch (IOException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new ModelException("Unhandled compilation error occured. Please report this problem.\n"
-                    + e.getMessage());
-        }
-    }
 }
