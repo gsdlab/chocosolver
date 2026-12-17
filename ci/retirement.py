@@ -15,11 +15,12 @@ def require(condition, message):
 
 
 class Suite:
-    def __init__(self, root, directory):
+    def __init__(self, root, directory, installed=None):
         self.root, self.directory = root, directory
         self.results = []
-        self.bundle = directory / "installed tools"
-        self.bundle.mkdir()
+        self.bundle = installed if installed is not None else directory / "installed tools"
+        if installed is None:
+            self.bundle.mkdir()
         self.attempts = directory / "compiler-attempts"
         trap_body = ('@echo off\n@echo attempted>>"%CLAFER_RETIREMENT_ATTEMPTS%"\n@exit /b 86\n'
                      if os.name == "nt" else
@@ -40,6 +41,8 @@ class Suite:
         self.env["JAVA_TOOL_OPTIONS"] = f'-Dclafer.executable="{self.trap}"'
         self.env.pop("JDK_JAVA_OPTIONS", None)
         self.env.pop("_JAVA_OPTIONS", None)
+        if installed is not None:
+            return
         for module, tool in (("frontend", "claferc"), ("solver", "clafersg")):
             jars = list((root / module / "target").glob("*-jar-with-dependencies.jar"))
             require(len(jars) == 1, f"Build exactly one packaged {tool} JAR first")
@@ -139,6 +142,11 @@ class Suite:
             self.run("core-stdin" if core else "rich-stdin", "claferc", args,
                      source="enum T = a | b\nfinalref value -> integer := 1\n",
                      contains=("iModule", "//# OPTIONS --explicit"))
+        self.run("experimental-layout", "claferc", ["--nl", "-m", "clafer", "-so"],
+                 source="A\n  B\nC\n", contains=("A", "B", "C"))
+        self.run("formatted-help", "claferc", ["--help=html"], contains=("<pre", "claferc", "--ecore2clafer"))
+        self.run("ecore-diagnostic", "claferc", ["-e", "--tooldir=missing-tools", "model.ecore"],
+                 files={"model.ecore": "<model/>"}, code=1, contains=("ECore converter not found",))
         self.run("no-layout", "claferc", ["-m", "clafer", "-lvso"], source="A { B ? }\n", contains=("B 0..1",))
         self.run("import-diagnostic", "claferc", ["-m", "clafer", "model.cfr"],
                  files={"model.cfr": "//# OPTIONS --import=lib.cfr\nA\n", "lib.cfr": "[ missing ]\n"},
@@ -194,6 +202,18 @@ class Suite:
                  code=1, contains=("model.cfr:3:", "Choco escape", "missingEscapeFunction"))
         self.run("z3-unsat", "clafersg", ["--backend", "z3", "--file", "model.cfr", "-n", "1"],
                  files={"model.cfr": "A\n[ no A ]\n"}, contains=("Generated 0 instance(s)",))
+        for backend in ("auto", "choco"):
+            for name, files, diagnostic in (
+                ("invalid-super", {"model.cfr": "A : Missing\n"}, "Missing"),
+                ("invalid-syntax", {"model.cfr": "A {\n"}, "Expected '}'"),
+                ("invalid-capture", {"model.cfr": "[ let unused = missing in 1 = 1 ]\n"}, "missing"),
+                ("invalid-import", {"model.cfr": "//# OPTIONS --import=lib.cfr\nA\n",
+                                    "lib.cfr": "[ missing ]\n"}, "lib.cfr:1:"),
+            ):
+                _, work = self.run("solver-" + backend + "-" + name, "clafersg",
+                                   ["--backend", backend, "--file", "model.cfr"],
+                                   files=files, code=1, contains=(diagnostic,))
+                require(not (work / "model.js").exists(), "Native rejection wrote legacy JavaScript")
         if os.name != "nt":
             self.run("compiler-launcher", "claferc", ["-m", "json", "-so"], source="A\n", contains=("iModule",), launcher=True)
             self.run("solver-launcher", "clafersg", ["--backend", "choco", "--file", "model.cfr", "-n", "1"],

@@ -1,0 +1,22 @@
+open util/integer
+pred show {}
+
+
+abstract sig A
+{ r_b : set b }
+{ some  b1 : this.@r_b | some b1.@r_c }
+
+sig b
+{ r_c : lone c }
+{ one @r_b.this }
+
+sig c
+{}
+{ one @r_c.this }
+
+one sig a1 extends A
+{}
+
+assert assertAt_10_10 { some (A.@r_b).@r_c }
+check assertAt_10_10 for 1
+

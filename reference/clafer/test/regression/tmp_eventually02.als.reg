@@ -1,0 +1,32 @@
+open util/integer
+pred show {}
+
+
+one sig root
+{ r_a : set a }
+fact { always (one root.@r_a) }
+
+assert assertAt_7_10 { always (eventually (some alive_a.@r_b)) }
+check assertAt_7_10 for 1 but 10 steps
+
+
+
+sig a
+{ p_a : lone root
+, var r_b : set b }
+fun alive_a : set a { root.@r_a }
+fact { always ~@r_a in @p_a }
+
+fact { all self_ : a | always (self_ in alive_a implies (one self_.@r_b)) }
+fact { all self_ : a | always (self_ in alive_a implies (eventually (some self_.@r_b))) }
+fact { all self_ : a | always (self_ in alive_a implies (all  a_1 : (self_ & alive_a) | after (a_1 in (alive_a)))) }
+fact { all self_ : a | always (self_ in alive_a implies (all  a_1 : (self_ & alive_a) | (not before not (!(some root))) || (before (a_1 in (alive_a))))) }
+
+
+sig b
+{ p_b : lone a }
+fun alive_b : set b { a.@r_b }
+fact { always ~@r_b in @p_b
+  always @r_b.univ in alive_a }
+
+

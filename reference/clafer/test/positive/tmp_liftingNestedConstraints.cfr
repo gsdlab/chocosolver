@@ -1,0 +1,10 @@
+A *
+    B *
+        C *
+            D ?
+        [ globally one D ]
+    [ G (all c : B.C | one c.D) ]
+[ G (all c : A.B.C | one c.D) ]
+
+// the three constraints are the same, written in the contexts of B, A and the root, and imply
+assert [ G (all c : A.B.C | some c.D) ]

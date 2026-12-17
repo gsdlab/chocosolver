@@ -1,0 +1,7 @@
+0 .. * Box 0 .. 1 {
+  0 .. * flag 0 .. 1 {
+    }
+  0 .. * x -> int 1 .. 1 := each if X some this . flag then 1 else 2 {
+    }
+  }
+[initially some Box && X no Box]assert [initially Box . x . dref = 2]

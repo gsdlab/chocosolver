@@ -7,8 +7,8 @@ import java.security.CodeSource;
 import java.util.Optional;
 
 /**
- * The Clafer compiler, the Haskell {@code clafer}, that the Java tools run for what they do not do
- * themselves ({@code clafersg} for a model with {@code --haskell-frontend} or after a frontend rejection, {@code claferc} for the modes it forwards):
+ * The legacy Haskell {@code clafer} executable: {@code clafersg} runs it only with
+ * explicit {@code --haskell-frontend}; {@code claferc} uses it for modes it forwards:
  * <ul>
  * <li>{@code -Dclafer.executable}, if it is set;</li>
  * <li>otherwise {@code clafer} next to the jar of this class, as in Clafer Tools, where both

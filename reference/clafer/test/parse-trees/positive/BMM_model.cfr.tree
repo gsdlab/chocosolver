@@ -1,0 +1,117 @@
+abstract Element abstract End : Element {
+  attainable ? xor term {
+    short long 
+  }
+  xor focusedOn {
+    enterprise businessArea 
+  }
+  }
+abstract Mean : Element abstract Vision : End {
+  [enterprise][long]amplifiedBy -> Goal + madeOperativeBy -> Mission 
+}
+abstract DesiredResult : End {
+  supportedBy -> CourseOfAction + xor kind {
+    qualitative quantitative 
+  }
+  }
+abstract Goal : DesiredResult {
+  amplifies -> Vision general ongoing [businessArea][attainable][qualitative][long]
+}
+abstract Objective : DesiredResult {
+  SMART {
+    specific [attainable]relevant timeBound 
+  }
+  limitedInTimeframe {
+    cyclical ? 
+  }
+  [businessArea][quantitative][short]quantifies -> Goal + 
+}
+abstract CourseOfAction : Mean {
+  channelsEffortsToward -> DesiredResult governedBy -> Directive formulatedBasedOn -> Directive xor scope {
+    broad narrow 
+  }
+  xor term {
+    short long 
+  }
+  [broad && long || narrow && short]includes -> CourseOfAction * enables -> CourseOfAction * 
+}
+abstract Strategy : CourseOfAction {
+  implementedBy -> Tactic aComponentOfThePlanFor -> Mission rightApproachGiven 
+}
+abstract Tactic : CourseOfAction {
+  implements -> Strategy effectsEnforcementLevelOf -> BusinessRule 
+}
+abstract Mission : Mean {
+  makesOperative -> Vision plannedByMeansOf -> Strategy 
+}
+abstract Directive : Mean {
+  governs -> CourseOfAction sourceOf -> CourseOfAction supportsTheAchievementOf -> DesiredResult xor influencesAspectOfEnterprise {
+    defines constraints liberates asserts controls 
+  }
+  declarative actsAs -> Regulation xor degreeOfStructure {
+    lessStructured highlyStructured 
+  }
+  xor granularity {
+    lessDiscreteAndComposite discreteAndAtomic 
+  }
+  actionable ? automatable ? 
+}
+abstract BusinessPolicy : Directive {
+  providesBasisFor -> BusinessRule + governs -> CourseOfAction * {
+    control guide shape 
+  }
+  [lessStructured][lessDiscreteAndComposite][! actionable][! automatable]includes -> BusinessPolicy * 
+}
+abstract BusinessRule : Directive {
+  [all o : supportsTheAchievementOf | o . ref in Objective]xor enforcementLevel {
+    strictlyEnforced deferredEnforcement preAuthorizedOverride postJustifiedOverride overrideWithExplanation guideline 
+  }
+  hasEnforcementLevelEffectedBy -> Tactic [highlyStructured][discreteAndAtomic][actionable]expressedUsingStandardBusinessVocabulary 
+}
+abstract Regulation : Element {
+  aRolePlayedBy -> Directive 
+}
+abstract or Influencer : Element {
+  or externalInfluencer {
+    environment technology regulation {
+      xor prescribedBy {
+        government management 
+      }
+      }
+    supplier {
+      xor provides {
+        products services 
+      }
+      }
+    customer {
+      xor productsOrServices {
+        investigated ordered received paidFor 
+      }
+      }
+    competitor partner 
+  }
+  or internalInfluencer {
+    infrastructure issue assumption resource habit managementPrerogative xor corporateValue {
+      explicitCorporateValue implicitCorporateValue 
+    }
+    }
+  }
+abstract Assessment : Element {
+  identifies -> PotentialImpact about -> Influencer or affects {
+    employmentOf -> Mean + achievementOf -> End + 
+  }
+  madeBy -> OrganizationUnit uses -> Assessment * xor SWOT {
+    strength weakness opportunity threat 
+  }
+  }
+abstract PotentialImpact : Element {
+  significantTo -> Assessment providesImpetusFor -> Directive xor type {
+    risk {
+      probabilityOfLoss -> integer potentialLoss -> integer unitOfMeasure -> Currency 
+    }
+    potentialReward {
+      probabilityOfGain -> integer potentialGain -> integer unitOfMeasure -> Currency 
+    }
+    }
+  }
+abstract Metric : Element abstract KeyPerformanceIndicator : Metric abstract CriticalSuccessFactor : Metric enum Currency = USD | EUR | CAD abstract OrganizationUnit abstract BusinessProcess

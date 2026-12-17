@@ -1,26 +1,5 @@
 [
   {
-    "id": "compiler-experimental-layout",
-    "tool": "claferc",
-    "args": [
-      "--nl",
-      "model.cfr"
-    ],
-    "model": "A\n",
-    "reason": "The experimental layout option is forwarded.",
-    "action": "Compare its semantics and replace or retire --nl."
-  },
-  {
-    "id": "compiler-formatted-help",
-    "tool": "claferc",
-    "args": [
-      "--help=html"
-    ],
-    "model": "A\n",
-    "reason": "Cmdargs-specific help formats still delegate to the legacy compiler.",
-    "action": "Port or retire formatted --help requests; plain --help is native."
-  },
-  {
     "id": "compiler-choco-javascript",
     "tool": "claferc",
     "args": [
@@ -30,18 +9,7 @@
     ],
     "model": "A\n",
     "reason": "Legacy JavaScript generation is forwarded.",
-    "action": "Audit consumers before porting or retiring JavaScript generation."
-  },
-  {
-    "id": "compiler-ecore-conversion",
-    "tool": "claferc",
-    "args": [
-      "--ecore2clafer",
-      "model.cfr"
-    ],
-    "model": "A\n",
-    "reason": "Ecore conversion still invokes the legacy compiler and its converter.",
-    "action": "Audit Ecore consumers before porting or retiring -e/--ecore2clafer."
+    "action": "Decide the compatibility contract for explicit -m choco requests (user editor settings, MPS, legacy wrappers, benchmarks/reference generation, and docs); no current release consumer requests it by default. See frontend/CHOCO_EXPORT_AUDIT.md."
   },
   {
     "id": "solver-explicit-haskell",
@@ -54,18 +22,5 @@
     "model": "A\n",
     "reason": "The explicit legacy frontend switch starts Haskell.",
     "action": "Deprecate and remove the legacy switch at retirement."
-  },
-  {
-    "id": "solver-error-recovery",
-    "tool": "clafersg",
-    "args": [
-      "--backend",
-      "choco",
-      "--file",
-      "model.cfr"
-    ],
-    "model": "A : Missing\n",
-    "reason": "Java model rejection tries Haskell, even when the final error hides the attempt.",
-    "action": "Remove the recovery dependency once frontend parity is established."
   }
 ]

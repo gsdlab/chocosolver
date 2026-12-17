@@ -1,0 +1,7 @@
+abstract date ->> string abstract Person {
+  Name -> string DateOfBirth : date 
+}
+JohnDoe : Person {
+  [Name = "John" DateOfBirth = "01/02/1985"]
+}
+

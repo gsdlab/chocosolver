@@ -1,0 +1,4 @@
+tl : TrafficLight_3 {
+  [initially green && e_police]
+}
+assert [tl . on . normal && e_police => F (tl . on . flashing || tl . off)] assert [tl . on . flashing . yellow_on && e_after_0_5 => F (tl . on . flashing . yellow_off || no tl . on . flashing)]

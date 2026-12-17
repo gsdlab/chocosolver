@@ -1,0 +1,10 @@
+abstract Animal {
+  leg * 
+}
+Dog : Animal * {
+  [# leg = 4]
+}
+Spider : Animal * {
+  [# leg = 8]
+}
+

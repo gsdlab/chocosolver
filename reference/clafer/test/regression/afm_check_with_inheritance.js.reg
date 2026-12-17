@@ -1,0 +1,6 @@
+defaultScope(1);
+stringLength(16);
+
+$A = Abstract("A");
+$a = Clafer("a").withCard(1, 1);
+$a.extending($A);

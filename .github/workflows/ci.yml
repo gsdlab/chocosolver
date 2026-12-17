@@ -21,7 +21,7 @@ jobs:
         # macos-15 is Apple Silicon; Intel is an explicit manual check.
         os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.intel_macos && '["macos-26-intel"]' || '["ubuntu-latest","windows-latest","macos-15"]') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -36,20 +36,17 @@ jobs:
         with:
           path: chocosolver
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: gsdlab/clafer
-          ref: 160d8512936e6fa20afc4f85b53a4f17b891f344
-          path: clafer
-          persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
           cache-dependency-path: chocosolver/**/pom.xml
-      - name: Require the conformance corpus
-        run: python ci/verify.py corpus ../clafer
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Verify the frozen reference
+        run: python ci/reference/verify.py reference/clafer && python -m unittest discover -s ci/reference -p "test_*.py"
       - name: Test and package
         run: mvn -B -ntp -Dtest.forks=2 verify
       - name: Verify conformance execution and packaged CLI
@@ -75,6 +72,46 @@ jobs:
           else
             python ci/retirement.py . --report target/retirement.json
           fi
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Fetch pinned compiler consumers
+        run: python ci/installation/fetch.py ../installation-consumers
+      - name: Verify Java-only installation
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            python ci/installation/verify.py . --consumers ../installation-consumers --wiki-adapter ../claferwiki --ghc /usr/bin/ghc --report target/installation.json
+          else
+            python ci/installation/verify.py . --consumers ../installation-consumers --report target/installation.json
+          fi
+      - name: Test release assembly failures
+        run: python -m unittest discover -s release -p 'test_*.py'
+      - name: Assemble Java release archives
+        run: python release/package.py
+      - name: Verify extracted release archives
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            python ci/release.py --consumers ../installation-consumers --wiki-adapter ../claferwiki --ghc /usr/bin/ghc --report target/release-checks.json
+          else
+            python ci/release.py --consumers ../installation-consumers --report target/release-checks.json
+          fi
+      - name: Build and verify Java runtime image
+        if: runner.os == 'Linux'
+        run: |
+          docker build -f release/Dockerfile -t clafer-java:ci .
+          python ci/release_container.py clafer-java:ci
+      - name: Save Java release candidates
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: clafer-java
+          compression-level: 0
+          retention-days: 7
+          path: |
+            chocosolver/target/release/clafer-java-*.tar.gz
+            chocosolver/target/release/clafer-java-*.zip
+            chocosolver/target/release/SHA256SUMS
+          if-no-files-found: error
       - name: Save test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -83,4 +120,6 @@ jobs:
           path: |
             chocosolver/**/target/surefire-reports/
             chocosolver/target/retirement.json
+            chocosolver/target/installation.json
+            chocosolver/target/release-checks.json
           if-no-files-found: warn

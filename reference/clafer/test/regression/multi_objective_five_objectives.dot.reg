@@ -1,0 +1,13 @@
+digraph "multi_objective_five_objectives"
+{
+rankdir=BT;
+ranksep=0.3;
+nodesep=0.1;
+graph [fontname=Sans fontsize=11];
+node [shape=box color=lightgray fontname=Sans fontsize=11 margin="0.02,0.02" height=0.2 ];
+edge [fontname=Sans fontsize=11];
+"Feature" [label="abstract Feature" URL="#Feature" tooltip="abstract Feature&#10;  performance -&gt; integer&#10;  energy -&gt; integer&#10;  mass -&gt; integer&#10;  [ mass >= 0 ]&#10;  cost -&gt; integer&#10;  [ cost >= 0 ]&#10;"];
+"SecurityFeature" [label="abstract SecurityFeature : Feature" URL="#SecurityFeature" tooltip="abstract SecurityFeature : Feature&#10;  security -&gt; integer&#10;"];
+"MobilePhone" [label="abstract MobilePhone" URL="#MobilePhone" tooltip="abstract MobilePhone&#10;  or Connectivity : Feature&#10;    [ this.performance = 0 ]&#10;    [ this.energy = 0 ]&#10;    [ this.mass = 0 ]&#10;    [ this.cost = 12 ]&#10;    Bluetooth : Feature&#10;      [ this.performance = 9 ]&#10;      [ this.energy = 10 ]&#10;      [ this.mass = 2 ]&#10;      [ this.cost = 3 ]&#10;    USB : Feature&#10;      [ this.performance = 10 ]&#10;      [ this.energy = 5 ]&#10;      [ this.mass = 3 ]&#10;      [ this.cost = 5 ]&#10;    Wifi : Feature&#10;      [ this.performance = 22 ]&#10;      [ this.energy = 17 ]&#10;      [ this.mass = 6 ]&#10;      [ this.cost = 5 ]&#10;  PasswordProtection : SecurityFeature ?&#10;    [ this.security = 5 ]&#10;    [ this.performance = 1 ]&#10;    [ this.energy = 2 ]&#10;    [ this.mass = 0 ]&#10;    [ this.cost = 2 ]&#10;  FingerprintProtection : SecurityFeature ?&#10;    [ this.mass = 0 ]&#10;    [ this.security = 5 ]&#10;    [ this.performance = 3 ]&#10;    [ this.energy = 1 ]&#10;    [ this.cost = 13 ]&#10;  total_performance -&gt; integer = sum Feature.performance&#10;  total_energy -&gt; integer = sum Feature.energy&#10;  total_security -&gt; integer = sum SecurityFeature.security&#10;  total_mass -&gt; integer = sum Feature.mass&#10;  total_cost -&gt; integer = sum Feature.cost&#10;"];
+"MyPhone" [label="MyPhone : MobilePhone" URL="#MyPhone" tooltip="MyPhone : MobilePhone&#10;"];
+}
