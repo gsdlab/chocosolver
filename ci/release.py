@@ -29,11 +29,12 @@ def digest(path):
 
 
 def extract(archive, destination):
-    # Release bundles are flat files inside one named root. Reject other shapes.
+    # Release bundles are files inside one named root (also in folders, such as lib/<os>-<arch>/).
+    # Reject other shapes.
     roots = set()
     def target(name):
         parts = name.split('/')
-        require(len(parts) == 2 and all(p not in ('', '.', '..') and '\\' not in p and ':' not in p for p in parts),
+        require(len(parts) >= 2 and all(p not in ('', '.', '..') and '\\' not in p and ':' not in p for p in parts),
                 'Unexpected archive member: ' + name)
         roots.add(parts[0])
         path = destination.joinpath(*parts)
@@ -59,7 +60,8 @@ def extract(archive, destination):
     require(len(roots) == 1, 'Archive must have a single root')
     bundle = destination / roots.pop()
     manifest = json.loads((bundle / 'manifest.json').read_text(encoding='utf-8'))
-    require({p.name for p in bundle.iterdir()} == set(manifest['files']) | {'manifest.json'}, 'Unexpected bundle contents')
+    require({p.relative_to(bundle).as_posix() for p in bundle.rglob('*') if p.is_file()}
+            == set(manifest['files']) | {'manifest.json'}, 'Unexpected bundle contents')
     for name, expected in manifest['files'].items():
         require(digest(bundle / name) == expected, 'Bundle checksum mismatch: ' + name)
     for name in ('claferc', 'clafersg', 'clafer-ls'):
@@ -70,7 +72,7 @@ def extract(archive, destination):
     # toolchain names case-insensitively even if an archive lists them in manifest.json.
     forbidden = {name + suffix for name in ('clafer', 'claferig', 'ghc', 'stack', 'cabal')
                  for suffix in ('', '.exe', '.cmd', '.bat')}
-    require(not ({p.name.lower() for p in bundle.iterdir()} & forbidden),
+    require(not ({p.name.lower() for p in bundle.rglob('*')} & forbidden),
             'Bundle contains a Haskell executable or toolchain that must not appear in the Java archive')
     return bundle, manifest
 
@@ -126,8 +128,9 @@ def main():
     parser.add_argument('--report', type=Path)
     args = parser.parse_args()
     release = ROOT / 'target/release'
-    checksums = (release / 'SHA256SUMS').read_text(encoding='utf-8').splitlines()
-    require(len(checksums) == 2, 'Expected ZIP and TAR release archives')
+    checksums = [line for path in sorted(release.glob('*.sha256'))
+                 for line in path.read_text(encoding='utf-8').splitlines()]
+    require(len(checksums) == 2, 'Expected ZIP and TAR release archives, each with its .sha256')
     results = []
     with tempfile.TemporaryDirectory(prefix='clafer release with spaces ') as temporary:
         directory = Path(temporary).resolve()
@@ -135,7 +138,7 @@ def main():
         manifests = []
         for line in checksums:
             expected, name = line.split('  ')
-            require(re.fullmatch(r'clafer-java-[A-Za-z0-9.\-]+\.(zip|tar\.gz)', name), 'Unexpected release name')
+            require(re.fullmatch(r'clafer-tools-java-[A-Za-z0-9.\-]+\.(zip|tar\.gz)', name), 'Unexpected release name')
             archive = release / name
             require(digest(archive) == expected, 'Release archive checksum mismatch')
             bundle, manifest = extract(archive, directory / name)

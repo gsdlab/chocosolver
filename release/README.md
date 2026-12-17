@@ -7,16 +7,15 @@ compiler or toolchain, and does not install a command named `clafer`.
 
 ## Release artifacts
 
-The Java release artifacts are `clafer-java-0.6.1.tar.gz` and
-`clafer-java-0.6.1.zip`, accompanied by `SHA256SUMS`. Both archives contain the
-same tools and dependencies; their filenames do not select a CPU or OS.
-They supersede the earlier `clafer-tools-java-0.6.1-linux-x86_64.tar.gz` bundle,
-which omitted the Alloy validator. Use the new archives for release downloads
-and editor integration checks.
+The Java release artifacts are `clafer-tools-java-0.6.1.tar.gz` and
+`clafer-tools-java-0.6.1.zip`, each with its checksum, `<archive>.sha256`. Both
+archives contain the same tools and dependencies, for Linux, macOS and Windows;
+their filenames do not select a CPU or OS. They unpack into `clafer-tools-0.6.1/`,
+the folder that the Haskell tools' bundle also unpacks into.
 
 ## Use an archive
 
-Extract `clafer-java-<version>.tar.gz` on Linux/macOS or the corresponding ZIP on
+Extract `clafer-tools-java-<version>.tar.gz` on Linux/macOS or the corresponding ZIP on
 Windows. Keep the files together, add the extracted directory to `PATH`, and
 install a 64-bit Java 21 runtime on `PATH`. The bundled Z3 library on Linux
 requires glibc 2.38 or newer (for example, Ubuntu 24.04). Windows includes `.cmd` launchers;
@@ -33,8 +32,8 @@ clafer-ls --stdio
 Alloy validation and Ecore conversion need the directory containing their JARs:
 
 ```sh
-claferc -m alloy --validate --tooldir="/path/to/clafer-java" model.cfr
-claferc -e --tooldir="/path/to/clafer-java" model.ecore
+claferc -m alloy --validate --tooldir="/path/to/clafer-tools-<version>" model.cfr
+claferc -e --tooldir="/path/to/clafer-tools-<version>" model.ecore
 ```
 
 The Ecore converter writes its translated model to stdout after a conversion
@@ -52,13 +51,19 @@ CI checks archives on Linux, Windows and Apple Silicon macOS. Intel macOS is a
 manual compatibility job. Native solver support follows the bundled Alloy and
 Z3 libraries; other CPU/OS combinations have not been certified by this job.
 
+`clafersg` (`clafersg.cmd` on Windows) uses an optimized build of Alloy's MiniSat
+prover for the current OS and CPU if the bundle has one in `lib/<os>-<arch>/`
+(`linux-x86_64`, `linux-aarch64`, `macos-arm64`, `macos-x86_64`, `windows-x86_64`
+or `windows-arm64`), and Alloy's own build otherwise. This archive has none; the
+clafer-tools release adds them with `--add` (below).
+
 ## Build and check a release candidate
 
 From the source checkout, with Python 3.11+, Maven and JDK 21 installed:
 
 ```sh
 mvn clean verify
-python3 release/package.py
+python3 release/package.py [--add DEST=SOURCE ...]
 python3 ci/installation/fetch.py ../installation-consumers
 python3 ci/release.py --consumers ../installation-consumers
 ```
@@ -68,10 +73,13 @@ and verifies their SHA-256 checksums, including cached copies. An offline build
 can supply these files with `--dependencies-dir DIRECTORY`. Maven packages must
 already exist and match the current project version. The assembler includes only
 explicitly selected files, never the source checkout or the Haskell reference
-used by tests. `make release` runs the assembler on an existing Maven build.
+used by tests. `--add DEST=SOURCE` (repeatable) also bundles the file or folder
+SOURCE as DEST, a relative path in the bundle, e.g., `--add lib=libraries/` for
+native libraries; it may not replace a bundled file, and the manifest lists it.
+`make release` runs the assembler on an existing Maven build.
 
-Archives and `SHA256SUMS` are written under `target/release`, alongside the
-`bundle` directory used by Docker. Each archive includes a manifest of its
+Archives and their `.sha256` files are written under `target/release` (replacing
+earlier ones), alongside the `bundle` directory used by Docker. Each archive includes a manifest of its
 contents and dependency origins. Verify the archive checksum before extracting.
 Archive timestamps/permissions are normalized; Maven JARs and the image's OS
 packages are not claimed to be reproducible. CI uploads candidate archives as

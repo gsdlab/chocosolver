@@ -1,4 +1,9 @@
-"""Assemble Java-only release archives from the Maven packages and pinned tools."""
+"""Assemble the Java release archives from the Maven packages and pinned tools.
+
+The archives are clafer-tools-java-<version>.tar.gz and .zip, one for every OS and CPU, each with
+its <archive>.sha256; they unpack into clafer-tools-<version>/, as the Haskell bundle does.
+--add DEST=SOURCE adds other files, such as native libraries, without this script knowing them.
+"""
 import argparse
 from datetime import timezone
 from email.utils import parsedate_to_datetime
@@ -76,32 +81,68 @@ def dependency(name, pin, cache):
     return target
 
 
-def archives(bundle, output, name):
+def bundle_files(bundle):
+    """The bundle's files, by their relative POSIX paths, in archive order."""
+    return sorted((p.relative_to(bundle).as_posix(), p) for p in bundle.rglob('*') if p.is_file())
+
+
+def archives(bundle, output, name, top):
     # Normalize archive metadata. This does not promise reproducible Maven/JAR builds.
-    paths = sorted(bundle.iterdir())
+    # The archives hold only files (their folders are implied), under the single folder `top`.
+    files = bundle_files(bundle)
+    # Only the current archives: earlier ones (also of the old names) would be taken for releases.
+    for stale in [*output.glob('*.tar.gz'), *output.glob('*.zip'), *output.glob('*.sha256'), output / 'SHA256SUMS']:
+        if stale.is_file():
+            stale.unlink()
     tar_path = output / (name + '.tar.gz')
     with tar_path.open('wb') as raw, gzip.GzipFile(filename='', mode='wb', fileobj=raw, mtime=0) as compressed:
         with tarfile.open(fileobj=compressed, mode='w') as archive:
-            for path in paths:
-                info = archive.gettarinfo(str(path), name + '/' + path.name)
+            for relative, path in files:
+                info = archive.gettarinfo(str(path), top + '/' + relative)
                 info.uid = info.gid = info.mtime = 0
                 info.uname = info.gname = ''
-                info.mode = 0o755 if path.name in TOOLS else 0o644
+                info.mode = 0o755 if relative in TOOLS else 0o644
                 with path.open('rb') as source:
                     archive.addfile(info, source)
     zip_path = output / (name + '.zip')
     with zipfile.ZipFile(zip_path, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
-        for path in paths:
-            info = zipfile.ZipInfo(name + '/' + path.name, date_time=(1980, 1, 1, 0, 0, 0))
+        for relative, path in files:
+            info = zipfile.ZipInfo(top + '/' + relative, date_time=(1980, 1, 1, 0, 0, 0))
             info.create_system = 3
-            info.external_attr = (0o100000 | (0o755 if path.name in TOOLS else 0o644)) << 16
+            info.external_attr = (0o100000 | (0o755 if relative in TOOLS else 0o644)) << 16
             info.compress_type = zipfile.ZIP_DEFLATED
             archive.writestr(info, path.read_bytes())
-    (output / 'SHA256SUMS').write_text(''.join(digest(p) + '  ' + p.name + '\n' for p in (tar_path, zip_path)),
-                                       encoding='utf-8', newline='\n')
+    for path in (tar_path, zip_path):
+        (output / (path.name + '.sha256')).write_text(digest(path) + '  ' + path.name + '\n',
+                                                      encoding='utf-8', newline='\n')
 
 
-def assemble(root, cache):
+def addition(value):
+    """DEST=SOURCE of --add: a file or folder to copy to DEST, a relative path in the bundle."""
+    destination, separator, source = value.partition('=')
+    parts = destination.replace('\\', '/').split('/')
+    if not separator or not source or any(p in ('', '.', '..') or ':' in p for p in parts):
+        raise argparse.ArgumentTypeError('expected DEST=SOURCE with DEST a relative path in the bundle: ' + value)
+    source = Path(source).resolve()
+    if not (source.is_file() or source.is_dir()):
+        raise argparse.ArgumentTypeError('no such file or folder: ' + str(source))
+    return '/'.join(parts), source
+
+
+def add(staging, destination, source):
+    target = staging.joinpath(*destination.split('/'))
+    sources = [(target, source)] if source.is_file() else \
+        [(target.joinpath(*p.relative_to(source).parts), p) for p in sorted(source.rglob('*')) if p.is_file()]
+    if not sources:
+        raise ValueError('Nothing to add from ' + str(source))
+    for path, origin in sources:
+        if path.exists() or path == staging / 'manifest.json' or any(parent.is_file() for parent in path.parents):
+            raise ValueError('Added file would replace a bundled file: ' + path.relative_to(staging).as_posix())
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(origin, path)
+
+
+def assemble(root, cache, additions=()):
     version = ET.parse(root / 'pom.xml').getroot().findtext('{http://maven.apache.org/POM/4.0.0}version')
     if not version or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.\-]*', version):
         raise ValueError('Missing or unsafe Maven project version')
@@ -130,10 +171,12 @@ def assemble(root, cache):
             ('release/README.md', 'README.md'), ('release/THIRD_PARTY.md', 'THIRD_PARTY.md'),
             ('release/ECORE-LICENSE', 'ECORE-LICENSE')):
             shutil.copyfile(root / source, staging / destination)
-        files = {p.name: digest(p) for p in sorted(staging.iterdir())}
+        for destination, source in additions:
+            add(staging, destination, source)
+        files = {relative: digest(path) for relative, path in bundle_files(staging)}
         manifest = {'version': version, 'java': 21, 'files': files, 'external_tools': pins}
         (staging / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8', newline='\n')
-        archives(staging, output, 'clafer-java-' + version)
+        archives(staging, output, 'clafer-tools-java-' + version, 'clafer-tools-' + version)
         bundle = output / 'bundle'
         if bundle.exists():
             shutil.rmtree(bundle)
@@ -145,8 +188,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--dependencies-dir', type=Path, default=ROOT / 'target/release/dependencies',
                         help='Cache of checksum-verified external JARs; missing files are downloaded')
+    parser.add_argument('--add', type=addition, action='append', default=[], metavar='DEST=SOURCE',
+                        help='Also bundle the file or folder SOURCE as DEST, a relative path in the bundle '
+                             '(e.g., lib=libraries/ for native libraries); it may not replace a bundled file')
     args = parser.parse_args()
-    assemble(ROOT, args.dependencies_dir.resolve())
+    assemble(ROOT, args.dependencies_dir.resolve(), args.add)
 
 
 if __name__ == '__main__':

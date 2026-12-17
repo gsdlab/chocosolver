@@ -18,7 +18,7 @@ The full editor workflow (`.github/workflows/upgrade-acceptance.yml`) runs manua
 Build/package the candidate with the legacy-command cutover, and check out the pinned VS Code revision. Install its locked npm dependencies. Provide Java 21+, Node 24, Python 3.11+, and Xvfb on Linux. Then run:
 
 ```sh
-python3 ci/upgrade/verify.py --archive /path/to/clafer-java-0.6.1.tar.gz \
+python3 ci/upgrade/verify.py --archive /path/to/clafer-tools-java-0.6.1.tar.gz \
   --sha256 THE_VERIFIED_ARCHIVE_SHA256 --vscode /path/to/pinned-clafer-vscode \
   --report target/upgrade/report.json
 ```
@@ -26,7 +26,7 @@ python3 ci/upgrade/verify.py --archive /path/to/clafer-java-0.6.1.tar.gz \
 To run only the Java-side checks without a VS Code checkout or Node/Xvfb, pass `--no-editor` and omit `--vscode`:
 
 ```sh
-python3 ci/upgrade/verify.py --no-editor --archive /path/to/clafer-java-0.6.1.tar.gz \
+python3 ci/upgrade/verify.py --no-editor --archive /path/to/clafer-tools-java-0.6.1.tar.gz \
   --sha256 THE_VERIFIED_ARCHIVE_SHA256 --report target/upgrade/report.json
 ```
 
