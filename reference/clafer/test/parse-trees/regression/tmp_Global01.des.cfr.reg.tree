@@ -1,0 +1,8 @@
+0 .. * a 1 .. 1 {
+  0 .. * b 0 .. 1 {
+    0 .. * c 0 .. 1 {
+      }
+    }
+  [G some this . b . c]
+}
+assert [never some a . b => (never some a . b . c)]

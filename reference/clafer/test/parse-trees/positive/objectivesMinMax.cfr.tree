@@ -1,0 +1,4 @@
+x -> integer 3 total_x -> integer = sum x y {
+  total_y -> integer = sum x 
+}
+<< min max x >> << minimize max x >> << max min x >> << maximize min x >> << minimize sum x >> << maximize product x >> << minimize # x >> << minimize total_x >> << minimize y . total_y >>

@@ -1,0 +1,29 @@
+open util/integer
+pred show {}
+
+
+abstract sig A
+{ r_A__b : one A__b }
+
+sig A__b
+{}
+{ one @r_A__b.this }
+
+one sig root__a extends A
+{ r_a__b : one a__b }
+
+one sig a__b
+{}
+
+abstract sig root__b
+{}
+
+one sig c
+{ r_c__b : one c__b }
+
+one sig c__b extends root__b
+{ r_b__a : one b__a }
+
+one sig b__a
+{}
+

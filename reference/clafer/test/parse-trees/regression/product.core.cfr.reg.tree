@@ -1,0 +1,15 @@
+abstract 0 .. * N ->> int 0 .. * {
+  }
+0 .. * n1 : N 1 .. 1 {
+  }
+[some n1 => n1 . dref = 1]0 .. * n2 : N 1 .. 1 {
+  }
+[some n2 => n2 . dref = 2]0 .. * n3 : N 1 .. 1 {
+  }
+[some n3 => n3 . dref = 3]0 .. * n4 : N 1 .. 1 {
+  }
+[some n4 => n4 . dref = 2]0 .. * n5 : N 1 .. 1 {
+  }
+[some n5 => n5 . dref = 3]0 .. * p -> int 1 .. 1 {
+  }
+[some p => p . dref = product N . dref]assert [p . dref = 36]

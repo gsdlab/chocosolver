@@ -1,0 +1,20 @@
+open util/integer
+pred show {}
+
+
+abstract sig Path
+{ r_p : lone p
+, r_isDir : lone isDir }
+{ (some this.@r_isDir) => (some this.@r_p) }
+
+sig p extends Path
+{}
+{ one @r_p.this }
+
+sig isDir
+{}
+{ one @r_isDir.this }
+
+one sig pth extends Path
+{}
+

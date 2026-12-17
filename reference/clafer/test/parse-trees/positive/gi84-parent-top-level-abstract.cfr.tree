@@ -1,0 +1,9 @@
+abstract FeatureModel abstract Feature {
+  [parent in Feature, FeatureModel]
+}
+FM : FeatureModel {
+  F1 : Feature {
+    F2 : Feature 
+  }
+  }
+

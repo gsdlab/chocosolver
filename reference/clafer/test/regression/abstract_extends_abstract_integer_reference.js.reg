@@ -1,0 +1,8 @@
+scope({$clafer1:0, $clafer2:0});
+defaultScope(1);
+stringLength(16);
+
+$clafer1 = Abstract("clafer1");
+$clafer2 = Abstract("clafer2");
+$clafer1.extending($clafer2);
+$clafer2.refToUnique(Int);

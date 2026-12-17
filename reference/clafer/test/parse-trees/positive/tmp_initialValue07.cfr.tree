@@ -1,0 +1,4 @@
+Box ? {
+  flag ? x -> integer := if X some flag then 1 else 2 
+}
+[initially some Box && X no Box]assert [initially Box . x = 2]

@@ -1,0 +1,15 @@
+abstract event mux events {
+  e_on_off : event e_police : event e_after_5 : event e_after_7 : event e_after_0_5 : event 
+}
+abstract xor TrafficLight_3 {
+  initial xor on -[ e_on_off ]->> off {
+    initial xor normal -[ e_police ]->> flashing {
+      initial green --> yellow yellow --> red red --> green 
+    }
+    xor flashing -[ e_police ]->> normal {
+      initial yellow_on -[ e_after_0_5 ]->> yellow_off yellow_off -[ e_after_0_5 ]->> yellow_on 
+    }
+    }
+  off --> on 
+}
+

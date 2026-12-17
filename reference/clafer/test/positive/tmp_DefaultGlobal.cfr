@@ -1,0 +1,11 @@
+// behavioral clafer test for default globally or G
+// [c] is resolved to [some this . c0_b . c0_c] and holds in every state of a,
+// so b and c always exist
+
+
+a
+  b ?
+    c ?
+  [c]
+
+assert[never (a.b && not a.b.c) ]

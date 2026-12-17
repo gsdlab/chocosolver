@@ -1,4 +1,4 @@
-"""CI gates: require external fixtures, executed comparisons, and packaged native loading."""
+"""CI gates: require frozen fixtures, executed comparisons, and packaged native loading."""
 import json
 import os
 from pathlib import Path
@@ -19,10 +19,14 @@ def corpus(root):
 
 
 def results(root):
-    for suite in ("Z3StaticConformanceTest", "Z3TemporalConformanceTest"):
-        path = root / "solver" / "target" / "surefire-reports" / f"TEST-org.clafer.frontend.{suite}.xml"
+    suites = {"solver": ("Z3StaticConformanceTest", "Z3TemporalConformanceTest"),
+              "frontend": ("FrozenCommandConformanceTest", "ClaferParserConformanceTest", "ScopeConformanceTest")}
+    for module, suite in ((module, suite) for module, names in suites.items() for suite in names):
+        path = root / module / "target" / "surefire-reports" / f"TEST-org.clafer.frontend.{suite}.xml"
         report = ET.parse(path).getroot()
         executed = [case for case in report.findall("testcase") if case.find("skipped") is None]
+        if module == "frontend" and len(executed) != len(report.findall("testcase")):
+            raise RuntimeError(f"{suite} skipped frozen reference comparisons")
         if not executed:
             raise RuntimeError(f"{suite} executed no comparisons")
         if any(case.find("failure") is not None or case.find("error") is not None for case in executed):

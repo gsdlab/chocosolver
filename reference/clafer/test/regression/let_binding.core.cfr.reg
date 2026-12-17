@@ -1,0 +1,14 @@
+//# OPTIONS --explicit --core
+0..* xs -> int 2..2 {}
+0..* a -> int 1..1 {}
+0..* b -> int 1..1 {}
+0..* A 1..1 {
+  0..* v -> int 1..1 {}
+}
+0..* ys -> int 0..* {}
+[let t = xs in (#t) = 2]
+[let s = (a.dref + b.dref) in s > 2]
+[let w = A.v in w.dref = 3]
+[let t = a in let t = ys in (#t) = 1]
+[let t = a in all a : ys | t.dref = a.dref]
+[let t = a in some t : ys | t.dref = 4]

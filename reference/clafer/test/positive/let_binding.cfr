@@ -1,0 +1,21 @@
+// let v = e in body evaluates e in the enclosing state and binds the resulting value to v in body
+// (#114). The bound expression may be any expression above "in", e.g., a sum or a navigation. A
+// quantifier or inner let which binds v again hides it, and a quantifier which binds a name used
+// in e does not capture e.
+
+xs -> integer 2
+a -> integer
+b -> integer
+A
+    v -> integer
+ys -> integer *
+
+[ let t = xs in #t = 2 ]
+[ let s = a + b in s > 2 ]
+[ let w = A.v in w = 3 ]
+// the inner t hides the outer one
+[ let t = a in let t = ys in #t = 1 ]
+// the quantifier variable a does not capture the top-level a bound to t
+[ let t = a in all a : ys | t = a ]
+// t is hidden by the variable t
+[ let t = a in some t : ys | t = 4 ]

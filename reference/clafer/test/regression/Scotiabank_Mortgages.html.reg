@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta http-equiv="X-UA-Compatible" content="IE=9">
+<style>.identifier{}
+.keyword{font-weight: bold;}
+.tKeyword{font-style: oblique;}
+.reference{}
+.code { background-color: lightgray; padding: 5px 5px 5px 5px; border: 1px solid darkgray; margin-bottom: 15px;
+        font-family: Pragmata, Menlo, 'DejaVu LGC Sans Mono', 'DejaVu Sans Mono', Consolas, 'Everson Mono', 'Lucida Console', 'Andale Mono', 'Nimbus Mono L', 'Liberation Mono', FreeMono, 'Osaka Monospaced', Courier, 'New Courier', monospace; }
+.standalonecomment { color: green; font-style:italic }
+.inlinecomment { color: green; padding-left:20px; font-style:italic }
+.error{background-color: yellow; color: red }
+.deprecated{color: orange }
+.indent{padding-left:20px}
+.file { font-weight: bold; border-bottom: 1px solid darkgray; margin: 1em 0 0.5em 0 }
+a[href$='Lookup failed'] {color: red}
+a[href$='Uid not found'] {color: red}
+a[href$='Ambiguous name'] {color: yellow}
+</style></head>
+<body>
+<div class="file">positive/Scotiabank_Mortgages.cfr</div>
+
+<div>
+<span class="keyword">abstract</span> <span class="claferDecl" id="Currency">Currency</span><span class="keyword"> ->> </span><a href="#integer"><span class="reference">integer</span></a></div>
+
+
+<div>
+<span class="keyword">abstract</span> <span class="claferDecl" id="Percentage">Percentage</span><span class="keyword"> ->> </span><a href="#integer"><span class="reference">integer</span></a>
+  <div class="indent">
+  <span class="keyword">[</span> <span class="keyword">this</span> &gt;= 0 &amp;&amp; <span class="keyword">this</span> &lt;= 100 <span class="keyword">]</span></div>
+</div>
+
+<!-- # FRAGMENT /-->
+
+<div>
+<span class="keyword">abstract</span> <span class="claferDecl" id="Mortgage">Mortgage</span>
+  <div class="indent">
+  <span class="claferDecl" id="valueProposition">valueProposition</span><span class="keyword"> -> </span><a href="#string"><span class="reference">string</span></a></div>
+  <div class="indent">
+  <span class="claferDecl" id="term">term</span><span class="keyword"> -> </span><a href="#MortgageTerm"><span class="reference">MortgageTerm</span></a></div>
+  <div class="indent">
+  <span class="keyword">xor</span> <span class="claferDecl" id="kind">kind</span>
+    <div class="indent">
+    <span class="claferDecl" id="open">open</span></div>
+    <div class="indent">
+    <span class="claferDecl" id="closed">closed</span></div>
+  </div>
+  <div class="indent">
+  <span class="claferDecl" id="principalMortgageAmount">principalMortgageAmount</span><span class="keyword"> -> </span><a href="#Currency"><span class="reference">Currency</span></a></div>
+  <div class="indent">
+  <span class="keyword">[</span> 5000 &lt;= <a href="#principalMortgageAmount"><span class="reference">principalMortgageAmount</span></a> &amp;&amp; <a href="#principalMortgageAmount"><span class="reference">principalMortgageAmount</span></a> &lt;= 9999999 <span class="keyword">]</span></div>
+  <div class="indent">
+  <span class="claferDecl" id="balance">balance</span><span class="keyword"> -> </span><a href="#Currency"><span class="reference">Currency</span></a></div>
+  <div class="indent">
+  <span class="keyword">[</span> <a href="#balance"><span class="reference">balance</span></a> &lt;= <a href="#principalMortgageAmount"><span class="reference">principalMortgageAmount</span></a> <span class="keyword">]</span></div>
+  <div class="indent">
+  <span class="claferDecl" id="propertyValue">propertyValue</span><span class="keyword"> -> </span><a href="#Currency"><span class="reference">Currency</span></a></div>
+  <div class="indent">
+  <span class="claferDecl" id="loanToValue">loanToValue</span><span class="keyword"> -> </span><a href="#Percentage"><span class="reference">Percentage</span></a></div>
+  <div class="indent">
+  <span class="claferDecl" id="amortization">amortization</span><span class="keyword"> -> </span><a href="#integer"><span class="reference">integer</span></a></div>
+  <div class="indent">
+  <span class="keyword">[</span> 1 &lt;= <a href="#amortization"><span class="reference">amortization</span></a> &amp;&amp; <a href="#amortization"><span class="reference">amortization</span></a> &lt;= 30 <span class="keyword">]</span></div>
+  <div class="indent">
+  <span class="keyword">xor</span> <span class="claferDecl" id="interestRate">interestRate</span>
+    <div class="indent">
+    <span class="claferDecl" id="fixedForTheFullTerm">fixedForTheFullTerm</span></div>
+    <div class="indent">
+    <span class="claferDecl" id="resetTogetherWithPaymentAmountEachTimeScotiabankPrimeRateChanges">resetTogetherWithPaymentAmountEachTimeScotiabankPrimeRateChanges</span></div>
+  </div>
+  <div class="indent">
+  <span class="claferDecl" id="currentInterestRate">currentInterestRate</span><span class="keyword"> -> </span><a href="#Percentage"><span class="reference">Percentage</span></a></div>
+  <div class="indent">
+  <span class="claferDecl" id="currentPayment">currentPayment</span><span class="keyword"> -> </span><a href="#Currency"><span class="reference">Currency</span></a></div>
+  <div class="indent">
+  <span class="keyword">xor</span> <span class="claferDecl" id="paymentFrequency">paymentFrequency</span>
+    <div class="indent">
+    <span class="claferDecl" id="weekly">weekly</span></div>
+    <div class="indent">
+    <span class="claferDecl" id="biweekly">biweekly</span></div>
+    <div class="indent">
+    <span class="claferDecl" id="semiMonthly">semiMonthly</span></div>
+    <div class="indent">
+    <span class="claferDecl" id="monthly">monthly</span></div>
+  </div>
+  <div class="indent">
+  <span class="keyword">xor</span> <span class="claferDecl" id="financingAvailable">financingAvailable</span>
+    <div class="indent">
+    <span class="claferDecl" id="conventional">conventional</span></div>
+    <div class="indent">
+    <span class="claferDecl" id="insured">insured</span></div>
+  </div>
+</div>
+
+<!-- # FRAGMENT /-->
+
+<div>
+<span class="keyword">enum</span> MortgageTerm = <span class="claferDecl" id="sixMonths">sixMonths</span> | <span class="claferDecl" id="oneYear">oneYear</span></div>
+
+</body>
+</html>

@@ -1,0 +1,10 @@
+1 .. 1 s 1 .. 1 {
+  0 .. * a 0 .. 1 {
+    [some this => X some this . parent . b]
+  }
+  0 .. * b 0 .. 1 {
+    [some this => X some this . parent . a]
+  }
+  [some this && ! (previous some this)=> some this . a]
+}
+assert [all this_ : s | some this_ . a => X some this_ . b]assert [all this_ : s | some this_ . b => X some this_ . a]assert [G some s]

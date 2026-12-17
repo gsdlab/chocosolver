@@ -1,0 +1,19 @@
+scope({$Person:2, $WaitingLine:2, $participants:4});
+defaultScope(1);
+stringLength(16);
+
+$Person = Abstract("Person");
+$JohnDoe = Clafer("JohnDoe").withCard(1, 1);
+$MaryJane = Clafer("MaryJane").withCard(1, 1);
+$WaitingLine = Abstract("WaitingLine");
+$participants = $WaitingLine.addChild("participants");
+$BusLine = Clafer("BusLine").withCard(1, 1);
+$JohnAndMaryLine = Clafer("JohnAndMaryLine").withCard(1, 1);
+$JohnDoe.extending($Person);
+$MaryJane.extending($Person);
+$BusLine.extending($WaitingLine);
+$JohnAndMaryLine.extending($WaitingLine);
+$participants.refToUnique($Person);
+$BusLine.addConstraint(and($in(global($JohnDoe), joinRef(join($this(), $participants))), $in(global($MaryJane), joinRef(join($this(), $participants)))));
+$JohnAndMaryLine.addConstraint(equal(joinRef(join($this(), $participants)), union(global($JohnDoe), global($MaryJane))));
+assert(all([decl([$_wl = local("wl")], global($WaitingLine))], equal(joinRef(join($_wl, $participants)), union(global($JohnDoe), global($MaryJane)))));

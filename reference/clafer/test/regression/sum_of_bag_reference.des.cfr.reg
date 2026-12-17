@@ -1,0 +1,4 @@
+//# OPTIONS --explicit
+0..* a ->> int 0..* {}
+0..* b -> int 1..1 = sum a.dref {}
+[b.dref = 2]

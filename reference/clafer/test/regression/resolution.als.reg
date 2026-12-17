@@ -1,0 +1,25 @@
+open util/integer
+pred show {}
+
+
+one sig XX
+{ r_x : one x }
+{ some this.@r_x }
+
+one sig x
+{ r_x__y : one x__y }
+
+one sig x__y
+{}
+
+one sig ZZ
+{ r_z : one z }
+{ ((this.@r_z).@z_ref) > 0 }
+
+one sig z
+{ z_ref : one Int
+, r_z__y : one z__y }
+
+one sig z__y
+{}
+

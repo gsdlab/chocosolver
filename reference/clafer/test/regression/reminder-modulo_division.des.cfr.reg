@@ -1,0 +1,8 @@
+//# OPTIONS --explicit
+0..* a -> int 1..1 = 6 % 4 {}
+0..* b -> int 1..1 = 0 % 4 {}
+0..* c -> int 1..1 = 4 % 2 {}
+
+assert [a.dref = 2]
+assert [b.dref = 0]
+assert [c.dref = 0]

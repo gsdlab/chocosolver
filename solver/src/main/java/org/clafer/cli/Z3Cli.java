@@ -123,6 +123,7 @@ final class Z3Cli {
     static boolean numericHint(File file, OptionSet options) {
         try {
             ModelFiles files = files(file, options);
+            if (ChocoEscapes.hasEscapes(files)) return false;
             // Most static models have neither type. Avoid another full frontend/AST
             // pass just to keep their existing Choco selection. Imports are included.
             if (!java.util.regex.Pattern.compile("\\b(?:real|double)\\b|[0-9][eE][+-]?[0-9]").matcher(files.text()).find()) return false;

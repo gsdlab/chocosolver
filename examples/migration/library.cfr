@@ -1,0 +1,4 @@
+abstract Device
+  wireless ?
+  storage -> integer
+  [ storage >= 1 && storage <= 4 ]

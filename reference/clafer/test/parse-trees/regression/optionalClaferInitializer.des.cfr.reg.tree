@@ -1,0 +1,5 @@
+0 .. * intVal ->> int 0 .. 1 = 1 {
+  }
+0 .. * stringVal ->> string 0 .. 1 = "aaa" {
+  }
+

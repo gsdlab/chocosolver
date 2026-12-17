@@ -1,0 +1,4 @@
+xs -> integer 2 a -> integer b -> integer A {
+  v -> integer 
+}
+ys -> integer * [let t = xs in # t = 2][let s = a + b in s > 2][let w = A . v in w = 3][let t = a in let t = ys in # t = 1][let t = a in all a : ys | t = a][let t = a in some t : ys | t = 4]

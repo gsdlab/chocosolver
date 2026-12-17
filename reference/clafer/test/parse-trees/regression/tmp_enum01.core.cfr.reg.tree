@@ -1,0 +1,17 @@
+abstract 0 .. * UserRequest 0 .. * {
+  }
+0 .. * stop : UserRequest 1 .. 1 {
+  [all stop_1 : this | X stop_1 in stop][all stop_1 : this | previous some root => previous stop_1 in stop]
+}
+0 .. * up : UserRequest 1 .. 1 {
+  [all up_1 : this | X up_1 in up][all up_1 : this | previous some root => previous up_1 in up]
+}
+0 .. * down : UserRequest 1 .. 1 {
+  [all down_1 : this | X down_1 in down][all down_1 : this | previous some root => previous down_1 in down]
+}
+0 .. * Elevator 1 .. 1 {
+  0 .. * request -> UserRequest 1 .. 1 {
+    }
+  [some this && ! (previous some this)=> this . request . dref = stop][G (this . request . dref = up => X this . request . dref = stop)] 
+}
+

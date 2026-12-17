@@ -1,0 +1,10 @@
+0 .. * y -> int 1 .. 1 {
+  [some this && ! (previous some this)=> this . dref = 2]
+}
+0 .. * level -> int 0 .. 1 {
+  [some this && ! (previous some this)=> this . dref = y . dref][all level_1 : this | all level_2 : level_1 . dref | X (some level_1 . dref => level_2 in level_1 . dref)] 
+}
+0 .. * mode -> int 1 .. 1 {
+  [some this && ! (previous some this)=> this . dref = 1][all mode_1 : this | X mode_1 in mode][all mode_1 : this | previous some root => previous mode_1 in mode][all mode_1 : this | all mode_2 : mode_1 . dref | X (some mode_1 . dref => mode_2 in mode_1 . dref)] 
+}
+[! (previous some root)=> no level][F some level][F (some level && level . dref != y . dref)]
