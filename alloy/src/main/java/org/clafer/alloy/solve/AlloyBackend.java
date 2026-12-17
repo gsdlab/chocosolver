@@ -82,7 +82,7 @@ public final class AlloyBackend implements Backend {
     private final Loader loader;
     private final Options options;
     private final String modelFileName;
-    private final AlloySession session = new AlloySession();
+    private final AlloySession session;
     // the environment of the model, ClaferIGEnv
     private ToIr.Result ir;
     private AlloyGenerator.Translation translation;
@@ -112,6 +112,11 @@ public final class AlloyBackend implements Backend {
      * saved files
      */
     public AlloyBackend(Loader loader, String modelFileName, Options options) throws Exception {
+        this(loader, modelFileName, options, new AlloySession());
+    }
+
+    AlloyBackend(Loader loader, String modelFileName, Options options, AlloySession session) throws Exception {
+        this.session = session;
         this.loader = loader;
         this.modelFileName = modelFileName;
         this.options = options;
@@ -495,36 +500,54 @@ public final class AlloyBackend implements Backend {
         if (xml.isPresent()) {
             return shown(xml);
         }
-        session.saveState();
-        // Generating counterexample modifies the state. If we ever want to
-        // rerun the original model, we need to restore the state.
-        List<int[]> core = session.unsatCore();
-        List<Constraint> removed = new ArrayList<>();
-        List<Constraint> unsatCore = null;
-        Shown nearMiss = null;
-        while (true) {
-            Optional<Constraint> remove = first(findRemovable(core));
-            if (remove.isEmpty()) {
-                // It is possible that none of the constraints are removable
-                break;
-            }
-            Range r = remove.get().range();
-            session.removeConstraint((int) r.line(), (int) r.column(), (int) r.endLine(), (int) r.endColumn());
-            session.resolve();
-            Optional<String> near = session.next();
-            removed.add(remove.get());
-            if (near.isPresent()) {
-                unsatCore = present(findRemovable(core));
-                nearMiss = shown(near);
-                break;
-            }
-            core = session.unsatCore();
-        }
-        session.restoreState();
-        if (unsatCore == null) {
+        if (!session.isUnsatisfiable()) {
             io.err().println(dynamic
                     ? "No more traces found. Try increasing the scopes or the maximum trace length ('tl') to get more traces (type 'h' for help)."
                     : "No more instances found. Try increasing the scopes to get more instances (type 'h' for help).");
+            return null;
+        }
+        if (!session.supportsUnsatCores()) {
+            io.err().println(unsatWithoutExplanation());
+            return null;
+        }
+        List<Constraint> removed = new ArrayList<>();
+        List<Constraint> unsatCore = null;
+        Shown nearMiss = null;
+        session.saveState();
+        try {
+            List<int[]> core = session.unsatCore();
+            while (true) {
+                Optional<Constraint> remove = first(findRemovable(core));
+                if (remove.isEmpty()) {
+                    break;
+                }
+                Range r = remove.get().range();
+                session.removeConstraint((int) r.line(), (int) r.column(), (int) r.endLine(), (int) r.endColumn());
+                session.resolve();
+                Optional<String> near = session.next();
+                removed.add(remove.get());
+                if (near.isPresent()) {
+                    unsatCore = present(findRemovable(core));
+                    nearMiss = shown(near);
+                    break;
+                }
+                core = session.unsatCore();
+            }
+        } finally {
+            // Includes the enumeration state changed while constructing a near-miss trace.
+            session.restoreState();
+        }
+        if (unsatCore == null) {
+            List<Constraint> originalCore = present(findRemovable(session.unsatCore()));
+            if (originalCore.isEmpty()) {
+                io.err().println(unsatWithoutExplanation());
+            } else {
+                io.err().println("The model is unsatisfiable; no near-miss could be constructed from this core:");
+                int i = 1;
+                for (Constraint c : originalCore) {
+                    io.err().println("  " + i++ + ") " + printConstraint(c));
+                }
+            }
             return null;
         }
         io.err().println("No instances found.");
@@ -541,6 +564,14 @@ public final class AlloyBackend implements Backend {
         io.err().flush();
         io.out().println(SolutionView.solutionText(nearMiss.solution()));
         return null;
+    }
+
+    private String unsatWithoutExplanation() {
+        String bounds = dynamic ? "the scopes and the maximum trace length" : "the scopes";
+        return "The model is unsatisfiable within " + bounds + ". "
+                + (session.supportsUnsatCores()
+                    ? "No source-mapped unsat core is available for an explanation or near-miss."
+                    : "The selected Alloy solver does not support unsat cores or near-miss explanations.");
     }
 
     private static String printConstraint(Constraint c) {
@@ -911,8 +942,9 @@ public final class AlloyBackend implements Backend {
                 io.out().println("UNSAT Core command:");
                 List<Constraint> core = present(findRemovable(session.unsatCore()));
                 if (core.isEmpty()) {
-                    io.out().println("No unsat core: the model has a solution within " + (dynamic
-                            ? "the scopes and the maximum trace length." : "the scopes."));
+                    io.out().println(session.isUnsatisfiable() ? unsatWithoutExplanation()
+                            : "No unsat core: the model has a solution within " + (dynamic
+                                ? "the scopes and the maximum trace length." : "the scopes."));
                 }
                 int i = 1;
                 for (Constraint c : core) {
