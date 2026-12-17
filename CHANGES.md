@@ -1,6 +1,7 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* Build Haskell code generators before the Gitit host dependencies in combined acceptance, avoiding installation races on a cold cache.
 * Pin Maven resource processing and benchmark classpath generation to known plugin versions. Temporal verification now stops on compiler-build failures instead of continuing without a compiler JAR.
 * Add combined release acceptance: build one Java archive, run installed-tool/editor checks and full IDE, Configurator, MooVisualizer and Gitit browser smokes against it, and require complete matching reports for pinned consumer revisions. This checks native release workflows without declaring legacy compiler or claferIG retirement.
 * Add a Java-first migration guide and runnable source examples for imports, compiler outputs, validation, optimization, temporal solving and retained JavaScript input. Document editor/server settings and the remaining explicit legacy workflows.

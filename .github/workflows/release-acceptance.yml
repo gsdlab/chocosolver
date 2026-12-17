@@ -111,6 +111,12 @@ jobs:
             acceptance-consumers/claferwiki/.stack-work
           key: acceptance-gitit-${{ runner.os }}-${{ hashFiles('acceptance-consumers/claferwiki/stack.yaml', 'acceptance-consumers/claferwiki/claferwiki.cabal') }}
           restore-keys: acceptance-gitit-${{ runner.os }}-
+      - name: Build Haskell code generators before their consumers
+        if: matrix.component == 'claferwiki'
+        working-directory: acceptance-consumers/claferwiki
+        # Cabal probes generators during configuration. Finish installing and
+        # stripping them before another package can execute the new binaries.
+        run: stack --system-ghc build --jobs 1 alex happy
       - name: Build the real Gitit host and plugin
         if: matrix.component == 'claferwiki'
         working-directory: acceptance-consumers/claferwiki
