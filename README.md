@@ -347,6 +347,21 @@ We recommend using the so called Choco escapes, as follows:
 |]
 ```
 
+Saved Alloy solutions can be decoded without running a solver:
+
+```sh
+clafersg --file model.cfr --alloy-solution saved.xml
+clafersg --file model.cfr --alloysolution saved.xml --json --output saved.json
+clafersg --file model.cfr --alloysolution saved.xml --dot
+```
+
+Use the original rich `.cfr` source, including its imports and compiler options,
+so names and encoded string literals match the saved XML. Both legacy static
+instances and Java-generated instances/traces are supported. Import checks the
+XML structure and model names; it does not re-solve the model or certify that a
+saved witness satisfies subsequently changed constraints. Solver controls such
+as scopes, enumeration and `--repl` cannot be combined with import.
+
 ### CLI interactive mode
 
 When running the interactive mode, the CLI automatically produces an instance and then is ready to accept commands.
