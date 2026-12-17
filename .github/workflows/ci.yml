@@ -95,6 +95,22 @@ jobs:
           else
             python ci/release.py --consumers ../installation-consumers --report target/release-checks.json
           fi
+      - name: Verify upgrade preflight and Java-side upgrade checks
+        run: |
+          python -m unittest discover -s deployment -p 'test_*.py'
+          python -m unittest discover -s ci/upgrade -p 'test_*.py'
+          python - <<'PY'
+          import hashlib, os, subprocess, sys
+          from pathlib import Path
+          suffix = '*.zip' if os.name == 'nt' else '*.tar.gz'
+          archives = list(Path('target/release').glob(suffix))
+          assert len(archives) == 1
+          with archives[0].open('rb') as source:
+              digest = hashlib.file_digest(source, 'sha256').hexdigest()
+          subprocess.run([sys.executable, 'ci/upgrade/verify.py', '--no-editor',
+                          '--archive', str(archives[0]), '--sha256', digest,
+                          '--report', 'target/upgrade-no-editor.json'], check=True)
+          PY
       - name: Build and verify Java runtime image
         if: runner.os == 'Linux'
         run: |
@@ -122,4 +138,5 @@ jobs:
             chocosolver/target/retirement.json
             chocosolver/target/installation.json
             chocosolver/target/release-checks.json
+            chocosolver/target/upgrade-no-editor.json
           if-no-files-found: warn

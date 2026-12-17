@@ -1,6 +1,6 @@
-# Preparing a deployment for Michał's cutover
+# Preparing a deployment for cutover
 
-`preflight.py` inspects an extracted Java candidate and explicitly selected configuration files. It does not migrate an installation, alter settings, execute deployment scripts, invoke configured compilers, publish a release or restart services. Michał owns those deployment actions. The utility and the report can be used locally alongside his private parent repository; no access to that repository is required by CI.
+`preflight.py` inspects an extracted Java candidate and explicitly selected configuration files. It does not migrate an installation, alter settings, execute deployment scripts, invoke configured compilers, publish a release or restart services. The maintainer owns those deployment actions. The utility and the report can be used locally alongside their private parent repository; no access to that repository is required by CI.
 
 Requires Python 3.11+. Run from this checkout, in the account/container environment that will actually run the tools:
 
@@ -34,6 +34,8 @@ Supply only applicable options; repeat file options for the other applications, 
 1. Merge the reviewed Java/compiler consumer migrations and prepare one candidate with the reviewed consumer versions. Keep the old installation separate for deliberate legacy use or rollback.
 2. Run preflight against the actual user, workspace and service files. Save its report locally. Resolve each finding in the relevant deployment repository; preserve unrelated settings and existing models/outputs.
 3. Repeat preflight inside the target service/container environment. Run strict retirement and combined release acceptance against the final candidate. Gitit still needs its Haskell host; its Java adapter must not depend on the Haskell Clafer compiler.
-4. Michał chooses whether each optional claferIG integration stays on a separate legacy deployment. Only then should he publish/install the candidate, restart the affected services and check their real workflows. Keep the previous service configuration available for rollback until the new deployment is accepted.
+4. The maintainer chooses whether each optional claferIG integration stays on a separate legacy deployment. Only then should they publish/install the candidate, restart the affected services and check their real workflows. Keep the previous service configuration available for rollback until the new deployment is accepted.
 
-This preparation does not ask other contributors to migrate Michał's deployment or require him to share private configurations. A clean inspection is useful evidence for the selected inputs, not a declaration that every consumer or installation has migrated.
+This preparation does not ask other contributors to migrate the maintainer's deployment or require them to share private configurations. A clean inspection is useful evidence for the selected inputs, not a declaration that every consumer or installation has migrated.
+
+The [upgrade acceptance suite](../ci/upgrade/README.md) rehearses the user/workspace changes with a real editor and retained legacy files in disposable directories. Its results supplement, rather than perform, the deployment steps above.
