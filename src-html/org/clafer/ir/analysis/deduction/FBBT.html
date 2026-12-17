@@ -13,295 +13,1097 @@
 <div class="source-container">
 <pre><span class="source-line-no">001</span><span id="line-1">package org.clafer.ir.analysis.deduction;</span>
 <span class="source-line-no">002</span><span id="line-2"></span>
-<span class="source-line-no">003</span><span id="line-3">import java.util.Collection;</span>
-<span class="source-line-no">004</span><span id="line-4">import java.util.HashMap;</span>
-<span class="source-line-no">005</span><span id="line-5">import java.util.HashSet;</span>
-<span class="source-line-no">006</span><span id="line-6">import java.util.Map;</span>
-<span class="source-line-no">007</span><span id="line-7">import java.util.Set;</span>
-<span class="source-line-no">008</span><span id="line-8">import org.clafer.collection.Pair;</span>
-<span class="source-line-no">009</span><span id="line-9">import org.clafer.common.UnsatisfiableException;</span>
-<span class="source-line-no">010</span><span id="line-10">import org.clafer.domain.Domain;</span>
-<span class="source-line-no">011</span><span id="line-11">import org.clafer.ir.IllegalIntException;</span>
-<span class="source-line-no">012</span><span id="line-12">import org.clafer.ir.IllegalSetException;</span>
-<span class="source-line-no">013</span><span id="line-13">import org.clafer.ir.IllegalStringException;</span>
-<span class="source-line-no">014</span><span id="line-14">import org.clafer.ir.IrAcyclic;</span>
-<span class="source-line-no">015</span><span id="line-15">import org.clafer.ir.IrAdd;</span>
-<span class="source-line-no">016</span><span id="line-16">import org.clafer.ir.IrAllDifferent;</span>
-<span class="source-line-no">017</span><span id="line-17">import org.clafer.ir.IrAnd;</span>
-<span class="source-line-no">018</span><span id="line-18">import org.clafer.ir.IrArrayEquality;</span>
-<span class="source-line-no">019</span><span id="line-19">import org.clafer.ir.IrArrayToSet;</span>
-<span class="source-line-no">020</span><span id="line-20">import org.clafer.ir.IrBoolChannel;</span>
-<span class="source-line-no">021</span><span id="line-21">import org.clafer.ir.IrBoolExpr;</span>
-<span class="source-line-no">022</span><span id="line-22">import org.clafer.ir.IrBoolVar;</span>
-<span class="source-line-no">023</span><span id="line-23">import org.clafer.ir.IrCard;</span>
-<span class="source-line-no">024</span><span id="line-24">import org.clafer.ir.IrCompare;</span>
-<span class="source-line-no">025</span><span id="line-25">import org.clafer.ir.IrCount;</span>
-<span class="source-line-no">026</span><span id="line-26">import org.clafer.ir.IrElement;</span>
-<span class="source-line-no">027</span><span id="line-27">import org.clafer.ir.IrIfOnlyIf;</span>
-<span class="source-line-no">028</span><span id="line-28">import org.clafer.ir.IrIntChannel;</span>
-<span class="source-line-no">029</span><span id="line-29">import org.clafer.ir.IrIntVar;</span>
-<span class="source-line-no">030</span><span id="line-30">import org.clafer.ir.IrJoinFunction;</span>
-<span class="source-line-no">031</span><span id="line-31">import org.clafer.ir.IrJoinRelation;</span>
-<span class="source-line-no">032</span><span id="line-32">import org.clafer.ir.IrMember;</span>
-<span class="source-line-no">033</span><span id="line-33">import org.clafer.ir.IrMinus;</span>
-<span class="source-line-no">034</span><span id="line-34">import org.clafer.ir.IrModule;</span>
-<span class="source-line-no">035</span><span id="line-35">import org.clafer.ir.IrMul;</span>
-<span class="source-line-no">036</span><span id="line-36">import org.clafer.ir.IrNot;</span>
-<span class="source-line-no">037</span><span id="line-37">import org.clafer.ir.IrNotMember;</span>
-<span class="source-line-no">038</span><span id="line-38">import org.clafer.ir.IrOffset;</span>
-<span class="source-line-no">039</span><span id="line-39">import org.clafer.ir.IrSelectN;</span>
-<span class="source-line-no">040</span><span id="line-40">import org.clafer.ir.IrSetDifference;</span>
-<span class="source-line-no">041</span><span id="line-41">import org.clafer.ir.IrSetElement;</span>
-<span class="source-line-no">042</span><span id="line-42">import org.clafer.ir.IrSetEquality;</span>
-<span class="source-line-no">043</span><span id="line-43">import org.clafer.ir.IrSetMin;</span>
-<span class="source-line-no">044</span><span id="line-44">import org.clafer.ir.IrSetTernary;</span>
-<span class="source-line-no">045</span><span id="line-45">import org.clafer.ir.IrSetUnion;</span>
-<span class="source-line-no">046</span><span id="line-46">import org.clafer.ir.IrSetVar;</span>
-<span class="source-line-no">047</span><span id="line-47">import org.clafer.ir.IrSingleton;</span>
-<span class="source-line-no">048</span><span id="line-48">import org.clafer.ir.IrSortSets;</span>
-<span class="source-line-no">049</span><span id="line-49">import org.clafer.ir.IrSortStrings;</span>
-<span class="source-line-no">050</span><span id="line-50">import org.clafer.ir.IrSortStringsChannel;</span>
-<span class="source-line-no">051</span><span id="line-51">import org.clafer.ir.IrStringCompare;</span>
-<span class="source-line-no">052</span><span id="line-52">import org.clafer.ir.IrStringVar;</span>
-<span class="source-line-no">053</span><span id="line-53">import org.clafer.ir.IrSubsetEq;</span>
-<span class="source-line-no">054</span><span id="line-54">import org.clafer.ir.IrTernary;</span>
-<span class="source-line-no">055</span><span id="line-55">import org.clafer.ir.IrVar;</span>
-<span class="source-line-no">056</span><span id="line-56"></span>
-<span class="source-line-no">057</span><span id="line-57">/**</span>
-<span class="source-line-no">058</span><span id="line-58"> * Feasibility-based bounds tightening.</span>
-<span class="source-line-no">059</span><span id="line-59"> *</span>
-<span class="source-line-no">060</span><span id="line-60"> * In addition, removes some non-bounds as well and coalesces variables when</span>
-<span class="source-line-no">061</span><span id="line-61"> * possible.</span>
-<span class="source-line-no">062</span><span id="line-62"> *</span>
-<span class="source-line-no">063</span><span id="line-63"> * @author jimmy</span>
-<span class="source-line-no">064</span><span id="line-64"> */</span>
-<span class="source-line-no">065</span><span id="line-65">public class FBBT {</span>
+<span class="source-line-no">003</span><span id="line-3">import gnu.trove.iterator.TIntIterator;</span>
+<span class="source-line-no">004</span><span id="line-4">import gnu.trove.list.array.TIntArrayList;</span>
+<span class="source-line-no">005</span><span id="line-5">import gnu.trove.map.hash.TIntObjectHashMap;</span>
+<span class="source-line-no">006</span><span id="line-6">import gnu.trove.set.hash.TIntHashSet;</span>
+<span class="source-line-no">007</span><span id="line-7">import java.util.ArrayList;</span>
+<span class="source-line-no">008</span><span id="line-8">import java.util.Collection;</span>
+<span class="source-line-no">009</span><span id="line-9">import java.util.HashMap;</span>
+<span class="source-line-no">010</span><span id="line-10">import java.util.HashSet;</span>
+<span class="source-line-no">011</span><span id="line-11">import java.util.List;</span>
+<span class="source-line-no">012</span><span id="line-12">import java.util.Map;</span>
+<span class="source-line-no">013</span><span id="line-13">import java.util.Set;</span>
+<span class="source-line-no">014</span><span id="line-14">import org.clafer.collection.Pair;</span>
+<span class="source-line-no">015</span><span id="line-15">import org.clafer.common.UnsatisfiableException;</span>
+<span class="source-line-no">016</span><span id="line-16">import org.clafer.domain.Domain;</span>
+<span class="source-line-no">017</span><span id="line-17">import org.clafer.ir.IllegalIntException;</span>
+<span class="source-line-no">018</span><span id="line-18">import org.clafer.ir.IllegalSetException;</span>
+<span class="source-line-no">019</span><span id="line-19">import org.clafer.ir.IllegalStringException;</span>
+<span class="source-line-no">020</span><span id="line-20">import org.clafer.ir.IrAcyclic;</span>
+<span class="source-line-no">021</span><span id="line-21">import org.clafer.ir.IrAdd;</span>
+<span class="source-line-no">022</span><span id="line-22">import org.clafer.ir.IrAllDifferent;</span>
+<span class="source-line-no">023</span><span id="line-23">import org.clafer.ir.IrAnd;</span>
+<span class="source-line-no">024</span><span id="line-24">import org.clafer.ir.IrArrayEquality;</span>
+<span class="source-line-no">025</span><span id="line-25">import org.clafer.ir.IrArrayToSet;</span>
+<span class="source-line-no">026</span><span id="line-26">import org.clafer.ir.IrBoolChannel;</span>
+<span class="source-line-no">027</span><span id="line-27">import org.clafer.ir.IrBoolExpr;</span>
+<span class="source-line-no">028</span><span id="line-28">import org.clafer.ir.IrBoolVar;</span>
+<span class="source-line-no">029</span><span id="line-29">import org.clafer.ir.IrCard;</span>
+<span class="source-line-no">030</span><span id="line-30">import org.clafer.ir.IrCompare;</span>
+<span class="source-line-no">031</span><span id="line-31">import org.clafer.ir.IrConnected;</span>
+<span class="source-line-no">032</span><span id="line-32">import org.clafer.ir.IrCount;</span>
+<span class="source-line-no">033</span><span id="line-33">import org.clafer.ir.IrElement;</span>
+<span class="source-line-no">034</span><span id="line-34">import org.clafer.ir.IrIfOnlyIf;</span>
+<span class="source-line-no">035</span><span id="line-35">import org.clafer.ir.IrIntChannel;</span>
+<span class="source-line-no">036</span><span id="line-36">import org.clafer.ir.IrIntVar;</span>
+<span class="source-line-no">037</span><span id="line-37">import org.clafer.ir.IrJoinFunction;</span>
+<span class="source-line-no">038</span><span id="line-38">import org.clafer.ir.IrJoinRelation;</span>
+<span class="source-line-no">039</span><span id="line-39">import org.clafer.ir.IrMember;</span>
+<span class="source-line-no">040</span><span id="line-40">import org.clafer.ir.IrMinus;</span>
+<span class="source-line-no">041</span><span id="line-41">import org.clafer.ir.IrModule;</span>
+<span class="source-line-no">042</span><span id="line-42">import org.clafer.ir.IrMul;</span>
+<span class="source-line-no">043</span><span id="line-43">import org.clafer.ir.IrNot;</span>
+<span class="source-line-no">044</span><span id="line-44">import org.clafer.ir.IrNotMember;</span>
+<span class="source-line-no">045</span><span id="line-45">import org.clafer.ir.IrOffset;</span>
+<span class="source-line-no">046</span><span id="line-46">import org.clafer.ir.IrRegister;</span>
+<span class="source-line-no">047</span><span id="line-47">import org.clafer.ir.IrSelectN;</span>
+<span class="source-line-no">048</span><span id="line-48">import org.clafer.ir.IrSetDifference;</span>
+<span class="source-line-no">049</span><span id="line-49">import org.clafer.ir.IrSetElement;</span>
+<span class="source-line-no">050</span><span id="line-50">import org.clafer.ir.IrSetEquality;</span>
+<span class="source-line-no">051</span><span id="line-51">import org.clafer.ir.IrSetMin;</span>
+<span class="source-line-no">052</span><span id="line-52">import org.clafer.ir.IrSetTernary;</span>
+<span class="source-line-no">053</span><span id="line-53">import org.clafer.ir.IrSetUnion;</span>
+<span class="source-line-no">054</span><span id="line-54">import org.clafer.ir.IrSetVar;</span>
+<span class="source-line-no">055</span><span id="line-55">import org.clafer.ir.IrSingleton;</span>
+<span class="source-line-no">056</span><span id="line-56">import org.clafer.ir.IrSortSets;</span>
+<span class="source-line-no">057</span><span id="line-57">import org.clafer.ir.IrSortStrings;</span>
+<span class="source-line-no">058</span><span id="line-58">import org.clafer.ir.IrSortStringsChannel;</span>
+<span class="source-line-no">059</span><span id="line-59">import org.clafer.ir.IrStringCompare;</span>
+<span class="source-line-no">060</span><span id="line-60">import org.clafer.ir.IrStringVar;</span>
+<span class="source-line-no">061</span><span id="line-61">import org.clafer.ir.IrSubsetEq;</span>
+<span class="source-line-no">062</span><span id="line-62">import org.clafer.ir.IrTernary;</span>
+<span class="source-line-no">063</span><span id="line-63">import org.clafer.ir.IrTraverser;</span>
+<span class="source-line-no">064</span><span id="line-64">import org.clafer.ir.IrVar;</span>
+<span class="source-line-no">065</span><span id="line-65">import org.clafer.ir.Irs;</span>
 <span class="source-line-no">066</span><span id="line-66"></span>
-<span class="source-line-no">067</span><span id="line-67">    private final Map&lt;Class&lt;?&gt;, BoolDeducer&lt;?&gt;&gt; boolDeducers;</span>
-<span class="source-line-no">068</span><span id="line-68">    private final Map&lt;Class&lt;?&gt;, IntDeducer&lt;?&gt;&gt; intDeducers;</span>
-<span class="source-line-no">069</span><span id="line-69">    private final Map&lt;Class&lt;?&gt;, SetDeducer&lt;?&gt;&gt; setDeducers;</span>
-<span class="source-line-no">070</span><span id="line-70"></span>
-<span class="source-line-no">071</span><span id="line-71">    public FBBT() {</span>
-<span class="source-line-no">072</span><span id="line-72">        boolDeducers = new HashMap&lt;&gt;();</span>
-<span class="source-line-no">073</span><span id="line-73">        boolDeducers.put(IrAcyclic.class, new AcyclicDeducer());</span>
-<span class="source-line-no">074</span><span id="line-74">        boolDeducers.put(IrAllDifferent.class, new AllDifferentDeducer());</span>
-<span class="source-line-no">075</span><span id="line-75">        boolDeducers.put(IrAnd.class, new AndDeducer());</span>
-<span class="source-line-no">076</span><span id="line-76">        boolDeducers.put(IrArrayEquality.class, new ArrayEqualityDeducer());</span>
-<span class="source-line-no">077</span><span id="line-77">        boolDeducers.put(IrBoolChannel.class, new BoolChannelDeducer());</span>
-<span class="source-line-no">078</span><span id="line-78">        boolDeducers.put(IrBoolVar.class, new BoolVarDeducer());</span>
-<span class="source-line-no">079</span><span id="line-79">        boolDeducers.put(IrCompare.class, new CompareDeducer());</span>
-<span class="source-line-no">080</span><span id="line-80">        boolDeducers.put(IrIfOnlyIf.class, new IfOnlyIfDeducer());</span>
-<span class="source-line-no">081</span><span id="line-81">        boolDeducers.put(IrIntChannel.class, new IntChannelDeducer());</span>
-<span class="source-line-no">082</span><span id="line-82">        boolDeducers.put(IrMember.class, new MemberDeducer());</span>
-<span class="source-line-no">083</span><span id="line-83">        boolDeducers.put(IrNot.class, new NotDeducer());</span>
-<span class="source-line-no">084</span><span id="line-84">        boolDeducers.put(IrNotMember.class, new NotMemberDeducer());</span>
-<span class="source-line-no">085</span><span id="line-85">        boolDeducers.put(IrSelectN.class, new SelectNDeducer());</span>
-<span class="source-line-no">086</span><span id="line-86">        boolDeducers.put(IrSetEquality.class, new SetEqualityDeducer());</span>
-<span class="source-line-no">087</span><span id="line-87">        boolDeducers.put(IrStringCompare.class, new StringCompareDeducer());</span>
-<span class="source-line-no">088</span><span id="line-88">        boolDeducers.put(IrSortSets.class, new SortSetsDeducer());</span>
-<span class="source-line-no">089</span><span id="line-89">        boolDeducers.put(IrSortStrings.class, new SortStringsDeducer());</span>
-<span class="source-line-no">090</span><span id="line-90">        boolDeducers.put(IrSortStringsChannel.class, new SortStringsChannelDeducer());</span>
-<span class="source-line-no">091</span><span id="line-91">        boolDeducers.put(IrSubsetEq.class, new SubsetEqDeducer());</span>
-<span class="source-line-no">092</span><span id="line-92">        intDeducers = new HashMap&lt;&gt;();</span>
-<span class="source-line-no">093</span><span id="line-93">        intDeducers.put(IrAdd.class, new AddDeducer());</span>
-<span class="source-line-no">094</span><span id="line-94">        intDeducers.put(IrCard.class, new CardDeducer());</span>
-<span class="source-line-no">095</span><span id="line-95">        intDeducers.put(IrCount.class, new CountDeducer());</span>
-<span class="source-line-no">096</span><span id="line-96">        intDeducers.put(IrElement.class, new ElementDeducer());</span>
-<span class="source-line-no">097</span><span id="line-97">        intDeducers.put(IrMinus.class, new MinusDeducer());</span>
-<span class="source-line-no">098</span><span id="line-98">        intDeducers.put(IrMul.class, new MulDeducer());</span>
-<span class="source-line-no">099</span><span id="line-99">        intDeducers.put(IrSetMin.class, new SetMinDeducer());</span>
-<span class="source-line-no">100</span><span id="line-100">        intDeducers.put(IrTernary.class, new TernaryDeducer());</span>
-<span class="source-line-no">101</span><span id="line-101">        setDeducers = new HashMap&lt;&gt;();</span>
-<span class="source-line-no">102</span><span id="line-102">        setDeducers.put(IrArrayToSet.class, new ArrayToSetDeducer());</span>
-<span class="source-line-no">103</span><span id="line-103">        setDeducers.put(IrJoinFunction.class, new JoinFunctionDeducer());</span>
-<span class="source-line-no">104</span><span id="line-104">        setDeducers.put(IrJoinRelation.class, new JoinRelationDeducer());</span>
-<span class="source-line-no">105</span><span id="line-105">        setDeducers.put(IrOffset.class, new OffsetDeducer());</span>
-<span class="source-line-no">106</span><span id="line-106">        setDeducers.put(IrSetDifference.class, new SetDifferenceDeducer());</span>
-<span class="source-line-no">107</span><span id="line-107">        setDeducers.put(IrSetElement.class, new SetElementDeducer());</span>
-<span class="source-line-no">108</span><span id="line-108">        setDeducers.put(IrSetTernary.class, new SetTernaryDeducer());</span>
-<span class="source-line-no">109</span><span id="line-109">        setDeducers.put(IrSetUnion.class, new SetUnionDeducer());</span>
-<span class="source-line-no">110</span><span id="line-110">        setDeducers.put(IrSingleton.class, new SingletonDeducer());</span>
-<span class="source-line-no">111</span><span id="line-111">    }</span>
-<span class="source-line-no">112</span><span id="line-112"></span>
-<span class="source-line-no">113</span><span id="line-113">    public Pair&lt;Coalesce, IrModule&gt; propagate(IrModule module) {</span>
-<span class="source-line-no">114</span><span id="line-114">        try {</span>
-<span class="source-line-no">115</span><span id="line-115">            Set&lt;IrBoolExpr&gt; changed = new HashSet&lt;&gt;();</span>
-<span class="source-line-no">116</span><span id="line-116">            changed.addAll(module.getConstraints());</span>
-<span class="source-line-no">117</span><span id="line-117">            State state = new State(module);</span>
-<span class="source-line-no">118</span><span id="line-118"></span>
-<span class="source-line-no">119</span><span id="line-119">            Coalesce coalesce = propagateImpl(state, changed);</span>
-<span class="source-line-no">120</span><span id="line-120">            Coalesce cur = coalesce;</span>
-<span class="source-line-no">121</span><span id="line-121">            while (!cur.isEmpty()) {</span>
-<span class="source-line-no">122</span><span id="line-122">                cur = propagateImpl(state, changed);</span>
-<span class="source-line-no">123</span><span id="line-123">                coalesce = coalesce.compose(cur);</span>
-<span class="source-line-no">124</span><span id="line-124">            }</span>
-<span class="source-line-no">125</span><span id="line-125">            return new Pair&lt;&gt;(coalesce, state.toModule());</span>
-<span class="source-line-no">126</span><span id="line-126">        } catch (IllegalIntException | IllegalSetException | IllegalStringException e) {</span>
-<span class="source-line-no">127</span><span id="line-127">            throw new UnsatisfiableException(e);</span>
-<span class="source-line-no">128</span><span id="line-128">        }</span>
-<span class="source-line-no">129</span><span id="line-129">    }</span>
-<span class="source-line-no">130</span><span id="line-130"></span>
-<span class="source-line-no">131</span><span id="line-131">    private Coalesce propagate(Deduction deduction, State state) {</span>
-<span class="source-line-no">132</span><span id="line-132">        try {</span>
-<span class="source-line-no">133</span><span id="line-133">            Coalesce coalesce = deduction.apply(state.setVars, state.stringVars);</span>
-<span class="source-line-no">134</span><span id="line-134"></span>
-<span class="source-line-no">135</span><span id="line-135">            if (coalesce.isEmpty()) {</span>
-<span class="source-line-no">136</span><span id="line-136">                return coalesce;</span>
-<span class="source-line-no">137</span><span id="line-137">            }</span>
-<span class="source-line-no">138</span><span id="line-138"></span>
-<span class="source-line-no">139</span><span id="line-139">            Set&lt;IrBoolExpr&gt; changed = new HashSet&lt;&gt;();</span>
-<span class="source-line-no">140</span><span id="line-140">            state.apply(coalesce, changed);</span>
-<span class="source-line-no">141</span><span id="line-141"></span>
-<span class="source-line-no">142</span><span id="line-142">            Coalesce cur = coalesce;</span>
-<span class="source-line-no">143</span><span id="line-143">            while (!cur.isEmpty()) {</span>
-<span class="source-line-no">144</span><span id="line-144">                cur = propagateImpl(state, changed);</span>
-<span class="source-line-no">145</span><span id="line-145">                coalesce = coalesce.compose(cur);</span>
+<span class="source-line-no">067</span><span id="line-67">/**</span>
+<span class="source-line-no">068</span><span id="line-68"> * Feasibility-based bounds tightening.</span>
+<span class="source-line-no">069</span><span id="line-69"> *</span>
+<span class="source-line-no">070</span><span id="line-70"> * In addition, removes some non-bounds as well and coalesces variables when</span>
+<span class="source-line-no">071</span><span id="line-71"> * possible.</span>
+<span class="source-line-no">072</span><span id="line-72"> *</span>
+<span class="source-line-no">073</span><span id="line-73"> * @author jimmy</span>
+<span class="source-line-no">074</span><span id="line-74"> */</span>
+<span class="source-line-no">075</span><span id="line-75">public class FBBT {</span>
+<span class="source-line-no">076</span><span id="line-76"></span>
+<span class="source-line-no">077</span><span id="line-77">    private static final int HYP_ID = -1;</span>
+<span class="source-line-no">078</span><span id="line-78">    private static final IrBoolExpr SATISFIED = Irs.True;</span>
+<span class="source-line-no">079</span><span id="line-79"></span>
+<span class="source-line-no">080</span><span id="line-80">    private final Map&lt;Class&lt;?&gt;, BoolDeducer&lt;?&gt;&gt; boolDeducers;</span>
+<span class="source-line-no">081</span><span id="line-81">    private final Map&lt;Class&lt;?&gt;, IntDeducer&lt;?&gt;&gt; intDeducers;</span>
+<span class="source-line-no">082</span><span id="line-82">    private final Map&lt;Class&lt;?&gt;, SetDeducer&lt;?&gt;&gt; setDeducers;</span>
+<span class="source-line-no">083</span><span id="line-83"></span>
+<span class="source-line-no">084</span><span id="line-84">    public FBBT() {</span>
+<span class="source-line-no">085</span><span id="line-85">        boolDeducers = new HashMap&lt;&gt;();</span>
+<span class="source-line-no">086</span><span id="line-86">        boolDeducers.put(IrAcyclic.class, new AcyclicDeducer());</span>
+<span class="source-line-no">087</span><span id="line-87">        boolDeducers.put(IrAllDifferent.class, new AllDifferentDeducer());</span>
+<span class="source-line-no">088</span><span id="line-88">        boolDeducers.put(IrAnd.class, new AndDeducer());</span>
+<span class="source-line-no">089</span><span id="line-89">        boolDeducers.put(IrArrayEquality.class, new ArrayEqualityDeducer());</span>
+<span class="source-line-no">090</span><span id="line-90">        boolDeducers.put(IrBoolChannel.class, new BoolChannelDeducer());</span>
+<span class="source-line-no">091</span><span id="line-91">        boolDeducers.put(IrBoolVar.class, new BoolVarDeducer());</span>
+<span class="source-line-no">092</span><span id="line-92">        boolDeducers.put(IrCompare.class, new CompareDeducer());</span>
+<span class="source-line-no">093</span><span id="line-93">        boolDeducers.put(IrIfOnlyIf.class, new IfOnlyIfDeducer());</span>
+<span class="source-line-no">094</span><span id="line-94">        boolDeducers.put(IrIntChannel.class, new IntChannelDeducer());</span>
+<span class="source-line-no">095</span><span id="line-95">        boolDeducers.put(IrMember.class, new MemberDeducer());</span>
+<span class="source-line-no">096</span><span id="line-96">        boolDeducers.put(IrNot.class, new NotDeducer());</span>
+<span class="source-line-no">097</span><span id="line-97">        boolDeducers.put(IrNotMember.class, new NotMemberDeducer());</span>
+<span class="source-line-no">098</span><span id="line-98">        boolDeducers.put(IrSelectN.class, new SelectNDeducer());</span>
+<span class="source-line-no">099</span><span id="line-99">        boolDeducers.put(IrSetEquality.class, new SetEqualityDeducer());</span>
+<span class="source-line-no">100</span><span id="line-100">        boolDeducers.put(IrStringCompare.class, new StringCompareDeducer());</span>
+<span class="source-line-no">101</span><span id="line-101">        boolDeducers.put(IrSortSets.class, new SortSetsDeducer());</span>
+<span class="source-line-no">102</span><span id="line-102">        boolDeducers.put(IrSortStrings.class, new SortStringsDeducer());</span>
+<span class="source-line-no">103</span><span id="line-103">        boolDeducers.put(IrSortStringsChannel.class, new SortStringsChannelDeducer());</span>
+<span class="source-line-no">104</span><span id="line-104">        boolDeducers.put(IrSubsetEq.class, new SubsetEqDeducer());</span>
+<span class="source-line-no">105</span><span id="line-105">        intDeducers = new HashMap&lt;&gt;();</span>
+<span class="source-line-no">106</span><span id="line-106">        intDeducers.put(IrAdd.class, new AddDeducer());</span>
+<span class="source-line-no">107</span><span id="line-107">        intDeducers.put(IrCard.class, new CardDeducer());</span>
+<span class="source-line-no">108</span><span id="line-108">        intDeducers.put(IrCount.class, new CountDeducer());</span>
+<span class="source-line-no">109</span><span id="line-109">        intDeducers.put(IrElement.class, new ElementDeducer());</span>
+<span class="source-line-no">110</span><span id="line-110">        intDeducers.put(IrMinus.class, new MinusDeducer());</span>
+<span class="source-line-no">111</span><span id="line-111">        intDeducers.put(IrMul.class, new MulDeducer());</span>
+<span class="source-line-no">112</span><span id="line-112">        intDeducers.put(IrSetMin.class, new SetMinDeducer());</span>
+<span class="source-line-no">113</span><span id="line-113">        intDeducers.put(IrTernary.class, new TernaryDeducer());</span>
+<span class="source-line-no">114</span><span id="line-114">        setDeducers = new HashMap&lt;&gt;();</span>
+<span class="source-line-no">115</span><span id="line-115">        setDeducers.put(IrArrayToSet.class, new ArrayToSetDeducer());</span>
+<span class="source-line-no">116</span><span id="line-116">        setDeducers.put(IrJoinFunction.class, new JoinFunctionDeducer());</span>
+<span class="source-line-no">117</span><span id="line-117">        setDeducers.put(IrJoinRelation.class, new JoinRelationDeducer());</span>
+<span class="source-line-no">118</span><span id="line-118">        setDeducers.put(IrOffset.class, new OffsetDeducer());</span>
+<span class="source-line-no">119</span><span id="line-119">        setDeducers.put(IrSetDifference.class, new SetDifferenceDeducer());</span>
+<span class="source-line-no">120</span><span id="line-120">        setDeducers.put(IrSetElement.class, new SetElementDeducer());</span>
+<span class="source-line-no">121</span><span id="line-121">        setDeducers.put(IrSetTernary.class, new SetTernaryDeducer());</span>
+<span class="source-line-no">122</span><span id="line-122">        setDeducers.put(IrSetUnion.class, new SetUnionDeducer());</span>
+<span class="source-line-no">123</span><span id="line-123">        setDeducers.put(IrSingleton.class, new SingletonDeducer());</span>
+<span class="source-line-no">124</span><span id="line-124">    }</span>
+<span class="source-line-no">125</span><span id="line-125"></span>
+<span class="source-line-no">126</span><span id="line-126">    public Pair&lt;Coalesce, IrModule&gt; propagate(IrModule module) {</span>
+<span class="source-line-no">127</span><span id="line-127">        IndexedState state = new IndexedState(module);</span>
+<span class="source-line-no">128</span><span id="line-128">        CoalesceBuilder total = new CoalesceBuilder();</span>
+<span class="source-line-no">129</span><span id="line-129">        propagateAll(state, total);</span>
+<span class="source-line-no">130</span><span id="line-130">        return new Pair&lt;&gt;(total.toCoalesce(), state.toModule());</span>
+<span class="source-line-no">131</span><span id="line-131">    }</span>
+<span class="source-line-no">132</span><span id="line-132"></span>
+<span class="source-line-no">133</span><span id="line-133">    public Pair&lt;Coalesce, IrModule&gt; propagateAndConstructiveDisjunction(IrModule module) {</span>
+<span class="source-line-no">134</span><span id="line-134">        IndexedState state = new IndexedState(module);</span>
+<span class="source-line-no">135</span><span id="line-135">        CoalesceBuilder total = new CoalesceBuilder();</span>
+<span class="source-line-no">136</span><span id="line-136">        propagateAll(state, total);</span>
+<span class="source-line-no">137</span><span id="line-137"></span>
+<span class="source-line-no">138</span><span id="line-138">        List&lt;IrBoolVar&gt; registeredBools = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">139</span><span id="line-139">        for (int i = 0; i &lt; state.constraints.length; i++) {</span>
+<span class="source-line-no">140</span><span id="line-140">            IrBoolExpr expr = state.constraints[i];</span>
+<span class="source-line-no">141</span><span id="line-141">            if (expr instanceof IrRegister) {</span>
+<span class="source-line-no">142</span><span id="line-142">                IrVar var = ((IrRegister) expr).getVariable();</span>
+<span class="source-line-no">143</span><span id="line-143">                if (var instanceof IrBoolVar) {</span>
+<span class="source-line-no">144</span><span id="line-144">                    registeredBools.add((IrBoolVar) var);</span>
+<span class="source-line-no">145</span><span id="line-145">                }</span>
 <span class="source-line-no">146</span><span id="line-146">            }</span>
-<span class="source-line-no">147</span><span id="line-147">            return coalesce;</span>
-<span class="source-line-no">148</span><span id="line-148">        } catch (IllegalIntException | IllegalSetException | IllegalStringException e) {</span>
-<span class="source-line-no">149</span><span id="line-149">            throw new UnsatisfiableException(e);</span>
-<span class="source-line-no">150</span><span id="line-150">        }</span>
-<span class="source-line-no">151</span><span id="line-151">    }</span>
-<span class="source-line-no">152</span><span id="line-152"></span>
-<span class="source-line-no">153</span><span id="line-153">    private Coalesce propagateImpl(State state, Set&lt;IrBoolExpr&gt; changed) {</span>
-<span class="source-line-no">154</span><span id="line-154">        Deduction deduction = new Deduction(boolDeducers, intDeducers, setDeducers);</span>
-<span class="source-line-no">155</span><span id="line-155"></span>
-<span class="source-line-no">156</span><span id="line-156">        changed.forEach(deduction::tautology);</span>
-<span class="source-line-no">157</span><span id="line-157"></span>
-<span class="source-line-no">158</span><span id="line-158">        assert deduction.checkInvariants();</span>
+<span class="source-line-no">147</span><span id="line-147">        }</span>
+<span class="source-line-no">148</span><span id="line-148"></span>
+<span class="source-line-no">149</span><span id="line-149">        Set&lt;IrVar&gt; processed = new HashSet&lt;&gt;();</span>
+<span class="source-line-no">150</span><span id="line-150">        for (int i = 0, n = registeredBools.size(); i &lt; n; i++) {</span>
+<span class="source-line-no">151</span><span id="line-151">            IrBoolVar bool = total.get(registeredBools.get(i));</span>
+<span class="source-line-no">152</span><span id="line-152">            if (!bool.isConstant() &amp;&amp; processed.add(bool)) {</span>
+<span class="source-line-no">153</span><span id="line-153">                constructiveDisjunctionAtFixpoint(bool, bool.negate(), state, total);</span>
+<span class="source-line-no">154</span><span id="line-154">            }</span>
+<span class="source-line-no">155</span><span id="line-155">        }</span>
+<span class="source-line-no">156</span><span id="line-156"></span>
+<span class="source-line-no">157</span><span id="line-157">        return new Pair&lt;&gt;(total.toCoalesce(), state.toModule());</span>
+<span class="source-line-no">158</span><span id="line-158">    }</span>
 <span class="source-line-no">159</span><span id="line-159"></span>
-<span class="source-line-no">160</span><span id="line-160">        Coalesce coalesce = deduction.apply(state.setVars, state.stringVars);</span>
-<span class="source-line-no">161</span><span id="line-161"></span>
-<span class="source-line-no">162</span><span id="line-162">        if (coalesce.isEmpty()) {</span>
-<span class="source-line-no">163</span><span id="line-163">            return coalesce;</span>
-<span class="source-line-no">164</span><span id="line-164">        }</span>
-<span class="source-line-no">165</span><span id="line-165"></span>
-<span class="source-line-no">166</span><span id="line-166">        changed.clear();</span>
-<span class="source-line-no">167</span><span id="line-167">        state.apply(coalesce, changed);</span>
-<span class="source-line-no">168</span><span id="line-168"></span>
-<span class="source-line-no">169</span><span id="line-169">        return coalesce;</span>
-<span class="source-line-no">170</span><span id="line-170">    }</span>
+<span class="source-line-no">160</span><span id="line-160">    public Pair&lt;Coalesce, IrModule&gt; constructiveDisjunction(IrBoolExpr case1, IrBoolExpr case2, IrModule module) {</span>
+<span class="source-line-no">161</span><span id="line-161">        IndexedState state = new IndexedState(module);</span>
+<span class="source-line-no">162</span><span id="line-162">        Deduction deduction = new Deduction(boolDeducers, intDeducers, setDeducers);</span>
+<span class="source-line-no">163</span><span id="line-163"></span>
+<span class="source-line-no">164</span><span id="line-164">        for (int i = 0; i &lt; state.constraints.length; i++) {</span>
+<span class="source-line-no">165</span><span id="line-165">            IrBoolExpr expr = state.constraints[i];</span>
+<span class="source-line-no">166</span><span id="line-166">            if (expr != null) {</span>
+<span class="source-line-no">167</span><span id="line-167">                deduction.tautology(expr);</span>
+<span class="source-line-no">168</span><span id="line-168">            }</span>
+<span class="source-line-no">169</span><span id="line-169">        }</span>
+<span class="source-line-no">170</span><span id="line-170">        assert deduction.checkInvariants();</span>
 <span class="source-line-no">171</span><span id="line-171"></span>
-<span class="source-line-no">172</span><span id="line-172">    public Pair&lt;Coalesce, IrModule&gt; constructiveDisjunction(IrBoolExpr case1, IrBoolExpr case2, IrModule module) {</span>
-<span class="source-line-no">173</span><span id="line-173">        Deduction deduction = new Deduction(boolDeducers, intDeducers, setDeducers);</span>
-<span class="source-line-no">174</span><span id="line-174"></span>
-<span class="source-line-no">175</span><span id="line-175">        module.getConstraints().forEach(deduction::tautology);</span>
-<span class="source-line-no">176</span><span id="line-176"></span>
-<span class="source-line-no">177</span><span id="line-177">        assert deduction.checkInvariants();</span>
-<span class="source-line-no">178</span><span id="line-178"></span>
-<span class="source-line-no">179</span><span id="line-179">        try {</span>
-<span class="source-line-no">180</span><span id="line-180">            Deduction case1Deduction = new Deduction(deduction);</span>
-<span class="source-line-no">181</span><span id="line-181">            case1Deduction.tautology(case1);</span>
-<span class="source-line-no">182</span><span id="line-182">            Coalesce coalesce1 = propagate(case1Deduction, new State(module, case1));</span>
-<span class="source-line-no">183</span><span id="line-183">            try {</span>
-<span class="source-line-no">184</span><span id="line-184">                Deduction case2Deduction = new Deduction(deduction);</span>
-<span class="source-line-no">185</span><span id="line-185">                case2Deduction.tautology(case2);</span>
-<span class="source-line-no">186</span><span id="line-186">                Coalesce coalesce2 = propagate(case2Deduction, new State(module, case2));</span>
-<span class="source-line-no">187</span><span id="line-187"></span>
-<span class="source-line-no">188</span><span id="line-188">                coalesce1.forEachIntVar((key, value1) -&gt; {</span>
-<span class="source-line-no">189</span><span id="line-189">                    IrIntVar value2 = coalesce2.get(key);</span>
-<span class="source-line-no">190</span><span id="line-190">                    if (value2 != key) {</span>
-<span class="source-line-no">191</span><span id="line-191">                        Domain combine = value1.getDomain().union(value2.getDomain());</span>
-<span class="source-line-no">192</span><span id="line-192">                        deduction.within(key, combine);</span>
-<span class="source-line-no">193</span><span id="line-193">                    }</span>
-<span class="source-line-no">194</span><span id="line-194">                });</span>
-<span class="source-line-no">195</span><span id="line-195"></span>
-<span class="source-line-no">196</span><span id="line-196">                coalesce1.forEachSetVar((key, value1) -&gt; {</span>
-<span class="source-line-no">197</span><span id="line-197">                    IrSetVar value2 = coalesce2.get(key);</span>
-<span class="source-line-no">198</span><span id="line-198">                    if (value2 != key) {</span>
-<span class="source-line-no">199</span><span id="line-199">                        Domain combineKer = value1.getKer().intersection(value2.getKer());</span>
-<span class="source-line-no">200</span><span id="line-200">                        Domain combineEnv = value1.getEnv().union(value2.getEnv());</span>
-<span class="source-line-no">201</span><span id="line-201">                        Domain combineCard = value1.getCard().union(value2.getCard());</span>
-<span class="source-line-no">202</span><span id="line-202">                        deduction.kerContains(key, combineKer);</span>
-<span class="source-line-no">203</span><span id="line-203">                        deduction.envSubsetOf(key, combineEnv);</span>
-<span class="source-line-no">204</span><span id="line-204">                        deduction.cardWithin(key, combineCard);</span>
-<span class="source-line-no">205</span><span id="line-205">                    }</span>
-<span class="source-line-no">206</span><span id="line-206">                });</span>
-<span class="source-line-no">207</span><span id="line-207">            } catch (UnsatisfiableException e) {</span>
-<span class="source-line-no">208</span><span id="line-208">                deduction.contradiction(case2);</span>
-<span class="source-line-no">209</span><span id="line-209">            }</span>
-<span class="source-line-no">210</span><span id="line-210">        } catch (UnsatisfiableException e) {</span>
-<span class="source-line-no">211</span><span id="line-211">            deduction.contradiction(case1);</span>
-<span class="source-line-no">212</span><span id="line-212">        }</span>
-<span class="source-line-no">213</span><span id="line-213">        State state = new State(module);</span>
-<span class="source-line-no">214</span><span id="line-214">        Coalesce coalesce = propagate(deduction, state);</span>
-<span class="source-line-no">215</span><span id="line-215">        return new Pair&lt;&gt;(coalesce, state.toModule());</span>
-<span class="source-line-no">216</span><span id="line-216">    }</span>
-<span class="source-line-no">217</span><span id="line-217"></span>
-<span class="source-line-no">218</span><span id="line-218">    private static class State {</span>
-<span class="source-line-no">219</span><span id="line-219"></span>
-<span class="source-line-no">220</span><span id="line-220">        final IrBoolExpr[] constraints;</span>
-<span class="source-line-no">221</span><span id="line-221">        int size;</span>
-<span class="source-line-no">222</span><span id="line-222">        Set&lt;IrSetVar&gt; setVars = new HashSet&lt;&gt;();</span>
-<span class="source-line-no">223</span><span id="line-223">        Set&lt;IrStringVar&gt; stringVars = new HashSet&lt;&gt;();</span>
-<span class="source-line-no">224</span><span id="line-224">        Set&lt;IrSetVar&gt; reuseSetVars = new HashSet&lt;&gt;();</span>
-<span class="source-line-no">225</span><span id="line-225">        Set&lt;IrStringVar&gt; reuseStringVars = new HashSet&lt;&gt;();</span>
-<span class="source-line-no">226</span><span id="line-226"></span>
-<span class="source-line-no">227</span><span id="line-227">        State(IrModule module, IrBoolExpr tautology) {</span>
-<span class="source-line-no">228</span><span id="line-228">            Collection&lt;IrBoolExpr&gt; c = module.getConstraints();</span>
-<span class="source-line-no">229</span><span id="line-229">            if (tautology == null) {</span>
-<span class="source-line-no">230</span><span id="line-230">                this.constraints = c.toArray(new IrBoolExpr[c.size()]);</span>
-<span class="source-line-no">231</span><span id="line-231">            } else {</span>
-<span class="source-line-no">232</span><span id="line-232">                this.constraints = c.toArray(new IrBoolExpr[c.size() + 1]);</span>
-<span class="source-line-no">233</span><span id="line-233">                this.constraints[c.size()] = tautology;</span>
-<span class="source-line-no">234</span><span id="line-234">            }</span>
-<span class="source-line-no">235</span><span id="line-235">            this.size = constraints.length;</span>
-<span class="source-line-no">236</span><span id="line-236">            Set&lt;IrVar&gt; vars = module.getVariables();</span>
-<span class="source-line-no">237</span><span id="line-237">            for (IrVar var : vars) {</span>
-<span class="source-line-no">238</span><span id="line-238">                if (!var.isConstant()) {</span>
-<span class="source-line-no">239</span><span id="line-239">                    if (var instanceof IrSetVar) {</span>
-<span class="source-line-no">240</span><span id="line-240">                        setVars.add((IrSetVar) var);</span>
-<span class="source-line-no">241</span><span id="line-241">                    } else if (var instanceof IrStringVar) {</span>
-<span class="source-line-no">242</span><span id="line-242">                        stringVars.add((IrStringVar) var);</span>
-<span class="source-line-no">243</span><span id="line-243">                    }</span>
+<span class="source-line-no">172</span><span id="line-172">        try {</span>
+<span class="source-line-no">173</span><span id="line-173">            Coalesce coalesce1 = propagateSpeculative(state, deduction, case1);</span>
+<span class="source-line-no">174</span><span id="line-174">            try {</span>
+<span class="source-line-no">175</span><span id="line-175">                Coalesce coalesce2 = propagateSpeculative(state, deduction, case2);</span>
+<span class="source-line-no">176</span><span id="line-176">                combineCoalesces(coalesce1, coalesce2, deduction);</span>
+<span class="source-line-no">177</span><span id="line-177">            } catch (UnsatisfiableException e) {</span>
+<span class="source-line-no">178</span><span id="line-178">                deduction.contradiction(case2);</span>
+<span class="source-line-no">179</span><span id="line-179">            }</span>
+<span class="source-line-no">180</span><span id="line-180">        } catch (UnsatisfiableException e) {</span>
+<span class="source-line-no">181</span><span id="line-181">            deduction.contradiction(case1);</span>
+<span class="source-line-no">182</span><span id="line-182">        }</span>
+<span class="source-line-no">183</span><span id="line-183"></span>
+<span class="source-line-no">184</span><span id="line-184">        CoalesceBuilder total = new CoalesceBuilder();</span>
+<span class="source-line-no">185</span><span id="line-185">        propagateDeductionPermanent(deduction, state, total);</span>
+<span class="source-line-no">186</span><span id="line-186">        return new Pair&lt;&gt;(total.toCoalesce(), state.toModule());</span>
+<span class="source-line-no">187</span><span id="line-187">    }</span>
+<span class="source-line-no">188</span><span id="line-188"></span>
+<span class="source-line-no">189</span><span id="line-189">    private void constructiveDisjunctionAtFixpoint(</span>
+<span class="source-line-no">190</span><span id="line-190">            IrBoolExpr case1,</span>
+<span class="source-line-no">191</span><span id="line-191">            IrBoolExpr case2,</span>
+<span class="source-line-no">192</span><span id="line-192">            IndexedState state,</span>
+<span class="source-line-no">193</span><span id="line-193">            CoalesceBuilder total) {</span>
+<span class="source-line-no">194</span><span id="line-194">        Deduction deduction = new Deduction(boolDeducers, intDeducers, setDeducers);</span>
+<span class="source-line-no">195</span><span id="line-195">        try {</span>
+<span class="source-line-no">196</span><span id="line-196">            Coalesce coalesce1 = propagateSpeculative(state, null, case1);</span>
+<span class="source-line-no">197</span><span id="line-197">            try {</span>
+<span class="source-line-no">198</span><span id="line-198">                Coalesce coalesce2 = propagateSpeculative(state, null, case2);</span>
+<span class="source-line-no">199</span><span id="line-199">                combineCoalesces(coalesce1, coalesce2, deduction);</span>
+<span class="source-line-no">200</span><span id="line-200">            } catch (UnsatisfiableException e) {</span>
+<span class="source-line-no">201</span><span id="line-201">                deduction.contradiction(case2);</span>
+<span class="source-line-no">202</span><span id="line-202">            }</span>
+<span class="source-line-no">203</span><span id="line-203">        } catch (UnsatisfiableException e) {</span>
+<span class="source-line-no">204</span><span id="line-204">            deduction.contradiction(case1);</span>
+<span class="source-line-no">205</span><span id="line-205">        }</span>
+<span class="source-line-no">206</span><span id="line-206"></span>
+<span class="source-line-no">207</span><span id="line-207">        if (!deduction.isEmpty()) {</span>
+<span class="source-line-no">208</span><span id="line-208">            propagateDeductionPermanent(deduction, state, total);</span>
+<span class="source-line-no">209</span><span id="line-209">        }</span>
+<span class="source-line-no">210</span><span id="line-210">    }</span>
+<span class="source-line-no">211</span><span id="line-211"></span>
+<span class="source-line-no">212</span><span id="line-212">    private static void combineCoalesces(Coalesce coalesce1, Coalesce coalesce2, Deduction deduction) {</span>
+<span class="source-line-no">213</span><span id="line-213">        Map&lt;IrIntVar, IrIntVar&gt; ints1 = coalesce1.intMap();</span>
+<span class="source-line-no">214</span><span id="line-214">        Map&lt;IrIntVar, IrIntVar&gt; ints2 = coalesce2.intMap();</span>
+<span class="source-line-no">215</span><span id="line-215">        if (!ints1.isEmpty() &amp;&amp; !ints2.isEmpty()) {</span>
+<span class="source-line-no">216</span><span id="line-216">            Map&lt;IrIntVar, IrIntVar&gt; smaller = ints1.size() &lt;= ints2.size() ? ints1 : ints2;</span>
+<span class="source-line-no">217</span><span id="line-217">            Map&lt;IrIntVar, IrIntVar&gt; larger = smaller == ints1 ? ints2 : ints1;</span>
+<span class="source-line-no">218</span><span id="line-218">            for (Map.Entry&lt;IrIntVar, IrIntVar&gt; entry : smaller.entrySet()) {</span>
+<span class="source-line-no">219</span><span id="line-219">                IrIntVar key = entry.getKey();</span>
+<span class="source-line-no">220</span><span id="line-220">                IrIntVar value2 = larger.get(key);</span>
+<span class="source-line-no">221</span><span id="line-221">                if (value2 != null) {</span>
+<span class="source-line-no">222</span><span id="line-222">                    Domain combine = entry.getValue().getDomain().union(value2.getDomain());</span>
+<span class="source-line-no">223</span><span id="line-223">                    deduction.within(key, combine);</span>
+<span class="source-line-no">224</span><span id="line-224">                }</span>
+<span class="source-line-no">225</span><span id="line-225">            }</span>
+<span class="source-line-no">226</span><span id="line-226">        }</span>
+<span class="source-line-no">227</span><span id="line-227"></span>
+<span class="source-line-no">228</span><span id="line-228">        Map&lt;IrSetVar, IrSetVar&gt; sets1 = coalesce1.setMap();</span>
+<span class="source-line-no">229</span><span id="line-229">        Map&lt;IrSetVar, IrSetVar&gt; sets2 = coalesce2.setMap();</span>
+<span class="source-line-no">230</span><span id="line-230">        if (!sets1.isEmpty() &amp;&amp; !sets2.isEmpty()) {</span>
+<span class="source-line-no">231</span><span id="line-231">            Map&lt;IrSetVar, IrSetVar&gt; smaller = sets1.size() &lt;= sets2.size() ? sets1 : sets2;</span>
+<span class="source-line-no">232</span><span id="line-232">            Map&lt;IrSetVar, IrSetVar&gt; larger = smaller == sets1 ? sets2 : sets1;</span>
+<span class="source-line-no">233</span><span id="line-233">            for (Map.Entry&lt;IrSetVar, IrSetVar&gt; entry : smaller.entrySet()) {</span>
+<span class="source-line-no">234</span><span id="line-234">                IrSetVar key = entry.getKey();</span>
+<span class="source-line-no">235</span><span id="line-235">                IrSetVar value2 = larger.get(key);</span>
+<span class="source-line-no">236</span><span id="line-236">                if (value2 != null) {</span>
+<span class="source-line-no">237</span><span id="line-237">                    IrSetVar value1 = entry.getValue();</span>
+<span class="source-line-no">238</span><span id="line-238">                    Domain combineKer = value1.getKer().intersection(value2.getKer());</span>
+<span class="source-line-no">239</span><span id="line-239">                    Domain combineEnv = value1.getEnv().union(value2.getEnv());</span>
+<span class="source-line-no">240</span><span id="line-240">                    Domain combineCard = value1.getCard().union(value2.getCard());</span>
+<span class="source-line-no">241</span><span id="line-241">                    deduction.kerContains(key, combineKer);</span>
+<span class="source-line-no">242</span><span id="line-242">                    deduction.envSubsetOf(key, combineEnv);</span>
+<span class="source-line-no">243</span><span id="line-243">                    deduction.cardWithin(key, combineCard);</span>
 <span class="source-line-no">244</span><span id="line-244">                }</span>
 <span class="source-line-no">245</span><span id="line-245">            }</span>
 <span class="source-line-no">246</span><span id="line-246">        }</span>
-<span class="source-line-no">247</span><span id="line-247"></span>
-<span class="source-line-no">248</span><span id="line-248">        State(IrModule module) {</span>
-<span class="source-line-no">249</span><span id="line-249">            this(module, null);</span>
-<span class="source-line-no">250</span><span id="line-250">        }</span>
-<span class="source-line-no">251</span><span id="line-251"></span>
-<span class="source-line-no">252</span><span id="line-252">        void apply(Coalesce coalesce, Set&lt;IrBoolExpr&gt; changed) {</span>
-<span class="source-line-no">253</span><span id="line-253">            for (int i = 0; i &lt; size;) {</span>
-<span class="source-line-no">254</span><span id="line-254">                IrBoolExpr newConstraint = coalesce.rewrite(constraints[i], null);</span>
-<span class="source-line-no">255</span><span id="line-255">                if (newConstraint.getDomain().isFalse()) {</span>
-<span class="source-line-no">256</span><span id="line-256">                    throw new UnsatisfiableException();</span>
-<span class="source-line-no">257</span><span id="line-257">                } else if (newConstraint.getDomain().isTrue()) {</span>
-<span class="source-line-no">258</span><span id="line-258">                    size--;</span>
-<span class="source-line-no">259</span><span id="line-259">                    constraints[i] = constraints[size];</span>
-<span class="source-line-no">260</span><span id="line-260">                    constraints[size] = null;</span>
-<span class="source-line-no">261</span><span id="line-261">                } else {</span>
-<span class="source-line-no">262</span><span id="line-262">                    if (constraints[i] != newConstraint) {</span>
-<span class="source-line-no">263</span><span id="line-263">                        changed.add(newConstraint);</span>
-<span class="source-line-no">264</span><span id="line-264">                        constraints[i] = newConstraint;</span>
-<span class="source-line-no">265</span><span id="line-265">                    }</span>
-<span class="source-line-no">266</span><span id="line-266">                    i++;</span>
-<span class="source-line-no">267</span><span id="line-267">                }</span>
-<span class="source-line-no">268</span><span id="line-268">            }</span>
-<span class="source-line-no">269</span><span id="line-269"></span>
-<span class="source-line-no">270</span><span id="line-270">            setVars.forEach(x -&gt; reuseSetVars.add((IrSetVar) coalesce.rewrite(x, null)));</span>
-<span class="source-line-no">271</span><span id="line-271">            Set&lt;IrSetVar&gt; tempSetVars = setVars;</span>
-<span class="source-line-no">272</span><span id="line-272">            setVars = reuseSetVars;</span>
-<span class="source-line-no">273</span><span id="line-273">            reuseSetVars = tempSetVars;</span>
-<span class="source-line-no">274</span><span id="line-274">            reuseSetVars.clear();</span>
-<span class="source-line-no">275</span><span id="line-275"></span>
-<span class="source-line-no">276</span><span id="line-276">            stringVars.forEach(x -&gt; reuseStringVars.add((IrStringVar) coalesce.rewrite(x, null)));</span>
-<span class="source-line-no">277</span><span id="line-277">            Set&lt;IrStringVar&gt; tempStringVars = stringVars;</span>
-<span class="source-line-no">278</span><span id="line-278">            stringVars = reuseStringVars;</span>
-<span class="source-line-no">279</span><span id="line-279">            reuseStringVars = tempStringVars;</span>
-<span class="source-line-no">280</span><span id="line-280">            reuseStringVars.clear();</span>
-<span class="source-line-no">281</span><span id="line-281">        }</span>
-<span class="source-line-no">282</span><span id="line-282"></span>
-<span class="source-line-no">283</span><span id="line-283">        IrModule toModule() {</span>
-<span class="source-line-no">284</span><span id="line-284">            IrModule module = new IrModule();</span>
-<span class="source-line-no">285</span><span id="line-285">            for (int i = 0; i &lt; size; i++) {</span>
-<span class="source-line-no">286</span><span id="line-286">                module.addConstraints(constraints[i]);</span>
-<span class="source-line-no">287</span><span id="line-287">            }</span>
-<span class="source-line-no">288</span><span id="line-288">            return module;</span>
-<span class="source-line-no">289</span><span id="line-289">        }</span>
-<span class="source-line-no">290</span><span id="line-290">    }</span>
-<span class="source-line-no">291</span><span id="line-291">}</span>
+<span class="source-line-no">247</span><span id="line-247">    }</span>
+<span class="source-line-no">248</span><span id="line-248"></span>
+<span class="source-line-no">249</span><span id="line-249">    private void propagateAll(IndexedState state, CoalesceBuilder total) {</span>
+<span class="source-line-no">250</span><span id="line-250">        try {</span>
+<span class="source-line-no">251</span><span id="line-251">            Deduction deduction = new Deduction(boolDeducers, intDeducers, setDeducers);</span>
+<span class="source-line-no">252</span><span id="line-252">            for (int i = 0; i &lt; state.constraints.length; i++) {</span>
+<span class="source-line-no">253</span><span id="line-253">                IrBoolExpr expr = state.constraints[i];</span>
+<span class="source-line-no">254</span><span id="line-254">                if (expr != null) {</span>
+<span class="source-line-no">255</span><span id="line-255">                    deduction.tautology(expr);</span>
+<span class="source-line-no">256</span><span id="line-256">                }</span>
+<span class="source-line-no">257</span><span id="line-257">            }</span>
+<span class="source-line-no">258</span><span id="line-258">            assert deduction.checkInvariants();</span>
+<span class="source-line-no">259</span><span id="line-259">            propagateDeductionPermanent(deduction, state, total);</span>
+<span class="source-line-no">260</span><span id="line-260">        } catch (IllegalIntException | IllegalSetException | IllegalStringException e) {</span>
+<span class="source-line-no">261</span><span id="line-261">            throw new UnsatisfiableException(e);</span>
+<span class="source-line-no">262</span><span id="line-262">        }</span>
+<span class="source-line-no">263</span><span id="line-263">    }</span>
+<span class="source-line-no">264</span><span id="line-264"></span>
+<span class="source-line-no">265</span><span id="line-265">    private void propagateDeductionPermanent(</span>
+<span class="source-line-no">266</span><span id="line-266">            Deduction initialDeduction,</span>
+<span class="source-line-no">267</span><span id="line-267">            IndexedState state,</span>
+<span class="source-line-no">268</span><span id="line-268">            CoalesceBuilder total) {</span>
+<span class="source-line-no">269</span><span id="line-269">        try {</span>
+<span class="source-line-no">270</span><span id="line-270">            Coalesce cur = initialDeduction.applyIndexed(</span>
+<span class="source-line-no">271</span><span id="line-271">                    state::setsForCard,</span>
+<span class="source-line-no">272</span><span id="line-272">                    state::stringsForLength,</span>
+<span class="source-line-no">273</span><span id="line-273">                    state.hasStrings);</span>
+<span class="source-line-no">274</span><span id="line-274">            if (cur.isEmpty()) {</span>
+<span class="source-line-no">275</span><span id="line-275">                return;</span>
+<span class="source-line-no">276</span><span id="line-276">            }</span>
+<span class="source-line-no">277</span><span id="line-277">            total.compose(cur);</span>
+<span class="source-line-no">278</span><span id="line-278"></span>
+<span class="source-line-no">279</span><span id="line-279">            List&lt;IrBoolExpr&gt; changed = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">280</span><span id="line-280">            TIntHashSet affectedIds = new TIntHashSet();</span>
+<span class="source-line-no">281</span><span id="line-281">            while (!cur.isEmpty()) {</span>
+<span class="source-line-no">282</span><span id="line-282">                changed.clear();</span>
+<span class="source-line-no">283</span><span id="line-283">                affectedIds.clear();</span>
+<span class="source-line-no">284</span><span id="line-284">                state.apply(cur, affectedIds, changed);</span>
+<span class="source-line-no">285</span><span id="line-285">                if (changed.isEmpty()) {</span>
+<span class="source-line-no">286</span><span id="line-286">                    break;</span>
+<span class="source-line-no">287</span><span id="line-287">                }</span>
+<span class="source-line-no">288</span><span id="line-288">                Deduction next = new Deduction(boolDeducers, intDeducers, setDeducers);</span>
+<span class="source-line-no">289</span><span id="line-289">                for (int i = 0, n = changed.size(); i &lt; n; i++) {</span>
+<span class="source-line-no">290</span><span id="line-290">                    next.tautology(changed.get(i));</span>
+<span class="source-line-no">291</span><span id="line-291">                }</span>
+<span class="source-line-no">292</span><span id="line-292">                assert next.checkInvariants();</span>
+<span class="source-line-no">293</span><span id="line-293">                cur = next.applyIndexed(</span>
+<span class="source-line-no">294</span><span id="line-294">                        state::setsForCard,</span>
+<span class="source-line-no">295</span><span id="line-295">                        state::stringsForLength,</span>
+<span class="source-line-no">296</span><span id="line-296">                        state.hasStrings);</span>
+<span class="source-line-no">297</span><span id="line-297">                if (!cur.isEmpty()) {</span>
+<span class="source-line-no">298</span><span id="line-298">                    total.compose(cur);</span>
+<span class="source-line-no">299</span><span id="line-299">                }</span>
+<span class="source-line-no">300</span><span id="line-300">            }</span>
+<span class="source-line-no">301</span><span id="line-301">        } catch (IllegalIntException | IllegalSetException | IllegalStringException e) {</span>
+<span class="source-line-no">302</span><span id="line-302">            throw new UnsatisfiableException(e);</span>
+<span class="source-line-no">303</span><span id="line-303">        }</span>
+<span class="source-line-no">304</span><span id="line-304">    }</span>
+<span class="source-line-no">305</span><span id="line-305"></span>
+<span class="source-line-no">306</span><span id="line-306">    private Coalesce propagateSpeculative(</span>
+<span class="source-line-no">307</span><span id="line-307">            IndexedState base,</span>
+<span class="source-line-no">308</span><span id="line-308">            Deduction baseDeduction,</span>
+<span class="source-line-no">309</span><span id="line-309">            IrBoolExpr hypothesis) {</span>
+<span class="source-line-no">310</span><span id="line-310">        try {</span>
+<span class="source-line-no">311</span><span id="line-311">            Deduction deduction = baseDeduction == null</span>
+<span class="source-line-no">312</span><span id="line-312">                    ? new Deduction(boolDeducers, intDeducers, setDeducers)</span>
+<span class="source-line-no">313</span><span id="line-313">                    : new Deduction(baseDeduction);</span>
+<span class="source-line-no">314</span><span id="line-314">            deduction.tautology(hypothesis);</span>
+<span class="source-line-no">315</span><span id="line-315">            assert deduction.checkInvariants();</span>
+<span class="source-line-no">316</span><span id="line-316"></span>
+<span class="source-line-no">317</span><span id="line-317">            if (deduction.isEmpty()) {</span>
+<span class="source-line-no">318</span><span id="line-318">                return new Coalesce();</span>
+<span class="source-line-no">319</span><span id="line-319">            }</span>
+<span class="source-line-no">320</span><span id="line-320"></span>
+<span class="source-line-no">321</span><span id="line-321">            SpeculativeOverlay overlay = new SpeculativeOverlay(base, hypothesis);</span>
+<span class="source-line-no">322</span><span id="line-322">            Coalesce cur = deduction.applyIndexed(</span>
+<span class="source-line-no">323</span><span id="line-323">                    overlay::activeSetsForCard,</span>
+<span class="source-line-no">324</span><span id="line-324">                    overlay::activeStringsForLength,</span>
+<span class="source-line-no">325</span><span id="line-325">                    base.hasStrings);</span>
+<span class="source-line-no">326</span><span id="line-326">            if (cur.isEmpty()) {</span>
+<span class="source-line-no">327</span><span id="line-327">                return cur;</span>
+<span class="source-line-no">328</span><span id="line-328">            }</span>
+<span class="source-line-no">329</span><span id="line-329"></span>
+<span class="source-line-no">330</span><span id="line-330">            CoalesceBuilder acc = new CoalesceBuilder();</span>
+<span class="source-line-no">331</span><span id="line-331">            acc.compose(cur);</span>
+<span class="source-line-no">332</span><span id="line-332"></span>
+<span class="source-line-no">333</span><span id="line-333">            List&lt;IrBoolExpr&gt; changed = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">334</span><span id="line-334">            TIntHashSet affectedIds = new TIntHashSet();</span>
+<span class="source-line-no">335</span><span id="line-335">            while (!cur.isEmpty()) {</span>
+<span class="source-line-no">336</span><span id="line-336">                changed.clear();</span>
+<span class="source-line-no">337</span><span id="line-337">                affectedIds.clear();</span>
+<span class="source-line-no">338</span><span id="line-338">                overlay.apply(cur, affectedIds, changed);</span>
+<span class="source-line-no">339</span><span id="line-339">                if (changed.isEmpty()) {</span>
+<span class="source-line-no">340</span><span id="line-340">                    break;</span>
+<span class="source-line-no">341</span><span id="line-341">                }</span>
+<span class="source-line-no">342</span><span id="line-342">                Deduction next = new Deduction(boolDeducers, intDeducers, setDeducers);</span>
+<span class="source-line-no">343</span><span id="line-343">                for (int i = 0, n = changed.size(); i &lt; n; i++) {</span>
+<span class="source-line-no">344</span><span id="line-344">                    next.tautology(changed.get(i));</span>
+<span class="source-line-no">345</span><span id="line-345">                }</span>
+<span class="source-line-no">346</span><span id="line-346">                assert next.checkInvariants();</span>
+<span class="source-line-no">347</span><span id="line-347">                cur = next.applyIndexed(</span>
+<span class="source-line-no">348</span><span id="line-348">                        overlay::activeSetsForCard,</span>
+<span class="source-line-no">349</span><span id="line-349">                        overlay::activeStringsForLength,</span>
+<span class="source-line-no">350</span><span id="line-350">                        base.hasStrings);</span>
+<span class="source-line-no">351</span><span id="line-351">                if (!cur.isEmpty()) {</span>
+<span class="source-line-no">352</span><span id="line-352">                    acc.compose(cur);</span>
+<span class="source-line-no">353</span><span id="line-353">                }</span>
+<span class="source-line-no">354</span><span id="line-354">            }</span>
+<span class="source-line-no">355</span><span id="line-355">            return acc.toCoalesce();</span>
+<span class="source-line-no">356</span><span id="line-356">        } catch (IllegalIntException | IllegalSetException | IllegalStringException e) {</span>
+<span class="source-line-no">357</span><span id="line-357">            throw new UnsatisfiableException(e);</span>
+<span class="source-line-no">358</span><span id="line-358">        }</span>
+<span class="source-line-no">359</span><span id="line-359">    }</span>
+<span class="source-line-no">360</span><span id="line-360"></span>
+<span class="source-line-no">361</span><span id="line-361">    private static void addOccurrence(Map&lt;IrIntVar, TIntArrayList&gt; map, IrIntVar var, int id) {</span>
+<span class="source-line-no">362</span><span id="line-362">        TIntArrayList list = map.get(var);</span>
+<span class="source-line-no">363</span><span id="line-363">        if (list == null) {</span>
+<span class="source-line-no">364</span><span id="line-364">            list = new TIntArrayList(4);</span>
+<span class="source-line-no">365</span><span id="line-365">            map.put(var, list);</span>
+<span class="source-line-no">366</span><span id="line-366">            list.add(id);</span>
+<span class="source-line-no">367</span><span id="line-367">        } else if (list.isEmpty() || list.getQuick(list.size() - 1) != id) {</span>
+<span class="source-line-no">368</span><span id="line-368">            list.add(id);</span>
+<span class="source-line-no">369</span><span id="line-369">        }</span>
+<span class="source-line-no">370</span><span id="line-370">    }</span>
+<span class="source-line-no">371</span><span id="line-371"></span>
+<span class="source-line-no">372</span><span id="line-372">    private static void addOccurrence(Map&lt;IrSetVar, TIntArrayList&gt; map, IrSetVar var, int id) {</span>
+<span class="source-line-no">373</span><span id="line-373">        TIntArrayList list = map.get(var);</span>
+<span class="source-line-no">374</span><span id="line-374">        if (list == null) {</span>
+<span class="source-line-no">375</span><span id="line-375">            list = new TIntArrayList(4);</span>
+<span class="source-line-no">376</span><span id="line-376">            map.put(var, list);</span>
+<span class="source-line-no">377</span><span id="line-377">            list.add(id);</span>
+<span class="source-line-no">378</span><span id="line-378">        } else if (list.isEmpty() || list.getQuick(list.size() - 1) != id) {</span>
+<span class="source-line-no">379</span><span id="line-379">            list.add(id);</span>
+<span class="source-line-no">380</span><span id="line-380">        }</span>
+<span class="source-line-no">381</span><span id="line-381">    }</span>
+<span class="source-line-no">382</span><span id="line-382"></span>
+<span class="source-line-no">383</span><span id="line-383">    private static Set&lt;IrIntVar&gt; collectNonConstantIntValues(Map&lt;IrIntVar, IrIntVar&gt; map) {</span>
+<span class="source-line-no">384</span><span id="line-384">        Set&lt;IrIntVar&gt; result = null;</span>
+<span class="source-line-no">385</span><span id="line-385">        for (IrIntVar v : map.values()) {</span>
+<span class="source-line-no">386</span><span id="line-386">            if (!v.isConstant()) {</span>
+<span class="source-line-no">387</span><span id="line-387">                if (result == null) {</span>
+<span class="source-line-no">388</span><span id="line-388">                    result = new HashSet&lt;&gt;();</span>
+<span class="source-line-no">389</span><span id="line-389">                }</span>
+<span class="source-line-no">390</span><span id="line-390">                result.add(v);</span>
+<span class="source-line-no">391</span><span id="line-391">            }</span>
+<span class="source-line-no">392</span><span id="line-392">        }</span>
+<span class="source-line-no">393</span><span id="line-393">        return result;</span>
+<span class="source-line-no">394</span><span id="line-394">    }</span>
+<span class="source-line-no">395</span><span id="line-395"></span>
+<span class="source-line-no">396</span><span id="line-396">    private static Set&lt;IrSetVar&gt; collectNonConstantSetValues(Map&lt;IrSetVar, IrSetVar&gt; map) {</span>
+<span class="source-line-no">397</span><span id="line-397">        Set&lt;IrSetVar&gt; result = null;</span>
+<span class="source-line-no">398</span><span id="line-398">        for (IrSetVar v : map.values()) {</span>
+<span class="source-line-no">399</span><span id="line-399">            if (!v.isConstant()) {</span>
+<span class="source-line-no">400</span><span id="line-400">                if (result == null) {</span>
+<span class="source-line-no">401</span><span id="line-401">                    result = new HashSet&lt;&gt;();</span>
+<span class="source-line-no">402</span><span id="line-402">                }</span>
+<span class="source-line-no">403</span><span id="line-403">                result.add(v);</span>
+<span class="source-line-no">404</span><span id="line-404">            }</span>
+<span class="source-line-no">405</span><span id="line-405">        }</span>
+<span class="source-line-no">406</span><span id="line-406">        return result;</span>
+<span class="source-line-no">407</span><span id="line-407">    }</span>
+<span class="source-line-no">408</span><span id="line-408"></span>
+<span class="source-line-no">409</span><span id="line-409">    private static final class CoalesceBuilder {</span>
+<span class="source-line-no">410</span><span id="line-410"></span>
+<span class="source-line-no">411</span><span id="line-411">        private final Map&lt;IrIntVar, IrIntVar&gt; forwardInts = new HashMap&lt;&gt;();</span>
+<span class="source-line-no">412</span><span id="line-412">        private final Map&lt;IrIntVar, List&lt;IrIntVar&gt;&gt; reverseInts = new HashMap&lt;&gt;();</span>
+<span class="source-line-no">413</span><span id="line-413">        private final Map&lt;IrSetVar, IrSetVar&gt; forwardSets = new HashMap&lt;&gt;();</span>
+<span class="source-line-no">414</span><span id="line-414">        private final Map&lt;IrSetVar, List&lt;IrSetVar&gt;&gt; reverseSets = new HashMap&lt;&gt;();</span>
+<span class="source-line-no">415</span><span id="line-415"></span>
+<span class="source-line-no">416</span><span id="line-416">        void compose(Coalesce delta) {</span>
+<span class="source-line-no">417</span><span id="line-417">            if (delta.isEmpty()) {</span>
+<span class="source-line-no">418</span><span id="line-418">                return;</span>
+<span class="source-line-no">419</span><span id="line-419">            }</span>
+<span class="source-line-no">420</span><span id="line-420">            composeMap(forwardInts, reverseInts, delta.intMap());</span>
+<span class="source-line-no">421</span><span id="line-421">            composeMap(forwardSets, reverseSets, delta.setMap());</span>
+<span class="source-line-no">422</span><span id="line-422">        }</span>
+<span class="source-line-no">423</span><span id="line-423"></span>
+<span class="source-line-no">424</span><span id="line-424">        private static &lt;T extends IrVar&gt; void composeMap(</span>
+<span class="source-line-no">425</span><span id="line-425">                Map&lt;T, T&gt; forward,</span>
+<span class="source-line-no">426</span><span id="line-426">                Map&lt;T, List&lt;T&gt;&gt; reverse,</span>
+<span class="source-line-no">427</span><span id="line-427">                Map&lt;T, T&gt; delta) {</span>
+<span class="source-line-no">428</span><span id="line-428">            if (delta.isEmpty()) {</span>
+<span class="source-line-no">429</span><span id="line-429">                return;</span>
+<span class="source-line-no">430</span><span id="line-430">            }</span>
+<span class="source-line-no">431</span><span id="line-431">            for (Map.Entry&lt;T, T&gt; entry : delta.entrySet()) {</span>
+<span class="source-line-no">432</span><span id="line-432">                T oldRep = entry.getKey();</span>
+<span class="source-line-no">433</span><span id="line-433">                T newRep = entry.getValue();</span>
+<span class="source-line-no">434</span><span id="line-434">                List&lt;T&gt; sources = reverse.remove(oldRep);</span>
+<span class="source-line-no">435</span><span id="line-435">                if (sources != null) {</span>
+<span class="source-line-no">436</span><span id="line-436">                    for (int i = 0, n = sources.size(); i &lt; n; i++) {</span>
+<span class="source-line-no">437</span><span id="line-437">                        forward.put(sources.get(i), newRep);</span>
+<span class="source-line-no">438</span><span id="line-438">                    }</span>
+<span class="source-line-no">439</span><span id="line-439">                }</span>
+<span class="source-line-no">440</span><span id="line-440">                forward.put(oldRep, newRep);</span>
+<span class="source-line-no">441</span><span id="line-441">                if (!newRep.isConstant()) {</span>
+<span class="source-line-no">442</span><span id="line-442">                    List&lt;T&gt; targetList = reverse.get(newRep);</span>
+<span class="source-line-no">443</span><span id="line-443">                    if (targetList == null) {</span>
+<span class="source-line-no">444</span><span id="line-444">                        if (sources != null) {</span>
+<span class="source-line-no">445</span><span id="line-445">                            sources.add(oldRep);</span>
+<span class="source-line-no">446</span><span id="line-446">                            reverse.put(newRep, sources);</span>
+<span class="source-line-no">447</span><span id="line-447">                        } else {</span>
+<span class="source-line-no">448</span><span id="line-448">                            List&lt;T&gt; list = new ArrayList&lt;&gt;(2);</span>
+<span class="source-line-no">449</span><span id="line-449">                            list.add(oldRep);</span>
+<span class="source-line-no">450</span><span id="line-450">                            reverse.put(newRep, list);</span>
+<span class="source-line-no">451</span><span id="line-451">                        }</span>
+<span class="source-line-no">452</span><span id="line-452">                    } else {</span>
+<span class="source-line-no">453</span><span id="line-453">                        if (sources != null) {</span>
+<span class="source-line-no">454</span><span id="line-454">                            targetList.addAll(sources);</span>
+<span class="source-line-no">455</span><span id="line-455">                        }</span>
+<span class="source-line-no">456</span><span id="line-456">                        targetList.add(oldRep);</span>
+<span class="source-line-no">457</span><span id="line-457">                    }</span>
+<span class="source-line-no">458</span><span id="line-458">                }</span>
+<span class="source-line-no">459</span><span id="line-459">            }</span>
+<span class="source-line-no">460</span><span id="line-460">        }</span>
+<span class="source-line-no">461</span><span id="line-461"></span>
+<span class="source-line-no">462</span><span id="line-462">        IrBoolVar get(IrBoolVar var) {</span>
+<span class="source-line-no">463</span><span id="line-463">            return (IrBoolVar) forwardInts.getOrDefault(var, var);</span>
+<span class="source-line-no">464</span><span id="line-464">        }</span>
+<span class="source-line-no">465</span><span id="line-465"></span>
+<span class="source-line-no">466</span><span id="line-466">        Coalesce toCoalesce() {</span>
+<span class="source-line-no">467</span><span id="line-467">            if (forwardInts.isEmpty() &amp;&amp; forwardSets.isEmpty()) {</span>
+<span class="source-line-no">468</span><span id="line-468">                return new Coalesce();</span>
+<span class="source-line-no">469</span><span id="line-469">            }</span>
+<span class="source-line-no">470</span><span id="line-470">            return new Coalesce(forwardInts, forwardSets);</span>
+<span class="source-line-no">471</span><span id="line-471">        }</span>
+<span class="source-line-no">472</span><span id="line-472">    }</span>
+<span class="source-line-no">473</span><span id="line-473"></span>
+<span class="source-line-no">474</span><span id="line-474">    /**</span>
+<span class="source-line-no">475</span><span id="line-475">     * Traverser covering every expression child visited by {@link org.clafer.ir.IrRewriter},</span>
+<span class="source-line-no">476</span><span id="line-476">     * including {@link IrNot}, {@link IrSortSets#getBounds()}, and {@link IrConnected#getNodes()}.</span>
+<span class="source-line-no">477</span><span id="line-477">     */</span>
+<span class="source-line-no">478</span><span id="line-478">    private abstract static class CompleteIrTraverser&lt;T&gt; extends IrTraverser&lt;T&gt; {</span>
+<span class="source-line-no">479</span><span id="line-479"></span>
+<span class="source-line-no">480</span><span id="line-480">        @Override</span>
+<span class="source-line-no">481</span><span id="line-481">        public Void visit(IrNot ir, T a) {</span>
+<span class="source-line-no">482</span><span id="line-482">            traverse(ir.getExpr(), a);</span>
+<span class="source-line-no">483</span><span id="line-483">            return null;</span>
+<span class="source-line-no">484</span><span id="line-484">        }</span>
+<span class="source-line-no">485</span><span id="line-485"></span>
+<span class="source-line-no">486</span><span id="line-486">        @Override</span>
+<span class="source-line-no">487</span><span id="line-487">        public Void visit(IrSortSets ir, T a) {</span>
+<span class="source-line-no">488</span><span id="line-488">            traverse(ir.getSets(), a);</span>
+<span class="source-line-no">489</span><span id="line-489">            traverse(ir.getBounds(), a);</span>
+<span class="source-line-no">490</span><span id="line-490">            return null;</span>
+<span class="source-line-no">491</span><span id="line-491">        }</span>
+<span class="source-line-no">492</span><span id="line-492"></span>
+<span class="source-line-no">493</span><span id="line-493">        @Override</span>
+<span class="source-line-no">494</span><span id="line-494">        public Void visit(IrConnected ir, T a) {</span>
+<span class="source-line-no">495</span><span id="line-495">            traverse(ir.getNodes(), a);</span>
+<span class="source-line-no">496</span><span id="line-496">            traverse(ir.getRelation(), a);</span>
+<span class="source-line-no">497</span><span id="line-497">            return null;</span>
+<span class="source-line-no">498</span><span id="line-498">        }</span>
+<span class="source-line-no">499</span><span id="line-499">    }</span>
+<span class="source-line-no">500</span><span id="line-500"></span>
+<span class="source-line-no">501</span><span id="line-501">    private static final class IndexedState {</span>
+<span class="source-line-no">502</span><span id="line-502"></span>
+<span class="source-line-no">503</span><span id="line-503">        final IrBoolExpr[] constraints;</span>
+<span class="source-line-no">504</span><span id="line-504">        final Map&lt;IrIntVar, TIntArrayList&gt; intOccurrences = new HashMap&lt;&gt;();</span>
+<span class="source-line-no">505</span><span id="line-505">        final Map&lt;IrSetVar, TIntArrayList&gt; setOccurrences = new HashMap&lt;&gt;();</span>
+<span class="source-line-no">506</span><span id="line-506">        final Map&lt;IrIntVar, Set&lt;IrSetVar&gt;&gt; cardVarToSets = new HashMap&lt;&gt;();</span>
+<span class="source-line-no">507</span><span id="line-507">        final Map&lt;IrIntVar, Set&lt;IrStringVar&gt;&gt; lengthVarToStrings = new HashMap&lt;&gt;();</span>
+<span class="source-line-no">508</span><span id="line-508">        final Map&lt;IrIntVar, Set&lt;IrStringVar&gt;&gt; intVarToStrings = new HashMap&lt;&gt;();</span>
+<span class="source-line-no">509</span><span id="line-509">        boolean hasStrings = false;</span>
+<span class="source-line-no">510</span><span id="line-510"></span>
+<span class="source-line-no">511</span><span id="line-511">        private final CompleteIrTraverser&lt;Integer&gt; initialIndexer = new CompleteIrTraverser&lt;Integer&gt;() {</span>
+<span class="source-line-no">512</span><span id="line-512"></span>
+<span class="source-line-no">513</span><span id="line-513">            @Override</span>
+<span class="source-line-no">514</span><span id="line-514">            public Void visit(IrBoolVar ir, Integer id) {</span>
+<span class="source-line-no">515</span><span id="line-515">                if (!ir.isConstant()) {</span>
+<span class="source-line-no">516</span><span id="line-516">                    addOccurrence(intOccurrences, ir, id);</span>
+<span class="source-line-no">517</span><span id="line-517">                }</span>
+<span class="source-line-no">518</span><span id="line-518">                return null;</span>
+<span class="source-line-no">519</span><span id="line-519">            }</span>
+<span class="source-line-no">520</span><span id="line-520"></span>
+<span class="source-line-no">521</span><span id="line-521">            @Override</span>
+<span class="source-line-no">522</span><span id="line-522">            public Void visit(IrIntVar ir, Integer id) {</span>
+<span class="source-line-no">523</span><span id="line-523">                if (!ir.isConstant()) {</span>
+<span class="source-line-no">524</span><span id="line-524">                    addOccurrence(intOccurrences, ir, id);</span>
+<span class="source-line-no">525</span><span id="line-525">                }</span>
+<span class="source-line-no">526</span><span id="line-526">                return null;</span>
+<span class="source-line-no">527</span><span id="line-527">            }</span>
+<span class="source-line-no">528</span><span id="line-528"></span>
+<span class="source-line-no">529</span><span id="line-529">            @Override</span>
+<span class="source-line-no">530</span><span id="line-530">            public Void visit(IrSetVar ir, Integer id) {</span>
+<span class="source-line-no">531</span><span id="line-531">                if (!ir.isConstant()) {</span>
+<span class="source-line-no">532</span><span id="line-532">                    addOccurrence(setOccurrences, ir, id);</span>
+<span class="source-line-no">533</span><span id="line-533">                    IrIntVar cardVar = ir.getCardVar();</span>
+<span class="source-line-no">534</span><span id="line-534">                    if (!cardVar.isConstant()) {</span>
+<span class="source-line-no">535</span><span id="line-535">                        cardVarToSets.computeIfAbsent(cardVar, k -&gt; new HashSet&lt;&gt;()).add(ir);</span>
+<span class="source-line-no">536</span><span id="line-536">                    }</span>
+<span class="source-line-no">537</span><span id="line-537">                }</span>
+<span class="source-line-no">538</span><span id="line-538">                return null;</span>
+<span class="source-line-no">539</span><span id="line-539">            }</span>
+<span class="source-line-no">540</span><span id="line-540"></span>
+<span class="source-line-no">541</span><span id="line-541">            @Override</span>
+<span class="source-line-no">542</span><span id="line-542">            public Void visit(IrStringVar ir, Integer id) {</span>
+<span class="source-line-no">543</span><span id="line-543">                if (!ir.isConstant()) {</span>
+<span class="source-line-no">544</span><span id="line-544">                    registerStringVar(ir);</span>
+<span class="source-line-no">545</span><span id="line-545">                    for (IrIntVar c : ir.getCharVars()) {</span>
+<span class="source-line-no">546</span><span id="line-546">                        if (!c.isConstant()) {</span>
+<span class="source-line-no">547</span><span id="line-547">                            addOccurrence(intOccurrences, c, id);</span>
+<span class="source-line-no">548</span><span id="line-548">                        }</span>
+<span class="source-line-no">549</span><span id="line-549">                    }</span>
+<span class="source-line-no">550</span><span id="line-550">                    IrIntVar len = ir.getLengthVar();</span>
+<span class="source-line-no">551</span><span id="line-551">                    if (!len.isConstant()) {</span>
+<span class="source-line-no">552</span><span id="line-552">                        addOccurrence(intOccurrences, len, id);</span>
+<span class="source-line-no">553</span><span id="line-553">                    }</span>
+<span class="source-line-no">554</span><span id="line-554">                }</span>
+<span class="source-line-no">555</span><span id="line-555">                return null;</span>
+<span class="source-line-no">556</span><span id="line-556">            }</span>
+<span class="source-line-no">557</span><span id="line-557">        };</span>
+<span class="source-line-no">558</span><span id="line-558"></span>
+<span class="source-line-no">559</span><span id="line-559">        IndexedState(IrModule module) {</span>
+<span class="source-line-no">560</span><span id="line-560">            Collection&lt;IrBoolExpr&gt; c = module.getConstraints();</span>
+<span class="source-line-no">561</span><span id="line-561">            this.constraints = c.toArray(new IrBoolExpr[c.size()]);</span>
+<span class="source-line-no">562</span><span id="line-562">            for (int i = 0; i &lt; constraints.length; i++) {</span>
+<span class="source-line-no">563</span><span id="line-563">                IrBoolExpr expr = constraints[i];</span>
+<span class="source-line-no">564</span><span id="line-564">                if (expr != null) {</span>
+<span class="source-line-no">565</span><span id="line-565">                    initialIndexer.traverse(expr, i);</span>
+<span class="source-line-no">566</span><span id="line-566">                }</span>
+<span class="source-line-no">567</span><span id="line-567">            }</span>
+<span class="source-line-no">568</span><span id="line-568">        }</span>
+<span class="source-line-no">569</span><span id="line-569"></span>
+<span class="source-line-no">570</span><span id="line-570">        private void registerStringVar(IrStringVar ir) {</span>
+<span class="source-line-no">571</span><span id="line-571">            hasStrings = true;</span>
+<span class="source-line-no">572</span><span id="line-572">            IrIntVar len = ir.getLengthVar();</span>
+<span class="source-line-no">573</span><span id="line-573">            if (!len.isConstant()) {</span>
+<span class="source-line-no">574</span><span id="line-574">                lengthVarToStrings.computeIfAbsent(len, k -&gt; new HashSet&lt;&gt;()).add(ir);</span>
+<span class="source-line-no">575</span><span id="line-575">                intVarToStrings.computeIfAbsent(len, k -&gt; new HashSet&lt;&gt;()).add(ir);</span>
+<span class="source-line-no">576</span><span id="line-576">            }</span>
+<span class="source-line-no">577</span><span id="line-577">            for (IrIntVar ch : ir.getCharVars()) {</span>
+<span class="source-line-no">578</span><span id="line-578">                if (!ch.isConstant()) {</span>
+<span class="source-line-no">579</span><span id="line-579">                    intVarToStrings.computeIfAbsent(ch, k -&gt; new HashSet&lt;&gt;()).add(ir);</span>
+<span class="source-line-no">580</span><span id="line-580">                }</span>
+<span class="source-line-no">581</span><span id="line-581">            }</span>
+<span class="source-line-no">582</span><span id="line-582">        }</span>
+<span class="source-line-no">583</span><span id="line-583"></span>
+<span class="source-line-no">584</span><span id="line-584">        private void unregisterStringVar(IrStringVar ir) {</span>
+<span class="source-line-no">585</span><span id="line-585">            Set&lt;IrStringVar&gt; lenSet = lengthVarToStrings.get(ir.getLengthVar());</span>
+<span class="source-line-no">586</span><span id="line-586">            if (lenSet != null) {</span>
+<span class="source-line-no">587</span><span id="line-587">                lenSet.remove(ir);</span>
+<span class="source-line-no">588</span><span id="line-588">                if (lenSet.isEmpty()) {</span>
+<span class="source-line-no">589</span><span id="line-589">                    lengthVarToStrings.remove(ir.getLengthVar());</span>
+<span class="source-line-no">590</span><span id="line-590">                }</span>
+<span class="source-line-no">591</span><span id="line-591">            }</span>
+<span class="source-line-no">592</span><span id="line-592">            Set&lt;IrStringVar&gt; intLenSet = intVarToStrings.get(ir.getLengthVar());</span>
+<span class="source-line-no">593</span><span id="line-593">            if (intLenSet != null) {</span>
+<span class="source-line-no">594</span><span id="line-594">                intLenSet.remove(ir);</span>
+<span class="source-line-no">595</span><span id="line-595">                if (intLenSet.isEmpty()) {</span>
+<span class="source-line-no">596</span><span id="line-596">                    intVarToStrings.remove(ir.getLengthVar());</span>
+<span class="source-line-no">597</span><span id="line-597">                }</span>
+<span class="source-line-no">598</span><span id="line-598">            }</span>
+<span class="source-line-no">599</span><span id="line-599">            for (IrIntVar ch : ir.getCharVars()) {</span>
+<span class="source-line-no">600</span><span id="line-600">                Set&lt;IrStringVar&gt; chSet = intVarToStrings.get(ch);</span>
+<span class="source-line-no">601</span><span id="line-601">                if (chSet != null) {</span>
+<span class="source-line-no">602</span><span id="line-602">                    chSet.remove(ir);</span>
+<span class="source-line-no">603</span><span id="line-603">                    if (chSet.isEmpty()) {</span>
+<span class="source-line-no">604</span><span id="line-604">                        intVarToStrings.remove(ch);</span>
+<span class="source-line-no">605</span><span id="line-605">                    }</span>
+<span class="source-line-no">606</span><span id="line-606">                }</span>
+<span class="source-line-no">607</span><span id="line-607">            }</span>
+<span class="source-line-no">608</span><span id="line-608">        }</span>
+<span class="source-line-no">609</span><span id="line-609"></span>
+<span class="source-line-no">610</span><span id="line-610">        Iterable&lt;IrSetVar&gt; setsForCard(IrIntVar cardVar) {</span>
+<span class="source-line-no">611</span><span id="line-611">            return cardVarToSets.get(cardVar);</span>
+<span class="source-line-no">612</span><span id="line-612">        }</span>
+<span class="source-line-no">613</span><span id="line-613"></span>
+<span class="source-line-no">614</span><span id="line-614">        Iterable&lt;IrStringVar&gt; stringsForLength(IrIntVar lengthVar) {</span>
+<span class="source-line-no">615</span><span id="line-615">            return lengthVarToStrings.get(lengthVar);</span>
+<span class="source-line-no">616</span><span id="line-616">        }</span>
+<span class="source-line-no">617</span><span id="line-617"></span>
+<span class="source-line-no">618</span><span id="line-618">        void apply(Coalesce coalesce, TIntHashSet affectedIds, List&lt;IrBoolExpr&gt; changed) {</span>
+<span class="source-line-no">619</span><span id="line-619">            Map&lt;IrIntVar, IrIntVar&gt; intMap = coalesce.intMap();</span>
+<span class="source-line-no">620</span><span id="line-620">            Map&lt;IrSetVar, IrSetVar&gt; setMap = coalesce.setMap();</span>
+<span class="source-line-no">621</span><span id="line-621"></span>
+<span class="source-line-no">622</span><span id="line-622">            for (IrIntVar oldVar : intMap.keySet()) {</span>
+<span class="source-line-no">623</span><span id="line-623">                TIntArrayList ids = intOccurrences.remove(oldVar);</span>
+<span class="source-line-no">624</span><span id="line-624">                if (ids != null) {</span>
+<span class="source-line-no">625</span><span id="line-625">                    for (int i = 0, n = ids.size(); i &lt; n; i++) {</span>
+<span class="source-line-no">626</span><span id="line-626">                        affectedIds.add(ids.getQuick(i));</span>
+<span class="source-line-no">627</span><span id="line-627">                    }</span>
+<span class="source-line-no">628</span><span id="line-628">                }</span>
+<span class="source-line-no">629</span><span id="line-629">            }</span>
+<span class="source-line-no">630</span><span id="line-630">            for (IrSetVar oldVar : setMap.keySet()) {</span>
+<span class="source-line-no">631</span><span id="line-631">                TIntArrayList ids = setOccurrences.remove(oldVar);</span>
+<span class="source-line-no">632</span><span id="line-632">                if (ids != null) {</span>
+<span class="source-line-no">633</span><span id="line-633">                    for (int i = 0, n = ids.size(); i &lt; n; i++) {</span>
+<span class="source-line-no">634</span><span id="line-634">                        affectedIds.add(ids.getQuick(i));</span>
+<span class="source-line-no">635</span><span id="line-635">                    }</span>
+<span class="source-line-no">636</span><span id="line-636">                }</span>
+<span class="source-line-no">637</span><span id="line-637">            }</span>
+<span class="source-line-no">638</span><span id="line-638"></span>
+<span class="source-line-no">639</span><span id="line-639">            if (!setMap.isEmpty()) {</span>
+<span class="source-line-no">640</span><span id="line-640">                for (Map.Entry&lt;IrSetVar, IrSetVar&gt; entry : setMap.entrySet()) {</span>
+<span class="source-line-no">641</span><span id="line-641">                    IrSetVar oldSet = entry.getKey();</span>
+<span class="source-line-no">642</span><span id="line-642">                    IrSetVar newSet = entry.getValue();</span>
+<span class="source-line-no">643</span><span id="line-643">                    Set&lt;IrSetVar&gt; oldCardSets = cardVarToSets.get(oldSet.getCardVar());</span>
+<span class="source-line-no">644</span><span id="line-644">                    if (oldCardSets != null) {</span>
+<span class="source-line-no">645</span><span id="line-645">                        oldCardSets.remove(oldSet);</span>
+<span class="source-line-no">646</span><span id="line-646">                        if (oldCardSets.isEmpty()) {</span>
+<span class="source-line-no">647</span><span id="line-647">                            cardVarToSets.remove(oldSet.getCardVar());</span>
+<span class="source-line-no">648</span><span id="line-648">                        }</span>
+<span class="source-line-no">649</span><span id="line-649">                    }</span>
+<span class="source-line-no">650</span><span id="line-650">                    if (!newSet.isConstant() &amp;&amp; !newSet.getCardVar().isConstant()) {</span>
+<span class="source-line-no">651</span><span id="line-651">                        cardVarToSets.computeIfAbsent(newSet.getCardVar(), k -&gt; new HashSet&lt;&gt;()).add(newSet);</span>
+<span class="source-line-no">652</span><span id="line-652">                    }</span>
+<span class="source-line-no">653</span><span id="line-653">                }</span>
+<span class="source-line-no">654</span><span id="line-654">            }</span>
+<span class="source-line-no">655</span><span id="line-655"></span>
+<span class="source-line-no">656</span><span id="line-656">            if (hasStrings &amp;&amp; !intMap.isEmpty()) {</span>
+<span class="source-line-no">657</span><span id="line-657">                Set&lt;IrStringVar&gt; affectedStrings = null;</span>
+<span class="source-line-no">658</span><span id="line-658">                for (IrIntVar oldVar : intMap.keySet()) {</span>
+<span class="source-line-no">659</span><span id="line-659">                    Set&lt;IrStringVar&gt; strs = intVarToStrings.get(oldVar);</span>
+<span class="source-line-no">660</span><span id="line-660">                    if (strs != null) {</span>
+<span class="source-line-no">661</span><span id="line-661">                        if (affectedStrings == null) {</span>
+<span class="source-line-no">662</span><span id="line-662">                            affectedStrings = new HashSet&lt;&gt;();</span>
+<span class="source-line-no">663</span><span id="line-663">                        }</span>
+<span class="source-line-no">664</span><span id="line-664">                        affectedStrings.addAll(strs);</span>
+<span class="source-line-no">665</span><span id="line-665">                    }</span>
+<span class="source-line-no">666</span><span id="line-666">                }</span>
+<span class="source-line-no">667</span><span id="line-667">                if (affectedStrings != null) {</span>
+<span class="source-line-no">668</span><span id="line-668">                    for (IrStringVar oldStr : affectedStrings) {</span>
+<span class="source-line-no">669</span><span id="line-669">                        unregisterStringVar(oldStr);</span>
+<span class="source-line-no">670</span><span id="line-670">                        IrStringVar newStr = (IrStringVar) coalesce.rewrite(oldStr, null);</span>
+<span class="source-line-no">671</span><span id="line-671">                        if (!newStr.isConstant()) {</span>
+<span class="source-line-no">672</span><span id="line-672">                            registerStringVar(newStr);</span>
+<span class="source-line-no">673</span><span id="line-673">                        }</span>
+<span class="source-line-no">674</span><span id="line-674">                    }</span>
+<span class="source-line-no">675</span><span id="line-675">                }</span>
+<span class="source-line-no">676</span><span id="line-676">            }</span>
+<span class="source-line-no">677</span><span id="line-677"></span>
+<span class="source-line-no">678</span><span id="line-678">            Set&lt;IrIntVar&gt; newInts = collectNonConstantIntValues(intMap);</span>
+<span class="source-line-no">679</span><span id="line-679">            Set&lt;IrSetVar&gt; newSets = collectNonConstantSetValues(setMap);</span>
+<span class="source-line-no">680</span><span id="line-680">            CompleteIrTraverser&lt;Integer&gt; newVarIndexer = (newInts != null || newSets != null)</span>
+<span class="source-line-no">681</span><span id="line-681">                    ? createFilteredIndexer(intOccurrences, setOccurrences, newInts, newSets)</span>
+<span class="source-line-no">682</span><span id="line-682">                    : null;</span>
+<span class="source-line-no">683</span><span id="line-683"></span>
+<span class="source-line-no">684</span><span id="line-684">            TIntIterator iter = affectedIds.iterator();</span>
+<span class="source-line-no">685</span><span id="line-685">            while (iter.hasNext()) {</span>
+<span class="source-line-no">686</span><span id="line-686">                int id = iter.next();</span>
+<span class="source-line-no">687</span><span id="line-687">                IrBoolExpr oldExpr = constraints[id];</span>
+<span class="source-line-no">688</span><span id="line-688">                if (oldExpr == null) {</span>
+<span class="source-line-no">689</span><span id="line-689">                    continue;</span>
+<span class="source-line-no">690</span><span id="line-690">                }</span>
+<span class="source-line-no">691</span><span id="line-691">                IrBoolExpr newExpr = coalesce.rewrite(oldExpr, null);</span>
+<span class="source-line-no">692</span><span id="line-692">                if (newExpr.getDomain().isFalse()) {</span>
+<span class="source-line-no">693</span><span id="line-693">                    throw new UnsatisfiableException();</span>
+<span class="source-line-no">694</span><span id="line-694">                } else if (newExpr.getDomain().isTrue()) {</span>
+<span class="source-line-no">695</span><span id="line-695">                    constraints[id] = null;</span>
+<span class="source-line-no">696</span><span id="line-696">                } else if (newExpr != oldExpr) {</span>
+<span class="source-line-no">697</span><span id="line-697">                    constraints[id] = newExpr;</span>
+<span class="source-line-no">698</span><span id="line-698">                    changed.add(newExpr);</span>
+<span class="source-line-no">699</span><span id="line-699">                    if (newVarIndexer != null) {</span>
+<span class="source-line-no">700</span><span id="line-700">                        newVarIndexer.traverse(newExpr, id);</span>
+<span class="source-line-no">701</span><span id="line-701">                    }</span>
+<span class="source-line-no">702</span><span id="line-702">                }</span>
+<span class="source-line-no">703</span><span id="line-703">            }</span>
+<span class="source-line-no">704</span><span id="line-704">        }</span>
+<span class="source-line-no">705</span><span id="line-705"></span>
+<span class="source-line-no">706</span><span id="line-706">        IrModule toModule() {</span>
+<span class="source-line-no">707</span><span id="line-707">            IrModule module = new IrModule();</span>
+<span class="source-line-no">708</span><span id="line-708">            for (int i = 0; i &lt; constraints.length; i++) {</span>
+<span class="source-line-no">709</span><span id="line-709">                if (constraints[i] != null) {</span>
+<span class="source-line-no">710</span><span id="line-710">                    module.addConstraint(constraints[i]);</span>
+<span class="source-line-no">711</span><span id="line-711">                }</span>
+<span class="source-line-no">712</span><span id="line-712">            }</span>
+<span class="source-line-no">713</span><span id="line-713">            return module;</span>
+<span class="source-line-no">714</span><span id="line-714">        }</span>
+<span class="source-line-no">715</span><span id="line-715">    }</span>
+<span class="source-line-no">716</span><span id="line-716"></span>
+<span class="source-line-no">717</span><span id="line-717">    private static CompleteIrTraverser&lt;Integer&gt; createFilteredIndexer(</span>
+<span class="source-line-no">718</span><span id="line-718">            Map&lt;IrIntVar, TIntArrayList&gt; intOcc,</span>
+<span class="source-line-no">719</span><span id="line-719">            Map&lt;IrSetVar, TIntArrayList&gt; setOcc,</span>
+<span class="source-line-no">720</span><span id="line-720">            Set&lt;IrIntVar&gt; targetInts,</span>
+<span class="source-line-no">721</span><span id="line-721">            Set&lt;IrSetVar&gt; targetSets) {</span>
+<span class="source-line-no">722</span><span id="line-722">        return new CompleteIrTraverser&lt;Integer&gt;() {</span>
+<span class="source-line-no">723</span><span id="line-723"></span>
+<span class="source-line-no">724</span><span id="line-724">            @Override</span>
+<span class="source-line-no">725</span><span id="line-725">            public Void visit(IrBoolVar ir, Integer id) {</span>
+<span class="source-line-no">726</span><span id="line-726">                if (targetInts != null &amp;&amp; targetInts.contains(ir)) {</span>
+<span class="source-line-no">727</span><span id="line-727">                    addOccurrence(intOcc, ir, id);</span>
+<span class="source-line-no">728</span><span id="line-728">                }</span>
+<span class="source-line-no">729</span><span id="line-729">                return null;</span>
+<span class="source-line-no">730</span><span id="line-730">            }</span>
+<span class="source-line-no">731</span><span id="line-731"></span>
+<span class="source-line-no">732</span><span id="line-732">            @Override</span>
+<span class="source-line-no">733</span><span id="line-733">            public Void visit(IrIntVar ir, Integer id) {</span>
+<span class="source-line-no">734</span><span id="line-734">                if (targetInts != null &amp;&amp; targetInts.contains(ir)) {</span>
+<span class="source-line-no">735</span><span id="line-735">                    addOccurrence(intOcc, ir, id);</span>
+<span class="source-line-no">736</span><span id="line-736">                }</span>
+<span class="source-line-no">737</span><span id="line-737">                return null;</span>
+<span class="source-line-no">738</span><span id="line-738">            }</span>
+<span class="source-line-no">739</span><span id="line-739"></span>
+<span class="source-line-no">740</span><span id="line-740">            @Override</span>
+<span class="source-line-no">741</span><span id="line-741">            public Void visit(IrSetVar ir, Integer id) {</span>
+<span class="source-line-no">742</span><span id="line-742">                if (targetSets != null &amp;&amp; targetSets.contains(ir)) {</span>
+<span class="source-line-no">743</span><span id="line-743">                    addOccurrence(setOcc, ir, id);</span>
+<span class="source-line-no">744</span><span id="line-744">                }</span>
+<span class="source-line-no">745</span><span id="line-745">                return null;</span>
+<span class="source-line-no">746</span><span id="line-746">            }</span>
+<span class="source-line-no">747</span><span id="line-747"></span>
+<span class="source-line-no">748</span><span id="line-748">            @Override</span>
+<span class="source-line-no">749</span><span id="line-749">            public Void visit(IrStringVar ir, Integer id) {</span>
+<span class="source-line-no">750</span><span id="line-750">                if (targetInts != null) {</span>
+<span class="source-line-no">751</span><span id="line-751">                    for (IrIntVar c : ir.getCharVars()) {</span>
+<span class="source-line-no">752</span><span id="line-752">                        if (targetInts.contains(c)) {</span>
+<span class="source-line-no">753</span><span id="line-753">                            addOccurrence(intOcc, c, id);</span>
+<span class="source-line-no">754</span><span id="line-754">                        }</span>
+<span class="source-line-no">755</span><span id="line-755">                    }</span>
+<span class="source-line-no">756</span><span id="line-756">                    if (targetInts.contains(ir.getLengthVar())) {</span>
+<span class="source-line-no">757</span><span id="line-757">                        addOccurrence(intOcc, ir.getLengthVar(), id);</span>
+<span class="source-line-no">758</span><span id="line-758">                    }</span>
+<span class="source-line-no">759</span><span id="line-759">                }</span>
+<span class="source-line-no">760</span><span id="line-760">                return null;</span>
+<span class="source-line-no">761</span><span id="line-761">            }</span>
+<span class="source-line-no">762</span><span id="line-762">        };</span>
+<span class="source-line-no">763</span><span id="line-763">    }</span>
+<span class="source-line-no">764</span><span id="line-764"></span>
+<span class="source-line-no">765</span><span id="line-765">    private static final class SpeculativeOverlay {</span>
+<span class="source-line-no">766</span><span id="line-766"></span>
+<span class="source-line-no">767</span><span id="line-767">        private final IndexedState base;</span>
+<span class="source-line-no">768</span><span id="line-768">        private IrBoolExpr hypExpr;</span>
+<span class="source-line-no">769</span><span id="line-769">        private boolean hypInitialized = false;</span>
+<span class="source-line-no">770</span><span id="line-770">        private final TIntObjectHashMap&lt;IrBoolExpr&gt; overrides = new TIntObjectHashMap&lt;&gt;();</span>
+<span class="source-line-no">771</span><span id="line-771">        private Map&lt;IrIntVar, TIntArrayList&gt; extraIntOcc;</span>
+<span class="source-line-no">772</span><span id="line-772">        private Map&lt;IrSetVar, TIntArrayList&gt; extraSetOcc;</span>
+<span class="source-line-no">773</span><span id="line-773">        private Set&lt;IrSetVar&gt; replacedSets;</span>
+<span class="source-line-no">774</span><span id="line-774">        private Map&lt;IrIntVar, Set&lt;IrSetVar&gt;&gt; extraCardToSets;</span>
+<span class="source-line-no">775</span><span id="line-775">        private Set&lt;IrStringVar&gt; replacedStrings;</span>
+<span class="source-line-no">776</span><span id="line-776">        private Map&lt;IrIntVar, Set&lt;IrStringVar&gt;&gt; extraLenToStrings;</span>
+<span class="source-line-no">777</span><span id="line-777">        private Map&lt;IrIntVar, Set&lt;IrStringVar&gt;&gt; extraIntToStrings;</span>
+<span class="source-line-no">778</span><span id="line-778"></span>
+<span class="source-line-no">779</span><span id="line-779">        SpeculativeOverlay(IndexedState base, IrBoolExpr hypothesis) {</span>
+<span class="source-line-no">780</span><span id="line-780">            this.base = base;</span>
+<span class="source-line-no">781</span><span id="line-781">            this.hypExpr = hypothesis;</span>
+<span class="source-line-no">782</span><span id="line-782">        }</span>
+<span class="source-line-no">783</span><span id="line-783"></span>
+<span class="source-line-no">784</span><span id="line-784">        Iterable&lt;IrSetVar&gt; activeSetsForCard(IrIntVar cardVar) {</span>
+<span class="source-line-no">785</span><span id="line-785">            Set&lt;IrSetVar&gt; baseSets = base.cardVarToSets.get(cardVar);</span>
+<span class="source-line-no">786</span><span id="line-786">            Set&lt;IrSetVar&gt; extraSets = extraCardToSets == null ? null : extraCardToSets.get(cardVar);</span>
+<span class="source-line-no">787</span><span id="line-787">            if (replacedSets == null &amp;&amp; extraSets == null) {</span>
+<span class="source-line-no">788</span><span id="line-788">                return baseSets;</span>
+<span class="source-line-no">789</span><span id="line-789">            }</span>
+<span class="source-line-no">790</span><span id="line-790">            if (baseSets == null &amp;&amp; extraSets == null) {</span>
+<span class="source-line-no">791</span><span id="line-791">                return null;</span>
+<span class="source-line-no">792</span><span id="line-792">            }</span>
+<span class="source-line-no">793</span><span id="line-793">            List&lt;IrSetVar&gt; result = null;</span>
+<span class="source-line-no">794</span><span id="line-794">            if (baseSets != null) {</span>
+<span class="source-line-no">795</span><span id="line-795">                for (IrSetVar s : baseSets) {</span>
+<span class="source-line-no">796</span><span id="line-796">                    if (replacedSets == null || !replacedSets.contains(s)) {</span>
+<span class="source-line-no">797</span><span id="line-797">                        if (result == null) {</span>
+<span class="source-line-no">798</span><span id="line-798">                            result = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">799</span><span id="line-799">                        }</span>
+<span class="source-line-no">800</span><span id="line-800">                        result.add(s);</span>
+<span class="source-line-no">801</span><span id="line-801">                    }</span>
+<span class="source-line-no">802</span><span id="line-802">                }</span>
+<span class="source-line-no">803</span><span id="line-803">            }</span>
+<span class="source-line-no">804</span><span id="line-804">            if (extraSets != null) {</span>
+<span class="source-line-no">805</span><span id="line-805">                for (IrSetVar s : extraSets) {</span>
+<span class="source-line-no">806</span><span id="line-806">                    if (replacedSets == null || !replacedSets.contains(s)) {</span>
+<span class="source-line-no">807</span><span id="line-807">                        if (result == null) {</span>
+<span class="source-line-no">808</span><span id="line-808">                            result = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">809</span><span id="line-809">                        }</span>
+<span class="source-line-no">810</span><span id="line-810">                        result.add(s);</span>
+<span class="source-line-no">811</span><span id="line-811">                    }</span>
+<span class="source-line-no">812</span><span id="line-812">                }</span>
+<span class="source-line-no">813</span><span id="line-813">            }</span>
+<span class="source-line-no">814</span><span id="line-814">            return result;</span>
+<span class="source-line-no">815</span><span id="line-815">        }</span>
+<span class="source-line-no">816</span><span id="line-816"></span>
+<span class="source-line-no">817</span><span id="line-817">        Iterable&lt;IrStringVar&gt; activeStringsForLength(IrIntVar lenVar) {</span>
+<span class="source-line-no">818</span><span id="line-818">            Set&lt;IrStringVar&gt; baseStrs = base.lengthVarToStrings.get(lenVar);</span>
+<span class="source-line-no">819</span><span id="line-819">            Set&lt;IrStringVar&gt; extraStrs = extraLenToStrings == null ? null : extraLenToStrings.get(lenVar);</span>
+<span class="source-line-no">820</span><span id="line-820">            if (replacedStrings == null &amp;&amp; extraStrs == null) {</span>
+<span class="source-line-no">821</span><span id="line-821">                return baseStrs;</span>
+<span class="source-line-no">822</span><span id="line-822">            }</span>
+<span class="source-line-no">823</span><span id="line-823">            if (baseStrs == null &amp;&amp; extraStrs == null) {</span>
+<span class="source-line-no">824</span><span id="line-824">                return null;</span>
+<span class="source-line-no">825</span><span id="line-825">            }</span>
+<span class="source-line-no">826</span><span id="line-826">            List&lt;IrStringVar&gt; result = null;</span>
+<span class="source-line-no">827</span><span id="line-827">            if (baseStrs != null) {</span>
+<span class="source-line-no">828</span><span id="line-828">                for (IrStringVar s : baseStrs) {</span>
+<span class="source-line-no">829</span><span id="line-829">                    if (replacedStrings == null || !replacedStrings.contains(s)) {</span>
+<span class="source-line-no">830</span><span id="line-830">                        if (result == null) {</span>
+<span class="source-line-no">831</span><span id="line-831">                            result = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">832</span><span id="line-832">                        }</span>
+<span class="source-line-no">833</span><span id="line-833">                        result.add(s);</span>
+<span class="source-line-no">834</span><span id="line-834">                    }</span>
+<span class="source-line-no">835</span><span id="line-835">                }</span>
+<span class="source-line-no">836</span><span id="line-836">            }</span>
+<span class="source-line-no">837</span><span id="line-837">            if (extraStrs != null) {</span>
+<span class="source-line-no">838</span><span id="line-838">                for (IrStringVar s : extraStrs) {</span>
+<span class="source-line-no">839</span><span id="line-839">                    if (replacedStrings == null || !replacedStrings.contains(s)) {</span>
+<span class="source-line-no">840</span><span id="line-840">                        if (result == null) {</span>
+<span class="source-line-no">841</span><span id="line-841">                            result = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">842</span><span id="line-842">                        }</span>
+<span class="source-line-no">843</span><span id="line-843">                        result.add(s);</span>
+<span class="source-line-no">844</span><span id="line-844">                    }</span>
+<span class="source-line-no">845</span><span id="line-845">                }</span>
+<span class="source-line-no">846</span><span id="line-846">            }</span>
+<span class="source-line-no">847</span><span id="line-847">            return result;</span>
+<span class="source-line-no">848</span><span id="line-848">        }</span>
+<span class="source-line-no">849</span><span id="line-849"></span>
+<span class="source-line-no">850</span><span id="line-850">        private void indexAllIntoExtra(IrBoolExpr expr, int id) {</span>
+<span class="source-line-no">851</span><span id="line-851">            if (extraIntOcc == null) {</span>
+<span class="source-line-no">852</span><span id="line-852">                extraIntOcc = new HashMap&lt;&gt;();</span>
+<span class="source-line-no">853</span><span id="line-853">            }</span>
+<span class="source-line-no">854</span><span id="line-854">            if (extraSetOcc == null) {</span>
+<span class="source-line-no">855</span><span id="line-855">                extraSetOcc = new HashMap&lt;&gt;();</span>
+<span class="source-line-no">856</span><span id="line-856">            }</span>
+<span class="source-line-no">857</span><span id="line-857">            CompleteIrTraverser&lt;Integer&gt; traverser = new CompleteIrTraverser&lt;Integer&gt;() {</span>
+<span class="source-line-no">858</span><span id="line-858"></span>
+<span class="source-line-no">859</span><span id="line-859">                @Override</span>
+<span class="source-line-no">860</span><span id="line-860">                public Void visit(IrBoolVar ir, Integer cid) {</span>
+<span class="source-line-no">861</span><span id="line-861">                    if (!ir.isConstant()) {</span>
+<span class="source-line-no">862</span><span id="line-862">                        addOccurrence(extraIntOcc, ir, cid);</span>
+<span class="source-line-no">863</span><span id="line-863">                    }</span>
+<span class="source-line-no">864</span><span id="line-864">                    return null;</span>
+<span class="source-line-no">865</span><span id="line-865">                }</span>
+<span class="source-line-no">866</span><span id="line-866"></span>
+<span class="source-line-no">867</span><span id="line-867">                @Override</span>
+<span class="source-line-no">868</span><span id="line-868">                public Void visit(IrIntVar ir, Integer cid) {</span>
+<span class="source-line-no">869</span><span id="line-869">                    if (!ir.isConstant()) {</span>
+<span class="source-line-no">870</span><span id="line-870">                        addOccurrence(extraIntOcc, ir, cid);</span>
+<span class="source-line-no">871</span><span id="line-871">                    }</span>
+<span class="source-line-no">872</span><span id="line-872">                    return null;</span>
+<span class="source-line-no">873</span><span id="line-873">                }</span>
+<span class="source-line-no">874</span><span id="line-874"></span>
+<span class="source-line-no">875</span><span id="line-875">                @Override</span>
+<span class="source-line-no">876</span><span id="line-876">                public Void visit(IrSetVar ir, Integer cid) {</span>
+<span class="source-line-no">877</span><span id="line-877">                    if (!ir.isConstant()) {</span>
+<span class="source-line-no">878</span><span id="line-878">                        addOccurrence(extraSetOcc, ir, cid);</span>
+<span class="source-line-no">879</span><span id="line-879">                    }</span>
+<span class="source-line-no">880</span><span id="line-880">                    return null;</span>
+<span class="source-line-no">881</span><span id="line-881">                }</span>
+<span class="source-line-no">882</span><span id="line-882"></span>
+<span class="source-line-no">883</span><span id="line-883">                @Override</span>
+<span class="source-line-no">884</span><span id="line-884">                public Void visit(IrStringVar ir, Integer cid) {</span>
+<span class="source-line-no">885</span><span id="line-885">                    if (!ir.isConstant()) {</span>
+<span class="source-line-no">886</span><span id="line-886">                        for (IrIntVar c : ir.getCharVars()) {</span>
+<span class="source-line-no">887</span><span id="line-887">                            if (!c.isConstant()) {</span>
+<span class="source-line-no">888</span><span id="line-888">                                addOccurrence(extraIntOcc, c, cid);</span>
+<span class="source-line-no">889</span><span id="line-889">                            }</span>
+<span class="source-line-no">890</span><span id="line-890">                        }</span>
+<span class="source-line-no">891</span><span id="line-891">                        IrIntVar len = ir.getLengthVar();</span>
+<span class="source-line-no">892</span><span id="line-892">                        if (!len.isConstant()) {</span>
+<span class="source-line-no">893</span><span id="line-893">                            addOccurrence(extraIntOcc, len, cid);</span>
+<span class="source-line-no">894</span><span id="line-894">                        }</span>
+<span class="source-line-no">895</span><span id="line-895">                    }</span>
+<span class="source-line-no">896</span><span id="line-896">                    return null;</span>
+<span class="source-line-no">897</span><span id="line-897">                }</span>
+<span class="source-line-no">898</span><span id="line-898">            };</span>
+<span class="source-line-no">899</span><span id="line-899">            traverser.traverse(expr, id);</span>
+<span class="source-line-no">900</span><span id="line-900">        }</span>
+<span class="source-line-no">901</span><span id="line-901"></span>
+<span class="source-line-no">902</span><span id="line-902">        void apply(Coalesce coalesce, TIntHashSet affectedIds, List&lt;IrBoolExpr&gt; changed) {</span>
+<span class="source-line-no">903</span><span id="line-903">            Map&lt;IrIntVar, IrIntVar&gt; intMap = coalesce.intMap();</span>
+<span class="source-line-no">904</span><span id="line-904">            Map&lt;IrSetVar, IrSetVar&gt; setMap = coalesce.setMap();</span>
+<span class="source-line-no">905</span><span id="line-905"></span>
+<span class="source-line-no">906</span><span id="line-906">            for (IrIntVar oldVar : intMap.keySet()) {</span>
+<span class="source-line-no">907</span><span id="line-907">                TIntArrayList baseIds = base.intOccurrences.get(oldVar);</span>
+<span class="source-line-no">908</span><span id="line-908">                if (baseIds != null) {</span>
+<span class="source-line-no">909</span><span id="line-909">                    for (int i = 0, n = baseIds.size(); i &lt; n; i++) {</span>
+<span class="source-line-no">910</span><span id="line-910">                        affectedIds.add(baseIds.getQuick(i));</span>
+<span class="source-line-no">911</span><span id="line-911">                    }</span>
+<span class="source-line-no">912</span><span id="line-912">                }</span>
+<span class="source-line-no">913</span><span id="line-913">                if (extraIntOcc != null) {</span>
+<span class="source-line-no">914</span><span id="line-914">                    TIntArrayList extraIds = extraIntOcc.remove(oldVar);</span>
+<span class="source-line-no">915</span><span id="line-915">                    if (extraIds != null) {</span>
+<span class="source-line-no">916</span><span id="line-916">                        for (int i = 0, n = extraIds.size(); i &lt; n; i++) {</span>
+<span class="source-line-no">917</span><span id="line-917">                            affectedIds.add(extraIds.getQuick(i));</span>
+<span class="source-line-no">918</span><span id="line-918">                        }</span>
+<span class="source-line-no">919</span><span id="line-919">                    }</span>
+<span class="source-line-no">920</span><span id="line-920">                }</span>
+<span class="source-line-no">921</span><span id="line-921">            }</span>
+<span class="source-line-no">922</span><span id="line-922">            for (IrSetVar oldVar : setMap.keySet()) {</span>
+<span class="source-line-no">923</span><span id="line-923">                TIntArrayList baseIds = base.setOccurrences.get(oldVar);</span>
+<span class="source-line-no">924</span><span id="line-924">                if (baseIds != null) {</span>
+<span class="source-line-no">925</span><span id="line-925">                    for (int i = 0, n = baseIds.size(); i &lt; n; i++) {</span>
+<span class="source-line-no">926</span><span id="line-926">                        affectedIds.add(baseIds.getQuick(i));</span>
+<span class="source-line-no">927</span><span id="line-927">                    }</span>
+<span class="source-line-no">928</span><span id="line-928">                }</span>
+<span class="source-line-no">929</span><span id="line-929">                if (extraSetOcc != null) {</span>
+<span class="source-line-no">930</span><span id="line-930">                    TIntArrayList extraIds = extraSetOcc.remove(oldVar);</span>
+<span class="source-line-no">931</span><span id="line-931">                    if (extraIds != null) {</span>
+<span class="source-line-no">932</span><span id="line-932">                        for (int i = 0, n = extraIds.size(); i &lt; n; i++) {</span>
+<span class="source-line-no">933</span><span id="line-933">                            affectedIds.add(extraIds.getQuick(i));</span>
+<span class="source-line-no">934</span><span id="line-934">                        }</span>
+<span class="source-line-no">935</span><span id="line-935">                    }</span>
+<span class="source-line-no">936</span><span id="line-936">                }</span>
+<span class="source-line-no">937</span><span id="line-937">            }</span>
+<span class="source-line-no">938</span><span id="line-938"></span>
+<span class="source-line-no">939</span><span id="line-939">            if (!setMap.isEmpty()) {</span>
+<span class="source-line-no">940</span><span id="line-940">                if (replacedSets == null) {</span>
+<span class="source-line-no">941</span><span id="line-941">                    replacedSets = new HashSet&lt;&gt;();</span>
+<span class="source-line-no">942</span><span id="line-942">                }</span>
+<span class="source-line-no">943</span><span id="line-943">                for (Map.Entry&lt;IrSetVar, IrSetVar&gt; entry : setMap.entrySet()) {</span>
+<span class="source-line-no">944</span><span id="line-944">                    replacedSets.add(entry.getKey());</span>
+<span class="source-line-no">945</span><span id="line-945">                    IrSetVar newSet = entry.getValue();</span>
+<span class="source-line-no">946</span><span id="line-946">                    if (!newSet.isConstant() &amp;&amp; !newSet.getCardVar().isConstant()) {</span>
+<span class="source-line-no">947</span><span id="line-947">                        if (extraCardToSets == null) {</span>
+<span class="source-line-no">948</span><span id="line-948">                            extraCardToSets = new HashMap&lt;&gt;();</span>
+<span class="source-line-no">949</span><span id="line-949">                        }</span>
+<span class="source-line-no">950</span><span id="line-950">                        extraCardToSets.computeIfAbsent(newSet.getCardVar(), k -&gt; new HashSet&lt;&gt;()).add(newSet);</span>
+<span class="source-line-no">951</span><span id="line-951">                    }</span>
+<span class="source-line-no">952</span><span id="line-952">                }</span>
+<span class="source-line-no">953</span><span id="line-953">            }</span>
+<span class="source-line-no">954</span><span id="line-954"></span>
+<span class="source-line-no">955</span><span id="line-955">            if (base.hasStrings &amp;&amp; !intMap.isEmpty()) {</span>
+<span class="source-line-no">956</span><span id="line-956">                Set&lt;IrStringVar&gt; affectedStrings = null;</span>
+<span class="source-line-no">957</span><span id="line-957">                for (IrIntVar oldVar : intMap.keySet()) {</span>
+<span class="source-line-no">958</span><span id="line-958">                    Set&lt;IrStringVar&gt; baseStrs = base.intVarToStrings.get(oldVar);</span>
+<span class="source-line-no">959</span><span id="line-959">                    if (baseStrs != null) {</span>
+<span class="source-line-no">960</span><span id="line-960">                        for (IrStringVar s : baseStrs) {</span>
+<span class="source-line-no">961</span><span id="line-961">                            if (replacedStrings == null || !replacedStrings.contains(s)) {</span>
+<span class="source-line-no">962</span><span id="line-962">                                if (affectedStrings == null) {</span>
+<span class="source-line-no">963</span><span id="line-963">                                    affectedStrings = new HashSet&lt;&gt;();</span>
+<span class="source-line-no">964</span><span id="line-964">                                }</span>
+<span class="source-line-no">965</span><span id="line-965">                                affectedStrings.add(s);</span>
+<span class="source-line-no">966</span><span id="line-966">                            }</span>
+<span class="source-line-no">967</span><span id="line-967">                        }</span>
+<span class="source-line-no">968</span><span id="line-968">                    }</span>
+<span class="source-line-no">969</span><span id="line-969">                    if (extraIntToStrings != null) {</span>
+<span class="source-line-no">970</span><span id="line-970">                        Set&lt;IrStringVar&gt; exStrs = extraIntToStrings.get(oldVar);</span>
+<span class="source-line-no">971</span><span id="line-971">                        if (exStrs != null) {</span>
+<span class="source-line-no">972</span><span id="line-972">                            for (IrStringVar s : exStrs) {</span>
+<span class="source-line-no">973</span><span id="line-973">                                if (replacedStrings == null || !replacedStrings.contains(s)) {</span>
+<span class="source-line-no">974</span><span id="line-974">                                    if (affectedStrings == null) {</span>
+<span class="source-line-no">975</span><span id="line-975">                                        affectedStrings = new HashSet&lt;&gt;();</span>
+<span class="source-line-no">976</span><span id="line-976">                                    }</span>
+<span class="source-line-no">977</span><span id="line-977">                                    affectedStrings.add(s);</span>
+<span class="source-line-no">978</span><span id="line-978">                                }</span>
+<span class="source-line-no">979</span><span id="line-979">                            }</span>
+<span class="source-line-no">980</span><span id="line-980">                        }</span>
+<span class="source-line-no">981</span><span id="line-981">                    }</span>
+<span class="source-line-no">982</span><span id="line-982">                }</span>
+<span class="source-line-no">983</span><span id="line-983">                if (affectedStrings != null) {</span>
+<span class="source-line-no">984</span><span id="line-984">                    if (replacedStrings == null) {</span>
+<span class="source-line-no">985</span><span id="line-985">                        replacedStrings = new HashSet&lt;&gt;();</span>
+<span class="source-line-no">986</span><span id="line-986">                    }</span>
+<span class="source-line-no">987</span><span id="line-987">                    for (IrStringVar oldStr : affectedStrings) {</span>
+<span class="source-line-no">988</span><span id="line-988">                        replacedStrings.add(oldStr);</span>
+<span class="source-line-no">989</span><span id="line-989">                        IrStringVar newStr = (IrStringVar) coalesce.rewrite(oldStr, null);</span>
+<span class="source-line-no">990</span><span id="line-990">                        if (!newStr.isConstant()) {</span>
+<span class="source-line-no">991</span><span id="line-991">                            IrIntVar len = newStr.getLengthVar();</span>
+<span class="source-line-no">992</span><span id="line-992">                            if (!len.isConstant()) {</span>
+<span class="source-line-no">993</span><span id="line-993">                                if (extraLenToStrings == null) {</span>
+<span class="source-line-no">994</span><span id="line-994">                                    extraLenToStrings = new HashMap&lt;&gt;();</span>
+<span class="source-line-no">995</span><span id="line-995">                                }</span>
+<span class="source-line-no">996</span><span id="line-996">                                extraLenToStrings.computeIfAbsent(len, k -&gt; new HashSet&lt;&gt;()).add(newStr);</span>
+<span class="source-line-no">997</span><span id="line-997">                                if (extraIntToStrings == null) {</span>
+<span class="source-line-no">998</span><span id="line-998">                                    extraIntToStrings = new HashMap&lt;&gt;();</span>
+<span class="source-line-no">999</span><span id="line-999">                                }</span>
+<span class="source-line-no">1000</span><span id="line-1000">                                extraIntToStrings.computeIfAbsent(len, k -&gt; new HashSet&lt;&gt;()).add(newStr);</span>
+<span class="source-line-no">1001</span><span id="line-1001">                            }</span>
+<span class="source-line-no">1002</span><span id="line-1002">                            for (IrIntVar ch : newStr.getCharVars()) {</span>
+<span class="source-line-no">1003</span><span id="line-1003">                                if (!ch.isConstant()) {</span>
+<span class="source-line-no">1004</span><span id="line-1004">                                    if (extraIntToStrings == null) {</span>
+<span class="source-line-no">1005</span><span id="line-1005">                                        extraIntToStrings = new HashMap&lt;&gt;();</span>
+<span class="source-line-no">1006</span><span id="line-1006">                                    }</span>
+<span class="source-line-no">1007</span><span id="line-1007">                                    extraIntToStrings.computeIfAbsent(ch, k -&gt; new HashSet&lt;&gt;()).add(newStr);</span>
+<span class="source-line-no">1008</span><span id="line-1008">                                }</span>
+<span class="source-line-no">1009</span><span id="line-1009">                            }</span>
+<span class="source-line-no">1010</span><span id="line-1010">                        }</span>
+<span class="source-line-no">1011</span><span id="line-1011">                    }</span>
+<span class="source-line-no">1012</span><span id="line-1012">                }</span>
+<span class="source-line-no">1013</span><span id="line-1013">            }</span>
+<span class="source-line-no">1014</span><span id="line-1014"></span>
+<span class="source-line-no">1015</span><span id="line-1015">            Set&lt;IrIntVar&gt; newInts = collectNonConstantIntValues(intMap);</span>
+<span class="source-line-no">1016</span><span id="line-1016">            Set&lt;IrSetVar&gt; newSets = collectNonConstantSetValues(setMap);</span>
+<span class="source-line-no">1017</span><span id="line-1017">            CompleteIrTraverser&lt;Integer&gt; newVarIndexer = null;</span>
+<span class="source-line-no">1018</span><span id="line-1018">            if (newInts != null || newSets != null) {</span>
+<span class="source-line-no">1019</span><span id="line-1019">                if (newInts != null &amp;&amp; extraIntOcc == null) {</span>
+<span class="source-line-no">1020</span><span id="line-1020">                    extraIntOcc = new HashMap&lt;&gt;();</span>
+<span class="source-line-no">1021</span><span id="line-1021">                }</span>
+<span class="source-line-no">1022</span><span id="line-1022">                if (newSets != null &amp;&amp; extraSetOcc == null) {</span>
+<span class="source-line-no">1023</span><span id="line-1023">                    extraSetOcc = new HashMap&lt;&gt;();</span>
+<span class="source-line-no">1024</span><span id="line-1024">                }</span>
+<span class="source-line-no">1025</span><span id="line-1025">                newVarIndexer = createFilteredIndexer(extraIntOcc, extraSetOcc, newInts, newSets);</span>
+<span class="source-line-no">1026</span><span id="line-1026">            }</span>
+<span class="source-line-no">1027</span><span id="line-1027"></span>
+<span class="source-line-no">1028</span><span id="line-1028">            if (!hypInitialized) {</span>
+<span class="source-line-no">1029</span><span id="line-1029">                hypInitialized = true;</span>
+<span class="source-line-no">1030</span><span id="line-1030">                if (hypExpr != null) {</span>
+<span class="source-line-no">1031</span><span id="line-1031">                    IrBoolExpr newHyp = coalesce.rewrite(hypExpr, null);</span>
+<span class="source-line-no">1032</span><span id="line-1032">                    if (newHyp.getDomain().isFalse()) {</span>
+<span class="source-line-no">1033</span><span id="line-1033">                        throw new UnsatisfiableException();</span>
+<span class="source-line-no">1034</span><span id="line-1034">                    } else if (newHyp.getDomain().isTrue()) {</span>
+<span class="source-line-no">1035</span><span id="line-1035">                        hypExpr = null;</span>
+<span class="source-line-no">1036</span><span id="line-1036">                    } else {</span>
+<span class="source-line-no">1037</span><span id="line-1037">                        boolean hypChanged = newHyp != hypExpr;</span>
+<span class="source-line-no">1038</span><span id="line-1038">                        hypExpr = newHyp;</span>
+<span class="source-line-no">1039</span><span id="line-1039">                        if (hypChanged) {</span>
+<span class="source-line-no">1040</span><span id="line-1040">                            changed.add(newHyp);</span>
+<span class="source-line-no">1041</span><span id="line-1041">                        }</span>
+<span class="source-line-no">1042</span><span id="line-1042">                        indexAllIntoExtra(newHyp, HYP_ID);</span>
+<span class="source-line-no">1043</span><span id="line-1043">                    }</span>
+<span class="source-line-no">1044</span><span id="line-1044">                }</span>
+<span class="source-line-no">1045</span><span id="line-1045">            }</span>
+<span class="source-line-no">1046</span><span id="line-1046"></span>
+<span class="source-line-no">1047</span><span id="line-1047">            TIntIterator iter = affectedIds.iterator();</span>
+<span class="source-line-no">1048</span><span id="line-1048">            while (iter.hasNext()) {</span>
+<span class="source-line-no">1049</span><span id="line-1049">                int id = iter.next();</span>
+<span class="source-line-no">1050</span><span id="line-1050">                if (id == HYP_ID) {</span>
+<span class="source-line-no">1051</span><span id="line-1051">                    if (hypExpr == null) {</span>
+<span class="source-line-no">1052</span><span id="line-1052">                        continue;</span>
+<span class="source-line-no">1053</span><span id="line-1053">                    }</span>
+<span class="source-line-no">1054</span><span id="line-1054">                    IrBoolExpr newHyp = coalesce.rewrite(hypExpr, null);</span>
+<span class="source-line-no">1055</span><span id="line-1055">                    if (newHyp.getDomain().isFalse()) {</span>
+<span class="source-line-no">1056</span><span id="line-1056">                        throw new UnsatisfiableException();</span>
+<span class="source-line-no">1057</span><span id="line-1057">                    } else if (newHyp.getDomain().isTrue()) {</span>
+<span class="source-line-no">1058</span><span id="line-1058">                        hypExpr = null;</span>
+<span class="source-line-no">1059</span><span id="line-1059">                    } else if (newHyp != hypExpr) {</span>
+<span class="source-line-no">1060</span><span id="line-1060">                        hypExpr = newHyp;</span>
+<span class="source-line-no">1061</span><span id="line-1061">                        changed.add(newHyp);</span>
+<span class="source-line-no">1062</span><span id="line-1062">                        if (newVarIndexer != null) {</span>
+<span class="source-line-no">1063</span><span id="line-1063">                            newVarIndexer.traverse(newHyp, HYP_ID);</span>
+<span class="source-line-no">1064</span><span id="line-1064">                        }</span>
+<span class="source-line-no">1065</span><span id="line-1065">                    }</span>
+<span class="source-line-no">1066</span><span id="line-1066">                    continue;</span>
+<span class="source-line-no">1067</span><span id="line-1067">                }</span>
+<span class="source-line-no">1068</span><span id="line-1068">                IrBoolExpr oldExpr = overrides.get(id);</span>
+<span class="source-line-no">1069</span><span id="line-1069">                if (oldExpr == SATISFIED) {</span>
+<span class="source-line-no">1070</span><span id="line-1070">                    continue;</span>
+<span class="source-line-no">1071</span><span id="line-1071">                }</span>
+<span class="source-line-no">1072</span><span id="line-1072">                if (oldExpr == null) {</span>
+<span class="source-line-no">1073</span><span id="line-1073">                    oldExpr = base.constraints[id];</span>
+<span class="source-line-no">1074</span><span id="line-1074">                    if (oldExpr == null) {</span>
+<span class="source-line-no">1075</span><span id="line-1075">                        continue;</span>
+<span class="source-line-no">1076</span><span id="line-1076">                    }</span>
+<span class="source-line-no">1077</span><span id="line-1077">                }</span>
+<span class="source-line-no">1078</span><span id="line-1078">                IrBoolExpr newExpr = coalesce.rewrite(oldExpr, null);</span>
+<span class="source-line-no">1079</span><span id="line-1079">                if (newExpr.getDomain().isFalse()) {</span>
+<span class="source-line-no">1080</span><span id="line-1080">                    throw new UnsatisfiableException();</span>
+<span class="source-line-no">1081</span><span id="line-1081">                } else if (newExpr.getDomain().isTrue()) {</span>
+<span class="source-line-no">1082</span><span id="line-1082">                    overrides.put(id, SATISFIED);</span>
+<span class="source-line-no">1083</span><span id="line-1083">                } else if (newExpr != oldExpr) {</span>
+<span class="source-line-no">1084</span><span id="line-1084">                    overrides.put(id, newExpr);</span>
+<span class="source-line-no">1085</span><span id="line-1085">                    changed.add(newExpr);</span>
+<span class="source-line-no">1086</span><span id="line-1086">                    if (newVarIndexer != null) {</span>
+<span class="source-line-no">1087</span><span id="line-1087">                        newVarIndexer.traverse(newExpr, id);</span>
+<span class="source-line-no">1088</span><span id="line-1088">                    }</span>
+<span class="source-line-no">1089</span><span id="line-1089">                }</span>
+<span class="source-line-no">1090</span><span id="line-1090">            }</span>
+<span class="source-line-no">1091</span><span id="line-1091">        }</span>
+<span class="source-line-no">1092</span><span id="line-1092">    }</span>
+<span class="source-line-no">1093</span><span id="line-1093">}</span>
 
 
 

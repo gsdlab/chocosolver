@@ -46,70 +46,98 @@
 <span class="source-line-no">033</span><span id="line-33">        }</span>
 <span class="source-line-no">034</span><span id="line-34">    }</span>
 <span class="source-line-no">035</span><span id="line-35"></span>
-<span class="source-line-no">036</span><span id="line-36">    public static JavascriptFile readModel(String in) throws IOException {</span>
-<span class="source-line-no">037</span><span id="line-37">        return readModel("&lt;unknown&gt;", in, newEngine());</span>
-<span class="source-line-no">038</span><span id="line-38">    }</span>
-<span class="source-line-no">039</span><span id="line-39"></span>
-<span class="source-line-no">040</span><span id="line-40">    public static JavascriptFile readModel(File in) throws IOException {</span>
-<span class="source-line-no">041</span><span id="line-41">        return readModel(in, newEngine());</span>
-<span class="source-line-no">042</span><span id="line-42">    }</span>
-<span class="source-line-no">043</span><span id="line-43"></span>
-<span class="source-line-no">044</span><span id="line-44">    public static JavascriptFile readModel(Reader in) throws IOException {</span>
-<span class="source-line-no">045</span><span id="line-45">        return readModel("&lt;unknown&gt;", in, newEngine());</span>
-<span class="source-line-no">046</span><span id="line-46">    }</span>
-<span class="source-line-no">047</span><span id="line-47"></span>
-<span class="source-line-no">048</span><span id="line-48">    public static JavascriptFile readModel(File in, Scriptable engine) throws IOException {</span>
-<span class="source-line-no">049</span><span id="line-49">        return readModel(in.getName(), in, engine);</span>
-<span class="source-line-no">050</span><span id="line-50">    }</span>
-<span class="source-line-no">051</span><span id="line-51"></span>
-<span class="source-line-no">052</span><span id="line-52">    public static JavascriptFile readModel(String name, String in, Scriptable engine) throws IOException {</span>
-<span class="source-line-no">053</span><span id="line-53">        JavascriptContext context = new JavascriptContext();</span>
-<span class="source-line-no">054</span><span id="line-54">        Context cxt = Context.enter();</span>
-<span class="source-line-no">055</span><span id="line-55">        cxt.setOptimizationLevel(-1);</span>
-<span class="source-line-no">056</span><span id="line-56">        try {</span>
-<span class="source-line-no">057</span><span id="line-57">            engine.put("rc", engine, context);</span>
-<span class="source-line-no">058</span><span id="line-58">            cxt.evaluateReader(engine,</span>
-<span class="source-line-no">059</span><span id="line-59">                    new InputStreamReader(Javascript.class.getResourceAsStream("header.js")),</span>
-<span class="source-line-no">060</span><span id="line-60">                    "header.js", 1, null);</span>
-<span class="source-line-no">061</span><span id="line-61">            cxt.evaluateString(engine, in, name, 1, null);</span>
-<span class="source-line-no">062</span><span id="line-62">            return new JavascriptFile(</span>
-<span class="source-line-no">063</span><span id="line-63">                    context.getModel(),</span>
-<span class="source-line-no">064</span><span id="line-64">                    context.getScope(engine),</span>
-<span class="source-line-no">065</span><span id="line-65">                    context.getClaferOption(),</span>
-<span class="source-line-no">066</span><span id="line-66">                    context.getObjectives(),</span>
-<span class="source-line-no">067</span><span id="line-67">                    context.getAssertions(),</span>
-<span class="source-line-no">068</span><span id="line-68">                    context.hasIntRange());</span>
-<span class="source-line-no">069</span><span id="line-69">        } finally {</span>
-<span class="source-line-no">070</span><span id="line-70">            Context.exit();</span>
-<span class="source-line-no">071</span><span id="line-71">        }</span>
-<span class="source-line-no">072</span><span id="line-72">    }</span>
-<span class="source-line-no">073</span><span id="line-73"></span>
-<span class="source-line-no">074</span><span id="line-74">    public static JavascriptFile readModel(String name, File in, Scriptable engine) throws IOException {</span>
-<span class="source-line-no">075</span><span id="line-75">        return readModel(name, new FileReader(in), engine);</span>
-<span class="source-line-no">076</span><span id="line-76">    }</span>
-<span class="source-line-no">077</span><span id="line-77"></span>
-<span class="source-line-no">078</span><span id="line-78">    public static JavascriptFile readModel(String name, Reader in, Scriptable engine) throws IOException {</span>
-<span class="source-line-no">079</span><span id="line-79">        JavascriptContext context = new JavascriptContext();</span>
-<span class="source-line-no">080</span><span id="line-80">        Context cxt = Context.enter();</span>
-<span class="source-line-no">081</span><span id="line-81">        cxt.setOptimizationLevel(-1);</span>
-<span class="source-line-no">082</span><span id="line-82">        try {</span>
-<span class="source-line-no">083</span><span id="line-83">            engine.put("rc", engine, context);</span>
-<span class="source-line-no">084</span><span id="line-84">            cxt.evaluateReader(engine,</span>
-<span class="source-line-no">085</span><span id="line-85">                    new InputStreamReader(Javascript.class.getResourceAsStream("header.js")),</span>
-<span class="source-line-no">086</span><span id="line-86">                    "header.js", 1, null);</span>
-<span class="source-line-no">087</span><span id="line-87">            cxt.evaluateReader(engine, in, name, 1, null);</span>
-<span class="source-line-no">088</span><span id="line-88">            return new JavascriptFile(</span>
-<span class="source-line-no">089</span><span id="line-89">                    context.getModel(),</span>
-<span class="source-line-no">090</span><span id="line-90">                    context.getScope(engine),</span>
-<span class="source-line-no">091</span><span id="line-91">                    context.getClaferOption(),</span>
-<span class="source-line-no">092</span><span id="line-92">                    context.getObjectives(),</span>
-<span class="source-line-no">093</span><span id="line-93">                    context.getAssertions(),</span>
-<span class="source-line-no">094</span><span id="line-94">                    context.hasIntRange());</span>
-<span class="source-line-no">095</span><span id="line-95">        } finally {</span>
-<span class="source-line-no">096</span><span id="line-96">            Context.exit();</span>
-<span class="source-line-no">097</span><span id="line-97">        }</span>
-<span class="source-line-no">098</span><span id="line-98">    }</span>
-<span class="source-line-no">099</span><span id="line-99">}</span>
+<span class="source-line-no">036</span><span id="line-36">    /** Run appended JavaScript against a model already constructed by the native frontend. */</span>
+<span class="source-line-no">037</span><span id="line-37">    public static JavascriptFile extendModel(String name, String source, JavascriptFile seed) throws IOException {</span>
+<span class="source-line-no">038</span><span id="line-38">        JavascriptContext context = new JavascriptContext(seed);</span>
+<span class="source-line-no">039</span><span id="line-39">        Scriptable engine = newEngine();</span>
+<span class="source-line-no">040</span><span id="line-40">        Context cxt = Context.enter();</span>
+<span class="source-line-no">041</span><span id="line-41">        cxt.setOptimizationLevel(-1);</span>
+<span class="source-line-no">042</span><span id="line-42">        try {</span>
+<span class="source-line-no">043</span><span id="line-43">            engine.put("rc", engine, context);</span>
+<span class="source-line-no">044</span><span id="line-44">            try (Reader header = new InputStreamReader(Javascript.class.getResourceAsStream("header.js"),</span>
+<span class="source-line-no">045</span><span id="line-45">                    java.nio.charset.StandardCharsets.UTF_8)) {</span>
+<span class="source-line-no">046</span><span id="line-46">                cxt.evaluateReader(engine, header, "header.js", 1, null);</span>
+<span class="source-line-no">047</span><span id="line-47">            }</span>
+<span class="source-line-no">048</span><span id="line-48">            // The Haskell generator prefixes declaration UIDs with $, keeping API</span>
+<span class="source-line-no">049</span><span id="line-49">            // functions and quantifier locals ($_name) in separate namespaces.</span>
+<span class="source-line-no">050</span><span id="line-50">            for (var clafer : org.clafer.ast.AstUtil.getClafers(seed.getModel())) {</span>
+<span class="source-line-no">051</span><span id="line-51">                if (clafer == seed.getModel().getAbstractRoot() || clafer == seed.getModel().getRoot()</span>
+<span class="source-line-no">052</span><span id="line-52">                        || clafer == seed.getModel().getTypeRoot()) continue;</span>
+<span class="source-line-no">053</span><span id="line-53">                engine.put("$" + clafer.getName(), engine, Context.javaToJS(clafer, engine));</span>
+<span class="source-line-no">054</span><span id="line-54">            }</span>
+<span class="source-line-no">055</span><span id="line-55">            cxt.evaluateString(engine, source, name, 1, null);</span>
+<span class="source-line-no">056</span><span id="line-56">            return new JavascriptFile(context.getModel(), context.getScope(engine),</span>
+<span class="source-line-no">057</span><span id="line-57">                    seed.getOption().setBranchingPriority(context.getClaferOption().getBranchingPriority()),</span>
+<span class="source-line-no">058</span><span id="line-58">                    context.getObjectives(), context.getAssertions(), context.hasIntRange(), true);</span>
+<span class="source-line-no">059</span><span id="line-59">        } finally {</span>
+<span class="source-line-no">060</span><span id="line-60">            Context.exit();</span>
+<span class="source-line-no">061</span><span id="line-61">        }</span>
+<span class="source-line-no">062</span><span id="line-62">    }</span>
+<span class="source-line-no">063</span><span id="line-63"></span>
+<span class="source-line-no">064</span><span id="line-64">    public static JavascriptFile readModel(String in) throws IOException {</span>
+<span class="source-line-no">065</span><span id="line-65">        return readModel("&lt;unknown&gt;", in, newEngine());</span>
+<span class="source-line-no">066</span><span id="line-66">    }</span>
+<span class="source-line-no">067</span><span id="line-67"></span>
+<span class="source-line-no">068</span><span id="line-68">    public static JavascriptFile readModel(File in) throws IOException {</span>
+<span class="source-line-no">069</span><span id="line-69">        return readModel(in, newEngine());</span>
+<span class="source-line-no">070</span><span id="line-70">    }</span>
+<span class="source-line-no">071</span><span id="line-71"></span>
+<span class="source-line-no">072</span><span id="line-72">    public static JavascriptFile readModel(Reader in) throws IOException {</span>
+<span class="source-line-no">073</span><span id="line-73">        return readModel("&lt;unknown&gt;", in, newEngine());</span>
+<span class="source-line-no">074</span><span id="line-74">    }</span>
+<span class="source-line-no">075</span><span id="line-75"></span>
+<span class="source-line-no">076</span><span id="line-76">    public static JavascriptFile readModel(File in, Scriptable engine) throws IOException {</span>
+<span class="source-line-no">077</span><span id="line-77">        return readModel(in.getName(), in, engine);</span>
+<span class="source-line-no">078</span><span id="line-78">    }</span>
+<span class="source-line-no">079</span><span id="line-79"></span>
+<span class="source-line-no">080</span><span id="line-80">    public static JavascriptFile readModel(String name, String in, Scriptable engine) throws IOException {</span>
+<span class="source-line-no">081</span><span id="line-81">        JavascriptContext context = new JavascriptContext();</span>
+<span class="source-line-no">082</span><span id="line-82">        Context cxt = Context.enter();</span>
+<span class="source-line-no">083</span><span id="line-83">        cxt.setOptimizationLevel(-1);</span>
+<span class="source-line-no">084</span><span id="line-84">        try {</span>
+<span class="source-line-no">085</span><span id="line-85">            engine.put("rc", engine, context);</span>
+<span class="source-line-no">086</span><span id="line-86">            cxt.evaluateReader(engine,</span>
+<span class="source-line-no">087</span><span id="line-87">                    new InputStreamReader(Javascript.class.getResourceAsStream("header.js")),</span>
+<span class="source-line-no">088</span><span id="line-88">                    "header.js", 1, null);</span>
+<span class="source-line-no">089</span><span id="line-89">            cxt.evaluateString(engine, in, name, 1, null);</span>
+<span class="source-line-no">090</span><span id="line-90">            return new JavascriptFile(</span>
+<span class="source-line-no">091</span><span id="line-91">                    context.getModel(),</span>
+<span class="source-line-no">092</span><span id="line-92">                    context.getScope(engine),</span>
+<span class="source-line-no">093</span><span id="line-93">                    context.getClaferOption(),</span>
+<span class="source-line-no">094</span><span id="line-94">                    context.getObjectives(),</span>
+<span class="source-line-no">095</span><span id="line-95">                    context.getAssertions(),</span>
+<span class="source-line-no">096</span><span id="line-96">                    context.hasIntRange());</span>
+<span class="source-line-no">097</span><span id="line-97">        } finally {</span>
+<span class="source-line-no">098</span><span id="line-98">            Context.exit();</span>
+<span class="source-line-no">099</span><span id="line-99">        }</span>
+<span class="source-line-no">100</span><span id="line-100">    }</span>
+<span class="source-line-no">101</span><span id="line-101"></span>
+<span class="source-line-no">102</span><span id="line-102">    public static JavascriptFile readModel(String name, File in, Scriptable engine) throws IOException {</span>
+<span class="source-line-no">103</span><span id="line-103">        return readModel(name, new FileReader(in), engine);</span>
+<span class="source-line-no">104</span><span id="line-104">    }</span>
+<span class="source-line-no">105</span><span id="line-105"></span>
+<span class="source-line-no">106</span><span id="line-106">    public static JavascriptFile readModel(String name, Reader in, Scriptable engine) throws IOException {</span>
+<span class="source-line-no">107</span><span id="line-107">        JavascriptContext context = new JavascriptContext();</span>
+<span class="source-line-no">108</span><span id="line-108">        Context cxt = Context.enter();</span>
+<span class="source-line-no">109</span><span id="line-109">        cxt.setOptimizationLevel(-1);</span>
+<span class="source-line-no">110</span><span id="line-110">        try {</span>
+<span class="source-line-no">111</span><span id="line-111">            engine.put("rc", engine, context);</span>
+<span class="source-line-no">112</span><span id="line-112">            cxt.evaluateReader(engine,</span>
+<span class="source-line-no">113</span><span id="line-113">                    new InputStreamReader(Javascript.class.getResourceAsStream("header.js")),</span>
+<span class="source-line-no">114</span><span id="line-114">                    "header.js", 1, null);</span>
+<span class="source-line-no">115</span><span id="line-115">            cxt.evaluateReader(engine, in, name, 1, null);</span>
+<span class="source-line-no">116</span><span id="line-116">            return new JavascriptFile(</span>
+<span class="source-line-no">117</span><span id="line-117">                    context.getModel(),</span>
+<span class="source-line-no">118</span><span id="line-118">                    context.getScope(engine),</span>
+<span class="source-line-no">119</span><span id="line-119">                    context.getClaferOption(),</span>
+<span class="source-line-no">120</span><span id="line-120">                    context.getObjectives(),</span>
+<span class="source-line-no">121</span><span id="line-121">                    context.getAssertions(),</span>
+<span class="source-line-no">122</span><span id="line-122">                    context.hasIntRange());</span>
+<span class="source-line-no">123</span><span id="line-123">        } finally {</span>
+<span class="source-line-no">124</span><span id="line-124">            Context.exit();</span>
+<span class="source-line-no">125</span><span id="line-125">        }</span>
+<span class="source-line-no">126</span><span id="line-126">    }</span>
+<span class="source-line-no">127</span><span id="line-127">}</span>
 
 
 

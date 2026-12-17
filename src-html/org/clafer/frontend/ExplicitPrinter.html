@@ -154,96 +154,99 @@
 <span class="source-line-no">141</span><span id="line-141">                    + e.decls().stream().map(ExplicitPrinter::decl).collect(Collectors.joining(", "))</span>
 <span class="source-line-no">142</span><span id="line-142">                    + " | " + print(e.body());</span>
 <span class="source-line-no">143</span><span id="line-143">            case QuantifiedSet e -&gt; e.quantifier().keyword() + " " + operand(e.set());</span>
-<span class="source-line-no">144</span><span id="line-144">            case Call e -&gt; e.function() + "(" + e.args().stream().map(ExplicitPrinter::print)</span>
-<span class="source-line-no">145</span><span id="line-145">                    .collect(Collectors.joining(", ")) + ")";</span>
-<span class="source-line-no">146</span><span id="line-146">            case RelationOf e -&gt; (e.isDref() ? "dref(" : "parent(") + e.clafer().text() + ")";</span>
-<span class="source-line-no">147</span><span id="line-147">            case Cast e -&gt; (e.up() ? "upcast(" : "downcast(") + print(e.base()) + ", " + type(e.type()) + ")";</span>
-<span class="source-line-no">148</span><span id="line-148">            case Connected e -&gt; "connected(" + print(e.nodes()) + ", " + print(e.relation())</span>
-<span class="source-line-no">149</span><span id="line-149">                    + (e.directed() ? ", directed)" : ", undirected)");</span>
-<span class="source-line-no">150</span><span id="line-150">            case ConstantSet e -&gt; "{" + e.rows().stream().map(List::toString).collect(Collectors.joining(", "))</span>
-<span class="source-line-no">151</span><span id="line-151">                    + "} :: " + type(e.type());</span>
-<span class="source-line-no">152</span><span id="line-152">            case Temporal e -&gt; e.op().arity() == 1</span>
-<span class="source-line-no">153</span><span id="line-153">                    ? e.op().keyword() + " " + operand(e.args().get(0))</span>
-<span class="source-line-no">154</span><span id="line-154">                    : operand(e.args().get(0)) + " " + e.op().keyword() + " " + operand(e.args().get(1));</span>
-<span class="source-line-no">155</span><span id="line-155">            case Anchor e -&gt; (e.initially() ? "initially " : "finally ") + operand(e.body());</span>
-<span class="source-line-no">156</span><span id="line-156">            case Pattern e -&gt; pattern(e);</span>
-<span class="source-line-no">157</span><span id="line-157">            case Transition e -&gt; operand(e.from())</span>
-<span class="source-line-no">158</span><span id="line-158">                    + e.guard().map(g -&gt; " -[" + operand(g) + (e.sync() ? "]-&gt;&gt; " : "]-&gt; "))</span>
-<span class="source-line-no">159</span><span id="line-159">                            .orElse(e.sync() ? " --&gt;&gt; " : " --&gt; ")</span>
-<span class="source-line-no">160</span><span id="line-160">                    + (e.to() instanceof Transition ? print(e.to()) : operand(e.to()));</span>
-<span class="source-line-no">161</span><span id="line-161">        };</span>
-<span class="source-line-no">162</span><span id="line-162">    }</span>
-<span class="source-line-no">163</span><span id="line-163"></span>
-<span class="source-line-no">164</span><span id="line-164">    private static String pattern(Pattern p) {</span>
-<span class="source-line-no">165</span><span id="line-165">        List&lt;Exp&gt; args = p.args();</span>
-<span class="source-line-no">166</span><span id="line-166">        int own = p.kind().arity();</span>
-<span class="source-line-no">167</span><span id="line-167">        String pattern = own == 2</span>
-<span class="source-line-no">168</span><span id="line-168">                ? operand(args.get(0)) + " must " + p.kind().keyword() + " " + operand(args.get(1))</span>
-<span class="source-line-no">169</span><span id="line-169">                : p.kind().keyword() + " " + operand(args.get(0));</span>
-<span class="source-line-no">170</span><span id="line-170">        List&lt;Exp&gt; scope = args.subList(own, args.size());</span>
-<span class="source-line-no">171</span><span id="line-171">        return pattern + switch (p.scope()) {</span>
-<span class="source-line-no">172</span><span id="line-172">            case GLOBALLY -&gt; "";</span>
-<span class="source-line-no">173</span><span id="line-173">            case BEFORE -&gt; " before " + operand(scope.get(0));</span>
-<span class="source-line-no">174</span><span id="line-174">            case AFTER -&gt; " after " + operand(scope.get(0));</span>
-<span class="source-line-no">175</span><span id="line-175">            case BETWEEN -&gt; " between " + operand(scope.get(0)) + " and " + operand(scope.get(1));</span>
-<span class="source-line-no">176</span><span id="line-176">            case AFTER_UNTIL -&gt; " after " + operand(scope.get(0)) + " until " + operand(scope.get(1));</span>
-<span class="source-line-no">177</span><span id="line-177">        };</span>
-<span class="source-line-no">178</span><span id="line-178">    }</span>
-<span class="source-line-no">179</span><span id="line-179"></span>
-<span class="source-line-no">180</span><span id="line-180">    private static String decl(Decl decl) {</span>
-<span class="source-line-no">181</span><span id="line-181">        return (decl.disjoint() ? "disj " : "")</span>
-<span class="source-line-no">182</span><span id="line-182">                + decl.locals().stream().map(Name::text).collect(Collectors.joining("; "))</span>
-<span class="source-line-no">183</span><span id="line-183">                + " : " + print(decl.set());</span>
-<span class="source-line-no">184</span><span id="line-184">    }</span>
-<span class="source-line-no">185</span><span id="line-185"></span>
-<span class="source-line-no">186</span><span id="line-186">    private static String type(List&lt;Name&gt; type) {</span>
-<span class="source-line-no">187</span><span id="line-187">        return type.stream().map(Name::text).collect(Collectors.joining(" * "));</span>
-<span class="source-line-no">188</span><span id="line-188">    }</span>
-<span class="source-line-no">189</span><span id="line-189"></span>
-<span class="source-line-no">190</span><span id="line-190">    private static boolean isConstant(Exp exp) {</span>
-<span class="source-line-no">191</span><span id="line-191">        return exp instanceof IntLit || exp instanceof DecimalLit || exp instanceof NoClafer</span>
-<span class="source-line-no">192</span><span id="line-192">                || exp instanceof ConstantSet;</span>
-<span class="source-line-no">193</span><span id="line-193">    }</span>
-<span class="source-line-no">194</span><span id="line-194"></span>
-<span class="source-line-no">195</span><span id="line-195">    /**</span>
-<span class="source-line-no">196</span><span id="line-196">     * Atoms: names, literals and calls, which need no parentheses anywhere.</span>
-<span class="source-line-no">197</span><span id="line-197">     */</span>
-<span class="source-line-no">198</span><span id="line-198">    private static boolean isAtom(Exp exp) {</span>
-<span class="source-line-no">199</span><span id="line-199">        return switch (exp) {</span>
-<span class="source-line-no">200</span><span id="line-200">            case This e -&gt; true;</span>
-<span class="source-line-no">201</span><span id="line-201">            case NameExp e -&gt; true;</span>
-<span class="source-line-no">202</span><span id="line-202">            case IntLit e -&gt; true;</span>
-<span class="source-line-no">203</span><span id="line-203">            case DecimalLit e -&gt; true;</span>
-<span class="source-line-no">204</span><span id="line-204">            case DoubleLit e -&gt; true;</span>
-<span class="source-line-no">205</span><span id="line-205">            case StringLit e -&gt; true;</span>
-<span class="source-line-no">206</span><span id="line-206">            case NoClafer e -&gt; true;</span>
-<span class="source-line-no">207</span><span id="line-207">            case Call e -&gt; true;</span>
-<span class="source-line-no">208</span><span id="line-208">            case RelationOf e -&gt; true;</span>
-<span class="source-line-no">209</span><span id="line-209">            case Cast e -&gt; true;</span>
-<span class="source-line-no">210</span><span id="line-210">            case Connected e -&gt; true;</span>
-<span class="source-line-no">211</span><span id="line-211">            case ConstantSet e -&gt; true;</span>
-<span class="source-line-no">212</span><span id="line-212">            default -&gt; false;</span>
-<span class="source-line-no">213</span><span id="line-213">        };</span>
-<span class="source-line-no">214</span><span id="line-214">    }</span>
-<span class="source-line-no">215</span><span id="line-215"></span>
-<span class="source-line-no">216</span><span id="line-216">    private static boolean isNavigation(Exp exp) {</span>
-<span class="source-line-no">217</span><span id="line-217">        return exp instanceof Join || exp instanceof Dref || exp instanceof ParentOf;</span>
-<span class="source-line-no">218</span><span id="line-218">    }</span>
-<span class="source-line-no">219</span><span id="line-219"></span>
-<span class="source-line-no">220</span><span id="line-220">    /**</span>
-<span class="source-line-no">221</span><span id="line-221">     * An operand of an operator: navigation binds tighter than any operator.</span>
-<span class="source-line-no">222</span><span id="line-222">     */</span>
-<span class="source-line-no">223</span><span id="line-223">    private static String operand(Exp exp) {</span>
-<span class="source-line-no">224</span><span id="line-224">        return isAtom(exp) || isNavigation(exp) ? print(exp) : "(" + print(exp) + ")";</span>
-<span class="source-line-no">225</span><span id="line-225">    }</span>
-<span class="source-line-no">226</span><span id="line-226"></span>
-<span class="source-line-no">227</span><span id="line-227">    /**</span>
-<span class="source-line-no">228</span><span id="line-228">     * The right of a navigation, parenthesized unless it is an atom.</span>
-<span class="source-line-no">229</span><span id="line-229">     */</span>
-<span class="source-line-no">230</span><span id="line-230">    private static String step(Exp exp) {</span>
-<span class="source-line-no">231</span><span id="line-231">        return isAtom(exp) ? print(exp) : "(" + print(exp) + ")";</span>
-<span class="source-line-no">232</span><span id="line-232">    }</span>
-<span class="source-line-no">233</span><span id="line-233">}</span>
+<span class="source-line-no">144</span><span id="line-144">            case Call e when e.isLet() -&gt; "let " + print(e.args().get(0)) + " = " + operand(e.args().get(1))</span>
+<span class="source-line-no">145</span><span id="line-145">                    + " in " + (e.args().get(2) instanceof Transition</span>
+<span class="source-line-no">146</span><span id="line-146">                            ? "(" + print(e.args().get(2)) + ")" : print(e.args().get(2)));</span>
+<span class="source-line-no">147</span><span id="line-147">            case Call e -&gt; e.function() + "(" + e.args().stream().map(ExplicitPrinter::print)</span>
+<span class="source-line-no">148</span><span id="line-148">                    .collect(Collectors.joining(", ")) + ")";</span>
+<span class="source-line-no">149</span><span id="line-149">            case RelationOf e -&gt; (e.isDref() ? "dref(" : "parent(") + e.clafer().text() + ")";</span>
+<span class="source-line-no">150</span><span id="line-150">            case Cast e -&gt; (e.up() ? "upcast(" : "downcast(") + print(e.base()) + ", " + type(e.type()) + ")";</span>
+<span class="source-line-no">151</span><span id="line-151">            case Connected e -&gt; "connected(" + print(e.nodes()) + ", " + print(e.relation())</span>
+<span class="source-line-no">152</span><span id="line-152">                    + (e.directed() ? ", directed)" : ", undirected)");</span>
+<span class="source-line-no">153</span><span id="line-153">            case ConstantSet e -&gt; "{" + e.rows().stream().map(List::toString).collect(Collectors.joining(", "))</span>
+<span class="source-line-no">154</span><span id="line-154">                    + "} :: " + type(e.type());</span>
+<span class="source-line-no">155</span><span id="line-155">            case Temporal e -&gt; e.op().arity() == 1</span>
+<span class="source-line-no">156</span><span id="line-156">                    ? e.op().keyword() + " " + operand(e.args().get(0))</span>
+<span class="source-line-no">157</span><span id="line-157">                    : operand(e.args().get(0)) + " " + e.op().keyword() + " " + operand(e.args().get(1));</span>
+<span class="source-line-no">158</span><span id="line-158">            case Anchor e -&gt; (e.initially() ? "initially " : "finally ") + operand(e.body());</span>
+<span class="source-line-no">159</span><span id="line-159">            case Pattern e -&gt; pattern(e);</span>
+<span class="source-line-no">160</span><span id="line-160">            case Transition e -&gt; operand(e.from())</span>
+<span class="source-line-no">161</span><span id="line-161">                    + e.guard().map(g -&gt; " -[" + operand(g) + (e.sync() ? "]-&gt;&gt; " : "]-&gt; "))</span>
+<span class="source-line-no">162</span><span id="line-162">                            .orElse(e.sync() ? " --&gt;&gt; " : " --&gt; ")</span>
+<span class="source-line-no">163</span><span id="line-163">                    + (e.to() instanceof Transition ? print(e.to()) : operand(e.to()));</span>
+<span class="source-line-no">164</span><span id="line-164">        };</span>
+<span class="source-line-no">165</span><span id="line-165">    }</span>
+<span class="source-line-no">166</span><span id="line-166"></span>
+<span class="source-line-no">167</span><span id="line-167">    private static String pattern(Pattern p) {</span>
+<span class="source-line-no">168</span><span id="line-168">        List&lt;Exp&gt; args = p.args();</span>
+<span class="source-line-no">169</span><span id="line-169">        int own = p.kind().arity();</span>
+<span class="source-line-no">170</span><span id="line-170">        String pattern = own == 2</span>
+<span class="source-line-no">171</span><span id="line-171">                ? operand(args.get(0)) + " must " + p.kind().keyword() + " " + operand(args.get(1))</span>
+<span class="source-line-no">172</span><span id="line-172">                : p.kind().keyword() + " " + operand(args.get(0));</span>
+<span class="source-line-no">173</span><span id="line-173">        List&lt;Exp&gt; scope = args.subList(own, args.size());</span>
+<span class="source-line-no">174</span><span id="line-174">        return pattern + switch (p.scope()) {</span>
+<span class="source-line-no">175</span><span id="line-175">            case GLOBALLY -&gt; "";</span>
+<span class="source-line-no">176</span><span id="line-176">            case BEFORE -&gt; " before " + operand(scope.get(0));</span>
+<span class="source-line-no">177</span><span id="line-177">            case AFTER -&gt; " after " + operand(scope.get(0));</span>
+<span class="source-line-no">178</span><span id="line-178">            case BETWEEN -&gt; " between " + operand(scope.get(0)) + " and " + operand(scope.get(1));</span>
+<span class="source-line-no">179</span><span id="line-179">            case AFTER_UNTIL -&gt; " after " + operand(scope.get(0)) + " until " + operand(scope.get(1));</span>
+<span class="source-line-no">180</span><span id="line-180">        };</span>
+<span class="source-line-no">181</span><span id="line-181">    }</span>
+<span class="source-line-no">182</span><span id="line-182"></span>
+<span class="source-line-no">183</span><span id="line-183">    private static String decl(Decl decl) {</span>
+<span class="source-line-no">184</span><span id="line-184">        return (decl.disjoint() ? "disj " : "")</span>
+<span class="source-line-no">185</span><span id="line-185">                + decl.locals().stream().map(Name::text).collect(Collectors.joining("; "))</span>
+<span class="source-line-no">186</span><span id="line-186">                + " : " + print(decl.set());</span>
+<span class="source-line-no">187</span><span id="line-187">    }</span>
+<span class="source-line-no">188</span><span id="line-188"></span>
+<span class="source-line-no">189</span><span id="line-189">    private static String type(List&lt;Name&gt; type) {</span>
+<span class="source-line-no">190</span><span id="line-190">        return type.stream().map(Name::text).collect(Collectors.joining(" * "));</span>
+<span class="source-line-no">191</span><span id="line-191">    }</span>
+<span class="source-line-no">192</span><span id="line-192"></span>
+<span class="source-line-no">193</span><span id="line-193">    private static boolean isConstant(Exp exp) {</span>
+<span class="source-line-no">194</span><span id="line-194">        return exp instanceof IntLit || exp instanceof DecimalLit || exp instanceof NoClafer</span>
+<span class="source-line-no">195</span><span id="line-195">                || exp instanceof ConstantSet;</span>
+<span class="source-line-no">196</span><span id="line-196">    }</span>
+<span class="source-line-no">197</span><span id="line-197"></span>
+<span class="source-line-no">198</span><span id="line-198">    /**</span>
+<span class="source-line-no">199</span><span id="line-199">     * Atoms: names, literals and calls, which need no parentheses anywhere.</span>
+<span class="source-line-no">200</span><span id="line-200">     */</span>
+<span class="source-line-no">201</span><span id="line-201">    private static boolean isAtom(Exp exp) {</span>
+<span class="source-line-no">202</span><span id="line-202">        return switch (exp) {</span>
+<span class="source-line-no">203</span><span id="line-203">            case This e -&gt; true;</span>
+<span class="source-line-no">204</span><span id="line-204">            case NameExp e -&gt; true;</span>
+<span class="source-line-no">205</span><span id="line-205">            case IntLit e -&gt; true;</span>
+<span class="source-line-no">206</span><span id="line-206">            case DecimalLit e -&gt; true;</span>
+<span class="source-line-no">207</span><span id="line-207">            case DoubleLit e -&gt; true;</span>
+<span class="source-line-no">208</span><span id="line-208">            case StringLit e -&gt; true;</span>
+<span class="source-line-no">209</span><span id="line-209">            case NoClafer e -&gt; true;</span>
+<span class="source-line-no">210</span><span id="line-210">            case Call e -&gt; !e.isLet();</span>
+<span class="source-line-no">211</span><span id="line-211">            case RelationOf e -&gt; true;</span>
+<span class="source-line-no">212</span><span id="line-212">            case Cast e -&gt; true;</span>
+<span class="source-line-no">213</span><span id="line-213">            case Connected e -&gt; true;</span>
+<span class="source-line-no">214</span><span id="line-214">            case ConstantSet e -&gt; true;</span>
+<span class="source-line-no">215</span><span id="line-215">            default -&gt; false;</span>
+<span class="source-line-no">216</span><span id="line-216">        };</span>
+<span class="source-line-no">217</span><span id="line-217">    }</span>
+<span class="source-line-no">218</span><span id="line-218"></span>
+<span class="source-line-no">219</span><span id="line-219">    private static boolean isNavigation(Exp exp) {</span>
+<span class="source-line-no">220</span><span id="line-220">        return exp instanceof Join || exp instanceof Dref || exp instanceof ParentOf;</span>
+<span class="source-line-no">221</span><span id="line-221">    }</span>
+<span class="source-line-no">222</span><span id="line-222"></span>
+<span class="source-line-no">223</span><span id="line-223">    /**</span>
+<span class="source-line-no">224</span><span id="line-224">     * An operand of an operator: navigation binds tighter than any operator.</span>
+<span class="source-line-no">225</span><span id="line-225">     */</span>
+<span class="source-line-no">226</span><span id="line-226">    private static String operand(Exp exp) {</span>
+<span class="source-line-no">227</span><span id="line-227">        return isAtom(exp) || isNavigation(exp) ? print(exp) : "(" + print(exp) + ")";</span>
+<span class="source-line-no">228</span><span id="line-228">    }</span>
+<span class="source-line-no">229</span><span id="line-229"></span>
+<span class="source-line-no">230</span><span id="line-230">    /**</span>
+<span class="source-line-no">231</span><span id="line-231">     * The right of a navigation, parenthesized unless it is an atom.</span>
+<span class="source-line-no">232</span><span id="line-232">     */</span>
+<span class="source-line-no">233</span><span id="line-233">    private static String step(Exp exp) {</span>
+<span class="source-line-no">234</span><span id="line-234">        return isAtom(exp) ? print(exp) : "(" + print(exp) + ")";</span>
+<span class="source-line-no">235</span><span id="line-235">    }</span>
+<span class="source-line-no">236</span><span id="line-236">}</span>
 
 
 

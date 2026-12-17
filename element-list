@@ -27,3 +27,4 @@ org.clafer.math
 org.clafer.objective
 org.clafer.ontology
 org.clafer.scope
+org.clafer.z3

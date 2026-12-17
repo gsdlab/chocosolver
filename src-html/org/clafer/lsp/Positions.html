@@ -25,7 +25,7 @@
 <span class="source-line-no">012</span><span id="line-12"> * &lt;p&gt;</span>
 <span class="source-line-no">013</span><span id="line-13"> * The frontend's lines and columns start at 1, and its columns are the</span>
 <span class="source-line-no">014</span><span id="line-14"> * compiler's: a tab moves to the column after the next multiple of 8, and</span>
-<span class="source-line-no">015</span><span id="line-15"> * every other character, a carriage return included, is one column. LSP's</span>
+<span class="source-line-no">015</span><span id="line-15"> * every other Unicode code point, a carriage return included, is one column. LSP's</span>
 <span class="source-line-no">016</span><span id="line-16"> * lines and characters start at 0, and a character is a UTF-16 code unit, as</span>
 <span class="source-line-no">017</span><span id="line-17"> * a Java {@code char} is.</span>
 <span class="source-line-no">018</span><span id="line-18"> */</span>
@@ -78,82 +78,93 @@
 <span class="source-line-no">065</span><span id="line-65">        }</span>
 <span class="source-line-no">066</span><span id="line-66">        String text = lines.get(Math.max(line, 1) - 1);</span>
 <span class="source-line-no">067</span><span id="line-67">        int col = 1;</span>
-<span class="source-line-no">068</span><span id="line-68">        for (int i = 0; i &lt; text.length(); i++) {</span>
-<span class="source-line-no">069</span><span id="line-69">            int after = next(col, text.charAt(i));</span>
-<span class="source-line-no">070</span><span id="line-70">            // a column inside a tab is the tab</span>
-<span class="source-line-no">071</span><span id="line-71">            if (col &gt;= column || after &gt; column) {</span>
-<span class="source-line-no">072</span><span id="line-72">                return new Position(line - 1, i);</span>
-<span class="source-line-no">073</span><span id="line-73">            }</span>
-<span class="source-line-no">074</span><span id="line-74">            col = after;</span>
-<span class="source-line-no">075</span><span id="line-75">        }</span>
-<span class="source-line-no">076</span><span id="line-76">        return new Position(Math.max(line, 1) - 1, text.length());</span>
-<span class="source-line-no">077</span><span id="line-77">    }</span>
-<span class="source-line-no">078</span><span id="line-78"></span>
-<span class="source-line-no">079</span><span id="line-79">    /**</span>
-<span class="source-line-no">080</span><span id="line-80">     * @param position an LSP position</span>
-<span class="source-line-no">081</span><span id="line-81">     * @return the frontend's line and column there, as {line, column}</span>
-<span class="source-line-no">082</span><span id="line-82">     */</span>
-<span class="source-line-no">083</span><span id="line-83">    public int[] fromLsp(Position position) {</span>
-<span class="source-line-no">084</span><span id="line-84">        String text = line(position.getLine());</span>
-<span class="source-line-no">085</span><span id="line-85">        int col = 1;</span>
-<span class="source-line-no">086</span><span id="line-86">        for (int i = 0; i &lt; Math.min(position.getCharacter(), text.length()); i++) {</span>
-<span class="source-line-no">087</span><span id="line-87">            col = next(col, text.charAt(i));</span>
-<span class="source-line-no">088</span><span id="line-88">        }</span>
-<span class="source-line-no">089</span><span id="line-89">        return new int[]{position.getLine() + 1, col};</span>
-<span class="source-line-no">090</span><span id="line-90">    }</span>
-<span class="source-line-no">091</span><span id="line-91"></span>
-<span class="source-line-no">092</span><span id="line-92">    /**</span>
-<span class="source-line-no">093</span><span id="line-93">     * The column after a character, as the compiler counts it.</span>
-<span class="source-line-no">094</span><span id="line-94">     */</span>
-<span class="source-line-no">095</span><span id="line-95">    private static int next(int column, char c) {</span>
-<span class="source-line-no">096</span><span id="line-96">        return c == '\t' ? ((column + 7) / 8) * 8 + 1 : column + 1;</span>
-<span class="source-line-no">097</span><span id="line-97">    }</span>
-<span class="source-line-no">098</span><span id="line-98"></span>
-<span class="source-line-no">099</span><span id="line-99">    /**</span>
-<span class="source-line-no">100</span><span id="line-100">     * @param span a span of the frontend</span>
-<span class="source-line-no">101</span><span id="line-101">     * @return its LSP range</span>
-<span class="source-line-no">102</span><span id="line-102">     */</span>
-<span class="source-line-no">103</span><span id="line-103">    public Range toLsp(SourceSpan span) {</span>
-<span class="source-line-no">104</span><span id="line-104">        return new Range(toLsp(span.line(), span.column()), toLsp(span.endLine(), span.endColumn()));</span>
-<span class="source-line-no">105</span><span id="line-105">    }</span>
-<span class="source-line-no">106</span><span id="line-106"></span>
-<span class="source-line-no">107</span><span id="line-107">    /**</span>
-<span class="source-line-no">108</span><span id="line-108">     * @param span a span of the frontend</span>
-<span class="source-line-no">109</span><span id="line-109">     * @return its LSP range, widened to the character at its start if it is</span>
-<span class="source-line-no">110</span><span id="line-110">     * empty and there is one, so that every editor shows it</span>
-<span class="source-line-no">111</span><span id="line-111">     */</span>
-<span class="source-line-no">112</span><span id="line-112">    public Range toVisibleLsp(SourceSpan span) {</span>
-<span class="source-line-no">113</span><span id="line-113">        Range r = toLsp(span);</span>
-<span class="source-line-no">114</span><span id="line-114">        if (r.getStart().equals(r.getEnd())) {</span>
-<span class="source-line-no">115</span><span id="line-115">            Position s = r.getStart();</span>
-<span class="source-line-no">116</span><span id="line-116">            if (s.getCharacter() &lt; line(s.getLine()).length()) {</span>
-<span class="source-line-no">117</span><span id="line-117">                return new Range(s, new Position(s.getLine(), s.getCharacter() + 1));</span>
-<span class="source-line-no">118</span><span id="line-118">            }</span>
-<span class="source-line-no">119</span><span id="line-119">        }</span>
-<span class="source-line-no">120</span><span id="line-120">        return r;</span>
-<span class="source-line-no">121</span><span id="line-121">    }</span>
-<span class="source-line-no">122</span><span id="line-122"></span>
-<span class="source-line-no">123</span><span id="line-123">    /**</span>
-<span class="source-line-no">124</span><span id="line-124">     * @param range a range in this document</span>
-<span class="source-line-no">125</span><span id="line-125">     * @return its text</span>
-<span class="source-line-no">126</span><span id="line-126">     */</span>
-<span class="source-line-no">127</span><span id="line-127">    public String text(Range range) {</span>
-<span class="source-line-no">128</span><span id="line-128">        Position s = range.getStart(), e = range.getEnd();</span>
-<span class="source-line-no">129</span><span id="line-129">        if (s.getLine() == e.getLine()) {</span>
-<span class="source-line-no">130</span><span id="line-130">            String l = line(s.getLine());</span>
-<span class="source-line-no">131</span><span id="line-131">            return l.substring(Math.min(s.getCharacter(), l.length()), Math.min(e.getCharacter(), l.length()));</span>
-<span class="source-line-no">132</span><span id="line-132">        }</span>
-<span class="source-line-no">133</span><span id="line-133">        StringBuilder sb = new StringBuilder();</span>
-<span class="source-line-no">134</span><span id="line-134">        String first = line(s.getLine());</span>
-<span class="source-line-no">135</span><span id="line-135">        sb.append(first.substring(Math.min(s.getCharacter(), first.length())));</span>
-<span class="source-line-no">136</span><span id="line-136">        for (int i = s.getLine() + 1; i &lt; e.getLine(); i++) {</span>
-<span class="source-line-no">137</span><span id="line-137">            sb.append('\n').append(line(i));</span>
-<span class="source-line-no">138</span><span id="line-138">        }</span>
-<span class="source-line-no">139</span><span id="line-139">        String last = line(e.getLine());</span>
-<span class="source-line-no">140</span><span id="line-140">        sb.append('\n').append(last, 0, Math.min(e.getCharacter(), last.length()));</span>
-<span class="source-line-no">141</span><span id="line-141">        return sb.toString();</span>
-<span class="source-line-no">142</span><span id="line-142">    }</span>
-<span class="source-line-no">143</span><span id="line-143">}</span>
+<span class="source-line-no">068</span><span id="line-68">        for (int i = 0; i &lt; text.length();) {</span>
+<span class="source-line-no">069</span><span id="line-69">            int cp = text.codePointAt(i);</span>
+<span class="source-line-no">070</span><span id="line-70">            int after = next(col, cp);</span>
+<span class="source-line-no">071</span><span id="line-71">            // a column inside a tab is the tab</span>
+<span class="source-line-no">072</span><span id="line-72">            if (col &gt;= column || after &gt; column) {</span>
+<span class="source-line-no">073</span><span id="line-73">                return new Position(line - 1, i);</span>
+<span class="source-line-no">074</span><span id="line-74">            }</span>
+<span class="source-line-no">075</span><span id="line-75">            col = after;</span>
+<span class="source-line-no">076</span><span id="line-76">            i += Character.charCount(cp);</span>
+<span class="source-line-no">077</span><span id="line-77">        }</span>
+<span class="source-line-no">078</span><span id="line-78">        return new Position(Math.max(line, 1) - 1, text.length());</span>
+<span class="source-line-no">079</span><span id="line-79">    }</span>
+<span class="source-line-no">080</span><span id="line-80"></span>
+<span class="source-line-no">081</span><span id="line-81">    /**</span>
+<span class="source-line-no">082</span><span id="line-82">     * @param position an LSP position</span>
+<span class="source-line-no">083</span><span id="line-83">     * @return the frontend's line and column there, as {line, column}</span>
+<span class="source-line-no">084</span><span id="line-84">     */</span>
+<span class="source-line-no">085</span><span id="line-85">    public int[] fromLsp(Position position) {</span>
+<span class="source-line-no">086</span><span id="line-86">        String text = line(position.getLine());</span>
+<span class="source-line-no">087</span><span id="line-87">        int col = 1;</span>
+<span class="source-line-no">088</span><span id="line-88">        int end = Math.min(position.getCharacter(), text.length());</span>
+<span class="source-line-no">089</span><span id="line-89">        for (int i = 0; i &lt; end;) {</span>
+<span class="source-line-no">090</span><span id="line-90">            int cp = text.codePointAt(i);</span>
+<span class="source-line-no">091</span><span id="line-91">            int after = i + Character.charCount(cp);</span>
+<span class="source-line-no">092</span><span id="line-92">            // A position inside a surrogate pair refers to its code point.</span>
+<span class="source-line-no">093</span><span id="line-93">            if (after &gt; end) {</span>
+<span class="source-line-no">094</span><span id="line-94">                break;</span>
+<span class="source-line-no">095</span><span id="line-95">            }</span>
+<span class="source-line-no">096</span><span id="line-96">            col = next(col, cp);</span>
+<span class="source-line-no">097</span><span id="line-97">            i = after;</span>
+<span class="source-line-no">098</span><span id="line-98">        }</span>
+<span class="source-line-no">099</span><span id="line-99">        return new int[]{position.getLine() + 1, col};</span>
+<span class="source-line-no">100</span><span id="line-100">    }</span>
+<span class="source-line-no">101</span><span id="line-101"></span>
+<span class="source-line-no">102</span><span id="line-102">    /**</span>
+<span class="source-line-no">103</span><span id="line-103">     * The column after a character, as the compiler counts it.</span>
+<span class="source-line-no">104</span><span id="line-104">     */</span>
+<span class="source-line-no">105</span><span id="line-105">    private static int next(int column, int c) {</span>
+<span class="source-line-no">106</span><span id="line-106">        return c == '\t' ? ((column + 7) / 8) * 8 + 1 : column + 1;</span>
+<span class="source-line-no">107</span><span id="line-107">    }</span>
+<span class="source-line-no">108</span><span id="line-108"></span>
+<span class="source-line-no">109</span><span id="line-109">    /**</span>
+<span class="source-line-no">110</span><span id="line-110">     * @param span a span of the frontend</span>
+<span class="source-line-no">111</span><span id="line-111">     * @return its LSP range</span>
+<span class="source-line-no">112</span><span id="line-112">     */</span>
+<span class="source-line-no">113</span><span id="line-113">    public Range toLsp(SourceSpan span) {</span>
+<span class="source-line-no">114</span><span id="line-114">        return new Range(toLsp(span.line(), span.column()), toLsp(span.endLine(), span.endColumn()));</span>
+<span class="source-line-no">115</span><span id="line-115">    }</span>
+<span class="source-line-no">116</span><span id="line-116"></span>
+<span class="source-line-no">117</span><span id="line-117">    /**</span>
+<span class="source-line-no">118</span><span id="line-118">     * @param span a span of the frontend</span>
+<span class="source-line-no">119</span><span id="line-119">     * @return its LSP range, widened to the character at its start if it is</span>
+<span class="source-line-no">120</span><span id="line-120">     * empty and there is one, so that every editor shows it</span>
+<span class="source-line-no">121</span><span id="line-121">     */</span>
+<span class="source-line-no">122</span><span id="line-122">    public Range toVisibleLsp(SourceSpan span) {</span>
+<span class="source-line-no">123</span><span id="line-123">        Range r = toLsp(span);</span>
+<span class="source-line-no">124</span><span id="line-124">        if (r.getStart().equals(r.getEnd())) {</span>
+<span class="source-line-no">125</span><span id="line-125">            Position s = r.getStart();</span>
+<span class="source-line-no">126</span><span id="line-126">            if (s.getCharacter() &lt; line(s.getLine()).length()) {</span>
+<span class="source-line-no">127</span><span id="line-127">                int width = Character.charCount(line(s.getLine()).codePointAt(s.getCharacter()));</span>
+<span class="source-line-no">128</span><span id="line-128">                return new Range(s, new Position(s.getLine(), s.getCharacter() + width));</span>
+<span class="source-line-no">129</span><span id="line-129">            }</span>
+<span class="source-line-no">130</span><span id="line-130">        }</span>
+<span class="source-line-no">131</span><span id="line-131">        return r;</span>
+<span class="source-line-no">132</span><span id="line-132">    }</span>
+<span class="source-line-no">133</span><span id="line-133"></span>
+<span class="source-line-no">134</span><span id="line-134">    /**</span>
+<span class="source-line-no">135</span><span id="line-135">     * @param range a range in this document</span>
+<span class="source-line-no">136</span><span id="line-136">     * @return its text</span>
+<span class="source-line-no">137</span><span id="line-137">     */</span>
+<span class="source-line-no">138</span><span id="line-138">    public String text(Range range) {</span>
+<span class="source-line-no">139</span><span id="line-139">        Position s = range.getStart(), e = range.getEnd();</span>
+<span class="source-line-no">140</span><span id="line-140">        if (s.getLine() == e.getLine()) {</span>
+<span class="source-line-no">141</span><span id="line-141">            String l = line(s.getLine());</span>
+<span class="source-line-no">142</span><span id="line-142">            return l.substring(Math.min(s.getCharacter(), l.length()), Math.min(e.getCharacter(), l.length()));</span>
+<span class="source-line-no">143</span><span id="line-143">        }</span>
+<span class="source-line-no">144</span><span id="line-144">        StringBuilder sb = new StringBuilder();</span>
+<span class="source-line-no">145</span><span id="line-145">        String first = line(s.getLine());</span>
+<span class="source-line-no">146</span><span id="line-146">        sb.append(first.substring(Math.min(s.getCharacter(), first.length())));</span>
+<span class="source-line-no">147</span><span id="line-147">        for (int i = s.getLine() + 1; i &lt; e.getLine(); i++) {</span>
+<span class="source-line-no">148</span><span id="line-148">            sb.append('\n').append(line(i));</span>
+<span class="source-line-no">149</span><span id="line-149">        }</span>
+<span class="source-line-no">150</span><span id="line-150">        String last = line(e.getLine());</span>
+<span class="source-line-no">151</span><span id="line-151">        sb.append('\n').append(last, 0, Math.min(e.getCharacter(), last.length()));</span>
+<span class="source-line-no">152</span><span id="line-152">        return sb.toString();</span>
+<span class="source-line-no">153</span><span id="line-153">    }</span>
+<span class="source-line-no">154</span><span id="line-154">}</span>
 
 
 

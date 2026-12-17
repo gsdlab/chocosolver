@@ -105,15 +105,21 @@
 <span class="source-line-no">092</span><span id="line-92">    UnaryOperator&lt;String&gt; names();</span>
 <span class="source-line-no">093</span><span id="line-93"></span>
 <span class="source-line-no">094</span><span id="line-94">    /**</span>
-<span class="source-line-no">095</span><span id="line-95">     * @return the name of the model's file, which names the saved files</span>
-<span class="source-line-no">096</span><span id="line-96">     */</span>
-<span class="source-line-no">097</span><span id="line-97">    String modelFileName();</span>
-<span class="source-line-no">098</span><span id="line-98"></span>
-<span class="source-line-no">099</span><span id="line-99">    /**</span>
-<span class="source-line-no">100</span><span id="line-100">     * Releases the solver.</span>
-<span class="source-line-no">101</span><span id="line-101">     */</span>
-<span class="source-line-no">102</span><span id="line-102">    void quit();</span>
-<span class="source-line-no">103</span><span id="line-103">}</span>
+<span class="source-line-no">095</span><span id="line-95">     * @return what the JSON of a solution ({@code --json}) has of a clafer,</span>
+<span class="source-line-no">096</span><span id="line-96">     * by its UID, or null if the backend does not know it</span>
+<span class="source-line-no">097</span><span id="line-97">     */</span>
+<span class="source-line-no">098</span><span id="line-98">    JsonGenerator.Info jsonInfo(String uid);</span>
+<span class="source-line-no">099</span><span id="line-99"></span>
+<span class="source-line-no">100</span><span id="line-100">    /**</span>
+<span class="source-line-no">101</span><span id="line-101">     * @return the name of the model's file, which names the saved files</span>
+<span class="source-line-no">102</span><span id="line-102">     */</span>
+<span class="source-line-no">103</span><span id="line-103">    String modelFileName();</span>
+<span class="source-line-no">104</span><span id="line-104"></span>
+<span class="source-line-no">105</span><span id="line-105">    /**</span>
+<span class="source-line-no">106</span><span id="line-106">     * Releases the solver.</span>
+<span class="source-line-no">107</span><span id="line-107">     */</span>
+<span class="source-line-no">108</span><span id="line-108">    void quit();</span>
+<span class="source-line-no">109</span><span id="line-109">}</span>
 
 
 

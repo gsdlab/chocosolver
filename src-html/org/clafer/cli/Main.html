@@ -15,179 +15,347 @@
 <span class="source-line-no">002</span><span id="line-2"></span>
 <span class="source-line-no">003</span><span id="line-3"></span>
 <span class="source-line-no">004</span><span id="line-4">import java.io.File;</span>
-<span class="source-line-no">005</span><span id="line-5">import java.io.IOException;</span>
-<span class="source-line-no">006</span><span id="line-6">import java.io.PrintStream;</span>
-<span class="source-line-no">007</span><span id="line-7">import java.util.Optional;</span>
-<span class="source-line-no">008</span><span id="line-8">import java.util.Properties;</span>
-<span class="source-line-no">009</span><span id="line-9">import joptsimple.OptionException;</span>
-<span class="source-line-no">010</span><span id="line-10">import joptsimple.OptionParser;</span>
-<span class="source-line-no">011</span><span id="line-11">import joptsimple.OptionSet;</span>
-<span class="source-line-no">012</span><span id="line-12">import joptsimple.OptionSpec;</span>
-<span class="source-line-no">013</span><span id="line-13">import org.clafer.compiler.ClaferSearchStrategy;</span>
-<span class="source-line-no">014</span><span id="line-14">import org.clafer.frontend.ToIr;</span>
-<span class="source-line-no">015</span><span id="line-15">import org.clafer.javascript.JavascriptFile;</span>
-<span class="source-line-no">016</span><span id="line-16"></span>
-<span class="source-line-no">017</span><span id="line-17">public class Main</span>
-<span class="source-line-no">018</span><span id="line-18">{</span>
-<span class="source-line-no">019</span><span id="line-19">    /**</span>
-<span class="source-line-no">020</span><span id="line-20">     * @return the parser of the command line options</span>
-<span class="source-line-no">021</span><span id="line-21">     */</span>
-<span class="source-line-no">022</span><span id="line-22">    static OptionParser optionParser() {</span>
-<span class="source-line-no">023</span><span id="line-23">        return new OptionParser() {</span>
-<span class="source-line-no">024</span><span id="line-24">            {</span>
-<span class="source-line-no">025</span><span id="line-25">                accepts( "addtypes", "Add the super clafer of each clafer to the prettified output (the default output always has them)." );</span>
-<span class="source-line-no">026</span><span id="line-26">                accepts( "dataFile", "Text file to store time (in seconds) to find each instance.").withRequiredArg()</span>
-<span class="source-line-no">027</span><span id="line-27">                        .ofType( File.class ).describedAs("text file");</span>
-<span class="source-line-no">028</span><span id="line-28">                accepts( "decimal-digits", "Specify the number of fractional digits of decimals (overrides the model's)." )</span>
-<span class="source-line-no">029</span><span id="line-29">                    .withRequiredArg().ofType( Integer.class );</span>
-<span class="source-line-no">030</span><span id="line-30">                accepts( "explicit", "The .cfr model is an explicit model (as 'clafer -m clafer' prints it): read it directly, without the Clafer compiler. A model whose first line is '//# OPTIONS --explicit' is one without this option." );</span>
-<span class="source-line-no">031</span><span id="line-31">                accepts( "haskell-frontend", "Compile the .cfr model with the Haskell compiler (clafer -m choco), as before chocosolver 0.6.0, rather than with the Java frontend. Without it, the Haskell compiler compiles only the models that the Java frontend cannot ([choco| |] escapes) or rejects." );</span>
-<span class="source-line-no">032</span><span id="line-32">                accepts( "import-root", "Allow only local imports inside DIR (repeatable), as clafer's --import-root." )</span>
-<span class="source-line-no">033</span><span id="line-33">                    .withRequiredArg().describedAs( "DIR" );</span>
-<span class="source-line-no">034</span><span id="line-34">                accepts( "public-imports", "Allow only URL imports from public addresses, as clafer's --public-imports." );</span>
-<span class="source-line-no">035</span><span id="line-35">                accepts( "import-base", "The URL from which the model's text was read, as clafer's --import-base." )</span>
-<span class="source-line-no">036</span><span id="line-36">                    .withRequiredArg().describedAs( "URL" );</span>
-<span class="source-line-no">037</span><span id="line-37">                accepts( "file", "Input file in .cfr or .js format" ).withRequiredArg().ofType( File.class )</span>
-<span class="source-line-no">038</span><span id="line-38">                    .describedAs( "Clafer model file (.cfr), explicit or not, or Clafer Javascript file (.js)." );</span>
-<span class="source-line-no">039</span><span id="line-39">                accepts( "help", "Show help.").forHelp();</span>
-<span class="source-line-no">040</span><span id="line-40">                accepts( "import", "Compile the .cfr model together with the given Clafer file or URL, relative to the current directory (repeatable); a model also imports files with --import in its //# OPTIONS directive." )</span>
-<span class="source-line-no">041</span><span id="line-41">                    .withRequiredArg().describedAs( "Clafer file or URL" );</span>
-<span class="source-line-no">042</span><span id="line-42">                accepts( "maxint", "Specify maximum integer value." ).withRequiredArg().ofType( Integer.class );</span>
-<span class="source-line-no">043</span><span id="line-43">                accepts( "minint", "Specify minimum integer value." ).withRequiredArg().ofType( Integer.class );</span>
-<span class="source-line-no">044</span><span id="line-44">                accepts( "moo", "Run in multi-objective optimization mode." );</span>
-<span class="source-line-no">045</span><span id="line-45">                accepts( "n", "Specify the maximum number of instances." ).withRequiredArg().ofType( Integer.class );</span>
-<span class="source-line-no">046</span><span id="line-46">                accepts( "noprint", "Don't print the instances to the console or a file");</span>
-<span class="source-line-no">047</span><span id="line-47">                accepts( "output", "Output instances to the given file." ).withRequiredArg().ofType( File.class ).describedAs( "text file" );</span>
-<span class="source-line-no">048</span><span id="line-48">                accepts( "prettify", "Use simple and pretty output format (not formal)." );</span>
-<span class="source-line-no">049</span><span id="line-49">                accepts( "repl", "Run in REPL (interactive) mode." );</span>
-<span class="source-line-no">050</span><span id="line-50">                accepts( "scope", "Override the default global scope value." ).withRequiredArg().ofType( Integer.class );</span>
-<span class="source-line-no">051</span><span id="line-51">                accepts( "scope-file", "Read the scopes of clafers from the given .cfr-scope file (by default, from the model's .cfr-scope file, e.g., model.cfr-scope, if it exists)." ).withRequiredArg().ofType( File.class ).describedAs( "scope file" );</span>
-<span class="source-line-no">052</span><span id="line-52">                accepts( "search", "PreferSmallerInstances/PreferLargerInstances/Random" ).withRequiredArg().ofType( ClaferSearchStrategy.class );</span>
-<span class="source-line-no">053</span><span id="line-53">                accepts( "time", "Time how long it takes to find all instances (and print if it is turned on");</span>
-<span class="source-line-no">054</span><span id="line-54">                accepts( "v", "Run in validation mode; checks all assertions." );</span>
-<span class="source-line-no">055</span><span id="line-55">                accepts( "version", "Display the tool version" );</span>
-<span class="source-line-no">056</span><span id="line-56">            }</span>
-<span class="source-line-no">057</span><span id="line-57">        };</span>
-<span class="source-line-no">058</span><span id="line-58">    }</span>
-<span class="source-line-no">059</span><span id="line-59"></span>
-<span class="source-line-no">060</span><span id="line-60">    /**</span>
-<span class="source-line-no">061</span><span id="line-61">     * Reports a wrong command line, e.g., an unknown option, without a stack trace, and exits with 1.</span>
-<span class="source-line-no">062</span><span id="line-62">     */</span>
-<span class="source-line-no">063</span><span id="line-63">    private static void usageError(String message) {</span>
-<span class="source-line-no">064</span><span id="line-64">        System.err.println("clafersg: " + message);</span>
-<span class="source-line-no">065</span><span id="line-65">        System.err.println("Run clafersg --help to see the options.");</span>
-<span class="source-line-no">066</span><span id="line-66">        System.exit(1);</span>
-<span class="source-line-no">067</span><span id="line-67">    }</span>
-<span class="source-line-no">068</span><span id="line-68"></span>
-<span class="source-line-no">069</span><span id="line-69">    public static void main(String[] args) throws Exception {</span>
-<span class="source-line-no">070</span><span id="line-70">        OptionParser parser = optionParser();</span>
-<span class="source-line-no">071</span><span id="line-71">        OptionSet options;</span>
-<span class="source-line-no">072</span><span id="line-72">        try {</span>
-<span class="source-line-no">073</span><span id="line-73">            options = parser.parse(args);</span>
-<span class="source-line-no">074</span><span id="line-74">            // jopt-simple converts the values only when they are read, e.g., "-n abc"</span>
-<span class="source-line-no">075</span><span id="line-75">            for (OptionSpec&lt;?&gt; spec : options.specs())</span>
-<span class="source-line-no">076</span><span id="line-76">                options.valuesOf(spec);</span>
-<span class="source-line-no">077</span><span id="line-77">        } catch (OptionException e) { // unknown option, missing or wrong argument</span>
-<span class="source-line-no">078</span><span id="line-78">            usageError(e.getMessage());</span>
-<span class="source-line-no">079</span><span id="line-79">            return;</span>
-<span class="source-line-no">080</span><span id="line-80">        }</span>
-<span class="source-line-no">081</span><span id="line-81"></span>
-<span class="source-line-no">082</span><span id="line-82">        if (options.has("version")) {</span>
-<span class="source-line-no">083</span><span id="line-83">            Properties configFile = new Properties();</span>
-<span class="source-line-no">084</span><span id="line-84">            try {</span>
-<span class="source-line-no">085</span><span id="line-85">                configFile.load(Main.class.getClassLoader().getResourceAsStream("version.properties"));</span>
-<span class="source-line-no">086</span><span id="line-86">                String name = configFile.getProperty("name");</span>
-<span class="source-line-no">087</span><span id="line-87">                String releaseDate = configFile.getProperty("releasedate");</span>
-<span class="source-line-no">088</span><span id="line-88">                String version = configFile.getProperty("version");</span>
-<span class="source-line-no">089</span><span id="line-89">                System.out.println(name + " v" + version + "." + releaseDate);</span>
-<span class="source-line-no">090</span><span id="line-90">            } catch (IOException e) {</span>
-<span class="source-line-no">091</span><span id="line-91">                e.printStackTrace();</span>
-<span class="source-line-no">092</span><span id="line-92">            }</span>
-<span class="source-line-no">093</span><span id="line-93">            return;</span>
-<span class="source-line-no">094</span><span id="line-94">        }</span>
-<span class="source-line-no">095</span><span id="line-95">        if (options.has("help")) {</span>
-<span class="source-line-no">096</span><span id="line-96">            parser.printHelpOn(System.out);</span>
-<span class="source-line-no">097</span><span id="line-97">            return;</span>
-<span class="source-line-no">098</span><span id="line-98">        }</span>
-<span class="source-line-no">099</span><span id="line-99">        if (!options.has( "file" )) {</span>
-<span class="source-line-no">100</span><span id="line-100">            usageError("use --file to provide the input file");</span>
-<span class="source-line-no">101</span><span id="line-101">            return;</span>
-<span class="source-line-no">102</span><span id="line-102">        }</span>
-<span class="source-line-no">103</span><span id="line-103"></span>
-<span class="source-line-no">104</span><span id="line-104">        File inputFile = (File) options.valueOf("file");</span>
+<span class="source-line-no">005</span><span id="line-5">import java.io.FileDescriptor;</span>
+<span class="source-line-no">006</span><span id="line-6">import java.io.FileOutputStream;</span>
+<span class="source-line-no">007</span><span id="line-7">import java.io.IOException;</span>
+<span class="source-line-no">008</span><span id="line-8">import java.io.PrintStream;</span>
+<span class="source-line-no">009</span><span id="line-9">import java.nio.charset.StandardCharsets;</span>
+<span class="source-line-no">010</span><span id="line-10">import java.util.Optional;</span>
+<span class="source-line-no">011</span><span id="line-11">import java.util.Properties;</span>
+<span class="source-line-no">012</span><span id="line-12">import joptsimple.OptionException;</span>
+<span class="source-line-no">013</span><span id="line-13">import joptsimple.OptionParser;</span>
+<span class="source-line-no">014</span><span id="line-14">import joptsimple.OptionSet;</span>
+<span class="source-line-no">015</span><span id="line-15">import joptsimple.OptionSpec;</span>
+<span class="source-line-no">016</span><span id="line-16">import org.clafer.ast.AstException;</span>
+<span class="source-line-no">017</span><span id="line-17">import org.clafer.ast.analysis.AnalysisException;</span>
+<span class="source-line-no">018</span><span id="line-18">import org.clafer.compiler.ClaferSearchStrategy;</span>
+<span class="source-line-no">019</span><span id="line-19">import org.clafer.frontend.ToIr;</span>
+<span class="source-line-no">020</span><span id="line-20">import org.clafer.javascript.JavascriptFile;</span>
+<span class="source-line-no">021</span><span id="line-21"></span>
+<span class="source-line-no">022</span><span id="line-22">public class Main</span>
+<span class="source-line-no">023</span><span id="line-23">{</span>
+<span class="source-line-no">024</span><span id="line-24">    /**</span>
+<span class="source-line-no">025</span><span id="line-25">     * @return the parser of the command line options</span>
+<span class="source-line-no">026</span><span id="line-26">     */</span>
+<span class="source-line-no">027</span><span id="line-27">    static OptionParser optionParser() {</span>
+<span class="source-line-no">028</span><span id="line-28">        return new OptionParser() {</span>
+<span class="source-line-no">029</span><span id="line-29">            {</span>
+<span class="source-line-no">030</span><span id="line-30">                accepts( "all", "Save the instances, or the traces of a temporal model, to &lt;model&gt;.1.data, &lt;model&gt;.2.data, ... (at most -n of them), as claferIG's --all: with the scopes of the model's .cfr-scope file, if it exists, otherwise with the given global scope (default 1)." )</span>
+<span class="source-line-no">031</span><span id="line-31">                    .withOptionalArg().ofType( Integer.class ).defaultsTo( 1 ).describedAs( "global scope" );</span>
+<span class="source-line-no">032</span><span id="line-32">                acceptsAll(java.util.List.of("alloysolution", "alloy-solution"),</span>
+<span class="source-line-no">033</span><span id="line-33">                        "Import a saved Alloy XML solution using --file model.cfr, without solving.")</span>
+<span class="source-line-no">034</span><span id="line-34">                    .withRequiredArg().ofType(File.class).describedAs("Alloy XML file");</span>
+<span class="source-line-no">035</span><span id="line-35">                accepts( "addtypes", "Add the super clafer of each clafer to the prettified output (the default output always has them)." );</span>
+<span class="source-line-no">036</span><span id="line-36">                accepts("backend", "Solver: auto (Choco for static, Z3 for static real/double, Alloy for temporal), choco, alloy, or z3.")</span>
+<span class="source-line-no">037</span><span id="line-37">                    .withRequiredArg().defaultsTo("auto").describedAs("auto|choco|alloy|z3");</span>
+<span class="source-line-no">038</span><span id="line-38">                accepts( "dataFile", "Text file to store time (in seconds) to find each instance.").withRequiredArg()</span>
+<span class="source-line-no">039</span><span id="line-39">                        .ofType( File.class ).describedAs("text file");</span>
+<span class="source-line-no">040</span><span id="line-40">                accepts( "decimal-digits", "Specify the number of fractional digits of decimals (overrides the model's)." )</span>
+<span class="source-line-no">041</span><span id="line-41">                    .withRequiredArg().ofType( Integer.class );</span>
+<span class="source-line-no">042</span><span id="line-42">                accepts( "diff", "In the REPL, show each next instance, or state of a trace, as its changes from the previous one ('d' toggles it), as claferIG's --diff." );</span>
+<span class="source-line-no">043</span><span id="line-43">                accepts( "dot", "Show the solutions as Graphviz graphs, and save them to &lt;model&gt;.&lt;n&gt;.dot with --all, as claferIG's --dot." );</span>
+<span class="source-line-no">044</span><span id="line-44">                acceptsAll(java.util.List.of("i", "flatten-inheritance"), "Expand safe inheritance using the Java compiler.");</span>
+<span class="source-line-no">045</span><span id="line-45">                acceptsAll(java.util.List.of("l", "no-layout"), "Ignore indentation and use explicit braces.");</span>
+<span class="source-line-no">046</span><span id="line-46">                acceptsAll(java.util.List.of("c", "check-duplicates"), "Require unique declaration names, including imports.");</span>
+<span class="source-line-no">047</span><span id="line-47">                acceptsAll(java.util.List.of("f", "skip-resolver"), "Treat declaration names as UIDs; require unique names without apostrophes.");</span>
+<span class="source-line-no">048</span><span id="line-48">                acceptsAll(java.util.List.of("ss", "scope-strategy"), "Compiler scope analysis: none or simple; overrides file options.")</span>
+<span class="source-line-no">049</span><span id="line-49">                        .withRequiredArg().describedAs("none|simple");</span>
+<span class="source-line-no">050</span><span id="line-50">                accepts( "explicit", "The .cfr model is an explicit model (as 'clafer -m clafer' prints it): read it directly, without the Clafer compiler. A model whose first line is '//# OPTIONS --explicit' is one without this option." );</span>
+<span class="source-line-no">051</span><span id="line-51">                accepts( "haskell-frontend", "Retired: remove this option to compile .cfr with Java." );</span>
+<span class="source-line-no">052</span><span id="line-52">                accepts( "import-root", "Allow only local imports inside DIR (repeatable), as clafer's --import-root." )</span>
+<span class="source-line-no">053</span><span id="line-53">                    .withRequiredArg().describedAs( "DIR" );</span>
+<span class="source-line-no">054</span><span id="line-54">                accepts( "public-imports", "Allow only URL imports from public addresses, as clafer's --public-imports." );</span>
+<span class="source-line-no">055</span><span id="line-55">                accepts( "import-base", "The URL from which the model's text was read, as clafer's --import-base." )</span>
+<span class="source-line-no">056</span><span id="line-56">                    .withRequiredArg().describedAs( "URL" );</span>
+<span class="source-line-no">057</span><span id="line-57">                accepts( "file", "Input file in .cfr or .js format" ).withRequiredArg().ofType( File.class )</span>
+<span class="source-line-no">058</span><span id="line-58">                    .describedAs( "Clafer model file (.cfr), explicit or not, or Clafer Javascript file (.js)." );</span>
+<span class="source-line-no">059</span><span id="line-59">                accepts( "help", "Show help.").forHelp();</span>
+<span class="source-line-no">060</span><span id="line-60">                accepts( "import", "Compile the .cfr model together with the given Clafer file or URL, relative to the current directory (repeatable); a model also imports files with --import in its //# OPTIONS directive." )</span>
+<span class="source-line-no">061</span><span id="line-61">                    .withRequiredArg().describedAs( "Clafer file or URL" );</span>
+<span class="source-line-no">062</span><span id="line-62">                acceptsAll( java.util.List.of( "json", "j" ), "Show the solutions as JSON, one line for each, and save them so with --all, as claferIG's --json (which implies --useuids)." );</span>
+<span class="source-line-no">063</span><span id="line-63">                acceptsAll(java.util.List.of("b", "bitwidth"), "Alloy integer bitwidth (4..30, default 4); raised when literals or scopes require it.")</span>
+<span class="source-line-no">064</span><span id="line-64">                    .withRequiredArg().ofType(Integer.class);</span>
+<span class="source-line-no">065</span><span id="line-65">                accepts( "maxint", "Specify maximum integer value." ).withRequiredArg().ofType( Integer.class );</span>
+<span class="source-line-no">066</span><span id="line-66">                accepts( "minint", "Specify minimum integer value." ).withRequiredArg().ofType( Integer.class );</span>
+<span class="source-line-no">067</span><span id="line-67">                accepts( "moo", "Run in multi-objective optimization mode." );</span>
+<span class="source-line-no">068</span><span id="line-68">                accepts( "n", "Specify the maximum number of instances." ).withRequiredArg().ofType( Integer.class );</span>
+<span class="source-line-no">069</span><span id="line-69">                accepts( "noprint", "Don't print the instances to the console or a file");</span>
+<span class="source-line-no">070</span><span id="line-70">                accepts( "output", "Output instances to the given file." ).withRequiredArg().ofType( File.class ).describedAs( "text file" );</span>
+<span class="source-line-no">071</span><span id="line-71">                accepts( "prettify", "Use simple and pretty output format (not formal)." );</span>
+<span class="source-line-no">072</span><span id="line-72">                accepts( "repl", "Run in REPL (interactive) mode." );</span>
+<span class="source-line-no">073</span><span id="line-73">                accepts( "scope", "Override the default global scope value." ).withRequiredArg().ofType( Integer.class );</span>
+<span class="source-line-no">074</span><span id="line-74">                accepts( "scope-file", "Read the scopes of clafers from the given .cfr-scope file (by default, from the model's .cfr-scope file, e.g., model.cfr-scope, if it exists)." ).withRequiredArg().ofType( File.class ).describedAs( "scope file" );</span>
+<span class="source-line-no">075</span><span id="line-75">                accepts( "savedir", "The directory under which --all saves the solutions, as claferIG's --savedir." )</span>
+<span class="source-line-no">076</span><span id="line-76">                    .withRequiredArg().describedAs( "DIR" );</span>
+<span class="source-line-no">077</span><span id="line-77">                accepts( "search", "PreferSmallerInstances/PreferLargerInstances/Random" ).withRequiredArg().ofType( ClaferSearchStrategy.class );</span>
+<span class="source-line-no">078</span><span id="line-78">                accepts( "time", "Time how long it takes to find all instances (and print if it is turned on");</span>
+<span class="source-line-no">079</span><span id="line-79">                accepts("tl", "Maximum trace length for Alloy temporal models or --backend z3.").withRequiredArg().ofType(Integer.class);</span>
+<span class="source-line-no">080</span><span id="line-80">                accepts("timeout", "Z3 timeout per solver check, in milliseconds (optimization defaults to 10000).")</span>
+<span class="source-line-no">081</span><span id="line-81">                    .withRequiredArg().ofType(Integer.class);</span>
+<span class="source-line-no">082</span><span id="line-82">                accepts("z3-max-slots", "Maximum Z3 candidate slots (default 10000); raise this or lower scopes for larger models.")</span>
+<span class="source-line-no">083</span><span id="line-83">                    .withRequiredArg().ofType(Integer.class);</span>
+<span class="source-line-no">084</span><span id="line-84">                accepts("z3-enumerate-all", "Explicitly allow exhaustive Z3 enumeration, even when primitive domains may be infinite.");</span>
+<span class="source-line-no">085</span><span id="line-85">                accepts("z3-improvement-limit", "Maximum guided Pareto improvements before reporting inconclusive (default 256).")</span>
+<span class="source-line-no">086</span><span id="line-86">                    .withRequiredArg().ofType(Integer.class);</span>
+<span class="source-line-no">087</span><span id="line-87">                accepts("z3-temporal-objectives", "Explicit temporal objective policy: initial or worst.").withRequiredArg();</span>
+<span class="source-line-no">088</span><span id="line-88">                accepts("z3-encoding-timeout", "Cooperative Z3 encoding timeout in milliseconds (default: unlimited).")</span>
+<span class="source-line-no">089</span><span id="line-89">                    .withRequiredArg().ofType(Integer.class);</span>
+<span class="source-line-no">090</span><span id="line-90">                acceptsAll( java.util.List.of( "useuids", "u" ), "Name the instances by the UIDs of their clafers and their numbers (e.g., Car__name$1), as claferIG's --useuids." );</span>
+<span class="source-line-no">091</span><span id="line-91">                accepts( "v", "Run in validation mode; checks all assertions." );</span>
+<span class="source-line-no">092</span><span id="line-92">                accepts( "version", "Display the tool version" );</span>
+<span class="source-line-no">093</span><span id="line-93">            }</span>
+<span class="source-line-no">094</span><span id="line-94">        };</span>
+<span class="source-line-no">095</span><span id="line-95">    }</span>
+<span class="source-line-no">096</span><span id="line-96"></span>
+<span class="source-line-no">097</span><span id="line-97">    /**</span>
+<span class="source-line-no">098</span><span id="line-98">     * Reports a wrong command line, e.g., an unknown option, without a stack trace, and exits with 1.</span>
+<span class="source-line-no">099</span><span id="line-99">     */</span>
+<span class="source-line-no">100</span><span id="line-100">    private static void usageError(String message) {</span>
+<span class="source-line-no">101</span><span id="line-101">        System.err.println("clafersg: " + message);</span>
+<span class="source-line-no">102</span><span id="line-102">        System.err.println("Run clafersg --help to see the options.");</span>
+<span class="source-line-no">103</span><span id="line-103">        System.exit(1);</span>
+<span class="source-line-no">104</span><span id="line-104">    }</span>
 <span class="source-line-no">105</span><span id="line-105"></span>
-<span class="source-line-no">106</span><span id="line-106">        if (!inputFile.exists()) {</span>
-<span class="source-line-no">107</span><span id="line-107">            usageError("the input file does not exist: " + inputFile.getPath());</span>
-<span class="source-line-no">108</span><span id="line-108">            return;</span>
+<span class="source-line-no">106</span><span id="line-106">    public static void main(String[] args) throws Exception {</span>
+<span class="source-line-no">107</span><span id="line-107">        if (!StandardCharsets.UTF_8.equals(System.out.charset())) {</span>
+<span class="source-line-no">108</span><span id="line-108">            System.setOut(new PrintStream(new FileOutputStream(FileDescriptor.out), true, StandardCharsets.UTF_8));</span>
 <span class="source-line-no">109</span><span id="line-109">        }</span>
-<span class="source-line-no">110</span><span id="line-110"></span>
-<span class="source-line-no">111</span><span id="line-111">        String fileName = inputFile.toString();</span>
-<span class="source-line-no">112</span><span id="line-112">        // a .cfr file that is not an explicit model is compiled first, by the Java frontend</span>
-<span class="source-line-no">113</span><span id="line-113">        // or, as its fallback, by the Haskell compiler (see Frontend)</span>
-<span class="source-line-no">114</span><span id="line-114">        boolean explicit = Utils.isExplicitModel(inputFile, options);</span>
-<span class="source-line-no">115</span><span id="line-115">        // a temporal model's solutions are traces, which Alloy finds</span>
-<span class="source-line-no">116</span><span id="line-116">        Optional&lt;ToIr.Result&gt; temporal = options.has("v") ? Optional.empty() : Temporal.read(inputFile, options);</span>
-<span class="source-line-no">117</span><span id="line-117">        // the REPL of a temporal model says it, as claferIG's</span>
-<span class="source-line-no">118</span><span id="line-118">        if (fileName.endsWith(".cfr") &amp;&amp; !explicit &amp;&amp; !(temporal.isPresent() &amp;&amp; options.has("repl")))</span>
-<span class="source-line-no">119</span><span id="line-119">            System.out.println("Compiling the Clafer model...");</span>
-<span class="source-line-no">120</span><span id="line-120"></span>
-<span class="source-line-no">121</span><span id="line-121">        PrintStream outStream = System.out;</span>
+<span class="source-line-no">110</span><span id="line-110">        if (!StandardCharsets.UTF_8.equals(System.err.charset())) {</span>
+<span class="source-line-no">111</span><span id="line-111">            System.setErr(new PrintStream(new FileOutputStream(FileDescriptor.err), true, StandardCharsets.UTF_8));</span>
+<span class="source-line-no">112</span><span id="line-112">        }</span>
+<span class="source-line-no">113</span><span id="line-113">        try {</span>
+<span class="source-line-no">114</span><span id="line-114">            run(args);</span>
+<span class="source-line-no">115</span><span id="line-115">        } catch (AstException | AnalysisException e) {</span>
+<span class="source-line-no">116</span><span id="line-116">            String message = e.getMessage();</span>
+<span class="source-line-no">117</span><span id="line-117">            System.err.println("clafersg: " + (message == null || message.isBlank()</span>
+<span class="source-line-no">118</span><span id="line-118">                    ? "Choco could not compile this model." : message));</span>
+<span class="source-line-no">119</span><span id="line-119">            System.exit(1);</span>
+<span class="source-line-no">120</span><span id="line-120">        }</span>
+<span class="source-line-no">121</span><span id="line-121">    }</span>
 <span class="source-line-no">122</span><span id="line-122"></span>
-<span class="source-line-no">123</span><span id="line-123">        if (options.has("output"))</span>
-<span class="source-line-no">124</span><span id="line-124">        {</span>
-<span class="source-line-no">125</span><span id="line-125">            File outputFile = (File) options.valueOf("output");</span>
-<span class="source-line-no">126</span><span id="line-126">            outStream = new PrintStream(outputFile);</span>
-<span class="source-line-no">127</span><span id="line-127">        }</span>
-<span class="source-line-no">128</span><span id="line-128"></span>
-<span class="source-line-no">129</span><span id="line-129">        if (!inputFile.exists())</span>
-<span class="source-line-no">130</span><span id="line-130">        {</span>
-<span class="source-line-no">131</span><span id="line-131">            throw new Exception("File does not exist: " + inputFile.getPath());</span>
-<span class="source-line-no">132</span><span id="line-132">        }</span>
-<span class="source-line-no">133</span><span id="line-133"></span>
-<span class="source-line-no">134</span><span id="line-134">        if (temporal.isPresent()) {</span>
-<span class="source-line-no">135</span><span id="line-135">            if (options.has("repl"))</span>
-<span class="source-line-no">136</span><span id="line-136">                Temporal.runREPL(inputFile, temporal.get(), options);</span>
-<span class="source-line-no">137</span><span id="line-137">            else</span>
-<span class="source-line-no">138</span><span id="line-138">                Temporal.runNormal(inputFile, temporal.get(), options, outStream);</span>
-<span class="source-line-no">139</span><span id="line-139">            return;</span>
-<span class="source-line-no">140</span><span id="line-140">        }</span>
-<span class="source-line-no">141</span><span id="line-141"></span>
-<span class="source-line-no">142</span><span id="line-142">        // run the different modes</span>
-<span class="source-line-no">143</span><span id="line-143">        JavascriptFile javascriptFile = null;</span>
-<span class="source-line-no">144</span><span id="line-144">        try {</span>
-<span class="source-line-no">145</span><span id="line-145">            if (options.has( "v"))</span>
-<span class="source-line-no">146</span><span id="line-146">                System.out.println("=========== Parsing+Typechecking " + fileName + "  =============");</span>
-<span class="source-line-no">147</span><span id="line-147">            javascriptFile = Utils.readModel(inputFile, options);</span>
+<span class="source-line-no">123</span><span id="line-123">    private static void run(String[] args) throws Exception {</span>
+<span class="source-line-no">124</span><span id="line-124">        OptionParser parser = optionParser();</span>
+<span class="source-line-no">125</span><span id="line-125">        OptionSet options;</span>
+<span class="source-line-no">126</span><span id="line-126">        try {</span>
+<span class="source-line-no">127</span><span id="line-127">            options = parser.parse(args);</span>
+<span class="source-line-no">128</span><span id="line-128">            // jopt-simple converts the values only when they are read, e.g., "-n abc"</span>
+<span class="source-line-no">129</span><span id="line-129">            for (OptionSpec&lt;?&gt; spec : options.specs())</span>
+<span class="source-line-no">130</span><span id="line-130">                options.valuesOf(spec);</span>
+<span class="source-line-no">131</span><span id="line-131">        } catch (OptionException e) { // unknown option, missing or wrong argument</span>
+<span class="source-line-no">132</span><span id="line-132">            usageError(e.getMessage());</span>
+<span class="source-line-no">133</span><span id="line-133">            return;</span>
+<span class="source-line-no">134</span><span id="line-134">        }</span>
+<span class="source-line-no">135</span><span id="line-135"></span>
+<span class="source-line-no">136</span><span id="line-136">        if (options.has("version")) {</span>
+<span class="source-line-no">137</span><span id="line-137">            Properties configFile = new Properties();</span>
+<span class="source-line-no">138</span><span id="line-138">            try {</span>
+<span class="source-line-no">139</span><span id="line-139">                configFile.load(Main.class.getClassLoader().getResourceAsStream("version.properties"));</span>
+<span class="source-line-no">140</span><span id="line-140">                String name = configFile.getProperty("name");</span>
+<span class="source-line-no">141</span><span id="line-141">                String releaseDate = configFile.getProperty("releasedate");</span>
+<span class="source-line-no">142</span><span id="line-142">                String version = configFile.getProperty("version");</span>
+<span class="source-line-no">143</span><span id="line-143">                System.out.println(name + " v" + version + "." + releaseDate);</span>
+<span class="source-line-no">144</span><span id="line-144">            } catch (IOException e) {</span>
+<span class="source-line-no">145</span><span id="line-145">                e.printStackTrace();</span>
+<span class="source-line-no">146</span><span id="line-146">            }</span>
+<span class="source-line-no">147</span><span id="line-147">            return;</span>
 <span class="source-line-no">148</span><span id="line-148">        }</span>
-<span class="source-line-no">149</span><span id="line-149">        catch(Frontend.ModelException e) {</span>
-<span class="source-line-no">150</span><span id="line-150">            // the errors of a .cfr model, with their positions</span>
-<span class="source-line-no">151</span><span id="line-151">            System.out.println(e.getMessage());</span>
-<span class="source-line-no">152</span><span id="line-152">            System.exit(1);</span>
-<span class="source-line-no">153</span><span id="line-153">            return;</span>
-<span class="source-line-no">154</span><span id="line-154">        }</span>
-<span class="source-line-no">155</span><span id="line-155">        catch(IllegalArgumentException e) {</span>
-<span class="source-line-no">156</span><span id="line-156">            if (!explicit)</span>
-<span class="source-line-no">157</span><span id="line-157">                throw e;</span>
-<span class="source-line-no">158</span><span id="line-158">            // the errors of an explicit model, with their positions</span>
-<span class="source-line-no">159</span><span id="line-159">            System.out.println(e.getMessage());</span>
-<span class="source-line-no">160</span><span id="line-160">            System.exit(1);</span>
-<span class="source-line-no">161</span><span id="line-161">            return;</span>
-<span class="source-line-no">162</span><span id="line-162">        }</span>
-<span class="source-line-no">163</span><span id="line-163">        catch(Exception e) {</span>
-<span class="source-line-no">164</span><span id="line-164">            System.out.println("Unhandled compilation error occured. Please report this problem.");</span>
-<span class="source-line-no">165</span><span id="line-165">            System.out.println(e.getMessage());</span>
-<span class="source-line-no">166</span><span id="line-166">            System.exit(1);</span>
-<span class="source-line-no">167</span><span id="line-167">            return;</span>
-<span class="source-line-no">168</span><span id="line-168">        }</span>
-<span class="source-line-no">169</span><span id="line-169"></span>
-<span class="source-line-no">170</span><span id="line-170">        if (options.has("v"))</span>
-<span class="source-line-no">171</span><span id="line-171">            Validate.runValidate(inputFile, javascriptFile, options, outStream);</span>
-<span class="source-line-no">172</span><span id="line-172">        else if (options.has("repl"))</span>
-<span class="source-line-no">173</span><span id="line-173">            REPL.runREPL(inputFile, javascriptFile, options);</span>
-<span class="source-line-no">174</span><span id="line-174">        else</span>
-<span class="source-line-no">175</span><span id="line-175">            Normal.runNormal(inputFile, javascriptFile, options, outStream);</span>
-<span class="source-line-no">176</span><span id="line-176">    }</span>
-<span class="source-line-no">177</span><span id="line-177">}</span>
+<span class="source-line-no">149</span><span id="line-149">        if (options.has("help")) {</span>
+<span class="source-line-no">150</span><span id="line-150">            parser.printHelpOn(System.out);</span>
+<span class="source-line-no">151</span><span id="line-151">            return;</span>
+<span class="source-line-no">152</span><span id="line-152">        }</span>
+<span class="source-line-no">153</span><span id="line-153">        if (options.has("haskell-frontend")) {</span>
+<span class="source-line-no">154</span><span id="line-154">            usageError(Frontend.LegacyFrontendMessage);</span>
+<span class="source-line-no">155</span><span id="line-155">            return;</span>
+<span class="source-line-no">156</span><span id="line-156">        }</span>
+<span class="source-line-no">157</span><span id="line-157">        if (!options.has( "file" )) {</span>
+<span class="source-line-no">158</span><span id="line-158">            usageError("use --file to provide the input file");</span>
+<span class="source-line-no">159</span><span id="line-159">            return;</span>
+<span class="source-line-no">160</span><span id="line-160">        }</span>
+<span class="source-line-no">161</span><span id="line-161"></span>
+<span class="source-line-no">162</span><span id="line-162">        File inputFile = (File) options.valueOf("file");</span>
+<span class="source-line-no">163</span><span id="line-163"></span>
+<span class="source-line-no">164</span><span id="line-164">        if (!inputFile.exists()) {</span>
+<span class="source-line-no">165</span><span id="line-165">            usageError("the input file does not exist: " + inputFile.getPath());</span>
+<span class="source-line-no">166</span><span id="line-166">            return;</span>
+<span class="source-line-no">167</span><span id="line-167">        }</span>
+<span class="source-line-no">168</span><span id="line-168"></span>
+<span class="source-line-no">169</span><span id="line-169">        try {</span>
+<span class="source-line-no">170</span><span id="line-170">            CompilerOptions.validate(inputFile, options);</span>
+<span class="source-line-no">171</span><span id="line-171">        } catch (Exception e) {</span>
+<span class="source-line-no">172</span><span id="line-172">            usageError(e.getMessage());</span>
+<span class="source-line-no">173</span><span id="line-173">            return;</span>
+<span class="source-line-no">174</span><span id="line-174">        }</span>
+<span class="source-line-no">175</span><span id="line-175"></span>
+<span class="source-line-no">176</span><span id="line-176">        if (options.has("alloysolution")) {</span>
+<span class="source-line-no">177</span><span id="line-177">            try {</span>
+<span class="source-line-no">178</span><span id="line-178">                AlloyImport.run(inputFile, options);</span>
+<span class="source-line-no">179</span><span id="line-179">            } catch (Exception e) {</span>
+<span class="source-line-no">180</span><span id="line-180">                System.err.println("clafersg: " + e.getMessage());</span>
+<span class="source-line-no">181</span><span id="line-181">                System.exit(1);</span>
+<span class="source-line-no">182</span><span id="line-182">            }</span>
+<span class="source-line-no">183</span><span id="line-183">            return;</span>
+<span class="source-line-no">184</span><span id="line-184">        }</span>
+<span class="source-line-no">185</span><span id="line-185"></span>
+<span class="source-line-no">186</span><span id="line-186">        String backend = (String) options.valueOf("backend");</span>
+<span class="source-line-no">187</span><span id="line-187">        if (!java.util.Set.of("auto", "choco", "alloy", "z3").contains(backend)) {</span>
+<span class="source-line-no">188</span><span id="line-188">            usageError("unknown backend " + backend + "; choose auto, choco, alloy, or z3");</span>
+<span class="source-line-no">189</span><span id="line-189">            return;</span>
+<span class="source-line-no">190</span><span id="line-190">        }</span>
+<span class="source-line-no">191</span><span id="line-191">        boolean autoZ3 = backend.equals("auto") &amp;&amp; Z3Cli.numericHint(inputFile, options);</span>
+<span class="source-line-no">192</span><span id="line-192">        if (autoZ3) {</span>
+<span class="source-line-no">193</span><span id="line-193">            backend = "z3";</span>
+<span class="source-line-no">194</span><span id="line-194">        }</span>
+<span class="source-line-no">195</span><span id="line-195">        if (!backend.equals("z3") &amp;&amp; (options.has("timeout") || options.has("z3-improvement-limit")</span>
+<span class="source-line-no">196</span><span id="line-196">                || options.has("z3-temporal-objectives") || options.has("z3-encoding-timeout")</span>
+<span class="source-line-no">197</span><span id="line-197">                || options.has("z3-max-slots") || options.has("z3-enumerate-all"))) {</span>
+<span class="source-line-no">198</span><span id="line-198">            usageError("--timeout and --z3-* options require the Z3 backend");</span>
+<span class="source-line-no">199</span><span id="line-199">            return;</span>
+<span class="source-line-no">200</span><span id="line-200">        }</span>
+<span class="source-line-no">201</span><span id="line-201">        Optional&lt;ToIr.Result&gt; temporal = backend.equals("auto") || backend.equals("choco")</span>
+<span class="source-line-no">202</span><span id="line-202">                ? Temporal.read(inputFile, options) : Optional.empty();</span>
+<span class="source-line-no">203</span><span id="line-203">        boolean alloySelected = backend.equals("alloy") || backend.equals("auto") &amp;&amp; temporal.isPresent();</span>
+<span class="source-line-no">204</span><span id="line-204">        if (options.has("bitwidth")) {</span>
+<span class="source-line-no">205</span><span id="line-205">            if (!alloySelected) {</span>
+<span class="source-line-no">206</span><span id="line-206">                usageError("--bitwidth requires the Alloy backend; select --backend alloy for static models");</span>
+<span class="source-line-no">207</span><span id="line-207">                return;</span>
+<span class="source-line-no">208</span><span id="line-208">            }</span>
+<span class="source-line-no">209</span><span id="line-209">            int bitwidth = (int) options.valueOf("bitwidth");</span>
+<span class="source-line-no">210</span><span id="line-210">            if (bitwidth &lt; 4 || bitwidth &gt; 30) {</span>
+<span class="source-line-no">211</span><span id="line-211">                usageError("--bitwidth must be between 4 and 30");</span>
+<span class="source-line-no">212</span><span id="line-212">                return;</span>
+<span class="source-line-no">213</span><span id="line-213">            }</span>
+<span class="source-line-no">214</span><span id="line-214">        }</span>
+<span class="source-line-no">215</span><span id="line-215">        if (options.has("tl")) {</span>
+<span class="source-line-no">216</span><span id="line-216">            if (!alloySelected &amp;&amp; !backend.equals("z3")) {</span>
+<span class="source-line-no">217</span><span id="line-217">                usageError("--tl requires an Alloy temporal model or --backend z3");</span>
+<span class="source-line-no">218</span><span id="line-218">                return;</span>
+<span class="source-line-no">219</span><span id="line-219">            }</span>
+<span class="source-line-no">220</span><span id="line-220">            if (!backend.equals("z3") &amp;&amp; (int) options.valueOf("tl") &lt; 1) {</span>
+<span class="source-line-no">221</span><span id="line-221">                usageError("--tl must be positive");</span>
+<span class="source-line-no">222</span><span id="line-222">                return;</span>
+<span class="source-line-no">223</span><span id="line-223">            }</span>
+<span class="source-line-no">224</span><span id="line-224">        }</span>
+<span class="source-line-no">225</span><span id="line-225">        if (backend.equals("z3") || backend.equals("alloy")) {</span>
+<span class="source-line-no">226</span><span id="line-226">            try (PrintStream output = options.has("output") ? new PrintStream((File) options.valueOf("output")) : null) {</span>
+<span class="source-line-no">227</span><span id="line-227">                PrintStream destination = output == null ? System.out : output;</span>
+<span class="source-line-no">228</span><span id="line-228">                if (backend.equals("z3")) {</span>
+<span class="source-line-no">229</span><span id="line-229">                    if (autoZ3) {</span>
+<span class="source-line-no">230</span><span id="line-230">                        System.out.println("Solving with Z3 (the static model has real or double values)...");</span>
+<span class="source-line-no">231</span><span id="line-231">                    }</span>
+<span class="source-line-no">232</span><span id="line-232">                    Z3Cli.run(inputFile, options, destination);</span>
+<span class="source-line-no">233</span><span id="line-233">                } else Temporal.runSelected(inputFile, options, destination);</span>
+<span class="source-line-no">234</span><span id="line-234">            } catch (Exception e) {</span>
+<span class="source-line-no">235</span><span id="line-235">                System.err.println("clafersg: " + e.getMessage());</span>
+<span class="source-line-no">236</span><span id="line-236">                System.exit(1);</span>
+<span class="source-line-no">237</span><span id="line-237">            }</span>
+<span class="source-line-no">238</span><span id="line-238">            return;</span>
+<span class="source-line-no">239</span><span id="line-239">        }</span>
+<span class="source-line-no">240</span><span id="line-240">        if (backend.equals("choco") &amp;&amp; temporal.isPresent()) {</span>
+<span class="source-line-no">241</span><span id="line-241">            usageError("Choco does not solve temporal models; use --backend alloy or --backend auto");</span>
+<span class="source-line-no">242</span><span id="line-242">            return;</span>
+<span class="source-line-no">243</span><span id="line-243">        }</span>
+<span class="source-line-no">244</span><span id="line-244"></span>
+<span class="source-line-no">245</span><span id="line-245">        String fileName = inputFile.toString();</span>
+<span class="source-line-no">246</span><span id="line-246">        // a .cfr file that is not an explicit model is compiled first, by the Java frontend</span>
+<span class="source-line-no">247</span><span id="line-247">        boolean explicit = Utils.isExplicitModel(inputFile, options);</span>
+<span class="source-line-no">248</span><span id="line-248">        // the REPL of a temporal model says it, as claferIG's</span>
+<span class="source-line-no">249</span><span id="line-249">        if (fileName.endsWith(".cfr") &amp;&amp; !explicit &amp;&amp; !(temporal.isPresent() &amp;&amp; options.has("repl")))</span>
+<span class="source-line-no">250</span><span id="line-250">            System.out.println("Compiling the Clafer model...");</span>
+<span class="source-line-no">251</span><span id="line-251"></span>
+<span class="source-line-no">252</span><span id="line-252">        PrintStream outStream = System.out;</span>
+<span class="source-line-no">253</span><span id="line-253"></span>
+<span class="source-line-no">254</span><span id="line-254">        if (options.has("output"))</span>
+<span class="source-line-no">255</span><span id="line-255">        {</span>
+<span class="source-line-no">256</span><span id="line-256">            File outputFile = (File) options.valueOf("output");</span>
+<span class="source-line-no">257</span><span id="line-257">            outStream = new PrintStream(outputFile);</span>
+<span class="source-line-no">258</span><span id="line-258">        }</span>
+<span class="source-line-no">259</span><span id="line-259"></span>
+<span class="source-line-no">260</span><span id="line-260">        if (!inputFile.exists())</span>
+<span class="source-line-no">261</span><span id="line-261">        {</span>
+<span class="source-line-no">262</span><span id="line-262">            throw new Exception("File does not exist: " + inputFile.getPath());</span>
+<span class="source-line-no">263</span><span id="line-263">        }</span>
+<span class="source-line-no">264</span><span id="line-264"></span>
+<span class="source-line-no">265</span><span id="line-265">        if (temporal.isPresent()) {</span>
+<span class="source-line-no">266</span><span id="line-266">            try {</span>
+<span class="source-line-no">267</span><span id="line-267">                if (options.has("v"))</span>
+<span class="source-line-no">268</span><span id="line-268">                    Temporal.runSelected(inputFile, options, outStream);</span>
+<span class="source-line-no">269</span><span id="line-269">                else if (options.has("all"))</span>
+<span class="source-line-no">270</span><span id="line-270">                    All.runTemporal(inputFile, temporal.get(), options);</span>
+<span class="source-line-no">271</span><span id="line-271">                else if (options.has("repl"))</span>
+<span class="source-line-no">272</span><span id="line-272">                    Temporal.runREPL(inputFile, temporal.get(), options);</span>
+<span class="source-line-no">273</span><span id="line-273">                else</span>
+<span class="source-line-no">274</span><span id="line-274">                    Temporal.runNormal(inputFile, temporal.get(), options, outStream);</span>
+<span class="source-line-no">275</span><span id="line-275">            } catch (Exception e) {</span>
+<span class="source-line-no">276</span><span id="line-276">                System.err.println("clafersg: " + e.getMessage());</span>
+<span class="source-line-no">277</span><span id="line-277">                System.exit(1);</span>
+<span class="source-line-no">278</span><span id="line-278">            } finally {</span>
+<span class="source-line-no">279</span><span id="line-279">                if (outStream != System.out) outStream.close();</span>
+<span class="source-line-no">280</span><span id="line-280">            }</span>
+<span class="source-line-no">281</span><span id="line-281">            return;</span>
+<span class="source-line-no">282</span><span id="line-282">        }</span>
+<span class="source-line-no">283</span><span id="line-283"></span>
+<span class="source-line-no">284</span><span id="line-284">        // run the different modes</span>
+<span class="source-line-no">285</span><span id="line-285">        JavascriptFile javascriptFile = null;</span>
+<span class="source-line-no">286</span><span id="line-286">        try {</span>
+<span class="source-line-no">287</span><span id="line-287">            if (options.has( "v"))</span>
+<span class="source-line-no">288</span><span id="line-288">                System.out.println("=========== Parsing+Typechecking " + fileName + "  =============");</span>
+<span class="source-line-no">289</span><span id="line-289">            javascriptFile = Utils.readModel(inputFile, options);</span>
+<span class="source-line-no">290</span><span id="line-290">        }</span>
+<span class="source-line-no">291</span><span id="line-291">        catch(Frontend.ModelException e) {</span>
+<span class="source-line-no">292</span><span id="line-292">            // the errors of a .cfr model, with their positions</span>
+<span class="source-line-no">293</span><span id="line-293">            System.out.println(e.getMessage());</span>
+<span class="source-line-no">294</span><span id="line-294">            if (Z3Cli.numericHint(inputFile, options))</span>
+<span class="source-line-no">295</span><span id="line-295">                System.out.println("For static models with real or double values, use --backend z3.");</span>
+<span class="source-line-no">296</span><span id="line-296">            System.exit(1);</span>
+<span class="source-line-no">297</span><span id="line-297">            return;</span>
+<span class="source-line-no">298</span><span id="line-298">        }</span>
+<span class="source-line-no">299</span><span id="line-299">        catch(IllegalArgumentException e) {</span>
+<span class="source-line-no">300</span><span id="line-300">            if (!explicit)</span>
+<span class="source-line-no">301</span><span id="line-301">                throw e;</span>
+<span class="source-line-no">302</span><span id="line-302">            // the errors of an explicit model, with their positions</span>
+<span class="source-line-no">303</span><span id="line-303">            System.out.println(e.getMessage());</span>
+<span class="source-line-no">304</span><span id="line-304">            if (Z3Cli.numericHint(inputFile, options))</span>
+<span class="source-line-no">305</span><span id="line-305">                System.out.println("For static models with real or double values, use --backend z3.");</span>
+<span class="source-line-no">306</span><span id="line-306">            System.exit(1);</span>
+<span class="source-line-no">307</span><span id="line-307">            return;</span>
+<span class="source-line-no">308</span><span id="line-308">        }</span>
+<span class="source-line-no">309</span><span id="line-309">        catch(AstException | AnalysisException e) {</span>
+<span class="source-line-no">310</span><span id="line-310">            throw e; // Report known compiler diagnostics at the CLI boundary.</span>
+<span class="source-line-no">311</span><span id="line-311">        }</span>
+<span class="source-line-no">312</span><span id="line-312">        catch(Exception e) {</span>
+<span class="source-line-no">313</span><span id="line-313">            System.out.println("Unhandled compilation error occured. Please report this problem.");</span>
+<span class="source-line-no">314</span><span id="line-314">            System.out.println(e.getMessage());</span>
+<span class="source-line-no">315</span><span id="line-315">            System.exit(1);</span>
+<span class="source-line-no">316</span><span id="line-316">            return;</span>
+<span class="source-line-no">317</span><span id="line-317">        }</span>
+<span class="source-line-no">318</span><span id="line-318"></span>
+<span class="source-line-no">319</span><span id="line-319">        // A backend switch must not discard an already-started interactive session.</span>
+<span class="source-line-no">320</span><span id="line-320">        boolean[] fallbackAllowed = {backend.equals("auto") &amp;&amp; fileName.endsWith(".cfr")</span>
+<span class="source-line-no">321</span><span id="line-321">                &amp;&amp; !options.has("haskell-frontend") &amp;&amp; !javascriptFile.hasChocoEscapes()};</span>
+<span class="source-line-no">322</span><span id="line-322">        try {</span>
+<span class="source-line-no">323</span><span id="line-323">            if (options.has("v"))</span>
+<span class="source-line-no">324</span><span id="line-324">                Validate.runValidate(inputFile, javascriptFile, options, outStream);</span>
+<span class="source-line-no">325</span><span id="line-325">            else if (options.has("all"))</span>
+<span class="source-line-no">326</span><span id="line-326">                All.runStatic(inputFile, javascriptFile, options);</span>
+<span class="source-line-no">327</span><span id="line-327">            else if (options.has("repl"))</span>
+<span class="source-line-no">328</span><span id="line-328">                REPL.runREPL(inputFile, javascriptFile, options, () -&gt; fallbackAllowed[0] = false);</span>
+<span class="source-line-no">329</span><span id="line-329">            else</span>
+<span class="source-line-no">330</span><span id="line-330">                Normal.runNormal(inputFile, javascriptFile, options, outStream);</span>
+<span class="source-line-no">331</span><span id="line-331">        } catch (org.clafer.common.IntegerRangeException e) {</span>
+<span class="source-line-no">332</span><span id="line-332">            System.err.println(e.getMessage());</span>
+<span class="source-line-no">333</span><span id="line-333">            if (fallbackAllowed[0]) {</span>
+<span class="source-line-no">334</span><span id="line-334">                System.err.println("clafersg: Falling back to Z3 for these integer bounds.");</span>
+<span class="source-line-no">335</span><span id="line-335">                try {</span>
+<span class="source-line-no">336</span><span id="line-336">                    Z3Cli.runFallback(inputFile, options, outStream);</span>
+<span class="source-line-no">337</span><span id="line-337">                    return;</span>
+<span class="source-line-no">338</span><span id="line-338">                } catch (Exception fallback) {</span>
+<span class="source-line-no">339</span><span id="line-339">                    System.err.println("clafersg: " + fallback.getMessage());</span>
+<span class="source-line-no">340</span><span id="line-340">                }</span>
+<span class="source-line-no">341</span><span id="line-341">            }</span>
+<span class="source-line-no">342</span><span id="line-342">            System.exit(1);</span>
+<span class="source-line-no">343</span><span id="line-343">        }</span>
+<span class="source-line-no">344</span><span id="line-344">    }</span>
+<span class="source-line-no">345</span><span id="line-345">}</span>
 
 
 

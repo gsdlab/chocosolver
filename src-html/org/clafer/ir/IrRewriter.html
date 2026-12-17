@@ -135,651 +135,669 @@
 <span class="source-line-no">122</span><span id="line-122">    }</span>
 <span class="source-line-no">123</span><span id="line-123"></span>
 <span class="source-line-no">124</span><span id="line-124">    public IrBoolExpr[] rewrite(IrBoolExpr[] exprs, T t) {</span>
-<span class="source-line-no">125</span><span id="line-125">        IrBoolExpr[] rewritten = new IrBoolExpr[exprs.length];</span>
-<span class="source-line-no">126</span><span id="line-126">        for (int i = 0; i &lt; rewritten.length; i++) {</span>
-<span class="source-line-no">127</span><span id="line-127">            rewritten[i] = rewrite(exprs[i], t);</span>
-<span class="source-line-no">128</span><span id="line-128">        }</span>
-<span class="source-line-no">129</span><span id="line-129">        return rewritten;</span>
-<span class="source-line-no">130</span><span id="line-130">    }</span>
-<span class="source-line-no">131</span><span id="line-131"></span>
-<span class="source-line-no">132</span><span id="line-132">    public IrIntExpr rewrite(IrIntExpr expr, T t) {</span>
-<span class="source-line-no">133</span><span id="line-133">        return expr.accept(this, t);</span>
-<span class="source-line-no">134</span><span id="line-134">    }</span>
-<span class="source-line-no">135</span><span id="line-135"></span>
-<span class="source-line-no">136</span><span id="line-136">    public IrIntExpr[] rewrite(IrIntExpr[] exprs, T t) {</span>
-<span class="source-line-no">137</span><span id="line-137">        IrIntExpr[] rewritten = new IrIntExpr[exprs.length];</span>
-<span class="source-line-no">138</span><span id="line-138">        for (int i = 0; i &lt; rewritten.length; i++) {</span>
-<span class="source-line-no">139</span><span id="line-139">            rewritten[i] = rewrite(exprs[i], t);</span>
-<span class="source-line-no">140</span><span id="line-140">        }</span>
-<span class="source-line-no">141</span><span id="line-141">        return rewritten;</span>
-<span class="source-line-no">142</span><span id="line-142">    }</span>
-<span class="source-line-no">143</span><span id="line-143"></span>
-<span class="source-line-no">144</span><span id="line-144">    public IrIntExpr[][] rewrite(IrIntExpr[][] exprs, T t) {</span>
-<span class="source-line-no">145</span><span id="line-145">        IrIntExpr[][] rewritten = new IrIntExpr[exprs.length][];</span>
-<span class="source-line-no">146</span><span id="line-146">        for (int i = 0; i &lt; rewritten.length; i++) {</span>
-<span class="source-line-no">147</span><span id="line-147">            rewritten[i] = rewrite(exprs[i], t);</span>
-<span class="source-line-no">148</span><span id="line-148">        }</span>
-<span class="source-line-no">149</span><span id="line-149">        return rewritten;</span>
-<span class="source-line-no">150</span><span id="line-150">    }</span>
-<span class="source-line-no">151</span><span id="line-151"></span>
-<span class="source-line-no">152</span><span id="line-152">    public IrSetExpr rewrite(IrSetExpr expr, T t) {</span>
-<span class="source-line-no">153</span><span id="line-153">        return expr.accept(this, t);</span>
+<span class="source-line-no">125</span><span id="line-125">        IrBoolExpr[] rewritten = null;</span>
+<span class="source-line-no">126</span><span id="line-126">        for (int i = 0; i &lt; exprs.length; i++) {</span>
+<span class="source-line-no">127</span><span id="line-127">            IrBoolExpr r = rewrite(exprs[i], t);</span>
+<span class="source-line-no">128</span><span id="line-128">            if (rewritten != null) {</span>
+<span class="source-line-no">129</span><span id="line-129">                rewritten[i] = r;</span>
+<span class="source-line-no">130</span><span id="line-130">            } else if (changed(exprs[i], r)) {</span>
+<span class="source-line-no">131</span><span id="line-131">                rewritten = exprs.clone();</span>
+<span class="source-line-no">132</span><span id="line-132">                rewritten[i] = r;</span>
+<span class="source-line-no">133</span><span id="line-133">            }</span>
+<span class="source-line-no">134</span><span id="line-134">        }</span>
+<span class="source-line-no">135</span><span id="line-135">        return rewritten == null ? exprs : rewritten;</span>
+<span class="source-line-no">136</span><span id="line-136">    }</span>
+<span class="source-line-no">137</span><span id="line-137"></span>
+<span class="source-line-no">138</span><span id="line-138">    public IrIntExpr rewrite(IrIntExpr expr, T t) {</span>
+<span class="source-line-no">139</span><span id="line-139">        return expr.accept(this, t);</span>
+<span class="source-line-no">140</span><span id="line-140">    }</span>
+<span class="source-line-no">141</span><span id="line-141"></span>
+<span class="source-line-no">142</span><span id="line-142">    public IrIntExpr[] rewrite(IrIntExpr[] exprs, T t) {</span>
+<span class="source-line-no">143</span><span id="line-143">        IrIntExpr[] rewritten = null;</span>
+<span class="source-line-no">144</span><span id="line-144">        for (int i = 0; i &lt; exprs.length; i++) {</span>
+<span class="source-line-no">145</span><span id="line-145">            IrIntExpr r = rewrite(exprs[i], t);</span>
+<span class="source-line-no">146</span><span id="line-146">            if (rewritten != null) {</span>
+<span class="source-line-no">147</span><span id="line-147">                rewritten[i] = r;</span>
+<span class="source-line-no">148</span><span id="line-148">            } else if (changed(exprs[i], r)) {</span>
+<span class="source-line-no">149</span><span id="line-149">                rewritten = exprs.clone();</span>
+<span class="source-line-no">150</span><span id="line-150">                rewritten[i] = r;</span>
+<span class="source-line-no">151</span><span id="line-151">            }</span>
+<span class="source-line-no">152</span><span id="line-152">        }</span>
+<span class="source-line-no">153</span><span id="line-153">        return rewritten == null ? exprs : rewritten;</span>
 <span class="source-line-no">154</span><span id="line-154">    }</span>
 <span class="source-line-no">155</span><span id="line-155"></span>
-<span class="source-line-no">156</span><span id="line-156">    public IrSetExpr[] rewrite(IrSetExpr[] exprs, T t) {</span>
-<span class="source-line-no">157</span><span id="line-157">        IrSetExpr[] rewritten = new IrSetExpr[exprs.length];</span>
+<span class="source-line-no">156</span><span id="line-156">    public IrIntExpr[][] rewrite(IrIntExpr[][] exprs, T t) {</span>
+<span class="source-line-no">157</span><span id="line-157">        IrIntExpr[][] rewritten = new IrIntExpr[exprs.length][];</span>
 <span class="source-line-no">158</span><span id="line-158">        for (int i = 0; i &lt; rewritten.length; i++) {</span>
 <span class="source-line-no">159</span><span id="line-159">            rewritten[i] = rewrite(exprs[i], t);</span>
 <span class="source-line-no">160</span><span id="line-160">        }</span>
 <span class="source-line-no">161</span><span id="line-161">        return rewritten;</span>
 <span class="source-line-no">162</span><span id="line-162">    }</span>
 <span class="source-line-no">163</span><span id="line-163"></span>
-<span class="source-line-no">164</span><span id="line-164">    public IrSetExpr[][] rewrite(IrSetExpr[][] exprs, T t) {</span>
-<span class="source-line-no">165</span><span id="line-165">        IrSetExpr[][] rewritten = new IrSetExpr[exprs.length][];</span>
-<span class="source-line-no">166</span><span id="line-166">        for (int i = 0; i &lt; rewritten.length; i++) {</span>
-<span class="source-line-no">167</span><span id="line-167">            rewritten[i] = rewrite(exprs[i], t);</span>
-<span class="source-line-no">168</span><span id="line-168">        }</span>
-<span class="source-line-no">169</span><span id="line-169">        return rewritten;</span>
-<span class="source-line-no">170</span><span id="line-170">    }</span>
-<span class="source-line-no">171</span><span id="line-171"></span>
-<span class="source-line-no">172</span><span id="line-172">    public IrStringExpr rewrite(IrStringExpr expr, T t) {</span>
-<span class="source-line-no">173</span><span id="line-173">        return expr.accept(this, t);</span>
-<span class="source-line-no">174</span><span id="line-174">    }</span>
-<span class="source-line-no">175</span><span id="line-175"></span>
-<span class="source-line-no">176</span><span id="line-176">    public IrStringExpr[] rewrite(IrStringExpr[] exprs, T t) {</span>
-<span class="source-line-no">177</span><span id="line-177">        IrStringExpr[] rewritten = new IrStringExpr[exprs.length];</span>
-<span class="source-line-no">178</span><span id="line-178">        for (int i = 0; i &lt; rewritten.length; i++) {</span>
-<span class="source-line-no">179</span><span id="line-179">            rewritten[i] = rewrite(exprs[i], t);</span>
-<span class="source-line-no">180</span><span id="line-180">        }</span>
-<span class="source-line-no">181</span><span id="line-181">        return rewritten;</span>
-<span class="source-line-no">182</span><span id="line-182">    }</span>
-<span class="source-line-no">183</span><span id="line-183"></span>
-<span class="source-line-no">184</span><span id="line-184">    public IrStringExpr[][] rewrite(IrStringExpr[][] exprs, T t) {</span>
-<span class="source-line-no">185</span><span id="line-185">        IrStringExpr[][] rewritten = new IrStringExpr[exprs.length][];</span>
-<span class="source-line-no">186</span><span id="line-186">        for (int i = 0; i &lt; rewritten.length; i++) {</span>
-<span class="source-line-no">187</span><span id="line-187">            rewritten[i] = rewrite(exprs[i], t);</span>
-<span class="source-line-no">188</span><span id="line-188">        }</span>
-<span class="source-line-no">189</span><span id="line-189">        return rewritten;</span>
-<span class="source-line-no">190</span><span id="line-190">    }</span>
-<span class="source-line-no">191</span><span id="line-191"></span>
-<span class="source-line-no">192</span><span id="line-192">    public IrIntArrayExpr rewrite(IrIntArrayExpr expr, T t) {</span>
-<span class="source-line-no">193</span><span id="line-193">        return expr.accept(this, t);</span>
-<span class="source-line-no">194</span><span id="line-194">    }</span>
-<span class="source-line-no">195</span><span id="line-195"></span>
-<span class="source-line-no">196</span><span id="line-196">    public IrSetArrayExpr rewrite(IrSetArrayExpr expr, T t) {</span>
-<span class="source-line-no">197</span><span id="line-197">        return expr.accept(this, t);</span>
-<span class="source-line-no">198</span><span id="line-198">    }</span>
-<span class="source-line-no">199</span><span id="line-199"></span>
-<span class="source-line-no">200</span><span id="line-200">    @Override</span>
-<span class="source-line-no">201</span><span id="line-201">    public IrIntExpr visit(IrRegister ir, T a) {</span>
-<span class="source-line-no">202</span><span id="line-202">        IrVar variable = ir.getVariable();</span>
-<span class="source-line-no">203</span><span id="line-203">        if (variable instanceof IrBoolVar) {</span>
-<span class="source-line-no">204</span><span id="line-204">            variable = (IrVar) rewrite((IrBoolVar) variable, a);</span>
-<span class="source-line-no">205</span><span id="line-205">        } else if (variable instanceof IrIntVar) {</span>
-<span class="source-line-no">206</span><span id="line-206">            variable = (IrVar) rewrite((IrIntVar) variable, a);</span>
-<span class="source-line-no">207</span><span id="line-207">        } else if (variable instanceof IrSetVar) {</span>
-<span class="source-line-no">208</span><span id="line-208">            variable = (IrVar) rewrite((IrSetVar) variable, a);</span>
-<span class="source-line-no">209</span><span id="line-209">        } else {</span>
-<span class="source-line-no">210</span><span id="line-210">            variable = (IrVar) rewrite((IrStringVar) variable, a);</span>
-<span class="source-line-no">211</span><span id="line-211">        }</span>
-<span class="source-line-no">212</span><span id="line-212">        return changed(ir.getVariable(), variable)</span>
-<span class="source-line-no">213</span><span id="line-213">                ? new IrRegister(variable)</span>
-<span class="source-line-no">214</span><span id="line-214">                : ir;</span>
-<span class="source-line-no">215</span><span id="line-215">    }</span>
-<span class="source-line-no">216</span><span id="line-216"></span>
-<span class="source-line-no">217</span><span id="line-217">    @Override</span>
-<span class="source-line-no">218</span><span id="line-218">    public IrBoolVar visit(IrBoolVar ir, T a) {</span>
-<span class="source-line-no">219</span><span id="line-219">        return ir;</span>
-<span class="source-line-no">220</span><span id="line-220">    }</span>
-<span class="source-line-no">221</span><span id="line-221"></span>
-<span class="source-line-no">222</span><span id="line-222">    @Override</span>
-<span class="source-line-no">223</span><span id="line-223">    public IrBoolExpr visit(IrNot ir, T a) {</span>
-<span class="source-line-no">224</span><span id="line-224">        IrBoolExpr expr = rewrite(ir.getExpr(), a);</span>
-<span class="source-line-no">225</span><span id="line-225">        return changed(ir.getExpr(), expr)</span>
-<span class="source-line-no">226</span><span id="line-226">                ? not(expr)</span>
-<span class="source-line-no">227</span><span id="line-227">                : ir;</span>
-<span class="source-line-no">228</span><span id="line-228">    }</span>
-<span class="source-line-no">229</span><span id="line-229"></span>
-<span class="source-line-no">230</span><span id="line-230">    @Override</span>
-<span class="source-line-no">231</span><span id="line-231">    public IrBoolExpr visit(IrAnd ir, T a) {</span>
-<span class="source-line-no">232</span><span id="line-232">        IrBoolExpr[] operands = rewrite(ir.getOperands(), a);</span>
-<span class="source-line-no">233</span><span id="line-233">        return changed(ir.getOperands(), operands)</span>
-<span class="source-line-no">234</span><span id="line-234">                ? and(operands)</span>
-<span class="source-line-no">235</span><span id="line-235">                : ir;</span>
-<span class="source-line-no">236</span><span id="line-236">    }</span>
-<span class="source-line-no">237</span><span id="line-237"></span>
-<span class="source-line-no">238</span><span id="line-238">    @Override</span>
-<span class="source-line-no">239</span><span id="line-239">    public IrBoolExpr visit(IrLone ir, T a) {</span>
-<span class="source-line-no">240</span><span id="line-240">        IrBoolExpr[] operands = rewrite(ir.getOperands(), a);</span>
-<span class="source-line-no">241</span><span id="line-241">        return changed(ir.getOperands(), operands)</span>
-<span class="source-line-no">242</span><span id="line-242">                ? lone(operands)</span>
-<span class="source-line-no">243</span><span id="line-243">                : ir;</span>
-<span class="source-line-no">244</span><span id="line-244">    }</span>
-<span class="source-line-no">245</span><span id="line-245"></span>
-<span class="source-line-no">246</span><span id="line-246">    @Override</span>
-<span class="source-line-no">247</span><span id="line-247">    public IrBoolExpr visit(IrOne ir, T a) {</span>
-<span class="source-line-no">248</span><span id="line-248">        IrBoolExpr[] operands = rewrite(ir.getOperands(), a);</span>
-<span class="source-line-no">249</span><span id="line-249">        return changed(ir.getOperands(), operands)</span>
-<span class="source-line-no">250</span><span id="line-250">                ? one(operands)</span>
-<span class="source-line-no">251</span><span id="line-251">                : ir;</span>
-<span class="source-line-no">252</span><span id="line-252">    }</span>
-<span class="source-line-no">253</span><span id="line-253"></span>
-<span class="source-line-no">254</span><span id="line-254">    @Override</span>
-<span class="source-line-no">255</span><span id="line-255">    public IrBoolExpr visit(IrOr ir, T a) {</span>
-<span class="source-line-no">256</span><span id="line-256">        IrBoolExpr[] operands = rewrite(ir.getOperands(), a);</span>
-<span class="source-line-no">257</span><span id="line-257">        return changed(ir.getOperands(), operands)</span>
-<span class="source-line-no">258</span><span id="line-258">                ? or(operands)</span>
-<span class="source-line-no">259</span><span id="line-259">                : ir;</span>
-<span class="source-line-no">260</span><span id="line-260">    }</span>
-<span class="source-line-no">261</span><span id="line-261"></span>
-<span class="source-line-no">262</span><span id="line-262">    @Override</span>
-<span class="source-line-no">263</span><span id="line-263">    public IrBoolExpr visit(IrIfThenElse ir, T a) {</span>
-<span class="source-line-no">264</span><span id="line-264">        IrBoolExpr antecedent = rewrite(ir.getAntecedent(), a);</span>
-<span class="source-line-no">265</span><span id="line-265">        IrBoolExpr consequent = rewrite(ir.getConsequent(), a);</span>
-<span class="source-line-no">266</span><span id="line-266">        IrBoolExpr alternative = rewrite(ir.getAlternative(), a);</span>
-<span class="source-line-no">267</span><span id="line-267">        return changed(ir.getAntecedent(), antecedent)</span>
-<span class="source-line-no">268</span><span id="line-268">                || changed(ir.getConsequent(), consequent)</span>
-<span class="source-line-no">269</span><span id="line-269">                || changed(ir.getAlternative(), alternative)</span>
-<span class="source-line-no">270</span><span id="line-270">                        ? ifThenElse(antecedent, consequent, alternative)</span>
-<span class="source-line-no">271</span><span id="line-271">                        : ir;</span>
-<span class="source-line-no">272</span><span id="line-272">    }</span>
-<span class="source-line-no">273</span><span id="line-273"></span>
-<span class="source-line-no">274</span><span id="line-274">    @Override</span>
-<span class="source-line-no">275</span><span id="line-275">    public IrBoolExpr visit(IrIfOnlyIf ir, T a) {</span>
-<span class="source-line-no">276</span><span id="line-276">        IrBoolExpr left = rewrite(ir.getLeft(), a);</span>
-<span class="source-line-no">277</span><span id="line-277">        IrBoolExpr right = rewrite(ir.getRight(), a);</span>
-<span class="source-line-no">278</span><span id="line-278">        return changed(ir.getLeft(), left) || changed(ir.getRight(), right)</span>
-<span class="source-line-no">279</span><span id="line-279">                ? ifOnlyIf(left, right)</span>
-<span class="source-line-no">280</span><span id="line-280">                : ir;</span>
-<span class="source-line-no">281</span><span id="line-281">    }</span>
-<span class="source-line-no">282</span><span id="line-282"></span>
-<span class="source-line-no">283</span><span id="line-283">    @Override</span>
-<span class="source-line-no">284</span><span id="line-284">    public IrBoolExpr visit(IrCompare ir, T a) {</span>
-<span class="source-line-no">285</span><span id="line-285">        IrIntExpr left = rewrite(ir.getLeft(), a);</span>
-<span class="source-line-no">286</span><span id="line-286">        IrIntExpr right = rewrite(ir.getRight(), a);</span>
-<span class="source-line-no">287</span><span id="line-287">        return changed(ir.getLeft(), left) || changed(ir.getRight(), right)</span>
-<span class="source-line-no">288</span><span id="line-288">                ? compare(left, ir.getOp(), right)</span>
-<span class="source-line-no">289</span><span id="line-289">                : ir;</span>
+<span class="source-line-no">164</span><span id="line-164">    public IrSetExpr rewrite(IrSetExpr expr, T t) {</span>
+<span class="source-line-no">165</span><span id="line-165">        return expr.accept(this, t);</span>
+<span class="source-line-no">166</span><span id="line-166">    }</span>
+<span class="source-line-no">167</span><span id="line-167"></span>
+<span class="source-line-no">168</span><span id="line-168">    public IrSetExpr[] rewrite(IrSetExpr[] exprs, T t) {</span>
+<span class="source-line-no">169</span><span id="line-169">        IrSetExpr[] rewritten = null;</span>
+<span class="source-line-no">170</span><span id="line-170">        for (int i = 0; i &lt; exprs.length; i++) {</span>
+<span class="source-line-no">171</span><span id="line-171">            IrSetExpr r = rewrite(exprs[i], t);</span>
+<span class="source-line-no">172</span><span id="line-172">            if (rewritten != null) {</span>
+<span class="source-line-no">173</span><span id="line-173">                rewritten[i] = r;</span>
+<span class="source-line-no">174</span><span id="line-174">            } else if (changed(exprs[i], r)) {</span>
+<span class="source-line-no">175</span><span id="line-175">                rewritten = exprs.clone();</span>
+<span class="source-line-no">176</span><span id="line-176">                rewritten[i] = r;</span>
+<span class="source-line-no">177</span><span id="line-177">            }</span>
+<span class="source-line-no">178</span><span id="line-178">        }</span>
+<span class="source-line-no">179</span><span id="line-179">        return rewritten == null ? exprs : rewritten;</span>
+<span class="source-line-no">180</span><span id="line-180">    }</span>
+<span class="source-line-no">181</span><span id="line-181"></span>
+<span class="source-line-no">182</span><span id="line-182">    public IrSetExpr[][] rewrite(IrSetExpr[][] exprs, T t) {</span>
+<span class="source-line-no">183</span><span id="line-183">        IrSetExpr[][] rewritten = new IrSetExpr[exprs.length][];</span>
+<span class="source-line-no">184</span><span id="line-184">        for (int i = 0; i &lt; rewritten.length; i++) {</span>
+<span class="source-line-no">185</span><span id="line-185">            rewritten[i] = rewrite(exprs[i], t);</span>
+<span class="source-line-no">186</span><span id="line-186">        }</span>
+<span class="source-line-no">187</span><span id="line-187">        return rewritten;</span>
+<span class="source-line-no">188</span><span id="line-188">    }</span>
+<span class="source-line-no">189</span><span id="line-189"></span>
+<span class="source-line-no">190</span><span id="line-190">    public IrStringExpr rewrite(IrStringExpr expr, T t) {</span>
+<span class="source-line-no">191</span><span id="line-191">        return expr.accept(this, t);</span>
+<span class="source-line-no">192</span><span id="line-192">    }</span>
+<span class="source-line-no">193</span><span id="line-193"></span>
+<span class="source-line-no">194</span><span id="line-194">    public IrStringExpr[] rewrite(IrStringExpr[] exprs, T t) {</span>
+<span class="source-line-no">195</span><span id="line-195">        IrStringExpr[] rewritten = new IrStringExpr[exprs.length];</span>
+<span class="source-line-no">196</span><span id="line-196">        for (int i = 0; i &lt; rewritten.length; i++) {</span>
+<span class="source-line-no">197</span><span id="line-197">            rewritten[i] = rewrite(exprs[i], t);</span>
+<span class="source-line-no">198</span><span id="line-198">        }</span>
+<span class="source-line-no">199</span><span id="line-199">        return rewritten;</span>
+<span class="source-line-no">200</span><span id="line-200">    }</span>
+<span class="source-line-no">201</span><span id="line-201"></span>
+<span class="source-line-no">202</span><span id="line-202">    public IrStringExpr[][] rewrite(IrStringExpr[][] exprs, T t) {</span>
+<span class="source-line-no">203</span><span id="line-203">        IrStringExpr[][] rewritten = new IrStringExpr[exprs.length][];</span>
+<span class="source-line-no">204</span><span id="line-204">        for (int i = 0; i &lt; rewritten.length; i++) {</span>
+<span class="source-line-no">205</span><span id="line-205">            rewritten[i] = rewrite(exprs[i], t);</span>
+<span class="source-line-no">206</span><span id="line-206">        }</span>
+<span class="source-line-no">207</span><span id="line-207">        return rewritten;</span>
+<span class="source-line-no">208</span><span id="line-208">    }</span>
+<span class="source-line-no">209</span><span id="line-209"></span>
+<span class="source-line-no">210</span><span id="line-210">    public IrIntArrayExpr rewrite(IrIntArrayExpr expr, T t) {</span>
+<span class="source-line-no">211</span><span id="line-211">        return expr.accept(this, t);</span>
+<span class="source-line-no">212</span><span id="line-212">    }</span>
+<span class="source-line-no">213</span><span id="line-213"></span>
+<span class="source-line-no">214</span><span id="line-214">    public IrSetArrayExpr rewrite(IrSetArrayExpr expr, T t) {</span>
+<span class="source-line-no">215</span><span id="line-215">        return expr.accept(this, t);</span>
+<span class="source-line-no">216</span><span id="line-216">    }</span>
+<span class="source-line-no">217</span><span id="line-217"></span>
+<span class="source-line-no">218</span><span id="line-218">    @Override</span>
+<span class="source-line-no">219</span><span id="line-219">    public IrIntExpr visit(IrRegister ir, T a) {</span>
+<span class="source-line-no">220</span><span id="line-220">        IrVar variable = ir.getVariable();</span>
+<span class="source-line-no">221</span><span id="line-221">        if (variable instanceof IrBoolVar) {</span>
+<span class="source-line-no">222</span><span id="line-222">            variable = (IrVar) rewrite((IrBoolVar) variable, a);</span>
+<span class="source-line-no">223</span><span id="line-223">        } else if (variable instanceof IrIntVar) {</span>
+<span class="source-line-no">224</span><span id="line-224">            variable = (IrVar) rewrite((IrIntVar) variable, a);</span>
+<span class="source-line-no">225</span><span id="line-225">        } else if (variable instanceof IrSetVar) {</span>
+<span class="source-line-no">226</span><span id="line-226">            variable = (IrVar) rewrite((IrSetVar) variable, a);</span>
+<span class="source-line-no">227</span><span id="line-227">        } else {</span>
+<span class="source-line-no">228</span><span id="line-228">            variable = (IrVar) rewrite((IrStringVar) variable, a);</span>
+<span class="source-line-no">229</span><span id="line-229">        }</span>
+<span class="source-line-no">230</span><span id="line-230">        return changed(ir.getVariable(), variable)</span>
+<span class="source-line-no">231</span><span id="line-231">                ? new IrRegister(variable)</span>
+<span class="source-line-no">232</span><span id="line-232">                : ir;</span>
+<span class="source-line-no">233</span><span id="line-233">    }</span>
+<span class="source-line-no">234</span><span id="line-234"></span>
+<span class="source-line-no">235</span><span id="line-235">    @Override</span>
+<span class="source-line-no">236</span><span id="line-236">    public IrBoolVar visit(IrBoolVar ir, T a) {</span>
+<span class="source-line-no">237</span><span id="line-237">        return ir;</span>
+<span class="source-line-no">238</span><span id="line-238">    }</span>
+<span class="source-line-no">239</span><span id="line-239"></span>
+<span class="source-line-no">240</span><span id="line-240">    @Override</span>
+<span class="source-line-no">241</span><span id="line-241">    public IrBoolExpr visit(IrNot ir, T a) {</span>
+<span class="source-line-no">242</span><span id="line-242">        IrBoolExpr expr = rewrite(ir.getExpr(), a);</span>
+<span class="source-line-no">243</span><span id="line-243">        return changed(ir.getExpr(), expr)</span>
+<span class="source-line-no">244</span><span id="line-244">                ? not(expr)</span>
+<span class="source-line-no">245</span><span id="line-245">                : ir;</span>
+<span class="source-line-no">246</span><span id="line-246">    }</span>
+<span class="source-line-no">247</span><span id="line-247"></span>
+<span class="source-line-no">248</span><span id="line-248">    @Override</span>
+<span class="source-line-no">249</span><span id="line-249">    public IrBoolExpr visit(IrAnd ir, T a) {</span>
+<span class="source-line-no">250</span><span id="line-250">        IrBoolExpr[] operands = rewrite(ir.getOperands(), a);</span>
+<span class="source-line-no">251</span><span id="line-251">        return changed(ir.getOperands(), operands)</span>
+<span class="source-line-no">252</span><span id="line-252">                ? and(operands)</span>
+<span class="source-line-no">253</span><span id="line-253">                : ir;</span>
+<span class="source-line-no">254</span><span id="line-254">    }</span>
+<span class="source-line-no">255</span><span id="line-255"></span>
+<span class="source-line-no">256</span><span id="line-256">    @Override</span>
+<span class="source-line-no">257</span><span id="line-257">    public IrBoolExpr visit(IrLone ir, T a) {</span>
+<span class="source-line-no">258</span><span id="line-258">        IrBoolExpr[] operands = rewrite(ir.getOperands(), a);</span>
+<span class="source-line-no">259</span><span id="line-259">        return changed(ir.getOperands(), operands)</span>
+<span class="source-line-no">260</span><span id="line-260">                ? lone(operands)</span>
+<span class="source-line-no">261</span><span id="line-261">                : ir;</span>
+<span class="source-line-no">262</span><span id="line-262">    }</span>
+<span class="source-line-no">263</span><span id="line-263"></span>
+<span class="source-line-no">264</span><span id="line-264">    @Override</span>
+<span class="source-line-no">265</span><span id="line-265">    public IrBoolExpr visit(IrOne ir, T a) {</span>
+<span class="source-line-no">266</span><span id="line-266">        IrBoolExpr[] operands = rewrite(ir.getOperands(), a);</span>
+<span class="source-line-no">267</span><span id="line-267">        return changed(ir.getOperands(), operands)</span>
+<span class="source-line-no">268</span><span id="line-268">                ? one(operands)</span>
+<span class="source-line-no">269</span><span id="line-269">                : ir;</span>
+<span class="source-line-no">270</span><span id="line-270">    }</span>
+<span class="source-line-no">271</span><span id="line-271"></span>
+<span class="source-line-no">272</span><span id="line-272">    @Override</span>
+<span class="source-line-no">273</span><span id="line-273">    public IrBoolExpr visit(IrOr ir, T a) {</span>
+<span class="source-line-no">274</span><span id="line-274">        IrBoolExpr[] operands = rewrite(ir.getOperands(), a);</span>
+<span class="source-line-no">275</span><span id="line-275">        return changed(ir.getOperands(), operands)</span>
+<span class="source-line-no">276</span><span id="line-276">                ? or(operands)</span>
+<span class="source-line-no">277</span><span id="line-277">                : ir;</span>
+<span class="source-line-no">278</span><span id="line-278">    }</span>
+<span class="source-line-no">279</span><span id="line-279"></span>
+<span class="source-line-no">280</span><span id="line-280">    @Override</span>
+<span class="source-line-no">281</span><span id="line-281">    public IrBoolExpr visit(IrIfThenElse ir, T a) {</span>
+<span class="source-line-no">282</span><span id="line-282">        IrBoolExpr antecedent = rewrite(ir.getAntecedent(), a);</span>
+<span class="source-line-no">283</span><span id="line-283">        IrBoolExpr consequent = rewrite(ir.getConsequent(), a);</span>
+<span class="source-line-no">284</span><span id="line-284">        IrBoolExpr alternative = rewrite(ir.getAlternative(), a);</span>
+<span class="source-line-no">285</span><span id="line-285">        return changed(ir.getAntecedent(), antecedent)</span>
+<span class="source-line-no">286</span><span id="line-286">                || changed(ir.getConsequent(), consequent)</span>
+<span class="source-line-no">287</span><span id="line-287">                || changed(ir.getAlternative(), alternative)</span>
+<span class="source-line-no">288</span><span id="line-288">                        ? ifThenElse(antecedent, consequent, alternative)</span>
+<span class="source-line-no">289</span><span id="line-289">                        : ir;</span>
 <span class="source-line-no">290</span><span id="line-290">    }</span>
 <span class="source-line-no">291</span><span id="line-291"></span>
 <span class="source-line-no">292</span><span id="line-292">    @Override</span>
-<span class="source-line-no">293</span><span id="line-293">    public IrIntExpr visit(IrArrayEquality ir, T a) {</span>
-<span class="source-line-no">294</span><span id="line-294">        IrIntArrayExpr left = rewrite(ir.getLeft(), a);</span>
-<span class="source-line-no">295</span><span id="line-295">        IrIntArrayExpr right = rewrite(ir.getRight(), a);</span>
+<span class="source-line-no">293</span><span id="line-293">    public IrBoolExpr visit(IrIfOnlyIf ir, T a) {</span>
+<span class="source-line-no">294</span><span id="line-294">        IrBoolExpr left = rewrite(ir.getLeft(), a);</span>
+<span class="source-line-no">295</span><span id="line-295">        IrBoolExpr right = rewrite(ir.getRight(), a);</span>
 <span class="source-line-no">296</span><span id="line-296">        return changed(ir.getLeft(), left) || changed(ir.getRight(), right)</span>
-<span class="source-line-no">297</span><span id="line-297">                ? equality(left, ir.getOp(), right)</span>
+<span class="source-line-no">297</span><span id="line-297">                ? ifOnlyIf(left, right)</span>
 <span class="source-line-no">298</span><span id="line-298">                : ir;</span>
 <span class="source-line-no">299</span><span id="line-299">    }</span>
 <span class="source-line-no">300</span><span id="line-300"></span>
 <span class="source-line-no">301</span><span id="line-301">    @Override</span>
-<span class="source-line-no">302</span><span id="line-302">    public IrBoolExpr visit(IrSetEquality ir, T a) {</span>
-<span class="source-line-no">303</span><span id="line-303">        IrSetExpr left = rewrite(ir.getLeft(), a);</span>
-<span class="source-line-no">304</span><span id="line-304">        IrSetExpr right = rewrite(ir.getRight(), a);</span>
+<span class="source-line-no">302</span><span id="line-302">    public IrBoolExpr visit(IrCompare ir, T a) {</span>
+<span class="source-line-no">303</span><span id="line-303">        IrIntExpr left = rewrite(ir.getLeft(), a);</span>
+<span class="source-line-no">304</span><span id="line-304">        IrIntExpr right = rewrite(ir.getRight(), a);</span>
 <span class="source-line-no">305</span><span id="line-305">        return changed(ir.getLeft(), left) || changed(ir.getRight(), right)</span>
-<span class="source-line-no">306</span><span id="line-306">                ? equality(left, ir.getOp(), right)</span>
+<span class="source-line-no">306</span><span id="line-306">                ? compare(left, ir.getOp(), right)</span>
 <span class="source-line-no">307</span><span id="line-307">                : ir;</span>
 <span class="source-line-no">308</span><span id="line-308">    }</span>
 <span class="source-line-no">309</span><span id="line-309"></span>
 <span class="source-line-no">310</span><span id="line-310">    @Override</span>
-<span class="source-line-no">311</span><span id="line-311">    public IrIntExpr visit(IrStringCompare ir, T a) {</span>
-<span class="source-line-no">312</span><span id="line-312">        IrStringExpr left = rewrite(ir.getLeft(), a);</span>
-<span class="source-line-no">313</span><span id="line-313">        IrStringExpr right = rewrite(ir.getRight(), a);</span>
+<span class="source-line-no">311</span><span id="line-311">    public IrIntExpr visit(IrArrayEquality ir, T a) {</span>
+<span class="source-line-no">312</span><span id="line-312">        IrIntArrayExpr left = rewrite(ir.getLeft(), a);</span>
+<span class="source-line-no">313</span><span id="line-313">        IrIntArrayExpr right = rewrite(ir.getRight(), a);</span>
 <span class="source-line-no">314</span><span id="line-314">        return changed(ir.getLeft(), left) || changed(ir.getRight(), right)</span>
-<span class="source-line-no">315</span><span id="line-315">                ? compare(left, ir.getOp(), right)</span>
+<span class="source-line-no">315</span><span id="line-315">                ? equality(left, ir.getOp(), right)</span>
 <span class="source-line-no">316</span><span id="line-316">                : ir;</span>
 <span class="source-line-no">317</span><span id="line-317">    }</span>
 <span class="source-line-no">318</span><span id="line-318"></span>
 <span class="source-line-no">319</span><span id="line-319">    @Override</span>
-<span class="source-line-no">320</span><span id="line-320">    public IrBoolExpr visit(IrMember ir, T a) {</span>
-<span class="source-line-no">321</span><span id="line-321">        IrIntExpr element = rewrite(ir.getElement(), a);</span>
-<span class="source-line-no">322</span><span id="line-322">        IrSetExpr set = rewrite(ir.getSet(), a);</span>
-<span class="source-line-no">323</span><span id="line-323">        return changed(ir.getElement(), element) || changed(ir.getSet(), set)</span>
-<span class="source-line-no">324</span><span id="line-324">                ? member(element, set)</span>
+<span class="source-line-no">320</span><span id="line-320">    public IrBoolExpr visit(IrSetEquality ir, T a) {</span>
+<span class="source-line-no">321</span><span id="line-321">        IrSetExpr left = rewrite(ir.getLeft(), a);</span>
+<span class="source-line-no">322</span><span id="line-322">        IrSetExpr right = rewrite(ir.getRight(), a);</span>
+<span class="source-line-no">323</span><span id="line-323">        return changed(ir.getLeft(), left) || changed(ir.getRight(), right)</span>
+<span class="source-line-no">324</span><span id="line-324">                ? equality(left, ir.getOp(), right)</span>
 <span class="source-line-no">325</span><span id="line-325">                : ir;</span>
 <span class="source-line-no">326</span><span id="line-326">    }</span>
 <span class="source-line-no">327</span><span id="line-327"></span>
 <span class="source-line-no">328</span><span id="line-328">    @Override</span>
-<span class="source-line-no">329</span><span id="line-329">    public IrBoolExpr visit(IrNotMember ir, T a) {</span>
-<span class="source-line-no">330</span><span id="line-330">        IrIntExpr element = rewrite(ir.getElement(), a);</span>
-<span class="source-line-no">331</span><span id="line-331">        IrSetExpr set = rewrite(ir.getSet(), a);</span>
-<span class="source-line-no">332</span><span id="line-332">        return changed(ir.getElement(), element) || changed(ir.getSet(), set)</span>
-<span class="source-line-no">333</span><span id="line-333">                ? notMember(element, set)</span>
+<span class="source-line-no">329</span><span id="line-329">    public IrIntExpr visit(IrStringCompare ir, T a) {</span>
+<span class="source-line-no">330</span><span id="line-330">        IrStringExpr left = rewrite(ir.getLeft(), a);</span>
+<span class="source-line-no">331</span><span id="line-331">        IrStringExpr right = rewrite(ir.getRight(), a);</span>
+<span class="source-line-no">332</span><span id="line-332">        return changed(ir.getLeft(), left) || changed(ir.getRight(), right)</span>
+<span class="source-line-no">333</span><span id="line-333">                ? compare(left, ir.getOp(), right)</span>
 <span class="source-line-no">334</span><span id="line-334">                : ir;</span>
 <span class="source-line-no">335</span><span id="line-335">    }</span>
 <span class="source-line-no">336</span><span id="line-336"></span>
 <span class="source-line-no">337</span><span id="line-337">    @Override</span>
-<span class="source-line-no">338</span><span id="line-338">    public IrBoolExpr visit(IrSubsetEq ir, T a) {</span>
-<span class="source-line-no">339</span><span id="line-339">        IrSetExpr subset = rewrite(ir.getSubset(), a);</span>
-<span class="source-line-no">340</span><span id="line-340">        IrSetExpr superset = rewrite(ir.getSuperset(), a);</span>
-<span class="source-line-no">341</span><span id="line-341">        return changed(ir.getSubset(), subset) || changed(ir.getSuperset(), superset)</span>
-<span class="source-line-no">342</span><span id="line-342">                ? subsetEq(subset, superset)</span>
+<span class="source-line-no">338</span><span id="line-338">    public IrBoolExpr visit(IrMember ir, T a) {</span>
+<span class="source-line-no">339</span><span id="line-339">        IrIntExpr element = rewrite(ir.getElement(), a);</span>
+<span class="source-line-no">340</span><span id="line-340">        IrSetExpr set = rewrite(ir.getSet(), a);</span>
+<span class="source-line-no">341</span><span id="line-341">        return changed(ir.getElement(), element) || changed(ir.getSet(), set)</span>
+<span class="source-line-no">342</span><span id="line-342">                ? member(element, set)</span>
 <span class="source-line-no">343</span><span id="line-343">                : ir;</span>
 <span class="source-line-no">344</span><span id="line-344">    }</span>
 <span class="source-line-no">345</span><span id="line-345"></span>
 <span class="source-line-no">346</span><span id="line-346">    @Override</span>
-<span class="source-line-no">347</span><span id="line-347">    public IrBoolExpr visit(IrBoolChannel ir, T a) {</span>
-<span class="source-line-no">348</span><span id="line-348">        IrBoolExpr[] bools = rewrite(ir.getBools(), a);</span>
+<span class="source-line-no">347</span><span id="line-347">    public IrBoolExpr visit(IrNotMember ir, T a) {</span>
+<span class="source-line-no">348</span><span id="line-348">        IrIntExpr element = rewrite(ir.getElement(), a);</span>
 <span class="source-line-no">349</span><span id="line-349">        IrSetExpr set = rewrite(ir.getSet(), a);</span>
-<span class="source-line-no">350</span><span id="line-350">        return changed(ir.getBools(), bools) || changed(ir.getSet(), set)</span>
-<span class="source-line-no">351</span><span id="line-351">                ? boolChannel(bools, set)</span>
+<span class="source-line-no">350</span><span id="line-350">        return changed(ir.getElement(), element) || changed(ir.getSet(), set)</span>
+<span class="source-line-no">351</span><span id="line-351">                ? notMember(element, set)</span>
 <span class="source-line-no">352</span><span id="line-352">                : ir;</span>
 <span class="source-line-no">353</span><span id="line-353">    }</span>
 <span class="source-line-no">354</span><span id="line-354"></span>
 <span class="source-line-no">355</span><span id="line-355">    @Override</span>
-<span class="source-line-no">356</span><span id="line-356">    public IrBoolExpr visit(IrIntChannel ir, T a) {</span>
-<span class="source-line-no">357</span><span id="line-357">        IrIntExpr[] ints = rewrite(ir.getInts(), a);</span>
-<span class="source-line-no">358</span><span id="line-358">        IrSetExpr[] sets = rewrite(ir.getSets(), a);</span>
-<span class="source-line-no">359</span><span id="line-359">        return changed(ir.getInts(), ints) || changed(ir.getSets(), sets)</span>
-<span class="source-line-no">360</span><span id="line-360">                ? intChannel(ints, sets)</span>
+<span class="source-line-no">356</span><span id="line-356">    public IrBoolExpr visit(IrSubsetEq ir, T a) {</span>
+<span class="source-line-no">357</span><span id="line-357">        IrSetExpr subset = rewrite(ir.getSubset(), a);</span>
+<span class="source-line-no">358</span><span id="line-358">        IrSetExpr superset = rewrite(ir.getSuperset(), a);</span>
+<span class="source-line-no">359</span><span id="line-359">        return changed(ir.getSubset(), subset) || changed(ir.getSuperset(), superset)</span>
+<span class="source-line-no">360</span><span id="line-360">                ? subsetEq(subset, superset)</span>
 <span class="source-line-no">361</span><span id="line-361">                : ir;</span>
 <span class="source-line-no">362</span><span id="line-362">    }</span>
 <span class="source-line-no">363</span><span id="line-363"></span>
 <span class="source-line-no">364</span><span id="line-364">    @Override</span>
-<span class="source-line-no">365</span><span id="line-365">    public IrBoolExpr visit(IrSortStrings ir, T a) {</span>
-<span class="source-line-no">366</span><span id="line-366">        IrIntExpr[][] strings = rewrite(ir.getStrings(), a);</span>
-<span class="source-line-no">367</span><span id="line-367">        return changed(ir.getStrings(), strings)</span>
-<span class="source-line-no">368</span><span id="line-368">                ? (ir.isStrict() ? sortStrict(strings) : sort(strings))</span>
-<span class="source-line-no">369</span><span id="line-369">                : ir;</span>
-<span class="source-line-no">370</span><span id="line-370">    }</span>
-<span class="source-line-no">371</span><span id="line-371"></span>
-<span class="source-line-no">372</span><span id="line-372">    @Override</span>
-<span class="source-line-no">373</span><span id="line-373">    public IrBoolExpr visit(IrSortSets ir, T a) {</span>
-<span class="source-line-no">374</span><span id="line-374">        IrSetExpr[] sets = rewrite(ir.getSets(), a);</span>
-<span class="source-line-no">375</span><span id="line-375">        IrIntExpr[] bounds = rewrite(ir.getBounds(), a);</span>
-<span class="source-line-no">376</span><span id="line-376">        return changed(ir.getSets(), sets) || changed(ir.getBounds(), bounds)</span>
-<span class="source-line-no">377</span><span id="line-377">                ? sort(sets, bounds)</span>
-<span class="source-line-no">378</span><span id="line-378">                : ir;</span>
-<span class="source-line-no">379</span><span id="line-379">    }</span>
-<span class="source-line-no">380</span><span id="line-380"></span>
-<span class="source-line-no">381</span><span id="line-381">    @Override</span>
-<span class="source-line-no">382</span><span id="line-382">    public IrBoolExpr visit(IrSortStringsChannel ir, T a) {</span>
-<span class="source-line-no">383</span><span id="line-383">        IrIntExpr[][] strings = rewrite(ir.getStrings(), a);</span>
-<span class="source-line-no">384</span><span id="line-384">        IrIntExpr[] ints = rewrite(ir.getInts(), a);</span>
-<span class="source-line-no">385</span><span id="line-385">        return changed(ir.getStrings(), strings) || changed(ir.getInts(), ints)</span>
-<span class="source-line-no">386</span><span id="line-386">                ? sortChannel(strings, ints)</span>
+<span class="source-line-no">365</span><span id="line-365">    public IrBoolExpr visit(IrBoolChannel ir, T a) {</span>
+<span class="source-line-no">366</span><span id="line-366">        IrBoolExpr[] bools = rewrite(ir.getBools(), a);</span>
+<span class="source-line-no">367</span><span id="line-367">        IrSetExpr set = rewrite(ir.getSet(), a);</span>
+<span class="source-line-no">368</span><span id="line-368">        return changed(ir.getBools(), bools) || changed(ir.getSet(), set)</span>
+<span class="source-line-no">369</span><span id="line-369">                ? boolChannel(bools, set)</span>
+<span class="source-line-no">370</span><span id="line-370">                : ir;</span>
+<span class="source-line-no">371</span><span id="line-371">    }</span>
+<span class="source-line-no">372</span><span id="line-372"></span>
+<span class="source-line-no">373</span><span id="line-373">    @Override</span>
+<span class="source-line-no">374</span><span id="line-374">    public IrBoolExpr visit(IrIntChannel ir, T a) {</span>
+<span class="source-line-no">375</span><span id="line-375">        IrIntExpr[] ints = rewrite(ir.getInts(), a);</span>
+<span class="source-line-no">376</span><span id="line-376">        IrSetExpr[] sets = rewrite(ir.getSets(), a);</span>
+<span class="source-line-no">377</span><span id="line-377">        return changed(ir.getInts(), ints) || changed(ir.getSets(), sets)</span>
+<span class="source-line-no">378</span><span id="line-378">                ? intChannel(ints, sets)</span>
+<span class="source-line-no">379</span><span id="line-379">                : ir;</span>
+<span class="source-line-no">380</span><span id="line-380">    }</span>
+<span class="source-line-no">381</span><span id="line-381"></span>
+<span class="source-line-no">382</span><span id="line-382">    @Override</span>
+<span class="source-line-no">383</span><span id="line-383">    public IrBoolExpr visit(IrSortStrings ir, T a) {</span>
+<span class="source-line-no">384</span><span id="line-384">        IrIntExpr[][] strings = rewrite(ir.getStrings(), a);</span>
+<span class="source-line-no">385</span><span id="line-385">        return changed(ir.getStrings(), strings)</span>
+<span class="source-line-no">386</span><span id="line-386">                ? (ir.isStrict() ? sortStrict(strings) : sort(strings))</span>
 <span class="source-line-no">387</span><span id="line-387">                : ir;</span>
 <span class="source-line-no">388</span><span id="line-388">    }</span>
 <span class="source-line-no">389</span><span id="line-389"></span>
 <span class="source-line-no">390</span><span id="line-390">    @Override</span>
-<span class="source-line-no">391</span><span id="line-391">    public IrBoolExpr visit(IrAllDifferent ir, T a) {</span>
-<span class="source-line-no">392</span><span id="line-392">        IrIntExpr[] operands = rewrite(ir.getOperands(), a);</span>
-<span class="source-line-no">393</span><span id="line-393">        return changed(ir.getOperands(), operands)</span>
-<span class="source-line-no">394</span><span id="line-394">                ? allDifferent(operands)</span>
-<span class="source-line-no">395</span><span id="line-395">                : ir;</span>
-<span class="source-line-no">396</span><span id="line-396">    }</span>
-<span class="source-line-no">397</span><span id="line-397"></span>
-<span class="source-line-no">398</span><span id="line-398">    @Override</span>
-<span class="source-line-no">399</span><span id="line-399">    public IrBoolExpr visit(IrSelectN ir, T a) {</span>
-<span class="source-line-no">400</span><span id="line-400">        IrBoolExpr[] bools = rewrite(ir.getBools(), a);</span>
-<span class="source-line-no">401</span><span id="line-401">        IrIntExpr n = rewrite(ir.getN(), a);</span>
-<span class="source-line-no">402</span><span id="line-402">        return changed(ir.getBools(), bools) || changed(ir.getN(), n)</span>
-<span class="source-line-no">403</span><span id="line-403">                ? selectN(bools, n)</span>
-<span class="source-line-no">404</span><span id="line-404">                : ir;</span>
-<span class="source-line-no">405</span><span id="line-405">    }</span>
-<span class="source-line-no">406</span><span id="line-406"></span>
-<span class="source-line-no">407</span><span id="line-407">    @Override</span>
-<span class="source-line-no">408</span><span id="line-408">    public IrIntExpr visit(IrAcyclic ir, T a) {</span>
-<span class="source-line-no">409</span><span id="line-409">        IrIntExpr[] edges = rewrite(ir.getEdges(), a);</span>
-<span class="source-line-no">410</span><span id="line-410">        return changed(ir.getEdges(), edges)</span>
-<span class="source-line-no">411</span><span id="line-411">                ? acyclic(edges)</span>
-<span class="source-line-no">412</span><span id="line-412">                : ir;</span>
-<span class="source-line-no">413</span><span id="line-413">    }</span>
-<span class="source-line-no">414</span><span id="line-414"></span>
-<span class="source-line-no">415</span><span id="line-415">    @Override</span>
-<span class="source-line-no">416</span><span id="line-416">    public IrIntExpr visit(IrUnreachable ir, T a) {</span>
-<span class="source-line-no">417</span><span id="line-417">        IrIntExpr[] edges = rewrite(ir.getEdges(), a);</span>
-<span class="source-line-no">418</span><span id="line-418">        return changed(ir.getEdges(), edges)</span>
-<span class="source-line-no">419</span><span id="line-419">                ? unreachable(edges, ir.getFrom(), ir.getTo())</span>
-<span class="source-line-no">420</span><span id="line-420">                : ir;</span>
-<span class="source-line-no">421</span><span id="line-421">    }</span>
-<span class="source-line-no">422</span><span id="line-422"></span>
-<span class="source-line-no">423</span><span id="line-423">    @Override</span>
-<span class="source-line-no">424</span><span id="line-424">    public IrIntExpr visit(IrPrefix ir, T a) {</span>
-<span class="source-line-no">425</span><span id="line-425">        IrStringExpr prefix = rewrite(ir.getPrefix(), a);</span>
-<span class="source-line-no">426</span><span id="line-426">        IrStringExpr word = rewrite(ir.getWord(), a);</span>
-<span class="source-line-no">427</span><span id="line-427">        return changed(ir.getPrefix(), prefix)</span>
-<span class="source-line-no">428</span><span id="line-428">                || changed(ir.getWord(), word)</span>
-<span class="source-line-no">429</span><span id="line-429">                        ? prefix(prefix, word)</span>
-<span class="source-line-no">430</span><span id="line-430">                        : ir;</span>
+<span class="source-line-no">391</span><span id="line-391">    public IrBoolExpr visit(IrSortSets ir, T a) {</span>
+<span class="source-line-no">392</span><span id="line-392">        IrSetExpr[] sets = rewrite(ir.getSets(), a);</span>
+<span class="source-line-no">393</span><span id="line-393">        IrIntExpr[] bounds = rewrite(ir.getBounds(), a);</span>
+<span class="source-line-no">394</span><span id="line-394">        return changed(ir.getSets(), sets) || changed(ir.getBounds(), bounds)</span>
+<span class="source-line-no">395</span><span id="line-395">                ? sort(sets, bounds)</span>
+<span class="source-line-no">396</span><span id="line-396">                : ir;</span>
+<span class="source-line-no">397</span><span id="line-397">    }</span>
+<span class="source-line-no">398</span><span id="line-398"></span>
+<span class="source-line-no">399</span><span id="line-399">    @Override</span>
+<span class="source-line-no">400</span><span id="line-400">    public IrBoolExpr visit(IrSortStringsChannel ir, T a) {</span>
+<span class="source-line-no">401</span><span id="line-401">        IrIntExpr[][] strings = rewrite(ir.getStrings(), a);</span>
+<span class="source-line-no">402</span><span id="line-402">        IrIntExpr[] ints = rewrite(ir.getInts(), a);</span>
+<span class="source-line-no">403</span><span id="line-403">        return changed(ir.getStrings(), strings) || changed(ir.getInts(), ints)</span>
+<span class="source-line-no">404</span><span id="line-404">                ? sortChannel(strings, ints)</span>
+<span class="source-line-no">405</span><span id="line-405">                : ir;</span>
+<span class="source-line-no">406</span><span id="line-406">    }</span>
+<span class="source-line-no">407</span><span id="line-407"></span>
+<span class="source-line-no">408</span><span id="line-408">    @Override</span>
+<span class="source-line-no">409</span><span id="line-409">    public IrBoolExpr visit(IrAllDifferent ir, T a) {</span>
+<span class="source-line-no">410</span><span id="line-410">        IrIntExpr[] operands = rewrite(ir.getOperands(), a);</span>
+<span class="source-line-no">411</span><span id="line-411">        return changed(ir.getOperands(), operands)</span>
+<span class="source-line-no">412</span><span id="line-412">                ? allDifferent(operands)</span>
+<span class="source-line-no">413</span><span id="line-413">                : ir;</span>
+<span class="source-line-no">414</span><span id="line-414">    }</span>
+<span class="source-line-no">415</span><span id="line-415"></span>
+<span class="source-line-no">416</span><span id="line-416">    @Override</span>
+<span class="source-line-no">417</span><span id="line-417">    public IrBoolExpr visit(IrSelectN ir, T a) {</span>
+<span class="source-line-no">418</span><span id="line-418">        IrBoolExpr[] bools = rewrite(ir.getBools(), a);</span>
+<span class="source-line-no">419</span><span id="line-419">        IrIntExpr n = rewrite(ir.getN(), a);</span>
+<span class="source-line-no">420</span><span id="line-420">        return changed(ir.getBools(), bools) || changed(ir.getN(), n)</span>
+<span class="source-line-no">421</span><span id="line-421">                ? selectN(bools, n)</span>
+<span class="source-line-no">422</span><span id="line-422">                : ir;</span>
+<span class="source-line-no">423</span><span id="line-423">    }</span>
+<span class="source-line-no">424</span><span id="line-424"></span>
+<span class="source-line-no">425</span><span id="line-425">    @Override</span>
+<span class="source-line-no">426</span><span id="line-426">    public IrIntExpr visit(IrAcyclic ir, T a) {</span>
+<span class="source-line-no">427</span><span id="line-427">        IrIntExpr[] edges = rewrite(ir.getEdges(), a);</span>
+<span class="source-line-no">428</span><span id="line-428">        return changed(ir.getEdges(), edges)</span>
+<span class="source-line-no">429</span><span id="line-429">                ? acyclic(edges)</span>
+<span class="source-line-no">430</span><span id="line-430">                : ir;</span>
 <span class="source-line-no">431</span><span id="line-431">    }</span>
 <span class="source-line-no">432</span><span id="line-432"></span>
 <span class="source-line-no">433</span><span id="line-433">    @Override</span>
-<span class="source-line-no">434</span><span id="line-434">    public IrIntExpr visit(IrSuffix ir, T a) {</span>
-<span class="source-line-no">435</span><span id="line-435">        IrStringExpr suffix = rewrite(ir.getSuffix(), a);</span>
-<span class="source-line-no">436</span><span id="line-436">        IrStringExpr word = rewrite(ir.getWord(), a);</span>
-<span class="source-line-no">437</span><span id="line-437">        return changed(ir.getSuffix(), suffix)</span>
-<span class="source-line-no">438</span><span id="line-438">                || changed(ir.getWord(), word)</span>
-<span class="source-line-no">439</span><span id="line-439">                        ? suffix(suffix, word)</span>
-<span class="source-line-no">440</span><span id="line-440">                        : ir;</span>
-<span class="source-line-no">441</span><span id="line-441">    }</span>
-<span class="source-line-no">442</span><span id="line-442"></span>
-<span class="source-line-no">443</span><span id="line-443">    @Override</span>
-<span class="source-line-no">444</span><span id="line-444">    public IrIntVar visit(IrIntVar ir, T a) {</span>
-<span class="source-line-no">445</span><span id="line-445">        return ir;</span>
-<span class="source-line-no">446</span><span id="line-446">    }</span>
-<span class="source-line-no">447</span><span id="line-447"></span>
-<span class="source-line-no">448</span><span id="line-448">    @Override</span>
-<span class="source-line-no">449</span><span id="line-449">    public IrIntExpr visit(IrMinus ir, T a) {</span>
-<span class="source-line-no">450</span><span id="line-450">        IrIntExpr expr = rewrite(ir.getExpr(), a);</span>
-<span class="source-line-no">451</span><span id="line-451">        return changed(ir.getExpr(), expr)</span>
-<span class="source-line-no">452</span><span id="line-452">                ? minus(expr)</span>
-<span class="source-line-no">453</span><span id="line-453">                : ir;</span>
-<span class="source-line-no">454</span><span id="line-454">    }</span>
-<span class="source-line-no">455</span><span id="line-455"></span>
-<span class="source-line-no">456</span><span id="line-456">    @Override</span>
-<span class="source-line-no">457</span><span id="line-457">    public IrIntExpr visit(IrCard ir, T a) {</span>
-<span class="source-line-no">458</span><span id="line-458">        IrSetExpr set = rewrite(ir.getSet(), a);</span>
-<span class="source-line-no">459</span><span id="line-459">        return changed(ir.getSet(), set)</span>
-<span class="source-line-no">460</span><span id="line-460">                ? card(set)</span>
-<span class="source-line-no">461</span><span id="line-461">                : ir;</span>
-<span class="source-line-no">462</span><span id="line-462">    }</span>
-<span class="source-line-no">463</span><span id="line-463"></span>
-<span class="source-line-no">464</span><span id="line-464">    @Override</span>
-<span class="source-line-no">465</span><span id="line-465">    public IrIntExpr visit(IrAdd ir, T a) {</span>
-<span class="source-line-no">466</span><span id="line-466">        IrIntExpr[] addends = rewrite(ir.getAddends(), a);</span>
-<span class="source-line-no">467</span><span id="line-467">        return changed(ir.getAddends(), addends)</span>
-<span class="source-line-no">468</span><span id="line-468">                ? add(Util.cons(constant(ir.getOffset()), addends))</span>
-<span class="source-line-no">469</span><span id="line-469">                : ir;</span>
-<span class="source-line-no">470</span><span id="line-470">    }</span>
-<span class="source-line-no">471</span><span id="line-471"></span>
-<span class="source-line-no">472</span><span id="line-472">    @Override</span>
-<span class="source-line-no">473</span><span id="line-473">    public IrIntExpr visit(IrMul ir, T a) {</span>
-<span class="source-line-no">474</span><span id="line-474">        IrIntExpr multiplicand = rewrite(ir.getMultiplicand(), a);</span>
-<span class="source-line-no">475</span><span id="line-475">        IrIntExpr multiplier = rewrite(ir.getMultiplier(), a);</span>
-<span class="source-line-no">476</span><span id="line-476">        return changed(ir.getMultiplicand(), multiplicand) || changed(ir.getMultiplier(), multiplier)</span>
-<span class="source-line-no">477</span><span id="line-477">                ? mul(multiplicand, multiplier, ir.getIntRange())</span>
-<span class="source-line-no">478</span><span id="line-478">                : ir;</span>
-<span class="source-line-no">479</span><span id="line-479">    }</span>
-<span class="source-line-no">480</span><span id="line-480"></span>
-<span class="source-line-no">481</span><span id="line-481">    @Override</span>
-<span class="source-line-no">482</span><span id="line-482">    public IrIntExpr visit(IrDiv ir, T a) {</span>
-<span class="source-line-no">483</span><span id="line-483">        IrIntExpr dividend = rewrite(ir.getDividend(), a);</span>
-<span class="source-line-no">484</span><span id="line-484">        IrIntExpr divisor = rewrite(ir.getDivisor(), a);</span>
-<span class="source-line-no">485</span><span id="line-485">        return changed(ir.getDividend(), dividend) || changed(ir.getDivisor(), divisor)</span>
-<span class="source-line-no">486</span><span id="line-486">                ? div(dividend, divisor)</span>
+<span class="source-line-no">434</span><span id="line-434">    public IrIntExpr visit(IrUnreachable ir, T a) {</span>
+<span class="source-line-no">435</span><span id="line-435">        IrIntExpr[] edges = rewrite(ir.getEdges(), a);</span>
+<span class="source-line-no">436</span><span id="line-436">        return changed(ir.getEdges(), edges)</span>
+<span class="source-line-no">437</span><span id="line-437">                ? unreachable(edges, ir.getFrom(), ir.getTo())</span>
+<span class="source-line-no">438</span><span id="line-438">                : ir;</span>
+<span class="source-line-no">439</span><span id="line-439">    }</span>
+<span class="source-line-no">440</span><span id="line-440"></span>
+<span class="source-line-no">441</span><span id="line-441">    @Override</span>
+<span class="source-line-no">442</span><span id="line-442">    public IrIntExpr visit(IrPrefix ir, T a) {</span>
+<span class="source-line-no">443</span><span id="line-443">        IrStringExpr prefix = rewrite(ir.getPrefix(), a);</span>
+<span class="source-line-no">444</span><span id="line-444">        IrStringExpr word = rewrite(ir.getWord(), a);</span>
+<span class="source-line-no">445</span><span id="line-445">        return changed(ir.getPrefix(), prefix)</span>
+<span class="source-line-no">446</span><span id="line-446">                || changed(ir.getWord(), word)</span>
+<span class="source-line-no">447</span><span id="line-447">                        ? prefix(prefix, word)</span>
+<span class="source-line-no">448</span><span id="line-448">                        : ir;</span>
+<span class="source-line-no">449</span><span id="line-449">    }</span>
+<span class="source-line-no">450</span><span id="line-450"></span>
+<span class="source-line-no">451</span><span id="line-451">    @Override</span>
+<span class="source-line-no">452</span><span id="line-452">    public IrIntExpr visit(IrSuffix ir, T a) {</span>
+<span class="source-line-no">453</span><span id="line-453">        IrStringExpr suffix = rewrite(ir.getSuffix(), a);</span>
+<span class="source-line-no">454</span><span id="line-454">        IrStringExpr word = rewrite(ir.getWord(), a);</span>
+<span class="source-line-no">455</span><span id="line-455">        return changed(ir.getSuffix(), suffix)</span>
+<span class="source-line-no">456</span><span id="line-456">                || changed(ir.getWord(), word)</span>
+<span class="source-line-no">457</span><span id="line-457">                        ? suffix(suffix, word)</span>
+<span class="source-line-no">458</span><span id="line-458">                        : ir;</span>
+<span class="source-line-no">459</span><span id="line-459">    }</span>
+<span class="source-line-no">460</span><span id="line-460"></span>
+<span class="source-line-no">461</span><span id="line-461">    @Override</span>
+<span class="source-line-no">462</span><span id="line-462">    public IrIntVar visit(IrIntVar ir, T a) {</span>
+<span class="source-line-no">463</span><span id="line-463">        return ir;</span>
+<span class="source-line-no">464</span><span id="line-464">    }</span>
+<span class="source-line-no">465</span><span id="line-465"></span>
+<span class="source-line-no">466</span><span id="line-466">    @Override</span>
+<span class="source-line-no">467</span><span id="line-467">    public IrIntExpr visit(IrMinus ir, T a) {</span>
+<span class="source-line-no">468</span><span id="line-468">        IrIntExpr expr = rewrite(ir.getExpr(), a);</span>
+<span class="source-line-no">469</span><span id="line-469">        return changed(ir.getExpr(), expr)</span>
+<span class="source-line-no">470</span><span id="line-470">                ? minus(expr)</span>
+<span class="source-line-no">471</span><span id="line-471">                : ir;</span>
+<span class="source-line-no">472</span><span id="line-472">    }</span>
+<span class="source-line-no">473</span><span id="line-473"></span>
+<span class="source-line-no">474</span><span id="line-474">    @Override</span>
+<span class="source-line-no">475</span><span id="line-475">    public IrIntExpr visit(IrCard ir, T a) {</span>
+<span class="source-line-no">476</span><span id="line-476">        IrSetExpr set = rewrite(ir.getSet(), a);</span>
+<span class="source-line-no">477</span><span id="line-477">        return changed(ir.getSet(), set)</span>
+<span class="source-line-no">478</span><span id="line-478">                ? card(set)</span>
+<span class="source-line-no">479</span><span id="line-479">                : ir;</span>
+<span class="source-line-no">480</span><span id="line-480">    }</span>
+<span class="source-line-no">481</span><span id="line-481"></span>
+<span class="source-line-no">482</span><span id="line-482">    @Override</span>
+<span class="source-line-no">483</span><span id="line-483">    public IrIntExpr visit(IrAdd ir, T a) {</span>
+<span class="source-line-no">484</span><span id="line-484">        IrIntExpr[] addends = rewrite(ir.getAddends(), a);</span>
+<span class="source-line-no">485</span><span id="line-485">        return changed(ir.getAddends(), addends)</span>
+<span class="source-line-no">486</span><span id="line-486">                ? add(Util.cons(constant(ir.getOffset()), addends))</span>
 <span class="source-line-no">487</span><span id="line-487">                : ir;</span>
 <span class="source-line-no">488</span><span id="line-488">    }</span>
 <span class="source-line-no">489</span><span id="line-489"></span>
 <span class="source-line-no">490</span><span id="line-490">    @Override</span>
-<span class="source-line-no">491</span><span id="line-491">    public IrIntExpr visit(IrDecimalArithm ir, T a) {</span>
-<span class="source-line-no">492</span><span id="line-492">        IrIntExpr left = rewrite(ir.getLeft(), a);</span>
-<span class="source-line-no">493</span><span id="line-493">        IrIntExpr right = rewrite(ir.getRight(), a);</span>
-<span class="source-line-no">494</span><span id="line-494">        return changed(ir.getLeft(), left) || changed(ir.getRight(), right)</span>
-<span class="source-line-no">495</span><span id="line-495">                ? decimalArithm(ir.getOp(), left, right, ir.getOne(), ir.getDecimalRange())</span>
+<span class="source-line-no">491</span><span id="line-491">    public IrIntExpr visit(IrMul ir, T a) {</span>
+<span class="source-line-no">492</span><span id="line-492">        IrIntExpr multiplicand = rewrite(ir.getMultiplicand(), a);</span>
+<span class="source-line-no">493</span><span id="line-493">        IrIntExpr multiplier = rewrite(ir.getMultiplier(), a);</span>
+<span class="source-line-no">494</span><span id="line-494">        return changed(ir.getMultiplicand(), multiplicand) || changed(ir.getMultiplier(), multiplier)</span>
+<span class="source-line-no">495</span><span id="line-495">                ? mul(multiplicand, multiplier, ir.getIntRange())</span>
 <span class="source-line-no">496</span><span id="line-496">                : ir;</span>
 <span class="source-line-no">497</span><span id="line-497">    }</span>
 <span class="source-line-no">498</span><span id="line-498"></span>
 <span class="source-line-no">499</span><span id="line-499">    @Override</span>
-<span class="source-line-no">500</span><span id="line-500">    public IrIntExpr visit(IrMod ir, T a) {</span>
+<span class="source-line-no">500</span><span id="line-500">    public IrIntExpr visit(IrDiv ir, T a) {</span>
 <span class="source-line-no">501</span><span id="line-501">        IrIntExpr dividend = rewrite(ir.getDividend(), a);</span>
 <span class="source-line-no">502</span><span id="line-502">        IrIntExpr divisor = rewrite(ir.getDivisor(), a);</span>
 <span class="source-line-no">503</span><span id="line-503">        return changed(ir.getDividend(), dividend) || changed(ir.getDivisor(), divisor)</span>
-<span class="source-line-no">504</span><span id="line-504">                ? mod(dividend, divisor)</span>
+<span class="source-line-no">504</span><span id="line-504">                ? div(dividend, divisor)</span>
 <span class="source-line-no">505</span><span id="line-505">                : ir;</span>
 <span class="source-line-no">506</span><span id="line-506">    }</span>
 <span class="source-line-no">507</span><span id="line-507"></span>
 <span class="source-line-no">508</span><span id="line-508">    @Override</span>
-<span class="source-line-no">509</span><span id="line-509">    public IrIntExpr visit(IrElement ir, T a) {</span>
-<span class="source-line-no">510</span><span id="line-510">        IrIntArrayExpr array = rewrite(ir.getArray(), a);</span>
-<span class="source-line-no">511</span><span id="line-511">        IrIntExpr index = rewrite(ir.getIndex(), a);</span>
-<span class="source-line-no">512</span><span id="line-512">        return changed(ir.getArray(), array) || changed(ir.getIndex(), index)</span>
-<span class="source-line-no">513</span><span id="line-513">                ? element(array, index)</span>
+<span class="source-line-no">509</span><span id="line-509">    public IrIntExpr visit(IrDecimalArithm ir, T a) {</span>
+<span class="source-line-no">510</span><span id="line-510">        IrIntExpr left = rewrite(ir.getLeft(), a);</span>
+<span class="source-line-no">511</span><span id="line-511">        IrIntExpr right = rewrite(ir.getRight(), a);</span>
+<span class="source-line-no">512</span><span id="line-512">        return changed(ir.getLeft(), left) || changed(ir.getRight(), right)</span>
+<span class="source-line-no">513</span><span id="line-513">                ? decimalArithm(ir.getOp(), left, right, ir.getOne(), ir.getDecimalRange())</span>
 <span class="source-line-no">514</span><span id="line-514">                : ir;</span>
 <span class="source-line-no">515</span><span id="line-515">    }</span>
 <span class="source-line-no">516</span><span id="line-516"></span>
 <span class="source-line-no">517</span><span id="line-517">    @Override</span>
-<span class="source-line-no">518</span><span id="line-518">    public IrIntExpr visit(IrCount ir, T a) {</span>
-<span class="source-line-no">519</span><span id="line-519">        IrIntArrayExpr array = rewrite(ir.getArray(), a);</span>
-<span class="source-line-no">520</span><span id="line-520">        return changed(ir.getArray(), array)</span>
-<span class="source-line-no">521</span><span id="line-521">                ? count(ir.getValue(), array)</span>
-<span class="source-line-no">522</span><span id="line-522">                : ir;</span>
-<span class="source-line-no">523</span><span id="line-523">    }</span>
-<span class="source-line-no">524</span><span id="line-524"></span>
-<span class="source-line-no">525</span><span id="line-525">    @Override</span>
-<span class="source-line-no">526</span><span id="line-526">    public IrIntExpr visit(IrSetMax ir, T a) {</span>
-<span class="source-line-no">527</span><span id="line-527">        IrSetExpr set = rewrite(ir.getSet(), a);</span>
-<span class="source-line-no">528</span><span id="line-528">        return changed(ir.getSet(), set)</span>
-<span class="source-line-no">529</span><span id="line-529">                ? max(set, ir.getDefaultValue())</span>
-<span class="source-line-no">530</span><span id="line-530">                : ir;</span>
-<span class="source-line-no">531</span><span id="line-531">    }</span>
-<span class="source-line-no">532</span><span id="line-532"></span>
-<span class="source-line-no">533</span><span id="line-533">    @Override</span>
-<span class="source-line-no">534</span><span id="line-534">    public IrIntExpr visit(IrSetMin ir, T a) {</span>
-<span class="source-line-no">535</span><span id="line-535">        IrSetExpr set = rewrite(ir.getSet(), a);</span>
-<span class="source-line-no">536</span><span id="line-536">        return changed(ir.getSet(), set)</span>
-<span class="source-line-no">537</span><span id="line-537">                ? min(set, ir.getDefaultValue())</span>
-<span class="source-line-no">538</span><span id="line-538">                : ir;</span>
-<span class="source-line-no">539</span><span id="line-539">    }</span>
-<span class="source-line-no">540</span><span id="line-540"></span>
-<span class="source-line-no">541</span><span id="line-541">    @Override</span>
-<span class="source-line-no">542</span><span id="line-542">    public IrIntExpr visit(IrSetSum ir, T a) {</span>
-<span class="source-line-no">543</span><span id="line-543">        IrSetExpr set = rewrite(ir.getSet(), a);</span>
-<span class="source-line-no">544</span><span id="line-544">        return changed(ir.getSet(), set)</span>
-<span class="source-line-no">545</span><span id="line-545">                ? sum(set)</span>
-<span class="source-line-no">546</span><span id="line-546">                : ir;</span>
-<span class="source-line-no">547</span><span id="line-547">    }</span>
-<span class="source-line-no">548</span><span id="line-548"></span>
-<span class="source-line-no">549</span><span id="line-549">    @Override</span>
-<span class="source-line-no">550</span><span id="line-550">    public IrIntExpr visit(IrTernary ir, T a) {</span>
-<span class="source-line-no">551</span><span id="line-551">        IrBoolExpr antecedent = rewrite(ir.getAntecedent(), a);</span>
-<span class="source-line-no">552</span><span id="line-552">        IrIntExpr consequent = rewrite(ir.getConsequent(), a);</span>
-<span class="source-line-no">553</span><span id="line-553">        IrIntExpr alternative = rewrite(ir.getAlternative(), a);</span>
-<span class="source-line-no">554</span><span id="line-554">        return changed(ir.getAntecedent(), antecedent)</span>
-<span class="source-line-no">555</span><span id="line-555">                || changed(ir.getConsequent(), consequent)</span>
-<span class="source-line-no">556</span><span id="line-556">                || changed(ir.getAlternative(), alternative)</span>
-<span class="source-line-no">557</span><span id="line-557">                        ? ternary(antecedent, consequent, alternative)</span>
-<span class="source-line-no">558</span><span id="line-558">                        : ir;</span>
-<span class="source-line-no">559</span><span id="line-559">    }</span>
-<span class="source-line-no">560</span><span id="line-560"></span>
-<span class="source-line-no">561</span><span id="line-561">    @Override</span>
-<span class="source-line-no">562</span><span id="line-562">    public IrIntExpr visit(IrLength ir, T a) {</span>
-<span class="source-line-no">563</span><span id="line-563">        IrStringExpr string = rewrite(ir.getString(), a);</span>
-<span class="source-line-no">564</span><span id="line-564">        return changed(ir.getString(), string)</span>
-<span class="source-line-no">565</span><span id="line-565">                ? length(string)</span>
-<span class="source-line-no">566</span><span id="line-566">                : ir;</span>
-<span class="source-line-no">567</span><span id="line-567">    }</span>
-<span class="source-line-no">568</span><span id="line-568"></span>
-<span class="source-line-no">569</span><span id="line-569">    @Override</span>
-<span class="source-line-no">570</span><span id="line-570">    public IrSetVar visit(IrSetVar ir, T a) {</span>
-<span class="source-line-no">571</span><span id="line-571">        IrIntVar card = (IrIntVar) rewrite(ir.getCardVar(), a);</span>
-<span class="source-line-no">572</span><span id="line-572">        return changed(ir.getCardVar(), card)</span>
-<span class="source-line-no">573</span><span id="line-573">                ? set(ir.getName(), ir.getEnv(), ir.getKer(), card)</span>
-<span class="source-line-no">574</span><span id="line-574">                : ir;</span>
-<span class="source-line-no">575</span><span id="line-575">    }</span>
-<span class="source-line-no">576</span><span id="line-576"></span>
-<span class="source-line-no">577</span><span id="line-577">    @Override</span>
-<span class="source-line-no">578</span><span id="line-578">    public IrSetExpr visit(IrSingleton ir, T a) {</span>
-<span class="source-line-no">579</span><span id="line-579">        IrIntExpr value = rewrite(ir.getValue(), a);</span>
-<span class="source-line-no">580</span><span id="line-580">        return changed(ir.getValue(), value)</span>
-<span class="source-line-no">581</span><span id="line-581">                ? singleton(value)</span>
-<span class="source-line-no">582</span><span id="line-582">                : ir;</span>
-<span class="source-line-no">583</span><span id="line-583">    }</span>
-<span class="source-line-no">584</span><span id="line-584"></span>
-<span class="source-line-no">585</span><span id="line-585">    @Override</span>
-<span class="source-line-no">586</span><span id="line-586">    public IrSetExpr visit(IrSingletonFilter ir, T a) {</span>
-<span class="source-line-no">587</span><span id="line-587">        IrIntExpr value = rewrite(ir.getValue(), a);</span>
-<span class="source-line-no">588</span><span id="line-588">        return changed(ir.getValue(), value)</span>
-<span class="source-line-no">589</span><span id="line-589">                ? singletonFilter(value, ir.getFilter())</span>
-<span class="source-line-no">590</span><span id="line-590">                : ir;</span>
-<span class="source-line-no">591</span><span id="line-591">    }</span>
-<span class="source-line-no">592</span><span id="line-592"></span>
-<span class="source-line-no">593</span><span id="line-593">    @Override</span>
-<span class="source-line-no">594</span><span id="line-594">    public IrSetExpr visit(IrArrayToSet ir, T a) {</span>
-<span class="source-line-no">595</span><span id="line-595">        IrIntExpr[] array = rewrite(ir.getArray(), a);</span>
-<span class="source-line-no">596</span><span id="line-596">        return changed(ir.getArray(), array)</span>
-<span class="source-line-no">597</span><span id="line-597">                ? arrayToSet(array, ir.getGlobalCardinality())</span>
-<span class="source-line-no">598</span><span id="line-598">                : ir;</span>
-<span class="source-line-no">599</span><span id="line-599">    }</span>
-<span class="source-line-no">600</span><span id="line-600"></span>
-<span class="source-line-no">601</span><span id="line-601">    @Override</span>
-<span class="source-line-no">602</span><span id="line-602">    public IrSetExpr visit(IrSetElement ir, T a) {</span>
-<span class="source-line-no">603</span><span id="line-603">        IrSetArrayExpr array = rewrite(ir.getArray(), a);</span>
-<span class="source-line-no">604</span><span id="line-604">        IrIntExpr index = rewrite(ir.getIndex(), a);</span>
-<span class="source-line-no">605</span><span id="line-605">        return changed(ir.getArray(), array) || changed(ir.getIndex(), index)</span>
-<span class="source-line-no">606</span><span id="line-606">                ? element(array, index)</span>
-<span class="source-line-no">607</span><span id="line-607">                : ir;</span>
-<span class="source-line-no">608</span><span id="line-608">    }</span>
-<span class="source-line-no">609</span><span id="line-609"></span>
-<span class="source-line-no">610</span><span id="line-610">    @Override</span>
-<span class="source-line-no">611</span><span id="line-611">    public IrSetExpr visit(IrJoinRelation ir, T a) {</span>
-<span class="source-line-no">612</span><span id="line-612">        IrSetExpr take = rewrite(ir.getTake(), a);</span>
-<span class="source-line-no">613</span><span id="line-613">        IrSetArrayExpr children = rewrite(ir.getChildren(), a);</span>
-<span class="source-line-no">614</span><span id="line-614">        return changed(ir.getTake(), take) || changed(ir.getChildren(), children)</span>
-<span class="source-line-no">615</span><span id="line-615">                ? joinRelation(take, children, ir.isInjective())</span>
+<span class="source-line-no">518</span><span id="line-518">    public IrIntExpr visit(IrMod ir, T a) {</span>
+<span class="source-line-no">519</span><span id="line-519">        IrIntExpr dividend = rewrite(ir.getDividend(), a);</span>
+<span class="source-line-no">520</span><span id="line-520">        IrIntExpr divisor = rewrite(ir.getDivisor(), a);</span>
+<span class="source-line-no">521</span><span id="line-521">        return changed(ir.getDividend(), dividend) || changed(ir.getDivisor(), divisor)</span>
+<span class="source-line-no">522</span><span id="line-522">                ? mod(dividend, divisor)</span>
+<span class="source-line-no">523</span><span id="line-523">                : ir;</span>
+<span class="source-line-no">524</span><span id="line-524">    }</span>
+<span class="source-line-no">525</span><span id="line-525"></span>
+<span class="source-line-no">526</span><span id="line-526">    @Override</span>
+<span class="source-line-no">527</span><span id="line-527">    public IrIntExpr visit(IrElement ir, T a) {</span>
+<span class="source-line-no">528</span><span id="line-528">        IrIntArrayExpr array = rewrite(ir.getArray(), a);</span>
+<span class="source-line-no">529</span><span id="line-529">        IrIntExpr index = rewrite(ir.getIndex(), a);</span>
+<span class="source-line-no">530</span><span id="line-530">        return changed(ir.getArray(), array) || changed(ir.getIndex(), index)</span>
+<span class="source-line-no">531</span><span id="line-531">                ? element(array, index)</span>
+<span class="source-line-no">532</span><span id="line-532">                : ir;</span>
+<span class="source-line-no">533</span><span id="line-533">    }</span>
+<span class="source-line-no">534</span><span id="line-534"></span>
+<span class="source-line-no">535</span><span id="line-535">    @Override</span>
+<span class="source-line-no">536</span><span id="line-536">    public IrIntExpr visit(IrCount ir, T a) {</span>
+<span class="source-line-no">537</span><span id="line-537">        IrIntArrayExpr array = rewrite(ir.getArray(), a);</span>
+<span class="source-line-no">538</span><span id="line-538">        return changed(ir.getArray(), array)</span>
+<span class="source-line-no">539</span><span id="line-539">                ? count(ir.getValue(), array)</span>
+<span class="source-line-no">540</span><span id="line-540">                : ir;</span>
+<span class="source-line-no">541</span><span id="line-541">    }</span>
+<span class="source-line-no">542</span><span id="line-542"></span>
+<span class="source-line-no">543</span><span id="line-543">    @Override</span>
+<span class="source-line-no">544</span><span id="line-544">    public IrIntExpr visit(IrSetMax ir, T a) {</span>
+<span class="source-line-no">545</span><span id="line-545">        IrSetExpr set = rewrite(ir.getSet(), a);</span>
+<span class="source-line-no">546</span><span id="line-546">        return changed(ir.getSet(), set)</span>
+<span class="source-line-no">547</span><span id="line-547">                ? max(set, ir.getDefaultValue())</span>
+<span class="source-line-no">548</span><span id="line-548">                : ir;</span>
+<span class="source-line-no">549</span><span id="line-549">    }</span>
+<span class="source-line-no">550</span><span id="line-550"></span>
+<span class="source-line-no">551</span><span id="line-551">    @Override</span>
+<span class="source-line-no">552</span><span id="line-552">    public IrIntExpr visit(IrSetMin ir, T a) {</span>
+<span class="source-line-no">553</span><span id="line-553">        IrSetExpr set = rewrite(ir.getSet(), a);</span>
+<span class="source-line-no">554</span><span id="line-554">        return changed(ir.getSet(), set)</span>
+<span class="source-line-no">555</span><span id="line-555">                ? min(set, ir.getDefaultValue())</span>
+<span class="source-line-no">556</span><span id="line-556">                : ir;</span>
+<span class="source-line-no">557</span><span id="line-557">    }</span>
+<span class="source-line-no">558</span><span id="line-558"></span>
+<span class="source-line-no">559</span><span id="line-559">    @Override</span>
+<span class="source-line-no">560</span><span id="line-560">    public IrIntExpr visit(IrSetSum ir, T a) {</span>
+<span class="source-line-no">561</span><span id="line-561">        IrSetExpr set = rewrite(ir.getSet(), a);</span>
+<span class="source-line-no">562</span><span id="line-562">        return changed(ir.getSet(), set)</span>
+<span class="source-line-no">563</span><span id="line-563">                ? sum(set)</span>
+<span class="source-line-no">564</span><span id="line-564">                : ir;</span>
+<span class="source-line-no">565</span><span id="line-565">    }</span>
+<span class="source-line-no">566</span><span id="line-566"></span>
+<span class="source-line-no">567</span><span id="line-567">    @Override</span>
+<span class="source-line-no">568</span><span id="line-568">    public IrIntExpr visit(IrTernary ir, T a) {</span>
+<span class="source-line-no">569</span><span id="line-569">        IrBoolExpr antecedent = rewrite(ir.getAntecedent(), a);</span>
+<span class="source-line-no">570</span><span id="line-570">        IrIntExpr consequent = rewrite(ir.getConsequent(), a);</span>
+<span class="source-line-no">571</span><span id="line-571">        IrIntExpr alternative = rewrite(ir.getAlternative(), a);</span>
+<span class="source-line-no">572</span><span id="line-572">        return changed(ir.getAntecedent(), antecedent)</span>
+<span class="source-line-no">573</span><span id="line-573">                || changed(ir.getConsequent(), consequent)</span>
+<span class="source-line-no">574</span><span id="line-574">                || changed(ir.getAlternative(), alternative)</span>
+<span class="source-line-no">575</span><span id="line-575">                        ? ternary(antecedent, consequent, alternative)</span>
+<span class="source-line-no">576</span><span id="line-576">                        : ir;</span>
+<span class="source-line-no">577</span><span id="line-577">    }</span>
+<span class="source-line-no">578</span><span id="line-578"></span>
+<span class="source-line-no">579</span><span id="line-579">    @Override</span>
+<span class="source-line-no">580</span><span id="line-580">    public IrIntExpr visit(IrLength ir, T a) {</span>
+<span class="source-line-no">581</span><span id="line-581">        IrStringExpr string = rewrite(ir.getString(), a);</span>
+<span class="source-line-no">582</span><span id="line-582">        return changed(ir.getString(), string)</span>
+<span class="source-line-no">583</span><span id="line-583">                ? length(string)</span>
+<span class="source-line-no">584</span><span id="line-584">                : ir;</span>
+<span class="source-line-no">585</span><span id="line-585">    }</span>
+<span class="source-line-no">586</span><span id="line-586"></span>
+<span class="source-line-no">587</span><span id="line-587">    @Override</span>
+<span class="source-line-no">588</span><span id="line-588">    public IrSetVar visit(IrSetVar ir, T a) {</span>
+<span class="source-line-no">589</span><span id="line-589">        IrIntVar card = (IrIntVar) rewrite(ir.getCardVar(), a);</span>
+<span class="source-line-no">590</span><span id="line-590">        return changed(ir.getCardVar(), card)</span>
+<span class="source-line-no">591</span><span id="line-591">                ? set(ir.getName(), ir.getEnv(), ir.getKer(), card)</span>
+<span class="source-line-no">592</span><span id="line-592">                : ir;</span>
+<span class="source-line-no">593</span><span id="line-593">    }</span>
+<span class="source-line-no">594</span><span id="line-594"></span>
+<span class="source-line-no">595</span><span id="line-595">    @Override</span>
+<span class="source-line-no">596</span><span id="line-596">    public IrSetExpr visit(IrSingleton ir, T a) {</span>
+<span class="source-line-no">597</span><span id="line-597">        IrIntExpr value = rewrite(ir.getValue(), a);</span>
+<span class="source-line-no">598</span><span id="line-598">        return changed(ir.getValue(), value)</span>
+<span class="source-line-no">599</span><span id="line-599">                ? singleton(value)</span>
+<span class="source-line-no">600</span><span id="line-600">                : ir;</span>
+<span class="source-line-no">601</span><span id="line-601">    }</span>
+<span class="source-line-no">602</span><span id="line-602"></span>
+<span class="source-line-no">603</span><span id="line-603">    @Override</span>
+<span class="source-line-no">604</span><span id="line-604">    public IrSetExpr visit(IrSingletonFilter ir, T a) {</span>
+<span class="source-line-no">605</span><span id="line-605">        IrIntExpr value = rewrite(ir.getValue(), a);</span>
+<span class="source-line-no">606</span><span id="line-606">        return changed(ir.getValue(), value)</span>
+<span class="source-line-no">607</span><span id="line-607">                ? singletonFilter(value, ir.getFilter())</span>
+<span class="source-line-no">608</span><span id="line-608">                : ir;</span>
+<span class="source-line-no">609</span><span id="line-609">    }</span>
+<span class="source-line-no">610</span><span id="line-610"></span>
+<span class="source-line-no">611</span><span id="line-611">    @Override</span>
+<span class="source-line-no">612</span><span id="line-612">    public IrSetExpr visit(IrArrayToSet ir, T a) {</span>
+<span class="source-line-no">613</span><span id="line-613">        IrIntExpr[] array = rewrite(ir.getArray(), a);</span>
+<span class="source-line-no">614</span><span id="line-614">        return changed(ir.getArray(), array)</span>
+<span class="source-line-no">615</span><span id="line-615">                ? arrayToSet(array, ir.getGlobalCardinality())</span>
 <span class="source-line-no">616</span><span id="line-616">                : ir;</span>
 <span class="source-line-no">617</span><span id="line-617">    }</span>
 <span class="source-line-no">618</span><span id="line-618"></span>
 <span class="source-line-no">619</span><span id="line-619">    @Override</span>
-<span class="source-line-no">620</span><span id="line-620">    public IrSetExpr visit(IrJoinFunction ir, T a) {</span>
-<span class="source-line-no">621</span><span id="line-621">        IrSetExpr take = rewrite(ir.getTake(), a);</span>
-<span class="source-line-no">622</span><span id="line-622">        IrIntArrayExpr refs = rewrite(ir.getRefs(), a);</span>
-<span class="source-line-no">623</span><span id="line-623">        return changed(ir.getTake(), take) || changed(ir.getRefs(), refs)</span>
-<span class="source-line-no">624</span><span id="line-624">                ? joinFunction(take, refs, ir.getGlobalCardinality())</span>
+<span class="source-line-no">620</span><span id="line-620">    public IrSetExpr visit(IrSetElement ir, T a) {</span>
+<span class="source-line-no">621</span><span id="line-621">        IrSetArrayExpr array = rewrite(ir.getArray(), a);</span>
+<span class="source-line-no">622</span><span id="line-622">        IrIntExpr index = rewrite(ir.getIndex(), a);</span>
+<span class="source-line-no">623</span><span id="line-623">        return changed(ir.getArray(), array) || changed(ir.getIndex(), index)</span>
+<span class="source-line-no">624</span><span id="line-624">                ? element(array, index)</span>
 <span class="source-line-no">625</span><span id="line-625">                : ir;</span>
 <span class="source-line-no">626</span><span id="line-626">    }</span>
 <span class="source-line-no">627</span><span id="line-627"></span>
 <span class="source-line-no">628</span><span id="line-628">    @Override</span>
-<span class="source-line-no">629</span><span id="line-629">    public IrSetExpr visit(IrSetDifference ir, T a) {</span>
-<span class="source-line-no">630</span><span id="line-630">        IrSetExpr minuend = rewrite(ir.getMinuend(), a);</span>
-<span class="source-line-no">631</span><span id="line-631">        IrSetExpr subtrahend = rewrite(ir.getSubtrahend(), a);</span>
-<span class="source-line-no">632</span><span id="line-632">        return changed(ir.getMinuend(), minuend) || changed(ir.getSubtrahend(), subtrahend)</span>
-<span class="source-line-no">633</span><span id="line-633">                ? difference(minuend, subtrahend)</span>
+<span class="source-line-no">629</span><span id="line-629">    public IrSetExpr visit(IrJoinRelation ir, T a) {</span>
+<span class="source-line-no">630</span><span id="line-630">        IrSetExpr take = rewrite(ir.getTake(), a);</span>
+<span class="source-line-no">631</span><span id="line-631">        IrSetArrayExpr children = rewrite(ir.getChildren(), a);</span>
+<span class="source-line-no">632</span><span id="line-632">        return changed(ir.getTake(), take) || changed(ir.getChildren(), children)</span>
+<span class="source-line-no">633</span><span id="line-633">                ? joinRelation(take, children, ir.isInjective())</span>
 <span class="source-line-no">634</span><span id="line-634">                : ir;</span>
 <span class="source-line-no">635</span><span id="line-635">    }</span>
 <span class="source-line-no">636</span><span id="line-636"></span>
 <span class="source-line-no">637</span><span id="line-637">    @Override</span>
-<span class="source-line-no">638</span><span id="line-638">    public IrSetExpr visit(IrSetIntersection ir, T a) {</span>
-<span class="source-line-no">639</span><span id="line-639">        IrSetExpr[] operands = rewrite(ir.getOperands(), a);</span>
-<span class="source-line-no">640</span><span id="line-640">        return changed(ir.getOperands(), operands)</span>
-<span class="source-line-no">641</span><span id="line-641">                ? intersection(operands)</span>
-<span class="source-line-no">642</span><span id="line-642">                : ir;</span>
-<span class="source-line-no">643</span><span id="line-643">    }</span>
-<span class="source-line-no">644</span><span id="line-644"></span>
-<span class="source-line-no">645</span><span id="line-645">    @Override</span>
-<span class="source-line-no">646</span><span id="line-646">    public IrSetExpr visit(IrSetUnion ir, T a) {</span>
-<span class="source-line-no">647</span><span id="line-647">        IrSetExpr[] operands = rewrite(ir.getOperands(), a);</span>
-<span class="source-line-no">648</span><span id="line-648">        return changed(ir.getOperands(), operands)</span>
-<span class="source-line-no">649</span><span id="line-649">                ? union(operands, ir.isDisjoint())</span>
-<span class="source-line-no">650</span><span id="line-650">                : ir;</span>
-<span class="source-line-no">651</span><span id="line-651">    }</span>
-<span class="source-line-no">652</span><span id="line-652"></span>
-<span class="source-line-no">653</span><span id="line-653">    @Override</span>
-<span class="source-line-no">654</span><span id="line-654">    public IrSetExpr visit(IrOffset ir, T a) {</span>
-<span class="source-line-no">655</span><span id="line-655">        IrSetExpr set = rewrite(ir.getSet(), a);</span>
-<span class="source-line-no">656</span><span id="line-656">        return changed(ir.getSet(), set)</span>
-<span class="source-line-no">657</span><span id="line-657">                ? offset(set, ir.getOffset())</span>
-<span class="source-line-no">658</span><span id="line-658">                : ir;</span>
-<span class="source-line-no">659</span><span id="line-659">    }</span>
-<span class="source-line-no">660</span><span id="line-660"></span>
-<span class="source-line-no">661</span><span id="line-661">    @Override</span>
-<span class="source-line-no">662</span><span id="line-662">    public IrSetExpr visit(IrMask ir, T a) {</span>
-<span class="source-line-no">663</span><span id="line-663">        IrSetExpr set = rewrite(ir.getSet(), a);</span>
-<span class="source-line-no">664</span><span id="line-664">        return changed(ir.getSet(), set)</span>
-<span class="source-line-no">665</span><span id="line-665">                ? mask(set, ir.getFrom(), ir.getTo())</span>
-<span class="source-line-no">666</span><span id="line-666">                : ir;</span>
-<span class="source-line-no">667</span><span id="line-667">    }</span>
-<span class="source-line-no">668</span><span id="line-668"></span>
-<span class="source-line-no">669</span><span id="line-669">    @Override</span>
-<span class="source-line-no">670</span><span id="line-670">    public IrSetExpr visit(IrSetTernary ir, T a) {</span>
-<span class="source-line-no">671</span><span id="line-671">        IrBoolExpr antecedent = rewrite(ir.getAntecedent(), a);</span>
-<span class="source-line-no">672</span><span id="line-672">        IrSetExpr consequent = rewrite(ir.getConsequent(), a);</span>
-<span class="source-line-no">673</span><span id="line-673">        IrSetExpr alternative = rewrite(ir.getAlternative(), a);</span>
-<span class="source-line-no">674</span><span id="line-674">        return changed(ir.getAntecedent(), antecedent)</span>
-<span class="source-line-no">675</span><span id="line-675">                || changed(ir.getConsequent(), consequent)</span>
-<span class="source-line-no">676</span><span id="line-676">                || changed(ir.getAlternative(), alternative)</span>
-<span class="source-line-no">677</span><span id="line-677">                        ? ternary(antecedent, consequent, alternative)</span>
-<span class="source-line-no">678</span><span id="line-678">                        : ir;</span>
-<span class="source-line-no">679</span><span id="line-679">    }</span>
-<span class="source-line-no">680</span><span id="line-680"></span>
-<span class="source-line-no">681</span><span id="line-681">    @Override</span>
-<span class="source-line-no">682</span><span id="line-682">    public IrSetExpr visit(IrContainsSetTernary ir, T a) {</span>
-<span class="source-line-no">683</span><span id="line-683">        IrSetExpr antecedent = rewrite(ir.getAntecedent(), a);</span>
-<span class="source-line-no">684</span><span id="line-684">        IrSetExpr consequent = rewrite(ir.getConsequent(), a);</span>
-<span class="source-line-no">685</span><span id="line-685">        return changed(ir.getAntecedent(), antecedent)</span>
-<span class="source-line-no">686</span><span id="line-686">                || changed(ir.getConsequent(), consequent)</span>
-<span class="source-line-no">687</span><span id="line-687">                        ? containsTernary(antecedent, ir.getX(), consequent)</span>
-<span class="source-line-no">688</span><span id="line-688">                        : ir;</span>
-<span class="source-line-no">689</span><span id="line-689">    }</span>
-<span class="source-line-no">690</span><span id="line-690"></span>
-<span class="source-line-no">691</span><span id="line-691">    @Override</span>
-<span class="source-line-no">692</span><span id="line-692">    public IrStringVar visit(IrStringVar ir, T a) {</span>
-<span class="source-line-no">693</span><span id="line-693">        IrIntVar[] chars = Util.&lt;IrIntVar&gt;cast(rewrite(ir.getCharVars(), a));</span>
-<span class="source-line-no">694</span><span id="line-694">        IrIntVar length = (IrIntVar) rewrite(ir.getLengthVar(), a);</span>
-<span class="source-line-no">695</span><span id="line-695">        return changed(ir.getCharVars(), chars)</span>
-<span class="source-line-no">696</span><span id="line-696">                || changed(ir.getLengthVar(), length)</span>
-<span class="source-line-no">697</span><span id="line-697">                        ? string(ir.getName(), chars, length)</span>
-<span class="source-line-no">698</span><span id="line-698">                        : ir;</span>
-<span class="source-line-no">699</span><span id="line-699">    }</span>
-<span class="source-line-no">700</span><span id="line-700"></span>
-<span class="source-line-no">701</span><span id="line-701">    @Override</span>
-<span class="source-line-no">702</span><span id="line-702">    public IrStringExpr visit(IrConcat ir, T a) {</span>
-<span class="source-line-no">703</span><span id="line-703">        IrStringExpr left = rewrite(ir.getLeft(), a);</span>
-<span class="source-line-no">704</span><span id="line-704">        IrStringExpr right = rewrite(ir.getRight(), a);</span>
-<span class="source-line-no">705</span><span id="line-705">        return changed(ir.getLeft(), left) || changed(ir.getRight(), right)</span>
-<span class="source-line-no">706</span><span id="line-706">                ? concat(left, right)</span>
-<span class="source-line-no">707</span><span id="line-707">                : ir;</span>
-<span class="source-line-no">708</span><span id="line-708">    }</span>
-<span class="source-line-no">709</span><span id="line-709"></span>
-<span class="source-line-no">710</span><span id="line-710">    @Override</span>
-<span class="source-line-no">711</span><span id="line-711">    public IrStringExpr visit(IrStringElement ir, T a) {</span>
-<span class="source-line-no">712</span><span id="line-712">        IrStringExpr[] array = rewrite(ir.getArray(), a);</span>
-<span class="source-line-no">713</span><span id="line-713">        IrIntExpr index = rewrite(ir.getIndex(), a);</span>
-<span class="source-line-no">714</span><span id="line-714">        return changed(ir.getArray(), array) || changed(ir.getIndex(), index)</span>
-<span class="source-line-no">715</span><span id="line-715">                ? element(array, index)</span>
-<span class="source-line-no">716</span><span id="line-716">                : ir;</span>
+<span class="source-line-no">638</span><span id="line-638">    public IrSetExpr visit(IrJoinFunction ir, T a) {</span>
+<span class="source-line-no">639</span><span id="line-639">        IrSetExpr take = rewrite(ir.getTake(), a);</span>
+<span class="source-line-no">640</span><span id="line-640">        IrIntArrayExpr refs = rewrite(ir.getRefs(), a);</span>
+<span class="source-line-no">641</span><span id="line-641">        return changed(ir.getTake(), take) || changed(ir.getRefs(), refs)</span>
+<span class="source-line-no">642</span><span id="line-642">                ? joinFunction(take, refs, ir.getGlobalCardinality())</span>
+<span class="source-line-no">643</span><span id="line-643">                : ir;</span>
+<span class="source-line-no">644</span><span id="line-644">    }</span>
+<span class="source-line-no">645</span><span id="line-645"></span>
+<span class="source-line-no">646</span><span id="line-646">    @Override</span>
+<span class="source-line-no">647</span><span id="line-647">    public IrSetExpr visit(IrSetDifference ir, T a) {</span>
+<span class="source-line-no">648</span><span id="line-648">        IrSetExpr minuend = rewrite(ir.getMinuend(), a);</span>
+<span class="source-line-no">649</span><span id="line-649">        IrSetExpr subtrahend = rewrite(ir.getSubtrahend(), a);</span>
+<span class="source-line-no">650</span><span id="line-650">        return changed(ir.getMinuend(), minuend) || changed(ir.getSubtrahend(), subtrahend)</span>
+<span class="source-line-no">651</span><span id="line-651">                ? difference(minuend, subtrahend)</span>
+<span class="source-line-no">652</span><span id="line-652">                : ir;</span>
+<span class="source-line-no">653</span><span id="line-653">    }</span>
+<span class="source-line-no">654</span><span id="line-654"></span>
+<span class="source-line-no">655</span><span id="line-655">    @Override</span>
+<span class="source-line-no">656</span><span id="line-656">    public IrSetExpr visit(IrSetIntersection ir, T a) {</span>
+<span class="source-line-no">657</span><span id="line-657">        IrSetExpr[] operands = rewrite(ir.getOperands(), a);</span>
+<span class="source-line-no">658</span><span id="line-658">        return changed(ir.getOperands(), operands)</span>
+<span class="source-line-no">659</span><span id="line-659">                ? intersection(operands)</span>
+<span class="source-line-no">660</span><span id="line-660">                : ir;</span>
+<span class="source-line-no">661</span><span id="line-661">    }</span>
+<span class="source-line-no">662</span><span id="line-662"></span>
+<span class="source-line-no">663</span><span id="line-663">    @Override</span>
+<span class="source-line-no">664</span><span id="line-664">    public IrSetExpr visit(IrSetUnion ir, T a) {</span>
+<span class="source-line-no">665</span><span id="line-665">        IrSetExpr[] operands = rewrite(ir.getOperands(), a);</span>
+<span class="source-line-no">666</span><span id="line-666">        return changed(ir.getOperands(), operands)</span>
+<span class="source-line-no">667</span><span id="line-667">                ? union(operands, ir.isDisjoint())</span>
+<span class="source-line-no">668</span><span id="line-668">                : ir;</span>
+<span class="source-line-no">669</span><span id="line-669">    }</span>
+<span class="source-line-no">670</span><span id="line-670"></span>
+<span class="source-line-no">671</span><span id="line-671">    @Override</span>
+<span class="source-line-no">672</span><span id="line-672">    public IrSetExpr visit(IrOffset ir, T a) {</span>
+<span class="source-line-no">673</span><span id="line-673">        IrSetExpr set = rewrite(ir.getSet(), a);</span>
+<span class="source-line-no">674</span><span id="line-674">        return changed(ir.getSet(), set)</span>
+<span class="source-line-no">675</span><span id="line-675">                ? offset(set, ir.getOffset())</span>
+<span class="source-line-no">676</span><span id="line-676">                : ir;</span>
+<span class="source-line-no">677</span><span id="line-677">    }</span>
+<span class="source-line-no">678</span><span id="line-678"></span>
+<span class="source-line-no">679</span><span id="line-679">    @Override</span>
+<span class="source-line-no">680</span><span id="line-680">    public IrSetExpr visit(IrMask ir, T a) {</span>
+<span class="source-line-no">681</span><span id="line-681">        IrSetExpr set = rewrite(ir.getSet(), a);</span>
+<span class="source-line-no">682</span><span id="line-682">        return changed(ir.getSet(), set)</span>
+<span class="source-line-no">683</span><span id="line-683">                ? mask(set, ir.getFrom(), ir.getTo())</span>
+<span class="source-line-no">684</span><span id="line-684">                : ir;</span>
+<span class="source-line-no">685</span><span id="line-685">    }</span>
+<span class="source-line-no">686</span><span id="line-686"></span>
+<span class="source-line-no">687</span><span id="line-687">    @Override</span>
+<span class="source-line-no">688</span><span id="line-688">    public IrSetExpr visit(IrSetTernary ir, T a) {</span>
+<span class="source-line-no">689</span><span id="line-689">        IrBoolExpr antecedent = rewrite(ir.getAntecedent(), a);</span>
+<span class="source-line-no">690</span><span id="line-690">        IrSetExpr consequent = rewrite(ir.getConsequent(), a);</span>
+<span class="source-line-no">691</span><span id="line-691">        IrSetExpr alternative = rewrite(ir.getAlternative(), a);</span>
+<span class="source-line-no">692</span><span id="line-692">        return changed(ir.getAntecedent(), antecedent)</span>
+<span class="source-line-no">693</span><span id="line-693">                || changed(ir.getConsequent(), consequent)</span>
+<span class="source-line-no">694</span><span id="line-694">                || changed(ir.getAlternative(), alternative)</span>
+<span class="source-line-no">695</span><span id="line-695">                        ? ternary(antecedent, consequent, alternative)</span>
+<span class="source-line-no">696</span><span id="line-696">                        : ir;</span>
+<span class="source-line-no">697</span><span id="line-697">    }</span>
+<span class="source-line-no">698</span><span id="line-698"></span>
+<span class="source-line-no">699</span><span id="line-699">    @Override</span>
+<span class="source-line-no">700</span><span id="line-700">    public IrSetExpr visit(IrContainsSetTernary ir, T a) {</span>
+<span class="source-line-no">701</span><span id="line-701">        IrSetExpr antecedent = rewrite(ir.getAntecedent(), a);</span>
+<span class="source-line-no">702</span><span id="line-702">        IrSetExpr consequent = rewrite(ir.getConsequent(), a);</span>
+<span class="source-line-no">703</span><span id="line-703">        return changed(ir.getAntecedent(), antecedent)</span>
+<span class="source-line-no">704</span><span id="line-704">                || changed(ir.getConsequent(), consequent)</span>
+<span class="source-line-no">705</span><span id="line-705">                        ? containsTernary(antecedent, ir.getX(), consequent)</span>
+<span class="source-line-no">706</span><span id="line-706">                        : ir;</span>
+<span class="source-line-no">707</span><span id="line-707">    }</span>
+<span class="source-line-no">708</span><span id="line-708"></span>
+<span class="source-line-no">709</span><span id="line-709">    @Override</span>
+<span class="source-line-no">710</span><span id="line-710">    public IrStringVar visit(IrStringVar ir, T a) {</span>
+<span class="source-line-no">711</span><span id="line-711">        IrIntVar[] chars = Util.&lt;IrIntVar&gt;cast(rewrite(ir.getCharVars(), a));</span>
+<span class="source-line-no">712</span><span id="line-712">        IrIntVar length = (IrIntVar) rewrite(ir.getLengthVar(), a);</span>
+<span class="source-line-no">713</span><span id="line-713">        return changed(ir.getCharVars(), chars)</span>
+<span class="source-line-no">714</span><span id="line-714">                || changed(ir.getLengthVar(), length)</span>
+<span class="source-line-no">715</span><span id="line-715">                        ? string(ir.getName(), chars, length)</span>
+<span class="source-line-no">716</span><span id="line-716">                        : ir;</span>
 <span class="source-line-no">717</span><span id="line-717">    }</span>
 <span class="source-line-no">718</span><span id="line-718"></span>
 <span class="source-line-no">719</span><span id="line-719">    @Override</span>
-<span class="source-line-no">720</span><span id="line-720">    public IrIntArrayExpr visit(IrIntArrayVar ir, T a) {</span>
-<span class="source-line-no">721</span><span id="line-721">        IrIntExpr[] array = rewrite(ir.getArray(), a);</span>
-<span class="source-line-no">722</span><span id="line-722">        return changed(ir.getArray(), array)</span>
-<span class="source-line-no">723</span><span id="line-723">                ? array(array)</span>
-<span class="source-line-no">724</span><span id="line-724">                : ir;</span>
-<span class="source-line-no">725</span><span id="line-725">    }</span>
-<span class="source-line-no">726</span><span id="line-726"></span>
-<span class="source-line-no">727</span><span id="line-727">    @Override</span>
-<span class="source-line-no">728</span><span id="line-728">    public IrIntArrayExpr visit(IrSubarray ir, T a) {</span>
-<span class="source-line-no">729</span><span id="line-729">        IrIntArrayExpr array = rewrite(ir.getArray(), a);</span>
-<span class="source-line-no">730</span><span id="line-730">        IrIntExpr index = rewrite(ir.getIndex(), a);</span>
-<span class="source-line-no">731</span><span id="line-731">        IrIntExpr sublength = rewrite(ir.getSublength(), a);</span>
-<span class="source-line-no">732</span><span id="line-732">        return changed(array, ir.getArray()) || changed(index, ir.getIndex()) || changed(sublength, ir.getSublength())</span>
-<span class="source-line-no">733</span><span id="line-733">                ? subarray(array, index, sublength)</span>
+<span class="source-line-no">720</span><span id="line-720">    public IrStringExpr visit(IrConcat ir, T a) {</span>
+<span class="source-line-no">721</span><span id="line-721">        IrStringExpr left = rewrite(ir.getLeft(), a);</span>
+<span class="source-line-no">722</span><span id="line-722">        IrStringExpr right = rewrite(ir.getRight(), a);</span>
+<span class="source-line-no">723</span><span id="line-723">        return changed(ir.getLeft(), left) || changed(ir.getRight(), right)</span>
+<span class="source-line-no">724</span><span id="line-724">                ? concat(left, right)</span>
+<span class="source-line-no">725</span><span id="line-725">                : ir;</span>
+<span class="source-line-no">726</span><span id="line-726">    }</span>
+<span class="source-line-no">727</span><span id="line-727"></span>
+<span class="source-line-no">728</span><span id="line-728">    @Override</span>
+<span class="source-line-no">729</span><span id="line-729">    public IrStringExpr visit(IrStringElement ir, T a) {</span>
+<span class="source-line-no">730</span><span id="line-730">        IrStringExpr[] array = rewrite(ir.getArray(), a);</span>
+<span class="source-line-no">731</span><span id="line-731">        IrIntExpr index = rewrite(ir.getIndex(), a);</span>
+<span class="source-line-no">732</span><span id="line-732">        return changed(ir.getArray(), array) || changed(ir.getIndex(), index)</span>
+<span class="source-line-no">733</span><span id="line-733">                ? element(array, index)</span>
 <span class="source-line-no">734</span><span id="line-734">                : ir;</span>
 <span class="source-line-no">735</span><span id="line-735">    }</span>
 <span class="source-line-no">736</span><span id="line-736"></span>
 <span class="source-line-no">737</span><span id="line-737">    @Override</span>
-<span class="source-line-no">738</span><span id="line-738">    public IrSetArrayExpr visit(IrSetArrayVar ir, T a) {</span>
-<span class="source-line-no">739</span><span id="line-739">        IrSetExpr[] array = rewrite(ir.getArray(), a);</span>
+<span class="source-line-no">738</span><span id="line-738">    public IrIntArrayExpr visit(IrIntArrayVar ir, T a) {</span>
+<span class="source-line-no">739</span><span id="line-739">        IrIntExpr[] array = rewrite(ir.getArray(), a);</span>
 <span class="source-line-no">740</span><span id="line-740">        return changed(ir.getArray(), array)</span>
 <span class="source-line-no">741</span><span id="line-741">                ? array(array)</span>
 <span class="source-line-no">742</span><span id="line-742">                : ir;</span>
 <span class="source-line-no">743</span><span id="line-743">    }</span>
 <span class="source-line-no">744</span><span id="line-744"></span>
 <span class="source-line-no">745</span><span id="line-745">    @Override</span>
-<span class="source-line-no">746</span><span id="line-746">    public IrSetArrayExpr visit(IrInverse ir, T a) {</span>
-<span class="source-line-no">747</span><span id="line-747">        IrSetArrayExpr relation = rewrite(ir.getRelation(), a);</span>
-<span class="source-line-no">748</span><span id="line-748">        return changed(ir.getRelation(), relation)</span>
-<span class="source-line-no">749</span><span id="line-749">                ? inverse(relation, ir.getEnvs().length)</span>
-<span class="source-line-no">750</span><span id="line-750">                : ir;</span>
-<span class="source-line-no">751</span><span id="line-751">    }</span>
-<span class="source-line-no">752</span><span id="line-752"></span>
-<span class="source-line-no">753</span><span id="line-753">    @Override</span>
-<span class="source-line-no">754</span><span id="line-754">    public IrSetArrayExpr visit(IrTransitiveClosure ir, T a) {</span>
-<span class="source-line-no">755</span><span id="line-755">        IrSetArrayExpr relation = rewrite(ir.getRelation(), a);</span>
-<span class="source-line-no">756</span><span id="line-756">        return changed(ir.getRelation(), relation)</span>
-<span class="source-line-no">757</span><span id="line-757">                ? transitiveClosure(relation, ir.isReflexive())</span>
-<span class="source-line-no">758</span><span id="line-758">                : ir;</span>
-<span class="source-line-no">759</span><span id="line-759">    }</span>
-<span class="source-line-no">760</span><span id="line-760"></span>
-<span class="source-line-no">761</span><span id="line-761">    @Override</span>
-<span class="source-line-no">762</span><span id="line-762">    public IrIntExpr visit(IrConnected ir, T a) {</span>
-<span class="source-line-no">763</span><span id="line-763">        IrSetExpr nodes = rewrite(ir.getNodes(), a);</span>
-<span class="source-line-no">764</span><span id="line-764">        IrSetArrayExpr edges = rewrite(ir.getRelation(), a);</span>
-<span class="source-line-no">765</span><span id="line-765">        return changed(ir.getNodes(), nodes) || changed(ir.getRelation(), edges)</span>
-<span class="source-line-no">766</span><span id="line-766">                ? connected(nodes, edges, ir.isDirected())</span>
-<span class="source-line-no">767</span><span id="line-767">                : ir;</span>
-<span class="source-line-no">768</span><span id="line-768">    }</span>
-<span class="source-line-no">769</span><span id="line-769">}</span>
+<span class="source-line-no">746</span><span id="line-746">    public IrIntArrayExpr visit(IrSubarray ir, T a) {</span>
+<span class="source-line-no">747</span><span id="line-747">        IrIntArrayExpr array = rewrite(ir.getArray(), a);</span>
+<span class="source-line-no">748</span><span id="line-748">        IrIntExpr index = rewrite(ir.getIndex(), a);</span>
+<span class="source-line-no">749</span><span id="line-749">        IrIntExpr sublength = rewrite(ir.getSublength(), a);</span>
+<span class="source-line-no">750</span><span id="line-750">        return changed(array, ir.getArray()) || changed(index, ir.getIndex()) || changed(sublength, ir.getSublength())</span>
+<span class="source-line-no">751</span><span id="line-751">                ? subarray(array, index, sublength)</span>
+<span class="source-line-no">752</span><span id="line-752">                : ir;</span>
+<span class="source-line-no">753</span><span id="line-753">    }</span>
+<span class="source-line-no">754</span><span id="line-754"></span>
+<span class="source-line-no">755</span><span id="line-755">    @Override</span>
+<span class="source-line-no">756</span><span id="line-756">    public IrSetArrayExpr visit(IrSetArrayVar ir, T a) {</span>
+<span class="source-line-no">757</span><span id="line-757">        IrSetExpr[] array = rewrite(ir.getArray(), a);</span>
+<span class="source-line-no">758</span><span id="line-758">        return changed(ir.getArray(), array)</span>
+<span class="source-line-no">759</span><span id="line-759">                ? array(array)</span>
+<span class="source-line-no">760</span><span id="line-760">                : ir;</span>
+<span class="source-line-no">761</span><span id="line-761">    }</span>
+<span class="source-line-no">762</span><span id="line-762"></span>
+<span class="source-line-no">763</span><span id="line-763">    @Override</span>
+<span class="source-line-no">764</span><span id="line-764">    public IrSetArrayExpr visit(IrInverse ir, T a) {</span>
+<span class="source-line-no">765</span><span id="line-765">        IrSetArrayExpr relation = rewrite(ir.getRelation(), a);</span>
+<span class="source-line-no">766</span><span id="line-766">        return changed(ir.getRelation(), relation)</span>
+<span class="source-line-no">767</span><span id="line-767">                ? inverse(relation, ir.getEnvs().length)</span>
+<span class="source-line-no">768</span><span id="line-768">                : ir;</span>
+<span class="source-line-no">769</span><span id="line-769">    }</span>
+<span class="source-line-no">770</span><span id="line-770"></span>
+<span class="source-line-no">771</span><span id="line-771">    @Override</span>
+<span class="source-line-no">772</span><span id="line-772">    public IrSetArrayExpr visit(IrTransitiveClosure ir, T a) {</span>
+<span class="source-line-no">773</span><span id="line-773">        IrSetArrayExpr relation = rewrite(ir.getRelation(), a);</span>
+<span class="source-line-no">774</span><span id="line-774">        return changed(ir.getRelation(), relation)</span>
+<span class="source-line-no">775</span><span id="line-775">                ? transitiveClosure(relation, ir.isReflexive())</span>
+<span class="source-line-no">776</span><span id="line-776">                : ir;</span>
+<span class="source-line-no">777</span><span id="line-777">    }</span>
+<span class="source-line-no">778</span><span id="line-778"></span>
+<span class="source-line-no">779</span><span id="line-779">    @Override</span>
+<span class="source-line-no">780</span><span id="line-780">    public IrIntExpr visit(IrConnected ir, T a) {</span>
+<span class="source-line-no">781</span><span id="line-781">        IrSetExpr nodes = rewrite(ir.getNodes(), a);</span>
+<span class="source-line-no">782</span><span id="line-782">        IrSetArrayExpr edges = rewrite(ir.getRelation(), a);</span>
+<span class="source-line-no">783</span><span id="line-783">        return changed(ir.getNodes(), nodes) || changed(ir.getRelation(), edges)</span>
+<span class="source-line-no">784</span><span id="line-784">                ? connected(nodes, edges, ir.isDirected())</span>
+<span class="source-line-no">785</span><span id="line-785">                : ir;</span>
+<span class="source-line-no">786</span><span id="line-786">    }</span>
+<span class="source-line-no">787</span><span id="line-787">}</span>
 
 
 

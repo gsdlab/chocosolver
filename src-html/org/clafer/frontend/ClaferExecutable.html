@@ -20,9 +20,9 @@
 <span class="source-line-no">007</span><span id="line-7">import java.util.Optional;</span>
 <span class="source-line-no">008</span><span id="line-8"></span>
 <span class="source-line-no">009</span><span id="line-9">/**</span>
-<span class="source-line-no">010</span><span id="line-10"> * The Clafer compiler, the Haskell {@code clafer}, that the Java tools run for what they do not do</span>
-<span class="source-line-no">011</span><span id="line-11"> * themselves ({@code clafersg} for a model with a {@code [choco| |]} escape or with</span>
-<span class="source-line-no">012</span><span id="line-12"> * {@code --haskell-frontend}, {@code claferc} for the modes it forwards):</span>
+<span class="source-line-no">010</span><span id="line-10"> * Locates an externally installed legacy Haskell {@code clafer} executable for</span>
+<span class="source-line-no">011</span><span id="line-11"> * explicit opt-in live conformance tests and source compatibility. Neither</span>
+<span class="source-line-no">012</span><span id="line-12"> * {@code claferc} nor {@code clafersg} invokes it at runtime:</span>
 <span class="source-line-no">013</span><span id="line-13"> * &lt;ul&gt;</span>
 <span class="source-line-no">014</span><span id="line-14"> * &lt;li&gt;{@code -Dclafer.executable}, if it is set;&lt;/li&gt;</span>
 <span class="source-line-no">015</span><span id="line-15"> * &lt;li&gt;otherwise {@code clafer} next to the jar of this class, as in Clafer Tools, where both</span>

@@ -77,51 +77,56 @@
 <span class="source-line-no">064</span><span id="line-64">            for (Diagnostic d : result.diagnostics()) {</span>
 <span class="source-line-no">065</span><span id="line-65">                diagnostics.add(toLsp(d, files, path, positions));</span>
 <span class="source-line-no">066</span><span id="line-66">            }</span>
-<span class="source-line-no">067</span><span id="line-67">        }</span>
-<span class="source-line-no">068</span><span id="line-68">        Index index = new Index(uri, path, positions, parsed.model(),</span>
-<span class="source-line-no">069</span><span id="line-69">                files.errors().isEmpty() ? Optional.of(files) : Optional.empty(),</span>
-<span class="source-line-no">070</span><span id="line-70">                result == null ? Names.None : result.names());</span>
-<span class="source-line-no">071</span><span id="line-71">        return new Analysis(text, positions, parsed, List.copyOf(diagnostics), index);</span>
-<span class="source-line-no">072</span><span id="line-72">    }</span>
-<span class="source-line-no">073</span><span id="line-73"></span>
-<span class="source-line-no">074</span><span id="line-74">    /**</span>
-<span class="source-line-no">075</span><span id="line-75">     * A diagnostic of the model at its place in this document: where it is</span>
-<span class="source-line-no">076</span><span id="line-76">     * if it is in this document, else on the first line, with its file and</span>
-<span class="source-line-no">077</span><span id="line-77">     * line in the message.</span>
-<span class="source-line-no">078</span><span id="line-78">     */</span>
-<span class="source-line-no">079</span><span id="line-79">    private static org.eclipse.lsp4j.Diagnostic toLsp(Diagnostic d, ModelFiles files, String path,</span>
-<span class="source-line-no">080</span><span id="line-80">            Positions positions) {</span>
-<span class="source-line-no">081</span><span id="line-81">        SourceSpan s = d.span();</span>
-<span class="source-line-no">082</span><span id="line-82">        if (files.files().isEmpty()) {</span>
-<span class="source-line-no">083</span><span id="line-83">            return diagnostic(firstLine(positions), d.message());</span>
-<span class="source-line-no">084</span><span id="line-84">        }</span>
-<span class="source-line-no">085</span><span id="line-85">        ModelFiles.Position start = files.position(s.line());</span>
-<span class="source-line-no">086</span><span id="line-86">        if (!start.path().equals(path)) {</span>
-<span class="source-line-no">087</span><span id="line-87">            return diagnostic(firstLine(positions), "in " + files.format(d));</span>
-<span class="source-line-no">088</span><span id="line-88">        }</span>
-<span class="source-line-no">089</span><span id="line-89">        ModelFiles.Position end = files.position(s.endLine());</span>
-<span class="source-line-no">090</span><span id="line-90">        SourceSpan local = end.path().equals(path) &amp;&amp; end.line() &gt;= start.line()</span>
-<span class="source-line-no">091</span><span id="line-91">                ? new SourceSpan(start.line(), s.column(), end.line(),</span>
-<span class="source-line-no">092</span><span id="line-92">                        end.line() == start.line() ? Math.max(s.endColumn(), s.column()) : s.endColumn())</span>
-<span class="source-line-no">093</span><span id="line-93">                : SourceSpan.at(start.line(), s.column());</span>
-<span class="source-line-no">094</span><span id="line-94">        return diagnostic(positions.toVisibleLsp(local), d.message());</span>
-<span class="source-line-no">095</span><span id="line-95">    }</span>
-<span class="source-line-no">096</span><span id="line-96"></span>
-<span class="source-line-no">097</span><span id="line-97">    private static Range firstLine(Positions positions) {</span>
-<span class="source-line-no">098</span><span id="line-98">        return new Range(new Position(0, 0), new Position(0, positions.line(0).length()));</span>
-<span class="source-line-no">099</span><span id="line-99">    }</span>
-<span class="source-line-no">100</span><span id="line-100"></span>
-<span class="source-line-no">101</span><span id="line-101">    private static org.eclipse.lsp4j.Diagnostic diagnostic(Range range, String message) {</span>
-<span class="source-line-no">102</span><span id="line-102">        return new org.eclipse.lsp4j.Diagnostic(range, message, DiagnosticSeverity.Error, Source);</span>
-<span class="source-line-no">103</span><span id="line-103">    }</span>
-<span class="source-line-no">104</span><span id="line-104"></span>
-<span class="source-line-no">105</span><span id="line-105">    /**</span>
-<span class="source-line-no">106</span><span id="line-106">     * @return the outline of the document</span>
-<span class="source-line-no">107</span><span id="line-107">     */</span>
-<span class="source-line-no">108</span><span id="line-108">    public List&lt;DocumentSymbol&gt; outline() {</span>
-<span class="source-line-no">109</span><span id="line-109">        return Outline.of(parsed.model(), positions);</span>
-<span class="source-line-no">110</span><span id="line-110">    }</span>
-<span class="source-line-no">111</span><span id="line-111">}</span>
+<span class="source-line-no">067</span><span id="line-67">            for (Diagnostic w : result.warnings()) {</span>
+<span class="source-line-no">068</span><span id="line-68">                var diagnostic = toLsp(w, files, path, positions);</span>
+<span class="source-line-no">069</span><span id="line-69">                diagnostic.setSeverity(DiagnosticSeverity.Warning);</span>
+<span class="source-line-no">070</span><span id="line-70">                diagnostics.add(diagnostic);</span>
+<span class="source-line-no">071</span><span id="line-71">            }</span>
+<span class="source-line-no">072</span><span id="line-72">        }</span>
+<span class="source-line-no">073</span><span id="line-73">        Index index = new Index(uri, path, positions, parsed.model(),</span>
+<span class="source-line-no">074</span><span id="line-74">                files.errors().isEmpty() ? Optional.of(files) : Optional.empty(),</span>
+<span class="source-line-no">075</span><span id="line-75">                result == null ? Names.None : result.names());</span>
+<span class="source-line-no">076</span><span id="line-76">        return new Analysis(text, positions, parsed, List.copyOf(diagnostics), index);</span>
+<span class="source-line-no">077</span><span id="line-77">    }</span>
+<span class="source-line-no">078</span><span id="line-78"></span>
+<span class="source-line-no">079</span><span id="line-79">    /**</span>
+<span class="source-line-no">080</span><span id="line-80">     * A diagnostic of the model at its place in this document: where it is</span>
+<span class="source-line-no">081</span><span id="line-81">     * if it is in this document, else on the first line, with its file and</span>
+<span class="source-line-no">082</span><span id="line-82">     * line in the message.</span>
+<span class="source-line-no">083</span><span id="line-83">     */</span>
+<span class="source-line-no">084</span><span id="line-84">    private static org.eclipse.lsp4j.Diagnostic toLsp(Diagnostic d, ModelFiles files, String path,</span>
+<span class="source-line-no">085</span><span id="line-85">            Positions positions) {</span>
+<span class="source-line-no">086</span><span id="line-86">        SourceSpan s = d.span();</span>
+<span class="source-line-no">087</span><span id="line-87">        if (files.files().isEmpty()) {</span>
+<span class="source-line-no">088</span><span id="line-88">            return diagnostic(firstLine(positions), d.message());</span>
+<span class="source-line-no">089</span><span id="line-89">        }</span>
+<span class="source-line-no">090</span><span id="line-90">        ModelFiles.Position start = files.position(s.line());</span>
+<span class="source-line-no">091</span><span id="line-91">        if (!start.path().equals(path)) {</span>
+<span class="source-line-no">092</span><span id="line-92">            return diagnostic(firstLine(positions), "in " + files.format(d));</span>
+<span class="source-line-no">093</span><span id="line-93">        }</span>
+<span class="source-line-no">094</span><span id="line-94">        ModelFiles.Position end = files.position(s.endLine());</span>
+<span class="source-line-no">095</span><span id="line-95">        SourceSpan local = end.path().equals(path) &amp;&amp; end.line() &gt;= start.line()</span>
+<span class="source-line-no">096</span><span id="line-96">                ? new SourceSpan(start.line(), s.column(), end.line(),</span>
+<span class="source-line-no">097</span><span id="line-97">                        end.line() == start.line() ? Math.max(s.endColumn(), s.column()) : s.endColumn())</span>
+<span class="source-line-no">098</span><span id="line-98">                : SourceSpan.at(start.line(), s.column());</span>
+<span class="source-line-no">099</span><span id="line-99">        return diagnostic(positions.toVisibleLsp(local), d.message());</span>
+<span class="source-line-no">100</span><span id="line-100">    }</span>
+<span class="source-line-no">101</span><span id="line-101"></span>
+<span class="source-line-no">102</span><span id="line-102">    private static Range firstLine(Positions positions) {</span>
+<span class="source-line-no">103</span><span id="line-103">        return new Range(new Position(0, 0), new Position(0, positions.line(0).length()));</span>
+<span class="source-line-no">104</span><span id="line-104">    }</span>
+<span class="source-line-no">105</span><span id="line-105"></span>
+<span class="source-line-no">106</span><span id="line-106">    private static org.eclipse.lsp4j.Diagnostic diagnostic(Range range, String message) {</span>
+<span class="source-line-no">107</span><span id="line-107">        return new org.eclipse.lsp4j.Diagnostic(range, message, DiagnosticSeverity.Error, Source);</span>
+<span class="source-line-no">108</span><span id="line-108">    }</span>
+<span class="source-line-no">109</span><span id="line-109"></span>
+<span class="source-line-no">110</span><span id="line-110">    /**</span>
+<span class="source-line-no">111</span><span id="line-111">     * @return the outline of the document</span>
+<span class="source-line-no">112</span><span id="line-112">     */</span>
+<span class="source-line-no">113</span><span id="line-113">    public List&lt;DocumentSymbol&gt; outline() {</span>
+<span class="source-line-no">114</span><span id="line-114">        return Outline.of(parsed.model(), positions);</span>
+<span class="source-line-no">115</span><span id="line-115">    }</span>
+<span class="source-line-no">116</span><span id="line-116">}</span>
 
 
 
