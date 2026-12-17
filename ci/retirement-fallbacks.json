@@ -9,7 +9,7 @@
     ],
     "model": "A\n",
     "reason": "Legacy JavaScript generation is forwarded.",
-    "action": "Audit consumers before porting or retiring JavaScript generation."
+    "action": "Decide the compatibility contract for explicit -m choco requests (user editor settings, MPS, legacy wrappers, benchmarks/reference generation, and docs); no current release consumer requests it by default. See frontend/CHOCO_EXPORT_AUDIT.md."
   },
   {
     "id": "solver-explicit-haskell",

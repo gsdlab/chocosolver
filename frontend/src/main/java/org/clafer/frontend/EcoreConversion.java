@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.jar.JarFile;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -24,13 +25,26 @@ final class EcoreConversion {
         try {
             libraries = Files.createTempDirectory("clafer-ecore");
             List<String> command = command(javaExecutable, jar, libraries);
-            command.add(input.toString());
+            // EMF 2.x misresolves escaped characters in relative file URIs.
+            command.add(input.toAbsolutePath().normalize().toString());
             out.println("Converting " + input + " into Clafer");
-            process = new ProcessBuilder(command).redirectErrorStream(true).start();
+            // Keep stderr separate so JVM notices cannot make empty output look successful.
+            Path diagnostics = libraries.resolve("stderr.txt");
+            process = new ProcessBuilder(command).redirectError(diagnostics.toFile()).start();
             process.getOutputStream().close();
-            process.getInputStream().transferTo(out);
+            byte[] converted = process.getInputStream().readAllBytes();
+            out.write(converted);
+            int status = process.waitFor();
+            String errors = Files.readString(diagnostics);
+            out.print(errors);
             out.flush();
-            return process.waitFor();
+            if (status != 0) return status;
+            String model = new String(converted, StandardCharsets.UTF_8);
+            // The bundled converter catches IOExceptions, prints their stack traces and exits 0.
+            if (hasStackTrace(model) || hasStackTrace(errors))
+                return error(out, "ECore converter reported an exception");
+            if (model.isBlank()) return error(out, "ECore converter produced no Clafer output");
+            return 0;
         } catch (IOException e) {
             return error(out, "Cannot run the ECore converter: " + e.getMessage());
         } catch (InterruptedException e) {
@@ -69,6 +83,10 @@ final class EcoreConversion {
             }
             return new ArrayList<>(List.of(java, "-cp", String.join(File.pathSeparator, classPath), main));
         }
+    }
+
+    private static boolean hasStackTrace(String text) {
+        return text.lines().anyMatch(line -> line.startsWith("\tat ") || line.startsWith("Caused by: "));
     }
 
     private static int error(PrintStream out, String message) {

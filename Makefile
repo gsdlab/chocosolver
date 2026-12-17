@@ -30,3 +30,8 @@ snapshotInstall:
 	mkdir -p "$(to)"
 	cp -f README.md "$(to)/clafersg-README.md"
 	cp -f solver/target/clafersg-0.6.1-SNAPSHOT-jar-with-dependencies.jar "$(to)/clafersg.jar"
+
+# Assemble an already-built Maven release; no Haskell compiler is packaged.
+.PHONY: release
+release:
+	python3 release/package.py
