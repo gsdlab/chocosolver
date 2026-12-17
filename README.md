@@ -159,6 +159,8 @@ neighboring checkout is needed. Optional live comparisons require
 
 ### Continuous integration
 
+The [temporal-semantics suite](frontend/TEMPORAL_SEMANTICS.md) independently checks Java pattern expansions and past-time Alloy formulas with nuXmv, with Haskell fallback blocked.
+
 Pushes and pull requests run the Java 21 backend checks on Linux, Windows and
 Apple Silicon macOS 15 (`macos-15`). To check Intel macOS, open **Actions →
 Java 21 backends → Run workflow**, select the branch, and enable **Run only Intel
