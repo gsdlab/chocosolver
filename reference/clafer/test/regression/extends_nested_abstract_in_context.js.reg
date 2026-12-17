@@ -1,0 +1,9 @@
+defaultScope(1);
+stringLength(16);
+
+$A = Abstract("A");
+$B = $A.addAbstractChild("B");
+$C = Clafer("C").withCard(1, 1);
+$D = $C.addChild("D").withCard(1, 1);
+$C.extending($A);
+$D.extending($B);

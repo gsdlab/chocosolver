@@ -42,7 +42,7 @@ public class Main
                 accepts( "diff", "In the REPL, show each next instance, or state of a trace, as its changes from the previous one ('d' toggles it), as claferIG's --diff." );
                 accepts( "dot", "Show the solutions as Graphviz graphs, and save them to <model>.<n>.dot with --all, as claferIG's --dot." );
                 accepts( "explicit", "The .cfr model is an explicit model (as 'clafer -m clafer' prints it): read it directly, without the Clafer compiler. A model whose first line is '//# OPTIONS --explicit' is one without this option." );
-                accepts( "haskell-frontend", "Compile the .cfr model with the Haskell compiler (clafer -m choco), as before chocosolver 0.6.0, rather than with the Java frontend. Without it, the Haskell compiler compiles only the models that the Java frontend cannot ([choco| |] escapes) or rejects." );
+                accepts( "haskell-frontend", "Explicitly compile the .cfr model with the legacy Haskell compiler (clafer -m choco). By default, Java diagnostics are final and Haskell is never invoked automatically." );
                 accepts( "import-root", "Allow only local imports inside DIR (repeatable), as clafer's --import-root." )
                     .withRequiredArg().describedAs( "DIR" );
                 accepts( "public-imports", "Allow only URL imports from public addresses, as clafer's --public-imports." );
@@ -54,6 +54,8 @@ public class Main
                 accepts( "import", "Compile the .cfr model together with the given Clafer file or URL, relative to the current directory (repeatable); a model also imports files with --import in its //# OPTIONS directive." )
                     .withRequiredArg().describedAs( "Clafer file or URL" );
                 acceptsAll( java.util.List.of( "json", "j" ), "Show the solutions as JSON, one line for each, and save them so with --all, as claferIG's --json (which implies --useuids)." );
+                acceptsAll(java.util.List.of("b", "bitwidth"), "Alloy integer bitwidth (4..30, default 4); raised when literals or scopes require it.")
+                    .withRequiredArg().ofType(Integer.class);
                 accepts( "maxint", "Specify maximum integer value." ).withRequiredArg().ofType( Integer.class );
                 accepts( "minint", "Specify minimum integer value." ).withRequiredArg().ofType( Integer.class );
                 accepts( "moo", "Run in multi-objective optimization mode." );
@@ -68,7 +70,7 @@ public class Main
                     .withRequiredArg().describedAs( "DIR" );
                 accepts( "search", "PreferSmallerInstances/PreferLargerInstances/Random" ).withRequiredArg().ofType( ClaferSearchStrategy.class );
                 accepts( "time", "Time how long it takes to find all instances (and print if it is turned on");
-                accepts("tl", "Maximum trace length for --backend z3.").withRequiredArg().ofType(Integer.class);
+                accepts("tl", "Maximum trace length for Alloy temporal models or --backend z3.").withRequiredArg().ofType(Integer.class);
                 accepts("timeout", "Z3 timeout per solver check, in milliseconds (optimization defaults to 10000).")
                     .withRequiredArg().ofType(Integer.class);
                 accepts("z3-max-slots", "Maximum Z3 candidate slots (default 10000); raise this or lower scopes for larger models.")
@@ -169,39 +171,64 @@ public class Main
             usageError("unknown backend " + backend + "; choose auto, choco, alloy, or z3");
             return;
         }
-        if (backend.equals("auto") && Z3Cli.numericHint(inputFile, options)) {
+        boolean autoZ3 = backend.equals("auto") && Z3Cli.numericHint(inputFile, options);
+        if (autoZ3) {
             backend = "z3";
-            System.out.println("Solving with Z3 (the static model has real or double values)...");
         }
         if (!backend.equals("z3") && (options.has("timeout") || options.has("z3-improvement-limit")
-                || options.has("tl") || options.has("z3-temporal-objectives") || options.has("z3-encoding-timeout")
+                || options.has("z3-temporal-objectives") || options.has("z3-encoding-timeout")
                 || options.has("z3-max-slots") || options.has("z3-enumerate-all"))) {
-            usageError("--timeout, --tl and --z3-* options require the Z3 backend");
+            usageError("--timeout and --z3-* options require the Z3 backend");
             return;
+        }
+        Optional<ToIr.Result> temporal = backend.equals("auto") || backend.equals("choco")
+                ? Temporal.read(inputFile, options) : Optional.empty();
+        boolean alloySelected = backend.equals("alloy") || backend.equals("auto") && temporal.isPresent();
+        if (options.has("bitwidth")) {
+            if (!alloySelected) {
+                usageError("--bitwidth requires the Alloy backend; select --backend alloy for static models");
+                return;
+            }
+            int bitwidth = (int) options.valueOf("bitwidth");
+            if (bitwidth < 4 || bitwidth > 30) {
+                usageError("--bitwidth must be between 4 and 30");
+                return;
+            }
+        }
+        if (options.has("tl")) {
+            if (!alloySelected && !backend.equals("z3")) {
+                usageError("--tl requires an Alloy temporal model or --backend z3");
+                return;
+            }
+            if (!backend.equals("z3") && (int) options.valueOf("tl") < 1) {
+                usageError("--tl must be positive");
+                return;
+            }
         }
         if (backend.equals("z3") || backend.equals("alloy")) {
             try (PrintStream output = options.has("output") ? new PrintStream((File) options.valueOf("output")) : null) {
                 PrintStream destination = output == null ? System.out : output;
-                if (backend.equals("z3")) Z3Cli.run(inputFile, options, destination);
-                else Temporal.runSelected(inputFile, options, destination);
+                if (backend.equals("z3")) {
+                    if (autoZ3) {
+                        System.out.println("Solving with Z3 (the static model has real or double values)...");
+                    }
+                    Z3Cli.run(inputFile, options, destination);
+                } else Temporal.runSelected(inputFile, options, destination);
             } catch (Exception e) {
                 System.err.println("clafersg: " + e.getMessage());
                 System.exit(1);
             }
             return;
         }
-        if (backend.equals("choco") && Temporal.read(inputFile, options).isPresent()) {
+        if (backend.equals("choco") && temporal.isPresent()) {
             usageError("Choco does not solve temporal models; use --backend alloy or --backend auto");
             return;
         }
 
         String fileName = inputFile.toString();
         // a .cfr file that is not an explicit model is compiled first, by the Java frontend
-        // or, as its fallback, by the Haskell compiler (see Frontend)
+        // or by the Haskell compiler only with --haskell-frontend (see Frontend)
         boolean explicit = Utils.isExplicitModel(inputFile, options);
-        // a temporal model's solutions are traces, which Alloy finds
-        Optional<ToIr.Result> temporal = backend.equals("choco")
-                ? Optional.empty() : Temporal.read(inputFile, options);
         // the REPL of a temporal model says it, as claferIG's
         if (fileName.endsWith(".cfr") && !explicit && !(temporal.isPresent() && options.has("repl")))
             System.out.println("Compiling the Clafer model...");
@@ -220,14 +247,21 @@ public class Main
         }
 
         if (temporal.isPresent()) {
-            if (options.has("v"))
-                Temporal.runSelected(inputFile, options, outStream);
-            else if (options.has("all"))
-                All.runTemporal(inputFile, temporal.get(), options);
-            else if (options.has("repl"))
-                Temporal.runREPL(inputFile, temporal.get(), options);
-            else
-                Temporal.runNormal(inputFile, temporal.get(), options, outStream);
+            try {
+                if (options.has("v"))
+                    Temporal.runSelected(inputFile, options, outStream);
+                else if (options.has("all"))
+                    All.runTemporal(inputFile, temporal.get(), options);
+                else if (options.has("repl"))
+                    Temporal.runREPL(inputFile, temporal.get(), options);
+                else
+                    Temporal.runNormal(inputFile, temporal.get(), options, outStream);
+            } catch (Exception e) {
+                System.err.println("clafersg: " + e.getMessage());
+                System.exit(1);
+            } finally {
+                if (outStream != System.out) outStream.close();
+            }
             return;
         }
 
@@ -268,7 +302,7 @@ public class Main
 
         // A backend switch must not discard an already-started interactive session.
         boolean[] fallbackAllowed = {backend.equals("auto") && fileName.endsWith(".cfr")
-                && !options.has("haskell-frontend")};
+                && !options.has("haskell-frontend") && !javascriptFile.hasChocoEscapes()};
         try {
             if (options.has("v"))
                 Validate.runValidate(inputFile, javascriptFile, options, outStream);

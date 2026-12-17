@@ -1,0 +1,10 @@
+{
+  "alloy6.2.0.jar": {
+    "url": "https://repo.maven.apache.org/maven2/org/alloytools/org.alloytools.alloy.dist/6.2.0/org.alloytools.alloy.dist-6.2.0.jar",
+    "sha256": "6037cbeee0e8423c1c468447ed10f5fcf2f2743a2ffc39cb1c81f2905c0fdb9d"
+  },
+  "ecore2clafer.jar": {
+    "url": "https://raw.githubusercontent.com/gsdlab/clafer/160d8512936e6fa20afc4f85b53a4f17b891f344/ecore2clafer.jar",
+    "sha256": "6b4ab69e05fe9b9f9da745e520fd9b2406cc58055ff1c2deaf585faffa6f38f1"
+  }
+}

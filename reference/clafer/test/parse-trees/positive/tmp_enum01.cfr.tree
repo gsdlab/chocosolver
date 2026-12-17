@@ -1,0 +1,4 @@
+enum UserRequest = stop | up | down Elevator {
+  request -> UserRequest [initially request = stop][always request = up => X request = stop]
+}
+

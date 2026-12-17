@@ -170,7 +170,8 @@ public class ClaferCommandTest {
                 List.of("--ss=other", m), List.of("--tl=nan", m), List.of("--tl=999999999999", m),
                 List.of("--mode=missing", m), List.of("-m"), List.of("--mode="), List.of("-m=", m), List.of("--tl"),
                 List.of("--version=false"), List.of("--help=bad"), List.of("--help="), List.of("--help=html,"),
-                List.of("--console-output=bad", m), List.of(m, m),
+                List.of("-?=bad"), List.of("-?="), List.of("-?=html,"),
+                List.of("--console-output=bad", m), List.of("--nl=bad", m), List.of("--ecore2clafer=bad", m), List.of(m, m),
                 List.of("--nl", "--unknown", m), List.of("-m", "choco", "--unknown", m))) {
             Run result = run(args.toArray(String[]::new));
             assertEquals(args + ": " + result.out(), 1, result.code());
@@ -207,8 +208,8 @@ public class ClaferCommandTest {
 
     @Test public void fileOptionErrorsNameTheSource() throws IOException {
         for (String option : List.of("--unknown", "--add", "--mode=missing", "--tl=bad", "--help", "--help=html",
-                "--he=html", "--numeric-version", "--num", "--import", "--import=", "--nl --help",
-                "--nl --numeric-version", "--nl other.cfr")) {
+                "--he=html", "-?=html", "--numeric-version", "--num", "--import", "--import=", "-e", "--ecore2clafer",
+                "--nl --help", "--nl --numeric-version", "--nl other.cfr", "--nl=bad")) {
             String m = model("options.cfr", "//# OPTIONS " + option + "\nA\n");
             Run result = run(m);
             assertEquals(option + ": " + result.out(), 1, result.code());
@@ -260,18 +261,26 @@ public class ClaferCommandTest {
         assertEquals(0, run("--import=" + new File(folder.getRoot(), "lib.cfr").getPath(),
                 "--mo=clafer", "--no-s", "--cons", withImport).code());
 
-        // Legacy long-option prefixes and formatted help prefixes still forward
-        for (List<String> legacy : List.of(List.of("--ec", htmlModel),
-                List.of("--new", htmlModel), List.of("--he=html"))) {
-            assertEquals(legacy.toString(), new Run(3, "clafer " + String.join(" ", legacy) + "\n"),
-                    run(legacy.toArray(String[]::new)));
-        }
+        // Abbreviated prefixes for formatted help, experimental layout and Ecore run natively
+        Run htmlHelp = run("--he=html");
+        assertEquals(htmlHelp.out(), 0, htmlHelp.code());
+        assertTrue(htmlHelp.out(), htmlHelp.out().startsWith("<pre class=\"cmdargs\">"));
+        assertEquals(runWithInput("A\nB\n", "-m", "clafer", "-so"),
+                runWithInput("A\n\tB\n", "--new", "-m", "clafer", "-so"));
+        assertEquals(runWithInput("A\n  B\n", "-m", "clafer", "-so"),
+                runWithInput("A\n\tB\n", "--nl", "--new=false", "-m", "clafer", "-so"));
+        Run missingEcore = run("--ec", "missing.ecore");
+        assertEquals(missingEcore.out(), 1, missingEcore.code());
+        assertTrue(missingEcore.out(), missingEcore.out().contains("ECore model not found"));
+        assertFalse(missingEcore.out(), missingEcore.out().contains("clafer "));
+        assertEquals(0, runWithInput("A\n", "--ec=false", "-m", "clafer", "-so").code());
 
         // Ambiguous prefixes and malformed forms fail natively without starting Haskell
         for (List<String> bad : List.of(List.of("--add", htmlModel), List.of("--co", htmlModel),
                 List.of("--v", htmlModel), List.of("--check", htmlModel), List.of("--im", "lib.cfr", htmlModel),
                 List.of("--no-", htmlModel), List.of("--=foo", htmlModel),
-                List.of("--num=true"), List.of("--he=bad"), List.of("--fl=bad", htmlModel))) {
+                List.of("--num=true"), List.of("--he=bad"), List.of("--fl=bad", htmlModel),
+                List.of("--new=bad", htmlModel), List.of("--ec=bad", htmlModel))) {
             Run result = run(bad.toArray(String[]::new));
             assertEquals(bad + ": " + result.out(), 1, result.code());
             assertTrue(bad + ": " + result.out(), result.out().contains("Use --help"));
@@ -318,15 +327,6 @@ public class ClaferCommandTest {
             forwarded.add(List.of("-m", mode, m));
         }
         forwarded.add(List.of("-m", "alloy", "-m", "alloyltl", m));
-        forwarded.add(List.of("--help=html"));
-        forwarded.add(List.of("--help=all,text"));
-        forwarded.add(List.of("--help=html,80"));
-        forwarded.add(List.of("--help=HTML"));
-        forwarded.add(List.of("--nl=false", m));
-        // Explicitly retained legacy options.
-        for (String option : List.of("-n", "--nl", "--new-layout", "-e", "--ecore2clafer")) {
-            forwarded.add(List.of("-m", "clafer", option, m));
-        }
         for (List<String> args : forwarded) {
             assertEquals(args.toString(), new Run(3, "clafer " + String.join(" ", args) + "\n"),
                     run(args.toArray(String[]::new)));

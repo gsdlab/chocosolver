@@ -1,0 +1,10 @@
+scope({$A:4, $B:4, $C:4, $Item:8});
+defaultScope(1);
+stringLength(16);
+
+$B = Abstract("B");
+$A = Abstract("A").withGroupCard(2, 3);
+$Item = $A.addChild("Item");
+$C = Clafer("C").withCard(4, 4).withGroupCard(2, 3);
+$A.extending($B);
+$C.extending($A);

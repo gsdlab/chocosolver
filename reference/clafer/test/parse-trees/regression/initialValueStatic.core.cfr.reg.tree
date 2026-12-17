@@ -1,0 +1,14 @@
+0 .. * A 2 .. 2 {
+  0 .. * x -> int 1 .. 1 {
+    }
+  [some this . x => this . x . dref = 10]0 .. * y -> int 0 .. 1 {
+    }
+  [some this . y => this . y . dref = this . x . dref + 1]0 .. * zs -> int 0 .. 2 {
+    }
+  [some this . zs => this . zs . dref = 1 ++ 2]
+}
+abstract 0 .. * Val -> int 0 .. * {
+  }
+[some Val => Val . dref = 2]0 .. * v1 : Val 1 .. 1 {
+  }
+

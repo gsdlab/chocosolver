@@ -1,0 +1,7 @@
+abstract A {
+  b : B 
+}
+abstract B {
+  a : A 
+}
+x : A

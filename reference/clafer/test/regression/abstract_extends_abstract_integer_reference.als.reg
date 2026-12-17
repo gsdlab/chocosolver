@@ -1,0 +1,12 @@
+open util/integer
+pred show {}
+
+
+fact { #clafer1 = 0 }
+abstract sig clafer1 extends clafer2
+{}
+
+fact { #clafer2 = 0 }
+abstract sig clafer2
+{ clafer2_ref : one Int }
+

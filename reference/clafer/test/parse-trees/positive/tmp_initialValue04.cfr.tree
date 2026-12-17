@@ -1,0 +1,1 @@
+y -> integer := 2 finalref level -> integer ? := y final mode -> integer := 1 [initially no level][F some level][F (some level && level != y)]

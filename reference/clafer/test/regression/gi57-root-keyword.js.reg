@@ -1,0 +1,8 @@
+defaultScope(1);
+stringLength(16);
+
+$a = Clafer("a").withCard(1, 1);
+$a__b = $a.addChild("a__b").withCard(0, 1);
+$root__b = Clafer("root__b").withCard(0, 1);
+Constraint(some(join(global($a), $a__b)));
+Constraint(some(global($root__b)));

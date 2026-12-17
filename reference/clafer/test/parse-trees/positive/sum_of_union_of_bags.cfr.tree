@@ -1,0 +1,7 @@
+x ->> integer 2 .. * {
+  [this >= - 2 && this <= 2]
+}
+y ->> integer 2 .. * {
+  [this >= - 2 && this <= 2]
+}
+z -> integer = sum x ++ y assert [z . dref = sum x + sum y]assert [(all v : x | v . dref = 1)&& (all w : y | w . dref = 1)=> z . dref = # x + # y]

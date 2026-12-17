@@ -1,0 +1,40 @@
+digraph "oclBench_b3"
+{
+rankdir=BT;
+ranksep=0.3;
+nodesep=0.1;
+graph [fontname=Sans fontsize=11];
+node [shape=box color=lightgray fontname=Sans fontsize=11 margin="0.02,0.02" height=0.2 ];
+edge [fontname=Sans fontsize=11];
+"Person" [label="abstract Person" URL="#Person" tooltip="abstract Person&#10;"];
+"ada" [label="ada : Person" URL="#ada" tooltip="ada : Person&#10;"];
+"cyd" [label="cyd : Person" URL="#cyd" tooltip="cyd : Person&#10;"];
+"eve" [label="eve : Person" URL="#eve" tooltip="eve : Person&#10;"];
+"bob" [label="bob : Person" URL="#bob" tooltip="bob : Person&#10;"];
+"dan" [label="dan : Person" URL="#dan" tooltip="dan : Person&#10;"];
+"Exam" [label="abstract Exam" URL="#Exam" tooltip="abstract Exam&#10;  date -&gt; string&#10;    [ this != &quot;&quot; ]&#10;  recorder -&gt; Person&#10;  examiner -&gt; Person&#10;  examinee -&gt; Person&#10;"];
+"Exam" -> "Person" [arrowhead=vee arrowsize=0.6 penwidth=0.5 constraint=true weight=10 color=transparent fontcolor=transparent label="recorder"];
+"Exam" -> "Person" [arrowhead=vee arrowsize=0.6 penwidth=0.5 constraint=true weight=10 color=transparent fontcolor=transparent label="examiner"];
+"Exam" -> "Person" [arrowhead=vee arrowsize=0.6 penwidth=0.5 constraint=true weight=10 color=transparent fontcolor=transparent label="examinee"];
+"ada_bob_cyd" [label="ada_bob_cyd : Exam" URL="#ada_bob_cyd" tooltip="ada_bob_cyd : Exam&#10;  [ date = &quot;20001023&quot; ][ recorder = cyd ][ examiner = bob ][ examinee = ada ]&#10;"];
+"dan_bob_ada" [label="dan_bob_ada : Exam" URL="#dan_bob_ada" tooltip="dan_bob_ada : Exam&#10;  [ date = &quot;20040817&quot; ][ recorder = ada ][ examiner = bob ][ examinee = dan ]&#10;"];
+"eve_ada_dan" [label="eve_ada_dan : Exam" URL="#eve_ada_dan" tooltip="eve_ada_dan : Exam&#10;  [ date = &quot;20080331&quot; ][ recorder = dan ][ examiner = ada ][ examinee = eve ]&#10;"];
+"examineeAda" [label="examineeAda -&gt; Exam *" URL="#examineeAda" tooltip="examineeAda -&gt; Exam *&#10;  [ this.examinee = ada ]&#10;"];
+"examineeAda" -> "Exam" [arrowhead=vee arrowsize=0.6 penwidth=0.5 constraint=true weight=10 color=transparent fontcolor=transparent];
+"recorderAda" [label="recorderAda -&gt; Exam *" URL="#recorderAda" tooltip="recorderAda -&gt; Exam *&#10;  [ this.recorder = ada ]&#10;"];
+"recorderAda" -> "Exam" [arrowhead=vee arrowsize=0.6 penwidth=0.5 constraint=true weight=10 color=transparent fontcolor=transparent];
+"examinerAda" [label="examinerAda -&gt; Exam *" URL="#examinerAda" tooltip="examinerAda -&gt; Exam *&#10;  [ this.examiner = ada ]&#10;"];
+"examinerAda" -> "Exam" [arrowhead=vee arrowsize=0.6 penwidth=0.5 constraint=true weight=10 color=transparent fontcolor=transparent];
+"examineeOfAdaAsExaminer" [label="examineeOfAdaAsExaminer -&gt; Person *" URL="#examineeOfAdaAsExaminer" tooltip="examineeOfAdaAsExaminer -&gt; Person *&#10;  [ one e : Exam | e.examiner = ada &amp;&amp; e.examinee = this ]&#10;"];
+"examineeOfAdaAsExaminer" -> "Person" [arrowhead=vee arrowsize=0.6 penwidth=0.5 constraint=true weight=10 color=transparent fontcolor=transparent];
+"examineeOfAdaAsRecorder" [label="examineeOfAdaAsRecorder -&gt; Person *" URL="#examineeOfAdaAsRecorder" tooltip="examineeOfAdaAsRecorder -&gt; Person *&#10;  [ one e : Exam | e.recorder = ada &amp;&amp; e.examinee = this ]&#10;"];
+"examineeOfAdaAsRecorder" -> "Person" [arrowhead=vee arrowsize=0.6 penwidth=0.5 constraint=true weight=10 color=transparent fontcolor=transparent];
+"examinerOfAdaAsExaminee" [label="examinerOfAdaAsExaminee -&gt; Person *" URL="#examinerOfAdaAsExaminee" tooltip="examinerOfAdaAsExaminee -&gt; Person *&#10;  [ one e : Exam | e.examinee = ada &amp;&amp; e.examiner = this ]&#10;"];
+"examinerOfAdaAsExaminee" -> "Person" [arrowhead=vee arrowsize=0.6 penwidth=0.5 constraint=true weight=10 color=transparent fontcolor=transparent];
+"examinerOfAdaAsRecorder" [label="examinerOfAdaAsRecorder -&gt; Person *" URL="#examinerOfAdaAsRecorder" tooltip="examinerOfAdaAsRecorder -&gt; Person *&#10;  [ one e : Exam | e.recorder = ada &amp;&amp; e.examiner = this ]&#10;"];
+"examinerOfAdaAsRecorder" -> "Person" [arrowhead=vee arrowsize=0.6 penwidth=0.5 constraint=true weight=10 color=transparent fontcolor=transparent];
+"recorderOfAdaAsExaminee" [label="recorderOfAdaAsExaminee -&gt; Person *" URL="#recorderOfAdaAsExaminee" tooltip="recorderOfAdaAsExaminee -&gt; Person *&#10;  [ one e : Exam | e.examinee = ada &amp;&amp; e.recorder = this ]&#10;"];
+"recorderOfAdaAsExaminee" -> "Person" [arrowhead=vee arrowsize=0.6 penwidth=0.5 constraint=true weight=10 color=transparent fontcolor=transparent];
+"recorderOfAdaAsExaminer" [label="recorderOfAdaAsExaminer -&gt; Person *" URL="#recorderOfAdaAsExaminer" tooltip="recorderOfAdaAsExaminer -&gt; Person *&#10;  [ one e : Exam | e.examiner = ada &amp;&amp; e.recorder = this ]&#10;"];
+"recorderOfAdaAsExaminer" -> "Person" [arrowhead=vee arrowsize=0.6 penwidth=0.5 constraint=true weight=10 color=transparent fontcolor=transparent];
+}

@@ -1,0 +1,6 @@
+defaultScope(1);
+stringLength(16);
+
+$A = Clafer("A").withCard(1, 1).withGroupCard(1);
+$B = $A.addChild("B").withCard(0, 1);
+$C = $A.addChild("C").withCard(0, 1);

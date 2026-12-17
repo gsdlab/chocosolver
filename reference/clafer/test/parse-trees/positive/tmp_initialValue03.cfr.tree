@@ -1,0 +1,4 @@
+light ? {
+  level -> integer := 3 
+}
+[F (some light && light . level = 5)] [F (no light && F some light)]

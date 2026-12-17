@@ -1,0 +1,11 @@
+open util/integer
+pred show {}
+
+
+fact { #A = 0 }
+abstract sig A
+{}
+
+one sig aRef
+{ aRef_ref : one A }
+
