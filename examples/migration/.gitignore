@@ -1,0 +1,10 @@
+*.als
+*.html
+*.dot
+*.svg
+*.json
+*.des.cfr*
+*.core.cfr*
+*.cfr-map
+*.cfr-scope
+*.map

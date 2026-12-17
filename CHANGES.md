@@ -1,6 +1,7 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* Add a Java-first migration guide and runnable source examples for imports, compiler outputs, validation, optimization, temporal solving and retained JavaScript input. Document editor/server settings and the remaining explicit legacy workflows.
 * Audit Choco JavaScript export consumers: no current release editor or web application requests `-m choco` by default; remaining uses are explicit requests (persisted user editor settings, legacy wrappers, MPS, optional benchmarks, reference regeneration) and documentation. Web backend examples now select native Clafer source; JavaScript input and the export compatibility boundary are retained.
 * `claferc` handles Ecore conversion, formatted help and experimental `--nl` layout without the Haskell compiler. Conversion invokes `ecore2clafer.jar` directly, preserves paths with spaces and reports converter failures. Experimental layout preserves the legacy character-level rules while keeping native diagnostics at original source locations.
 * Ecore conversion resolves relative input paths before invoking EMF, fixing filenames containing spaces. Converter exceptions and empty output return failure even when the converter exits successfully.
