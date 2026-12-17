@@ -1,0 +1,7 @@
+xor TrafficLight_5 1 {
+  xor on {
+    normal flashing 
+  }
+  off 
+}
+

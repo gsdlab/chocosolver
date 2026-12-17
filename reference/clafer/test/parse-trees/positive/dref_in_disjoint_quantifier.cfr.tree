@@ -1,0 +1,5 @@
+[all disj c1 ;
+c2 : Car | c1 . owner . dref != c2 . owner . dref]Car 4 {
+  owner -> Person 
+}
+Person 4

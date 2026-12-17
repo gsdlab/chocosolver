@@ -33,6 +33,34 @@ public class Javascript {
         }
     }
 
+    /** Run appended JavaScript against a model already constructed by the native frontend. */
+    public static JavascriptFile extendModel(String name, String source, JavascriptFile seed) throws IOException {
+        JavascriptContext context = new JavascriptContext(seed);
+        Scriptable engine = newEngine();
+        Context cxt = Context.enter();
+        cxt.setOptimizationLevel(-1);
+        try {
+            engine.put("rc", engine, context);
+            try (Reader header = new InputStreamReader(Javascript.class.getResourceAsStream("header.js"),
+                    java.nio.charset.StandardCharsets.UTF_8)) {
+                cxt.evaluateReader(engine, header, "header.js", 1, null);
+            }
+            // The Haskell generator prefixes declaration UIDs with $, keeping API
+            // functions and quantifier locals ($_name) in separate namespaces.
+            for (var clafer : org.clafer.ast.AstUtil.getClafers(seed.getModel())) {
+                if (clafer == seed.getModel().getAbstractRoot() || clafer == seed.getModel().getRoot()
+                        || clafer == seed.getModel().getTypeRoot()) continue;
+                engine.put("$" + clafer.getName(), engine, Context.javaToJS(clafer, engine));
+            }
+            cxt.evaluateString(engine, source, name, 1, null);
+            return new JavascriptFile(context.getModel(), context.getScope(engine),
+                    seed.getOption().setBranchingPriority(context.getClaferOption().getBranchingPriority()),
+                    context.getObjectives(), context.getAssertions(), context.hasIntRange(), true);
+        } finally {
+            Context.exit();
+        }
+    }
+
     public static JavascriptFile readModel(String in) throws IOException {
         return readModel("<unknown>", in, newEngine());
     }

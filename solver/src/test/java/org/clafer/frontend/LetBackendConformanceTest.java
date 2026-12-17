@@ -33,8 +33,8 @@ public class LetBackendConformanceTest {
                 .applyTo(Scope.defaultScope(1).toScope(), ast.model());
         assertEquals(source, expected, ClaferCompiler.compile(ast.model(), scope).find());
         try (var z3 = new Z3Backend(input)) { assertEquals(source, expected, z3.nextInstance() != null); }
-        // Pardinus 6.2.0 can crash on a trivially UNSAT one-state bound even without
-        // let (A followed by [no A]). Static models admit a two-state stutter.
+        // Static Alloy uses immutable relations and no trace bound. The shared
+        // session helper applies a trace length only to temporal translations.
         var translation = AlloyGenerator.translate(input.model(), input.scopes().orElseThrow().clafers(), 2);
         assertEquals(source + "\n" + translation.code(), expected,
                 Z3TemporalConformanceTest.alloy(translation.code(), 4, 2).next().isPresent());

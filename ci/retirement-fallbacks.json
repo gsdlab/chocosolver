@@ -1,16 +1,5 @@
 [
   {
-    "id": "compiler-experimental-layout",
-    "tool": "claferc",
-    "args": [
-      "--nl",
-      "model.cfr"
-    ],
-    "model": "A\n",
-    "reason": "The experimental layout option is forwarded.",
-    "action": "Compare its semantics and replace or retire --nl."
-  },
-  {
     "id": "compiler-choco-javascript",
     "tool": "claferc",
     "args": [
@@ -20,56 +9,7 @@
     ],
     "model": "A\n",
     "reason": "Legacy JavaScript generation is forwarded.",
-    "action": "Audit consumers before porting or retiring JavaScript generation."
-  },
-  {
-    "id": "compiler-ecore-conversion",
-    "tool": "claferc",
-    "args": [
-      "--ecore2clafer",
-      "model.cfr"
-    ],
-    "model": "A\n",
-    "reason": "Ecore conversion still invokes the legacy compiler and its converter.",
-    "action": "Audit Ecore consumers before porting or retiring -e/--ecore2clafer."
-  },
-  {
-    "id": "compiler-alloy-numeric-limit",
-    "tool": "claferc",
-    "args": [
-      "-m",
-      "alloy",
-      "-m",
-      "html",
-      "model.cfr"
-    ],
-    "model": "x -> decimal = 0.1\n",
-    "reason": "Unsupported Alloy numeric input is forwarded before any artifacts are written.",
-    "action": "Choose a native diagnostic/backend policy; this is not evidence that Haskell supports it."
-  },
-  {
-    "id": "compiler-unknown-option",
-    "tool": "claferc",
-    "args": [
-      "--retirement-unknown",
-      "model.cfr"
-    ],
-    "model": "A\n",
-    "reason": "Unknown CLI options are forwarded.",
-    "action": "Replace compatibility forwarding with a native usage error when retiring Haskell."
-  },
-  {
-    "id": "solver-choco-escapes",
-    "tool": "clafersg",
-    "args": [
-      "--backend",
-      "choco",
-      "--file",
-      "model.cfr"
-    ],
-    "model": "A\n[choco|// legacy code\n|]\n",
-    "reason": "Choco JavaScript escapes require Haskell compilation.",
-    "action": "Port the escape contract or retire it after auditing consumers."
+    "action": "Decide the compatibility contract for explicit -m choco requests (user editor settings, MPS, legacy wrappers, benchmarks/reference generation, and docs); no current release consumer requests it by default. See frontend/CHOCO_EXPORT_AUDIT.md."
   },
   {
     "id": "solver-explicit-haskell",
@@ -82,18 +22,5 @@
     "model": "A\n",
     "reason": "The explicit legacy frontend switch starts Haskell.",
     "action": "Deprecate and remove the legacy switch at retirement."
-  },
-  {
-    "id": "solver-error-recovery",
-    "tool": "clafersg",
-    "args": [
-      "--backend",
-      "choco",
-      "--file",
-      "model.cfr"
-    ],
-    "model": "A : Missing\n",
-    "reason": "Java model rejection tries Haskell, even when the final error hides the attempt.",
-    "action": "Remove the recovery dependency once frontend parity is established."
   }
 ]

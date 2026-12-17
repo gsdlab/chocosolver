@@ -193,7 +193,7 @@ public class Z3MainTest {
         String original = run("", "--file", file.toString(), "-n", "1").success().output();
         assertEquals(original, run("", "--file", file.toString(), "-n", "1", "--backend", "auto").success().output());
         assertEquals(original, run("", "--file", file.toString(), "-n", "1", "--backend", "choco").success().output());
-        run("", "--file", file.toString(), "-n", "1", "--backend", "alloy").contains("requires a temporal model");
+        run("", "--file", file.toString(), "-n", "1", "--backend", "alloy").success().contains("Generated 1 instance(s)");
         file = model("//# OPTIONS --tl=3\nA ?\n[always some A]\n");
         original = run("", "--file", file.toString(), "-n", "1").success().output();
         assertEquals(original, run("", "--file", file.toString(), "-n", "1", "--backend", "auto").success().output());
@@ -350,7 +350,7 @@ public class Z3MainTest {
         Path file = model("[ let unused = missing in 1 = 1 ]\n");
         Run rejected = run("", "--backend", "choco", "--file", file.toString(), "-n", "1");
         assertNotEquals(rejected.output(), 0, rejected.status());
-        rejected.contains("Cannot fall back automatically").contains("missing");
+        rejected.contains("Name resolver: 'missing' not found");
     }
 
 }

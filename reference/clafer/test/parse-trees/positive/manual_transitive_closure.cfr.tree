@@ -1,0 +1,19 @@
+abstract TimeLevel {
+  aggregatesTo -> TimeLevel ? 
+}
+abstract YearLevel : TimeLevel {
+  [no aggregatesTo]
+}
+abstract MonthLevel : TimeLevel {
+  [aggregatesTo in YearLevel]
+}
+abstract WeekLevel : TimeLevel {
+  [aggregatesTo in MonthLevel]
+}
+Year2012 : YearLevel Jan2012 : MonthLevel {
+  [this . aggregatesTo = Year2012]
+}
+Week1 : WeekLevel {
+  [this . aggregatesTo = Jan2012]
+}
+Week1AggregatesTo -> TimeLevel * [Week1 . aggregatesTo in Week1AggregatesTo][Week1 . aggregatesTo . aggregatesTo in Week1AggregatesTo][Week1AggregatesTo = Jan2012, Year2012]
