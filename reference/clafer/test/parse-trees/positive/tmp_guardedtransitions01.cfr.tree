@@ -1,0 +1,7 @@
+signal ? xor light {
+  initial red -[ signal ]-> green green -[ no signal ]->> red 
+}
+xor door {
+  initial closed opened [closed -[ signal ]-> opened][opened -[ no signal ]->> closed]
+}
+assert [light . red && signal => X light . green]assert [light . green && no signal => F light . red]assert [door . closed && signal => X door . opened]assert [door . opened && no signal => F door . closed]

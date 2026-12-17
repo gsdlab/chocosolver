@@ -1,0 +1,20 @@
+open util/integer
+pred show {}
+
+
+abstract sig FeatureModel
+{}
+
+abstract sig Feature
+{}
+{ (this.~(@r_F1 + @r_F2)) in (Feature + FeatureModel) }
+
+one sig FM extends FeatureModel
+{ r_F1 : one F1 }
+
+one sig F1 extends Feature
+{ r_F2 : one F2 }
+
+one sig F2 extends Feature
+{}
+

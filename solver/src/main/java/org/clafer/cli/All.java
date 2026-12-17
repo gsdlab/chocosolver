@@ -68,16 +68,15 @@ final class All {
     }
 
     /**
-     * The traces of a temporal model, which Alloy finds.
+     * The static instances or temporal traces that Alloy finds.
      */
     static void runTemporal(File inputFile, ToIr.Result ir, OptionSet options) throws Exception {
         AlloyBackend backend = Temporal.backend(inputFile, ir, options);
         try {
             Repl.Io quiet = new Repl.Io(null, new PrintStream(OutputStream.nullOutputStream()),
                     new PrintStream(OutputStream.nullOutputStream()));
-            if (!options.has("scope")) {
-                backend.allScopes(new Repl.Io(null, System.out, System.err), (int) options.valueOf("all"));
-            }
+            backend.allScopes(new Repl.Io(null, System.out, System.err), (int) options.valueOf("all"),
+                    options.has("scope") ? (Integer) options.valueOf("scope") : null);
             backend.prepare();
             Saver saver = new Saver(inputFile, options, backend::jsonInfo);
             while (saver.more()) {

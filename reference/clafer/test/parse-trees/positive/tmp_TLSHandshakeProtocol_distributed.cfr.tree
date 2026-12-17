@@ -1,0 +1,73 @@
+abstract final Feature abstract final FeatureModel TLSFeatures : FeatureModel {
+  annonymousMode : Feature ? clientAuthentication : Feature ? [clientAuthentication => no annonymousMode]
+}
+abstract final Domain enum ProtocolVersion = SSL2_0 | SSL3_0 | TLS1_0 | TLS1_1 | TLS1_2 enum HandshakeStatus = initiated | completed | failed abstract Port abstract final Message serverHelloRequestMessage : Message serverHelloMessage : Message serverCertificateMessage : Message serverKeyExchangeMessage : Message serverCertificateRequestMessage : Message serverHelloDoneMessage : Message serverChangeCipherSpecMessage : Message serverFinishedMessage : Message protocolMismatch : Message clientHelloMessage : Message clientCertificateMessage : Message clientKeyExchangeMessage : Message certificateVerifyMessage : Message clientChangeCipherSpecMessage : Message clientFinishedMessage : Message applicationDataMessage : Message abstract final Node : Domain {
+  send : Port -> Message receive : Port -> Message protocolversion -> ProtocolVersion + certificate ? {
+    signing ? 
+  }
+  }
+abstract final Server : Node abstract final Client : Node [Server . send = Client . receive][Server . receive = Client . send]OurServer : Server {
+  [protocolversion = SSL2_0, SSL3_0, TLS1_2]
+}
+aClient : Client {
+  [certificate][protocolversion = TLS1_2]
+}
+Protocol : Domain {
+  final client -> aClient final server -> OurServer handshakeStatus -> HandshakeStatus xor channel {
+    initial clientHello --> serverResponse || fatalError {
+      [handshakeStatus = initiated][client . send = clientHelloMessage]
+    }
+    xor serverResponse {
+      [handshakeStatus = initiated][initially serverHello || mismatch]mismatch {
+        [no client . protocolversion ** server . protocolversion][server . send = protocolMismatch]
+      }
+      serverHello {
+        [some client . protocolversion ** server . protocolversion][server . send = serverHelloMessage]
+      }
+      [serverHello -[ no annonymousMode ]-> serverCertificate][serverHello -[ annonymousMode ]-> serverKeyExchange]serverCertificate {
+        [no annonymousMode][server . send = serverCertificateMessage]
+      }
+      [serverCertificate -[ clientAuthentication ]-> serverKeyExchange || certificateRequest][serverCertificate -[ no clientAuthentication ]-> serverKeyExchange || serverHelloDone]serverKeyExchange {
+        [server . send = serverKeyExchangeMessage]
+      }
+      [serverKeyExchange -[ clientAuthentication ]-> certificateRequest][serverKeyExchange -[ no clientAuthentication ]-> serverHelloDone]certificateRequest --> serverHelloDone {
+        [clientAuthentication][server . send = serverCertificateRequestMessage]
+      }
+      serverHelloDone {
+        [server . send = serverHelloDoneMessage]
+      }
+      }
+    [serverResponse -[ ! (serverResponse . mismatch || serverResponse . serverHelloDone)]-> serverResponse][serverResponse . mismatch --> fatalError][serverResponse . serverHelloDone --> clientResponse]xor clientResponse {
+      [handshakeStatus = initiated][initially clientAuthentication => clientCertificate][initially no clientAuthentication => clientKeyExchange]clientCertificate --> clientKeyExchange {
+        [clientAuthentication][client . send = clientCertificateMessage]
+      }
+      clientKeyExchange {
+        [client . send = clientKeyExchangeMessage]
+      }
+      [clientKeyExchange -[ clientAuthentication && some client . certificate . signing ]-> certificateVerify][clientKeyExchange -[ ! (clientAuthentication && some client . certificate . signing)]-> clientChangeCipherSpec]certificateVerify --> clientChangeCipherSpec {
+        [client . certificate . signing][client . send = certificateVerifyMessage]
+      }
+      clientChangeCipherSpec --> clientFinished {
+        [client . send = clientChangeCipherSpecMessage]
+      }
+      clientFinished {
+        [client . send = clientFinishedMessage]
+      }
+      }
+    [clientResponse -[ no clientResponse . clientFinished ]-> clientResponse][clientResponse . clientFinished --> serverFinish]xor serverFinish {
+      initial serverChangeCipherSpec --> serverFinished {
+        [handshakeStatus = initiated][server . send = serverChangeCipherSpecMessage]
+      }
+      serverFinished {
+        [server . send = serverFinishedMessage][handshakeStatus = completed]
+      }
+      }
+    [serverFinish -[ no serverFinish . serverFinished ]-> serverFinish][serverFinish . serverFinished --> dataTransfer]dataTransfer -->> clientHello {
+      [handshakeStatus = completed][client . send = applicationDataMessage]
+    }
+    fatalError --> fatalError {
+      [handshakeStatus = failed]
+    }
+    }
+  }
+

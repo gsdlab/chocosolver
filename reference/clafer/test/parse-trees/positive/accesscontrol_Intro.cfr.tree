@@ -1,0 +1,7 @@
+abstract Value abstract Attribute {
+  value -> Value 
+}
+abstract ActionName : Attribute abstract Role : Attribute abstract ResourceName : Attribute abstract Element {
+  abstract attributes : Attribute * 
+}
+enum Effect = Permit | Deny | NotApplicable | Indeterminate enum CombiningAlgo = PermitOverrides | DenyOverrides | OnlyOneApplicable

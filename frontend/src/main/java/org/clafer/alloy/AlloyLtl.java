@@ -81,16 +81,18 @@ final class AlloyLtl {
     private final Map<String, IClafer> uidIClaferMap;
     private final List<IClafer> allClafers;
     private final String forScopes;
+    private final boolean staticModel;
     private final Set<String> statics;
     private final Set<String> staticRefs;
     private final Set<String> enumLiterals;
 
     private AlloyLtl(boolean validate, Map<String, IClafer> uidIClaferMap, List<IClafer> allClafers,
-            String forScopes, Set<String> statics, Set<String> staticRefs, Set<String> enumLiterals) {
+            String forScopes, Set<String> statics, Set<String> staticRefs, Set<String> enumLiterals, boolean staticModel) {
         this.validate = validate;
         this.uidIClaferMap = uidIClaferMap;
         this.allClafers = allClafers;
         this.forScopes = forScopes;
+        this.staticModel = staticModel;
         this.statics = statics;
         this.staticRefs = staticRefs;
         this.enumLiterals = enumLiterals;
@@ -116,6 +118,13 @@ final class AlloyLtl {
     static Result genAlloyLtlModule(Set<String> statics, Set<String> staticRefs, Set<String> literals,
             boolean validate, IClafer root, List<Map.Entry<String, Long>> scopes, int tl,
             List<AlloyGenerator.Escape> escapes) {
+        return genAlloyLtlModule(statics, staticRefs, literals, validate, root, scopes, tl, escapes, false);
+    }
+
+    /** Static solving uses immutable relations and no unused lifetime atoms or temporal wrappers. */
+    static Result genAlloyLtlModule(Set<String> statics, Set<String> staticRefs, Set<String> literals,
+            boolean validate, IClafer root, List<Map.Entry<String, Long>> scopes, int tl,
+            List<AlloyGenerator.Escape> escapes, boolean staticModel) {
         List<IClafer> nested = nestedClafers(root);
         List<IClafer> clafers = nested.subList(1, nested.size());
         Map<String, IClafer> map = new HashMap<>();
@@ -126,10 +135,10 @@ final class AlloyLtl {
         for (Map.Entry<String, Long> s : scopes) {
             parts.add(s.getValue() + " " + s.getKey());
         }
-        parts.add(tl + " steps");
-        String forScopes = "for 1 but " + String.join(", ", parts);
+        if (!staticModel) parts.add(tl + " steps");
+        String forScopes = "for 1" + (parts.isEmpty() ? "" : " but " + String.join(", ", parts));
         new AlloyLet(map, scopes).lower(root);
-        AlloyLtl genEnv = new AlloyLtl(validate, map, clafers, forScopes, statics, staticRefs, literals);
+        AlloyLtl genEnv = new AlloyLtl(validate, map, clafers, forScopes, statics, staticRefs, literals, staticModel);
         List<Concat> cs = new ArrayList<>();
         for (IClafer c : nested) {
             cs.add(genEnv.genClafer(c));
@@ -192,7 +201,7 @@ final class AlloyLtl {
     }
 
     private boolean isStatic(IClafer c) {
-        return isRoot(c) || statics.contains(c.uid);
+        return staticModel || isRoot(c) || statics.contains(c.uid);
     }
 
     private boolean isEnumLiteral(IClafer c) {
@@ -333,6 +342,9 @@ final class AlloyLtl {
         parts.add(claferDecl(isEnumLiteral(c), c, plus(showSet(cs("\n, "), genRelations(c)),
                 optShowSet(filterNull(genConstraints(c))))));
         parts.add(isRoot(c) ? cs("") : aliveFun(c));
+        // Temporal signatures contain atoms that can be absent in a state. Static signatures
+        // contain only existing instances; otherwise enumeration includes invisible duplicates.
+        if (staticModel && !isRoot(c)) parts.add(mkFact(cs(c.uid + " = " + aliveName(c.uid))));
         parts.add(mkFact(cintercalate(cs("\n  "), filterNull(genStructure(c)))));
         parts.add(cunlines(genFacts(c)));
         parts.add(cconcat(getAssertions(c).stream().map(p -> mkAssert(c, p)).toList()));
@@ -382,7 +394,7 @@ final class AlloyLtl {
             out.add(cs(genParentName(c.uid) + " : lone " + parentOf(c).map(AlloyLtl::sigOf).orElse(rootIdent)));
         }
         if (c.reference != null) {
-            out.add(cs(var(staticRefs.contains(c.uid)) + genRefName(c.uid) + " : set " + refType(c)));
+            out.add(cs(var(staticModel || staticRefs.contains(c.uid)) + genRefName(c.uid) + " : set " + refType(c)));
         }
         for (IClafer c2 : containedClafers(c)) {
             out.add(cat(NoTrace.NoTrace, List.of(cs(var(isStatic(c2)) + genRelName(c2.uid) + " : set " + c2.uid))));
@@ -447,13 +459,13 @@ final class AlloyLtl {
         String rel = genRelName(c.uid);
         if (c.isAbstract) {
             List<String> rels = subsOf(c).stream().map(s -> "@" + genRelName(s.uid)).toList();
-            return List.of(cs("always @" + rel + " = "
+            return List.of(cs((staticModel ? "@" : "always @") + rel + " = "
                     + (rels.isEmpty() ? "none->none" : "(" + String.join(" + ", rels) + ")")));
         }
         IClafer parent = parentOf(c).orElseThrow();
         return List.of(
-                cs("always ~@" + rel + " in @" + genParentName(c.uid)),
-                isRoot(parent) ? cs("") : cs("always @" + rel + ".univ in " + aliveName(parent.uid)));
+                cs((staticModel ? "~@" : "always ~@") + rel + " in @" + genParentName(c.uid)),
+                isRoot(parent) ? cs("") : cs((staticModel ? "@" : "always @") + rel + ".univ in " + aliveName(parent.uid)));
     }
 
     /**
@@ -463,7 +475,7 @@ final class AlloyLtl {
     private List<Concat> genConstraints(IClafer c) {
         String uid = c.uid;
         String alive = aliveName(uid);
-        Function<Concat, Concat> always = x -> isRoot(c)
+        Function<Concat, Concat> always = x -> staticModel ? x : isRoot(c)
                 ? cconcat(cs("always ("), x, cs(")"))
                 : cconcat(cs("always (this in "), cs(alive), cs(" implies ("), x, cs("))"));
         List<Concat> refConsts = new ArrayList<>();
@@ -477,7 +489,7 @@ final class AlloyLtl {
                     cs("this.@" + genRefName(uid) + " in this.@" + genRefName(s.uid))));
         }
         List<Concat> absentConsts = new ArrayList<>();
-        if (!isRoot(c) && c.reference != null) {
+        if (!staticModel && !isRoot(c) && c.reference != null) {
             absentConsts.add(cs("always (this not in " + alive + " implies no this.@" + genRefName(uid) + ")"));
         }
         List<Concat> all = new ArrayList<>(refConsts);
@@ -545,7 +557,11 @@ final class AlloyLtl {
      * The constraint for every instance of the clafer, in every snapshot in
      * which it exists.
      */
-    private static Concat forEveryInstance(IClafer c, Concat x) {
+    private Concat forEveryInstance(IClafer c, Concat x) {
+        if (staticModel) {
+            return isRoot(c) ? bindTo(rootIdent, x)
+                    : cconcat(cs("all " + selfIdent + " : " + c.uid + " | "), bindSelf(x));
+        }
         if (isRoot(c)) {
             return bindTo(rootIdent, cconcat(cs("always ("), x, cs(")")));
         }

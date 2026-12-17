@@ -1,0 +1,7 @@
+abstract Tools 3 .. 6 hammer : Tools 1 .. 2 saw : Tools 0 .. 5 abstract Bench {
+  abstract Rack ? 
+}
+Workbench : Bench 2 {
+  big : Bench . Rack ? small : Bench . Rack ? 
+}
+assert [# Tools >= 3 && # Tools <= 6]assert [# saw <= 5]assert [all w : Workbench | # w . big + # w . small <= 1]

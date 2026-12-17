@@ -1,0 +1,17 @@
+abstract 0 .. * Value 0 .. * {
+  }
+abstract 0 .. * Attribute 0 .. * {
+  0 .. * value -> Value 1 .. 1 {
+    }
+  }
+abstract 0 .. * ActionName : Attribute 0 .. * {
+  }
+abstract 0 .. * Role : Attribute 0 .. * {
+  }
+abstract 0 .. * ResourceName : Attribute 0 .. * {
+  }
+abstract 0 .. * Element 0 .. * {
+  abstract 0 .. * attributes : Attribute 0 .. * {
+    }
+  }
+enum Effect = Permit | Deny | NotApplicable | Indeterminate enum CombiningAlgo = PermitOverrides | DenyOverrides | OnlyOneApplicable

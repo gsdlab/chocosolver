@@ -1,0 +1,9 @@
+abstract Course {
+  assistants -> TA * 
+}
+abstract TA {
+  first -> Course ? {
+    [parent in this . assistants]
+  }
+  }
+CompilerGradStudent : TA AIGradStudent : TA CompilerCourse : Course MachineLearningCourse : Course [CompilerGradStudent . first = CompilerCourse][AIGradStudent . first = MachineLearningCourse]numerOfAssistants -> integer = # Course . assistants

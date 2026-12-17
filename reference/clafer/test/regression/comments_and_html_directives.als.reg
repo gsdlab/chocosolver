@@ -1,0 +1,21 @@
+open util/integer
+pred show {}
+
+
+one sig A
+{ r_B : one B
+, r_C : lone C }
+
+one sig B
+{}
+
+lone sig C
+{}
+{ one r_C }
+
+one sig D
+{ D_ref : one A }
+
+lone sig E
+{}
+

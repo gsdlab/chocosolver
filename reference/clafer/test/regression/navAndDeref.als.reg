@@ -1,0 +1,45 @@
+open util/integer
+pred show {}
+
+
+one sig a
+{ r_b : one b
+, r_c : one c }
+{ (((((this.@r_b).@b_ref).@r_f).@f_ref).@g_ref) = h
+  (((((this.@r_b).@b_ref).@r_f).@f_ref).@g_ref) = h
+  (((((this.@r_b).@b_ref).@r_f).@f_ref).@g_ref) = h
+  (((((this.@r_b).@b_ref).@r_f).@f_ref).@g_ref) = h }
+
+one sig b
+{ b_ref : one e }
+{ ((((this.@b_ref).@r_f).@f_ref).@g_ref) = h
+  ((((this.@b_ref).@r_f).@f_ref).@g_ref) = h
+  ((((this.@b_ref).@r_f).@f_ref).@g_ref) = h
+  ((((this.@b_ref).@r_f).@f_ref).@g_ref) = h }
+
+one sig c
+{ r_d : one d }
+{ (((((this.~@r_c).@r_b).@b_ref).@r_f).@f_ref) = g
+  (((((this.~@r_c).@r_b).@b_ref).@r_f).@f_ref) = g
+  (((((this.~@r_c).@r_b).@b_ref).@r_f).@f_ref) = g
+  ((((((this.~@r_c).@r_b).@b_ref).@r_f).@f_ref).@g_ref) = h }
+
+one sig d
+{}
+{ ((((this.~@r_d).~@r_c).@r_b).@b_ref) = e
+  ((((this.~@r_d).~@r_c).@r_b).@b_ref) = e
+  ((((this.~@r_d).~@r_c).@r_b).@b_ref) = e }
+
+one sig e
+{ r_f : lone f }
+
+lone sig f
+{ f_ref : one g }
+{ one r_f }
+
+one sig g
+{ g_ref : one h }
+
+one sig h
+{}
+

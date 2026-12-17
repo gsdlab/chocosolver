@@ -1,0 +1,11 @@
+digraph "constraint_on_unextended_abstract"
+{
+rankdir=BT;
+ranksep=0.3;
+nodesep=0.1;
+graph [fontname=Sans fontsize=11];
+node [shape=box color=lightgray fontname=Sans fontsize=11 margin="0.02,0.02" height=0.2 ];
+edge [fontname=Sans fontsize=11];
+"Kernel" [label="abstract Kernel" URL="#Kernel" tooltip="abstract Kernel&#10;  memory ?&#10;"];
+"Phone" [label="Phone" URL="#Phone" tooltip="Phone&#10;  name -&gt; string&#10;  [ Kernel.memory ]&#10;"];
+}

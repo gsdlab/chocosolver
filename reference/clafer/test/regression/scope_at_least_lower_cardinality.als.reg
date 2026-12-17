@@ -1,0 +1,32 @@
+open util/integer
+pred show {}
+
+
+lone sig a
+{}
+
+one sig b
+{}
+
+some sig c
+{}
+
+fact { 2 <= #d }
+sig d
+{ r_e : lone e
+, r_f : one f
+, r_g : set g }
+{ 2 <= #r_g }
+
+sig e
+{}
+{ one @r_e.this }
+
+sig f
+{}
+{ one @r_f.this }
+
+sig g
+{}
+{ one @r_g.this }
+

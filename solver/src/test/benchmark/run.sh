@@ -1,77 +1,115 @@
 #!/bin/bash
-# Compares Choco search strategies on Clafer models, see README.md.
-#
-# Usage: src/test/benchmark/run.sh <dir with .cfr models> [strategy...]
-#
-# Compiles the models with `clafer -m choco` (from PATH), builds the test
-# classes, and runs three workloads for each strategy, strategies in parallel:
-#   A  first 10 instances                        (10 s limit)
-#   B  all instances, up to 100000               (30 s limit)
-#   C  full Pareto front of the models with objectives (60 s limit)
-# Each model runs in its own JVM, killed after 3x the limit. Results go to
-# target/benchmark/results/<workload>.<strategy>.csv; summarize them with
-#   python3 src/test/benchmark/analyze.py target/benchmark/results
-set -e
-cd "$(dirname "$0")/../../.."
+# Native Java Choco strategy benchmark; see README.md for workload semantics.
+# Usage: run.sh <dir with .cfr models> [strategy...]
+set -eo pipefail
 
 if [ $# -lt 1 ] || [ ! -d "$1" ]; then
     echo "Usage: $0 <dir with .cfr models> [strategy...]" >&2
     exit 2
 fi
-models_src=$1; shift
+# Resolve before changing directory; read in place so relative imports still work.
+models_src=$(cd -- "$1" && pwd)
+shift
 strategies=("$@")
 if [ ${#strategies[@]} -eq 0 ]; then
     strategies=(minDomLB domOverWDeg domOverWDegRef activityBased conflictHistory
                 failureRateBased failureLengthBased pickOnDom)
 fi
-
+shopt -s nullglob
+models=("$models_src"/*.cfr)
+if [ ${#models[@]} -eq 0 ]; then
+    echo "No .cfr models in $models_src" >&2
+    exit 2
+fi
+# GNU timeout is called gtimeout on some macOS installations.
+if command -v timeout >/dev/null; then
+    timer=timeout
+elif command -v gtimeout >/dev/null; then
+    timer=gtimeout
+else
+    echo "GNU timeout (or gtimeout) is required" >&2
+    exit 2
+fi
+cd "$(dirname "$0")/../../.."
 out=target/benchmark
-# Start clean, so that models and results of an earlier run do not mix in.
-rm -f "$out"/models/* "$out"/results/*
-mkdir -p "$out/models" "$out/results"
+mkdir -p "$out/results" "$out/logs"
+rm -f "$out/results/"*.csv "$out/logs/"*.log
 
-# Models: compile to .js; models the choco backend does not support are skipped.
-cp "$models_src"/*.cfr "$out/models/"
-for cfr in "$out"/models/*.cfr; do
-    clafer -m choco "$cfr" > /dev/null 2>&1 || true
+# Build reactor dependencies from this checkout, without installing them globally.
+mvn -f ../pom.xml -pl solver -am -B -q -DskipTests package dependency:build-classpath \
+    -Dmdep.outputFile=target/benchmark/classpath.txt
+classpath=target/classes:target/test-classes:$(cat "$out/classpath.txt")
+benchmark=(java -Xss64m -cp "$classpath" org.clafer.compiler.StrategyBenchmark)
+
+available=$("${benchmark[@]}" --strategies)
+for strategy in "${strategies[@]}"; do
+    if ! printf '%s\n' "$available" | grep -Fxq -- "$strategy"; then
+        echo "Unknown strategy: $strategy" >&2
+        exit 2
+    fi
 done
-models=("$out"/models/*.js)
+
 optimization=()
-for js in "${models[@]}"; do
-    if grep -qE '^(max|min)\(' "$js"; then
-        optimization+=("$js")
+for cfr in "${models[@]}"; do
+    name=$(basename -- "$cfr" .cfr)
+    if kind=$("$timer" -k 5s 60s "${benchmark[@]}" --classify "$cfr" 2>"$out/logs/classify.$name.log"); then
+        case "$kind" in
+            optimization) optimization+=("$cfr");;
+            satisfaction) ;;
+            *) echo "Unexpected classification for $cfr: $kind" >&2; exit 1;;
+        esac
+    else
+        echo "Cannot classify $cfr; workloads A/B will record its failure (see logs)." >&2
     fi
 done
 echo "${#models[@]} models, ${#optimization[@]} with objectives"
 
-mvn -B -q test-compile dependency:build-classpath -Dmdep.outputFile="$out/classpath.txt"
-classpath=target/classes:target/test-classes:$(cat "$out/classpath.txt")
-
-# Runs one strategy on the models, one JVM per model.
+# One JVM per model, with an untimed warm-up and a separate timed run.
 bench() {
-    local strategy=$1 workload=$2 n=$3 limit=$4; shift 4
+    local strategy=$1 workload=$2 n=$3 limit=$4 mode=$5
+    shift 5
     local csv="$out/results/$workload.$strategy.csv"
+    local cfr name output row code status quoted
+    local extra=()
+    if [ -n "$mode" ]; then extra=("$mode"); fi
     : > "$csv"
-    for js in "$@"; do
-        row=$(timeout $(( limit * 3 / 1000 + 10 )) java -Xss64m -cp "$classpath" org.clafer.compiler.StrategyBenchmark \
-            "$strategy" "$n" "$limit" "$js" 2>/dev/null | grep -v '^model,' | grep -v 'is free' | tail -n 1) || true
-        if [ -z "$row" ]; then
-            row="$(basename "$js" .js),$strategy,killed,0,0,0,0,"
+    for cfr in "$@"; do
+        name=$(basename -- "$cfr" .cfr)
+        if output=$("$timer" -k 5s "$(( limit * 3 / 1000 + 10 ))s" "${benchmark[@]}" \
+            "${extra[@]}" "$strategy" "$n" "$limit" "$cfr" 2>"$out/logs/$workload.$strategy.$name.log"); then
+            row=$(printf '%s\n' "$output" | tail -n 1)
+            if [ -z "$row" ] || [[ "$row" == model,strategy,status,* ]]; then
+                echo "Missing benchmark result for $cfr" >&2
+                return 1
+            fi
+        else
+            code=$?
+            status=error
+            if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then status=killed; fi
+            quoted=${name//\"/\"\"}
+            row="\"$quoted\",$strategy,$status,0,0,0,0,process-$code"
         fi
-        echo "$row" >> "$csv"
+        printf '%s\n' "$row" >> "$csv"
     done
 }
 
 workload() {
-    local name=$1 n=$2 limit=$3; shift 3
+    local name=$1 n=$2 limit=$3 mode=$4
+    shift 4
     [ $# -gt 0 ] || return 0
-    for s in "${strategies[@]}"; do
-        bench "$s" "$name" "$n" "$limit" "$@" &
+    local strategy pid failed=0
+    local pids=()
+    for strategy in "${strategies[@]}"; do
+        bench "$strategy" "$name" "$n" "$limit" "$mode" "$@" &
+        pids+=("$!")
     done
-    wait
-    echo "workload $name done $(date +%T)"
+    for pid in "${pids[@]}"; do
+        wait "$pid" || failed=1
+    done
+    [ "$failed" -eq 0 ] || return 1
+    echo "workload $name done"
 }
 
-workload A 10 10000 "${models[@]}"
-workload B 100000 30000 "${models[@]}"
-workload C 100000 60000 "${optimization[@]}"
+workload A 10 10000 "" "${models[@]}"
+workload B 100000 30000 --exhaustive "${models[@]}"
+workload C 100000 60000 --exhaustive "${optimization[@]}"

@@ -1,0 +1,7 @@
+**
+!release/
+!release/Dockerfile
+!target/
+!target/release/
+!target/release/bundle/
+!target/release/bundle/**

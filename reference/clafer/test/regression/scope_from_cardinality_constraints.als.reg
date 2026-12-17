@@ -1,0 +1,19 @@
+open util/integer
+pred show {}
+
+
+abstract sig Animal
+{ r_leg : set leg }
+
+sig leg
+{}
+{ one @r_leg.this }
+
+sig Dog extends Animal
+{}
+{ (#(this.@r_leg)) = 4 }
+
+sig Spider extends Animal
+{}
+{ (#(this.@r_leg)) = 8 }
+
