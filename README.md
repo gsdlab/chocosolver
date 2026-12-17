@@ -37,6 +37,14 @@ Binary distributions of the release 0.5.4 of Clafer Tools can be downloaded from
 1. download the binaries and unpack `<target directory>` of your choice
 2. add the `<target directory>` to your system path so that the executables can be found
 
+### Java-only release candidates
+
+The Java tools can be packaged as ZIP/TAR archives with Unix and Windows launchers,
+the Alloy validator and Ecore converter, or as a Java runtime image with Graphviz.
+See [the release guide](release/README.md) for assembly, installation and verification.
+CI uploads tested archives as workflow artifacts; it does not publish releases.
+The bundle requires Java 21 and does not install the legacy `clafer` command.
+
 ### Integration with text editors:
 
 * VS Code: [clafer-vscode](https://github.com/gsdlab/clafer-vscode), which runs the language server below.
@@ -791,7 +799,7 @@ The normal build uses the [bundled reference suite](reference/README.md), captur
 
 ### Remaining legacy compiler options
 
-`claferc -e --tooldir=DIR model.ecore` invokes `DIR/ecore2clafer.jar` with Java and returns the converter's exit status. The converter is still a separate tool; its bundled EMF libraries are loaded directly for compatibility with Java 21. Paths containing spaces are passed as single arguments. Missing input or converter files are native errors.
+`claferc -e --tooldir=DIR model.ecore` invokes `DIR/ecore2clafer.jar` with Java and preserves nonzero converter exit statuses. A reported Java stack trace or empty model output also returns failure, even when the converter exits successfully. The converter is still a separate tool; its bundled EMF libraries are loaded directly for compatibility with Java 21. Paths containing spaces are passed as single arguments. Missing input or converter files are native errors.
 
 Formatted help runs without Haskell: `--help=html`, `--help=text`, `--help=all`, `--help=one`, `--help=def`, or a wrap width such as `--help=80`. Selectors can be combined with commas. The content describes the Java compiler; HTML is an escaped preformatted block, and wrapping keeps whole words.
 
