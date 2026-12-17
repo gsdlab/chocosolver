@@ -1,13 +1,18 @@
 """Assemble Java-only release archives from the Maven packages and pinned tools."""
 import argparse
+from datetime import timezone
+from email.utils import parsedate_to_datetime
 import gzip
 import hashlib
 import json
 from pathlib import Path
 import re
 import shutil
+import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
@@ -15,6 +20,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = {'claferc': ('frontend', 'clafer-frontend'), 'clafersg': ('solver', 'clafersg'),
          'clafer-ls': ('lsp', 'clafer-language-server')}
+DOWNLOAD_ATTEMPTS = 5
+MAX_RETRY_DELAY = 60
 
 
 def digest(path):
@@ -22,12 +29,44 @@ def digest(path):
         return hashlib.file_digest(source, 'sha256').hexdigest()
 
 
+def retry_delay(header, attempt):
+    """Use Retry-After seconds/date or exponential backoff, capped for CI."""
+    delay = 5 * 2 ** attempt
+    if header:
+        try:
+            value = header.strip()
+            if re.fullmatch(r'[0-9]+', value):
+                delay = int(value)
+            else:
+                when = parsedate_to_datetime(value)
+                if when.tzinfo is None:
+                    when = when.replace(tzinfo=timezone.utc)
+                delay = when.timestamp() - time.time()
+        except (ValueError, TypeError, OverflowError):
+            pass
+    return max(0, min(delay, MAX_RETRY_DELAY))
+
+
+def download_dependency(name, url):
+    for attempt in range(DOWNLOAD_ATTEMPTS):
+        try:
+            with urllib.request.urlopen(url, timeout=90) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            error.close()
+            if error.code != 429 or attempt == DOWNLOAD_ATTEMPTS - 1:
+                raise
+            delay = retry_delay(error.headers.get('Retry-After') if error.headers else None, attempt)
+            print(f'Rate limited downloading {name}; retrying in {delay:g}s '
+                  f'(attempt {attempt + 2}/{DOWNLOAD_ATTEMPTS}).', file=sys.stderr)
+            time.sleep(delay)
+
+
 def dependency(name, pin, cache):
     target = cache / name
     if not target.exists():
         # A partial download never becomes a cached dependency.
-        with urllib.request.urlopen(pin['url'], timeout=90) as response:
-            data = response.read()
+        data = download_dependency(name, pin['url'])
         if hashlib.sha256(data).hexdigest() != pin['sha256']:
             raise ValueError('Downloaded dependency checksum mismatch: ' + name)
         cache.mkdir(parents=True, exist_ok=True)
