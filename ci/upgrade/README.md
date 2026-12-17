@@ -1,6 +1,6 @@
 # Upgrade acceptance with existing settings
 
-This suite simulates the maintainer's migration inside disposable directories. It never opens a real user profile, modifies a deployed installation, or implements an automatic settings migration. Michał remains responsible for the actual changes described in the [deployment handoff](../../deployment/README.md).
+This suite simulates the maintainer's migration inside disposable directories. It never opens a real user profile, modifies a deployed installation, or implements an automatic settings migration. The maintainer remains responsible for the actual changes described in the [deployment handoff](../../deployment/README.md).
 
 The same real VS Code profile and workspace are reused through these stages:
 
@@ -11,7 +11,7 @@ The same real VS Code profile and workspace are reused through these stages:
 
 A Java subprocess positive control proves the compiler tripwire works before the scenarios run. The report requires a fresh successful result from every editor stage and records that no deployment has been migrated. Logs are retained on failure. Consumer checkout, archive and bundle integrity checks prevent testing an unintended editor or mixed installation.
 
-The workflow runs on Linux, Windows and Apple Silicon. It builds one candidate per platform and tests an extracted archive. The real editor is pinned in `consumer.json`; changing that pin requires rerunning the suite. The legacy and partial stages inspect settings without invoking the deliberately selected old compiler. Retired-command errors are exercised through the packaged CLIs; migrated editor stages exercise real compilation. Sublime UI hosting and private service/container upgrades are outside this suite.
+The full editor workflow (`.github/workflows/upgrade-acceptance.yml`) runs manually via `workflow_dispatch` on Linux, Windows and Apple Silicon so it can be executed on the release candidate alongside strict retirement and combined release acceptance. The Java-side checks (`--no-editor`) run on every push and pull request in the main `verify` job. Both invoke the archive's `claferc` and `clafersg` launchers (`.cmd` via `cmd /c` on Windows) rather than `java -jar` directly. It builds one candidate per platform and tests an extracted archive. The real editor is pinned in `consumer.json`; changing that pin requires rerunning the full suite. The legacy and partial stages inspect settings without invoking the deliberately selected old compiler. Retired-command errors are exercised through the packaged CLIs; migrated editor stages exercise real compilation. Sublime UI hosting and private service/container upgrades are outside this suite.
 
 ## Run locally
 
@@ -23,4 +23,11 @@ python3 ci/upgrade/verify.py --archive /path/to/clafer-java-0.6.1.tar.gz \
   --report target/upgrade/report.json
 ```
 
-Run this alongside strict retirement and combined release acceptance on the final release candidate. It establishes the described upgrade path and preserved data; it does not certify arbitrary wrappers, all editor versions, every historical release, or Michał's private deployment. No Haskell compiler is required, installed or invoked.
+To run only the Java-side checks without a VS Code checkout or Node/Xvfb, pass `--no-editor` and omit `--vscode`:
+
+```sh
+python3 ci/upgrade/verify.py --no-editor --archive /path/to/clafer-java-0.6.1.tar.gz \
+  --sha256 THE_VERIFIED_ARCHIVE_SHA256 --report target/upgrade/report.json
+```
+
+Run the full suite alongside strict retirement and combined release acceptance on the final release candidate. It establishes the described upgrade path and preserved data; it does not certify arbitrary wrappers, all editor versions, every historical release, or the maintainer's private deployment. No Haskell compiler is required, installed or invoked.

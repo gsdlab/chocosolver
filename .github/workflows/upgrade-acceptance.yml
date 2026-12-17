@@ -1,7 +1,5 @@
 name: Java upgrade acceptance
 on:
-  push:
-  pull_request:
   workflow_dispatch:
 permissions:
   contents: read

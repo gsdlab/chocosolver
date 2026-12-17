@@ -49,7 +49,7 @@ def cleanup_tree(path):
 
 
 def change_selected_settings(path, updates):
-    """Test-fixture edit simulating Michał's reviewed changes, not a migration API."""
+    """Test-fixture edit simulating the maintainer's reviewed changes, not a migration API."""
     before = jsonc(path.read_text(encoding='utf-8'))
     after = copy.deepcopy(before); after.update(updates)
     require({k:v for k,v in after.items() if k not in updates} == {k:v for k,v in before.items() if k not in updates},
@@ -75,6 +75,15 @@ def verify_settings_preserved(user, before_user, settings, before_workspace, con
         if key.startswith(('editor.', 'files.')):
             require(key in actual_user and actual_user[key] == expected_value,
                     f'{context}: user preference {key} changed')
+
+
+def launcher_command(bundle, tool, arguments):
+    """Build an argv list invoking an archive launcher so it owns JVM options and native paths."""
+    executable = str(bundle / (tool + ('.cmd' if os.name == 'nt' else '')))
+    if os.name == 'nt':
+        # On Windows, cmd /d /c call avoids CreateProcessW stripping outer quotes when paths contain spaces.
+        return ['cmd.exe', '/d', '/c', 'call', executable, *arguments]
+    return [executable, *arguments]
 
 
 def check_preflight(bundle, user, workspace, java, expected):
@@ -106,16 +115,21 @@ def host(stage, consumer, workspace, user_data, bundle, legacy, env, reports):
     return report
 
 
-def run(archive, sha256, consumer, report_path):
+def run(archive, sha256, consumer, report_path, no_editor=False):
     pin = json.loads((HERE / 'consumer.json').read_text(encoding='utf-8'))
-    report = dict(version=1, status='failed', archive_sha256=sha256, consumer=pin,
-                  deployment_migrated=False, scope='simulated-upgrade-with-persisted-vscode-settings', stages=[])
+    report = dict(version=1, status='failed', archive_sha256=sha256, consumer=None if no_editor else pin,
+                  editor_checks_run=not no_editor, deployment_migrated=False,
+                  scope='simulated-upgrade-without-editor' if no_editor else 'simulated-upgrade-with-persisted-vscode-settings',
+                  stages=[])
     report_path.parent.mkdir(parents=True, exist_ok=True)
     # Unique evidence directory prevents stale successful host reports satisfying a new run.
-    reports = Path(tempfile.mkdtemp(prefix='upgrade-host-', dir=report_path.parent))
+    reports = None if no_editor else Path(tempfile.mkdtemp(prefix='upgrade-host-', dir=report_path.parent))
     try:
+        if not no_editor:
+            require(consumer is not None, '--vscode is required unless --no-editor is set')
         require(bool(re.fullmatch(r'[0-9a-f]{64}', sha256)) and digest(archive) == sha256, 'Candidate checksum mismatch')
-        verify_checkout(consumer, pin['revision'])
+        if not no_editor:
+            verify_checkout(consumer, pin['revision'])
         # Keep --user-data-dir short on macOS so VS Code's IPC socket stays under the 103-char sun_path limit.
         temp_root = '/tmp' if sys.platform == 'darwin' else None
         temporary = Path(tempfile.mkdtemp(prefix='clafer upg ', dir=temp_root))
@@ -132,7 +146,8 @@ def run(archive, sha256, consumer, report_path):
             (legacy / 'release.txt').write_text('Historical installation retained by the maintainer.\n',
                                                 encoding='utf-8', newline='\n')
             old_installation = snapshot(legacy)
-            env = {**suite.env, 'PATH': str(legacy) + os.pathsep + suite.env.get('PATH', '')}
+            path_entries = [str(legacy), str(suite.shim), str(Path(suite.java).parent), suite.env.get('PATH', '')]
+            env = {**suite.env, 'PATH': os.pathsep.join(entry for entry in path_entries if entry)}
             workspace = directory / 'existing workspace'; workspace.mkdir()
             user_data = directory / 'user profile'
             user = user_data / 'User/settings.json'
@@ -153,7 +168,8 @@ def run(archive, sha256, consumer, report_path):
             report['initial_preflight'] = check_preflight(bundle, user, settings, suite.java,
                 {'legacy-compiler', 'different-tools', 'retired-output', 'implicit-compiler', 'implicit-tools'})
             before_user, before_workspace = user.read_bytes(), settings.read_bytes()
-            report['stages'].append(host('legacy', consumer, workspace, user_data, bundle, legacy, env, reports))
+            if not no_editor:
+                report['stages'].append(host('legacy', consumer, workspace, user_data, bundle, legacy, env, reports))
             verify_settings_preserved(user, before_user, settings, before_workspace,
                                       'Extension activation silently rewrote persisted settings')
             # Deliberate fixture edits represent the owner's action; no automatic migration is implemented.
@@ -162,14 +178,15 @@ def run(archive, sha256, consumer, report_path):
                                      {'retired-output', 'implicit-compiler', 'implicit-tools'})
             report['partial_preflight'] = partial
             before_user, before_workspace = user.read_bytes(), settings.read_bytes()
-            report['stages'].append(host('partial', consumer, workspace, user_data, bundle, legacy, env, reports))
+            if not no_editor:
+                report['stages'].append(host('partial', consumer, workspace, user_data, bundle, legacy, env, reports))
             verify_settings_preserved(user, before_user, settings, before_workspace,
                                       'Extension activation silently changed a workspace override')
             before_outputs = {p.name:p.read_bytes() for p in workspace.iterdir() if p.is_file()}
             for tool, arguments in (
                 ('claferc', [*jsonc(settings.read_text(encoding='utf-8'))['clafer.arguments'], 'model.cfr']),
                 ('clafersg', ['--haskell-frontend', '--file', 'model.cfr', '--output', 'result.txt'])):
-                result = subprocess.run([suite.java, '-jar', str(bundle / (tool + '.jar')), *arguments], cwd=workspace,
+                result = subprocess.run(launcher_command(bundle, tool, arguments), cwd=workspace,
                                         env=env, capture_output=True, text=True, encoding='utf-8', timeout=45)
                 require(result.returncode == 1 and 'retired' in result.stdout + result.stderr, 'Persisted retired request was not rejected natively')
                 require(before_outputs == {p.name:p.read_bytes() for p in workspace.iterdir() if p.is_file()},
@@ -178,19 +195,20 @@ def run(archive, sha256, consumer, report_path):
             # Explicitly update the overriding layer too. Other workspace preferences remain intact.
             change_selected_settings(settings, {'clafer.arguments':NATIVE, 'clafer.compiler':'claferc', 'clafer.toolsPath':str(bundle)})
             report['final_preflight'] = check_preflight(bundle, user, settings, suite.java, set())
-            before_user, before_workspace = user.read_bytes(), settings.read_bytes()
-            for stage in ('migrated', 'restarted'):
-                report['stages'].append(host(stage, consumer, workspace, user_data, bundle, legacy, env, reports))
-                verify_settings_preserved(user, before_user, settings, before_workspace,
-                                          'Editor changed the reviewed settings (' + stage + ')')
-            check_preflight(bundle, user, settings, suite.java, set())
+            if not no_editor:
+                before_user, before_workspace = user.read_bytes(), settings.read_bytes()
+                for stage in ('migrated', 'restarted'):
+                    report['stages'].append(host(stage, consumer, workspace, user_data, bundle, legacy, env, reports))
+                    verify_settings_preserved(user, before_user, settings, before_workspace,
+                                              'Editor changed the reviewed settings (' + stage + ')')
+                check_preflight(bundle, user, settings, suite.java, set())
             for filename, witness in (('model.cfr', 'A'), ('model.js', 'Saved')):
-                result = subprocess.run([suite.java, '--enable-native-access=ALL-UNNAMED', '-jar', str(bundle / 'clafersg.jar'),
-                                         '--file', filename, '-n', '1'], cwd=workspace, env=env,
-                                        capture_output=True, text=True, encoding='utf-8', timeout=60)
+                result = subprocess.run(launcher_command(bundle, 'clafersg', ['--file', filename, '-n', '1']),
+                                        cwd=workspace, env=env, capture_output=True, text=True, encoding='utf-8', timeout=60)
                 require(result.returncode == 0 and witness in result.stdout and 'Generated 1 instance(s)' in result.stdout,
                         'Upgraded solver cannot read the retained input: ' + filename + '\n' + result.stdout + result.stderr)
             require((workspace / 'model.js').read_bytes() == JAVASCRIPT.encode('utf-8'), 'Upgrade changed retained JavaScript input')
+            require((workspace / 'library.cfr').read_bytes() == b'abstract Base\n  child ?\n', 'Upgrade changed retained library input')
             require(snapshot(legacy) == old_installation, 'Upgrade touched the separate legacy installation')
             require(not suite.attempts.exists(), 'Upgrade invoked a legacy tool')
             verify_bundle_unchanged(bundle, manifest)
@@ -198,24 +216,30 @@ def run(archive, sha256, consumer, report_path):
             report['existing_inputs_and_legacy_installation_preserved'] = True
         finally:
             cleanup_tree(temporary)
-        verify_checkout(consumer, pin['revision'])
+        if not no_editor:
+            verify_checkout(consumer, pin['revision'])
         report['status'] = 'passed'
     except Exception as error:
         report['error'] = str(error)
         raise
     finally:
         write_json(report_path, report)
-    print('Persisted-settings upgrade acceptance passed')
+    print('Persisted-settings upgrade acceptance passed' + (' (without editor)' if no_editor else ''))
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--archive', type=Path, required=True)
     parser.add_argument('--sha256', required=True)
-    parser.add_argument('--vscode', type=Path, required=True)
+    parser.add_argument('--vscode', type=Path)
+    parser.add_argument('--no-editor', action='store_true',
+                        help='Skip the VS Code extension-host stages and run only the Java-side upgrade checks')
     parser.add_argument('--report', type=Path, required=True)
-    args = parser.parse_args()
-    run(args.archive.resolve(), args.sha256, args.vscode.resolve(), args.report.resolve())
+    args = parser.parse_args(argv)
+    if not args.no_editor and args.vscode is None:
+        parser.error('--vscode is required unless --no-editor is set')
+    run(args.archive.resolve(), args.sha256, args.vscode.resolve() if args.vscode else None,
+        args.report.resolve(), no_editor=args.no_editor)
 
 
 if __name__ == '__main__': main()

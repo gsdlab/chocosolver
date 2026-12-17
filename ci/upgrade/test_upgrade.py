@@ -58,5 +58,33 @@ class UpgradeTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'workspace settings'):
                 upgrade.verify_settings_preserved(user, before_user, workspace, before_workspace, 'ws-edit')
 
+    def test_launcher_command_uses_archive_launchers_on_unix_and_windows(self):
+        bundle = Path('/opt/clafer tools')
+        with patch.object(upgrade.os, 'name', 'posix'):
+            self.assertEqual(upgrade.launcher_command(bundle, 'clafersg', ['--file', 'a.cfr']),
+                             [str(bundle / 'clafersg'), '--file', 'a.cfr'])
+        with patch.object(upgrade.os, 'name', 'nt'):
+            self.assertEqual(upgrade.launcher_command(bundle, 'claferc', ['-m', 'choco', 'a.cfr']),
+                             ['cmd.exe', '/d', '/c', 'call', str(bundle / 'claferc.cmd'), '-m', 'choco', 'a.cfr'])
+
+    def test_no_editor_mode_does_not_require_vscode_or_call_host(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); archive = root / 'candidate.tar.gz'; archive.write_bytes(b'broken')
+            report = root / 'report.json'
+            with patch.object(upgrade, 'verify_checkout', side_effect=AssertionError('Must not check VS Code')), \
+                    patch.object(upgrade, 'host', side_effect=AssertionError('Must not launch')):
+                with self.assertRaisesRegex(RuntimeError, 'checksum'):
+                    upgrade.run(archive, '0' * 64, None, report, no_editor=True)
+            data = json.loads(report.read_text())
+            self.assertEqual(data['status'], 'failed')
+            self.assertFalse(data['editor_checks_run'])
+            self.assertIsNone(data['consumer'])
+            with patch.object(upgrade, 'run') as run:
+                upgrade.main(['--no-editor', '--archive', str(archive), '--sha256', '0' * 64, '--report', str(report)])
+            run.assert_called_once_with(archive.resolve(), '0' * 64, None, report.resolve(), no_editor=True)
+            with self.assertRaises(SystemExit) as raised:
+                upgrade.main(['--archive', str(archive), '--sha256', '0' * 64, '--report', str(report)])
+            self.assertEqual(raised.exception.code, 2)
+
 
 if __name__ == '__main__': unittest.main()
