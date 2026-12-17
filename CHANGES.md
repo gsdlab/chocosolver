@@ -1,6 +1,7 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* Exercise packaged static/temporal Alloy, assertions, scope/reload behavior, compiler options, exports and saved XML for Java parity while the Haskell `clafer` and `claferIG` executables are blocked by tested tripwires. Extracted archives reject either Haskell executable (must not appear in the Java archive), and combined acceptance requires this coverage against the merged `gsdlab` release consumer revisions (updating the installed-consumer harness for `clafer-vscode` preferring the `claferc` launcher).
 * Retire Choco JavaScript export (`-m choco`), historical `-m AlloyLtl`, and `clafersg --haskell-frontend` with native migration errors. No compiler request dispatches to Haskell; existing `.js` input and native Choco escapes remain supported. Retired requests preserve previous outputs. Combined release acceptance now requires an empty compiler fallback inventory, the strict retirement cases, the real Gitit smoke and the real VS Code extension host. Optional legacy claferIG installations and deployment migration remain separate.
 * Live experimental-layout comparisons now require explicit `-Dclafer.live=true`, like the other live Haskell oracles; normal builds use independent frozen references and native semantic checks.
 * Build Haskell code generators before the Gitit host dependencies in combined acceptance, avoiding installation races on a cold cache.
