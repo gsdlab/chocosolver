@@ -66,8 +66,12 @@ def extract(archive, destination):
         require(all((bundle / (name + suffix)).is_file() for suffix in ('', '.cmd', '.jar')), 'Missing tool: ' + name)
         if os.name != 'nt':
             require(os.access(bundle / name, os.X_OK), 'Launcher lost executable mode')
-    require(not any((bundle / (name + suffix)).exists() for name in ('clafer', 'ghc', 'stack', 'cabal')
-                    for suffix in ('', '.exe', '.cmd')), 'Bundle contains a legacy compiler/toolchain')
+    # Second guard alongside the manifest check above: block Haskell executables and
+    # toolchain names case-insensitively even if an archive lists them in manifest.json.
+    forbidden = {name + suffix for name in ('clafer', 'claferig', 'ghc', 'stack', 'cabal')
+                 for suffix in ('', '.exe', '.cmd', '.bat')}
+    require(not ({p.name.lower() for p in bundle.iterdir()} & forbidden),
+            'Bundle contains a Haskell executable or toolchain that must not appear in the Java archive')
     return bundle, manifest
 
 
@@ -151,7 +155,7 @@ def main():
         verify_consumers(suite, args.consumers.resolve())
         if args.wiki_adapter:
             suite.wiki_adapter(args.wiki_adapter.resolve(), args.ghc)
-        require(not suite.attempts.exists(), 'Release checks attempted Haskell compilation')
+        require(not suite.attempts.exists(), 'Release checks invoked a blocked Haskell executable')
         results = suite.results
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)

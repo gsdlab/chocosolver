@@ -32,9 +32,10 @@ class Suite:
         self.trap.chmod(0o755)
         self.shim = directory / "blocked-path"
         self.shim.mkdir()
-        path_trap = self.shim / ("clafer.cmd" if os.name == "nt" else "clafer")
-        path_trap.write_text(trap_body, encoding="utf-8")
-        path_trap.chmod(0o755)
+        for name in ("clafer", "claferIG"):
+            path_trap = self.shim / (name + (".cmd" if os.name == "nt" else ""))
+            path_trap.write_text(trap_body, encoding="utf-8")
+            path_trap.chmod(0o755)
         self.java = str(Path(os.environ["JAVA_HOME"]) / "bin/java") if "JAVA_HOME" in os.environ else shutil.which("java")
         require(self.java, "Java is required")
         self.env = dict(os.environ, CLAFER_RETIREMENT_ATTEMPTS=str(self.attempts))
@@ -85,8 +86,20 @@ class Suite:
         run = subprocess.run([self.java, str(probe)], env=self.env, capture_output=True, text=True, timeout=60)
         require(run.returncode == 86 and self.attempts.exists(), "The compiler fallback detector is not working")
         self.results.append({"case": "detector-control", "status": "blocked", "exit": run.returncode})
+        for name in ("clafer", "claferIG"):
+            self.attempts.unlink(missing_ok=True)
+            executable = shutil.which(name, path=self.env["PATH"])
+            require(executable and Path(executable).parent == self.shim,
+                    "Haskell executable escaped the tripwire: " + name)
+            command = (["cmd.exe", "/d", "/c", "call", executable] if os.name == "nt" else [executable])
+            probe = subprocess.run(command, env=self.env, capture_output=True, timeout=15)
+            require(probe.returncode == 86 and self.attempts.exists(),
+                    "Haskell-executable tripwire failed: " + name)
+            self.results.append({"case": "detector-" + name, "status": "blocked", "exit": probe.returncode})
 
     def native(self):
+        from alloy_parity import verify
+        verify(self)
         self.retired_commands()
         version, _ = self.run("compiler-numeric-version", "claferc", ["--numeric-version"])
         require(re.fullmatch(r"\d+\.\d+\.\d+\.\d{4}-\d{2}-\d{2}\n", version.stdout),
