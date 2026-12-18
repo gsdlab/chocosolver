@@ -122,14 +122,6 @@ class AcceptanceTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'skipped'):
             acceptance.verify_unittest_log('test_x ... skipped\n\nRan 1 test in 0.001s\n\nOK (skipped=1)\n')
 
-    def test_node_test_log_rejects_zero_or_skipped_tests(self):
-        acceptance.verify_node_test_log('ℹ tests 18\nℹ pass 18\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\n')
-        acceptance.verify_node_test_log('# tests 18\n# pass 18\n# fail 0\n# cancelled 0\n# skipped 0\n')
-        with self.assertRaisesRegex(RuntimeError, 'no tests'):
-            acceptance.verify_node_test_log('ℹ tests 0\nℹ pass 0\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\n')
-        with self.assertRaisesRegex(RuntimeError, 'skipped'):
-            acceptance.verify_node_test_log('ℹ tests 18\nℹ pass 17\nℹ fail 0\nℹ cancelled 0\nℹ skipped 1\n')
-
     def test_suite_does_not_modify_installed_bundle(self):
         bundle = self.directory / 'bundle'; bundle.mkdir()
         (bundle / 'claferc.jar').write_bytes(b'jar')
@@ -159,19 +151,6 @@ class AcceptanceTest(unittest.TestCase):
                         package.writestr(info, entry.read_bytes())
                 with self.assertRaisesRegex(RuntimeError, 'must not appear in the Java archive'):
                     acceptance.extract(archive, self.directory / (tool + '-extracted'))
-
-    def test_vscode_reports_require_both_passing_profiles(self):
-        repo = self.directory / 'clafer-vscode'
-        results = repo / 'test-results/extension-host'
-        results.mkdir(parents=True)
-        (results / 'compiler.json').write_text(json.dumps({'profile': 'compiler', 'status': 'passed', 'checks': ['ok']}), encoding='utf-8')
-        with self.assertRaisesRegex(RuntimeError, 'language-server'):
-            acceptance.verify_vscode_reports(repo)
-        (results / 'language-server.json').write_text(json.dumps({'profile': 'language-server', 'status': 'passed', 'checks': []}), encoding='utf-8')
-        with self.assertRaisesRegex(RuntimeError, 'did not pass'):
-            acceptance.verify_vscode_reports(repo)
-        (results / 'language-server.json').write_text(json.dumps({'profile': 'language-server', 'status': 'passed', 'checks': ['ok']}), encoding='utf-8')
-        acceptance.verify_vscode_reports(repo)
 
 
 if __name__ == '__main__': unittest.main()
