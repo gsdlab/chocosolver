@@ -114,6 +114,7 @@ public class StaticAlloyCliTest {
                 .contains("The model is static: its instances are not traces.");
         String scopes = Files.readString(Path.of(file + "-scope"));
         assertTrue(scopes, scopes.contains("\"A\", \"scope\": 2"));
+        assertFalse(scopes, scopes.contains("root"));
         assertFalse(Files.exists(temporary.getRoot().toPath().resolve("example.cfr-scope")));
         // S <n> in the REPL must also raise materialized concrete scopes
         run(file, "S 3\nscope\nn\nn\nn\nn\nq\n", "--repl").success()
@@ -156,6 +157,7 @@ public class StaticAlloyCliTest {
         // and must not misclassify [choco| in comments/strings as a Choco escape.
         file = model("A ?\n[ G some A ]\n<< maximize #A >>\n");
         runAuto(file, "-n", "1").failure().contains("clafersg: Alloy does not optimize objectives")
+                .contains("--z3-temporal-objectives")
                 .excludes("Exception in thread");
         file = model("// [choco|not an escape|]\nA ?\n[ G some A ]\n");
         runAuto(file, "-n", "1").success().contains("Generated 1 trace(s)");

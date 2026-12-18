@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [installation, clafer-vscode, ClaferIDE, ClaferConfigurator, ClaferMooVisualizer, ClaferToolsST, claferwiki]
+        component: [installation, ClaferIDE, ClaferConfigurator, ClaferMooVisualizer, claferwiki]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,24 +80,23 @@ jobs:
       - name: Fetch pinned consumer sources
         run: python ci/acceptance.py prepare --consumers acceptance-consumers
       - name: Install system dependencies
-        if: matrix.component != 'installation' && matrix.component != 'ClaferToolsST'
+        if: matrix.component != 'installation'
         env:
           COMPONENT: ${{ matrix.component }}
         run: |
           packages=(graphviz)
-          if [ "$COMPONENT" = clafer-vscode ]; then packages+=(xvfb); fi
           if [ "$COMPONENT" = claferwiki ]; then packages+=(libgmp-dev zlib1g-dev); fi
           sudo apt-get update && sudo apt-get install -y "${packages[@]}"
       - name: Install consumer dependencies
-        if: matrix.component != 'installation' && matrix.component != 'ClaferToolsST'
+        if: matrix.component != 'installation'
         env:
           COMPONENT: ${{ matrix.component }}
         run: |
           directory="acceptance-consumers/$COMPONENT"
-          if [ "$COMPONENT" != claferwiki ] && [ "$COMPONENT" != clafer-vscode ]; then directory="$directory/Server"; fi
+          if [ "$COMPONENT" != claferwiki ]; then directory="$directory/Server"; fi
           cd "$directory"
           npm ci
-          if [ "$COMPONENT" != clafer-vscode ]; then npx playwright install --with-deps chromium; fi
+          npx playwright install --with-deps chromium
       - uses: haskell-actions/setup@7df09b5e8afdca4dc80ca56388e5f37089fb0701 # v2
         if: matrix.component == 'claferwiki'
         with:
@@ -145,7 +144,6 @@ jobs:
             reports/*.log
             acceptance-consumers/*/Server/test-results/
             acceptance-consumers/claferwiki/test-results/
-            acceptance-consumers/clafer-vscode/test-results/
           if-no-files-found: ignore
   accepted:
     if: always()

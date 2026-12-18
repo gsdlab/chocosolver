@@ -23,7 +23,7 @@ public final class SolutionView {
      */
     public static String showSolution(int n, Solution solution) {
         return switch (solution) {
-            case Solution.Instance i -> "=== Instance " + n + " Begin ===\n\n" + i.model()
+            case Solution.Instance i -> "=== Instance " + n + " Begin ===\n\n" + solutionText(i)
                     + "\n--- Instance " + n + " End ---\n\n";
             case Solution.Trace t -> "=== Trace " + n + " Begin ===\n\n" + solutionText(t)
                     + "--- Trace " + n + " End ---\n\n";

@@ -138,7 +138,30 @@ for the earlier AADL and optimization measurements, and the
 for the subsequent reference encoding and solver reuse.
 `nextInstance()` streams all ties before advancing to the next vector; the CLI's
 normal and `--all` modes use this interface. Objectives activate optimization
-without needing `--moo`; the existing `--moo` flag is accepted.
+without needing `--moo`. With `--moo`, and without `--useuids`, `--addtypes` or
+`--json`, the CLI prints each instance as Choco does, for ClaferMooVisualizer,
+which parses Choco's text (`Z3Options.chocoText`, `ChocoText`):
+
+```
+aBike : Bike 
+  Frame : Feature 
+    cost -> real = 250.0 
+    Feature__weight -> real = 9.8 
+  total -> real = 282.5 
+  Bike__weight -> real = 9.8 
+```
+
+An instance has the UID of its clafer, followed by `$n` for the n-th instance of
+that clafer counted from 0 (none for the first), `: Super` and `-> type = value`,
+where the type is `int`, `decimal`, `real`, `double`, `string` or the UID of the
+referenced clafer. Numbers are never in scientific notation, and decimals have
+at least one fractional digit. A real with a finite decimal expansion prints as
+that decimal; any other real stays exact, as a fraction `n/d` (e.g. `1/3`) or an
+SMT-LIB `(root-obj ...)`. Without `--moo`, instances have claferIG's names, as
+the Alloy backend's do, and their reals too are decimals when they can be (e.g.
+`weight$2 -> 9.8`, `third -> 1/3`); JSON keeps every real exact (`"exact":"49/5"`).
+The REPL's last messages are the Alloy REPL's: `No more instances found. Try
+increasing the scopes ...` and `No more traces found. ...`.
 
 To skip ties, or to work with one vector at a time, use the batch API:
 

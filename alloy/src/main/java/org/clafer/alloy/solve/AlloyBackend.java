@@ -128,7 +128,10 @@ public final class AlloyBackend implements Backend {
     private void load() throws Exception {
         ToIr.Result nextIr = loader.load();
         if (!nextIr.model().objectives().isEmpty()) {
-            throw new IllegalArgumentException("Alloy does not optimize objectives; use --backend z3 or --backend choco for static optimization");
+            throw new IllegalArgumentException(org.clafer.frontend.Core.firstTemporal(nextIr.model()).isPresent()
+                    ? "Alloy does not optimize objectives; use --backend z3 with --z3-temporal-objectives initial"
+                            + " or worst to optimize a temporal model"
+                    : "Alloy does not optimize objectives; use --backend choco or --backend z3 to optimize a static model");
         }
         for (var token : org.clafer.frontend.ClaferLexer.lex(nextIr.files().text()).others()) {
             if (token.kind() == org.clafer.frontend.TokenKind.ESCAPE && token.text().startsWith("[choco|")) {
@@ -1051,8 +1054,12 @@ public final class AlloyBackend implements Backend {
         StringBuilder sb = new StringBuilder("[\n");
         List<String> entries = new ArrayList<>();
         entries.add("{\"lpqName\": \"\", \"scope\": " + globalScope + "}");
-        scopes.forEach((sig, value) -> entries.add("{\"lpqName\": \"" + uidOfSig(sig) + "\", \"scope\": " + value
-                + "}"));
+        // the root has scope 1 in every model, so the file does not list it
+        scopes.forEach((sig, value) -> {
+            if (!uidOfSig(sig).equals("root")) {
+                entries.add("{\"lpqName\": \"" + uidOfSig(sig) + "\", \"scope\": " + value + "}");
+            }
+        });
         sb.append(String.join(",\n", entries)).append("\n]\n");
         Files.writeString(scopeFile(), sb.toString(), StandardCharsets.UTF_8);
     }

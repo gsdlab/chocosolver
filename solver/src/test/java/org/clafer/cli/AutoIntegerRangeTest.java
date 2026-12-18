@@ -61,7 +61,8 @@ public class AutoIntegerRangeTest {
         var optimal = run(model(22) + "<< maximize x >>\n", "", "--moo");
         assertEquals(optimal.toString(), 0, optimal.code());
         assertTrue(optimal.out(), optimal.out().contains("Generated 1 Pareto-optimal instance(s)"));
-        assertTrue(optimal.out(), optimal.out().contains("x -> 2"));
+        // --moo prints Choco's text whichever backend optimizes
+        assertTrue(optimal.out(), optimal.out().contains("x -> int = 2 \n"));
         var assertions = run(model(22) + "assert [ x = 1 ]\nassert [ x >= 1 ]\n", "", "-v");
         assertEquals(assertions.toString(), 0, assertions.code());
         assertTrue(assertions.out(), assertions.out().contains("counterexample"));

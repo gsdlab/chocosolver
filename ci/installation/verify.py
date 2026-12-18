@@ -119,7 +119,7 @@ def language_server(suite):
 
 def verify_consumers(suite, consumers, manifest=None):
     node = shutil.which('node')
-    require(node, 'Node is required for editor/web integration tests')
+    require(node, 'Node is required for web integration tests')
     manifest = manifest if manifest is not None else json.loads(Path(__file__).with_name('consumers.json').read_text())
     common_revision = manifest['ClaferToolsUICommonPlatform']['revision']
     for name, source in manifest.items():
@@ -136,7 +136,7 @@ def verify_consumers(suite, consumers, manifest=None):
                           str(suite.bundle), str(suite.directory / 'consumer models')], env=suite.env,
                          capture_output=True, text=True, encoding='utf-8', timeout=240)
     require(run.returncode == 0 and not suite.attempts.exists(), 'Installed consumers failed\n' + run.stdout + run.stderr)
-    suite.results.append({'case': 'installed-editor-and-web-consumers', 'status': 'native'})
+    suite.results.append({'case': 'installed-web-consumers', 'status': 'native'})
 
 
 def main():

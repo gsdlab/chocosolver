@@ -26,15 +26,31 @@ final class Z3Cli {
         return read(file, options, files(file, options));
     }
 
-    private static ToIr.Result read(File file, OptionSet options, ModelFiles files) throws Exception {
-        return read(file, options, files, false);
-    }
-
     static ToIr.Result readFallback(File file, OptionSet options) throws Exception {
         return read(file, options, files(file, options), true);
     }
 
+    private static ToIr.Result read(File file, OptionSet options, ModelFiles files) throws Exception {
+        return read(file, options, files, false);
+    }
+
     private static ToIr.Result read(File file, OptionSet options, ModelFiles files, boolean chocoRange) throws Exception {
+        return read(file, options, files, chocoRange, new ReplScopes());
+    }
+
+    /**
+     * The scopes and the integer bound that the commands of a REPL session set ({@code S}, {@code I},
+     * {@code s}, {@code i}, {@code maxint}), as the Choco and Alloy REPLs have them: the model is
+     * read again with them, over the options and the .cfr-scope file.
+     */
+    static final class ReplScopes {
+        Integer global;
+        Integer maxInt;
+        final Map<String, Integer> clafers = new LinkedHashMap<>();
+    }
+
+    private static ToIr.Result read(File file, OptionSet options, ModelFiles files, boolean chocoRange,
+            ReplScopes overrides) throws Exception {
         if (!files.errors().isEmpty()) throw new IllegalArgumentException(String.join("\n", files.errors()));
         ToIr.Result input;
         if (Utils.isExplicitModel(file, options)) {
@@ -49,7 +65,8 @@ final class Z3Cli {
         ScopeFile scopeFile = scopePath == null ? null : ScopeFile.parse(Files.readString(scopePath.toPath()), scopePath.getPath());
         Scopes initial = input.scopes().orElseThrow();
         Map<String, Long> scopes = new LinkedHashMap<>(initial.clafers());
-        Integer global = options.has("scope") ? (Integer) options.valueOf("scope")
+        Integer global = overrides.global != null ? overrides.global
+                : options.has("scope") ? (Integer) options.valueOf("scope")
                 : scopeFile != null ? scopeFile.defaultScope()
                 : options.has("all") ? (Integer) options.valueOf("all") : null;
         if (global != null) {
@@ -60,7 +77,7 @@ final class Z3Cli {
         long defaultScope = global == null ? 1 : global.longValue();
         paths(input.model(), List.of(), new LinkedHashMap<>()).keySet()
                 .forEach(uid -> scopes.putIfAbsent(uid, defaultScope));
-        if (scopeFile != null) {
+        if (scopeFile != null || !overrides.clafers.isEmpty()) {
             Map<String, List<String>> paths = new LinkedHashMap<>();
             for (var c : input.names().clafers()) {
                 List<String> path = new ArrayList<>();
@@ -68,11 +85,16 @@ final class Z3Cli {
                 paths.put(c.uid(), path);
             }
             if (paths.isEmpty()) paths(input.model(), List.of(), paths);
-            for (var entry : scopeFile.claferScopes()) {
+            if (scopeFile != null) for (var entry : scopeFile.claferScopes()) {
                 String name = entry.getKey();
-                if (name.isEmpty()) continue;
+                // the root, which the Alloy REPL saves as root and the Choco REPL with an empty name, has scope 1
+                if (name.isEmpty() || name.equals("root")) continue;
                 List<String> matched = ScopeFile.claferNamed(paths, name);
                 if (matched.isEmpty()) throw new IllegalArgumentException(scopePath + ": the model has no clafer " + name);
+                matched.forEach(uid -> scopes.put(uid, entry.getValue().longValue()));
+            }
+            for (var entry : overrides.clafers.entrySet()) {
+                List<String> matched = ScopeFile.claferNamed(paths, entry.getKey());
                 matched.forEach(uid -> scopes.put(uid, entry.getValue().longValue()));
             }
         }
@@ -93,6 +115,11 @@ final class Z3Cli {
             Scope effective = Utils.resolveScopes(original, !Utils.isExplicitModel(file, options) || range != null, options);
             min = OptionalLong.of(effective.getIntLow());
             max = OptionalLong.of(effective.getIntHigh());
+        }
+        if (overrides.maxInt != null) {
+            // as the Choco REPL's maxint: the integers from -(maxint + 1) to maxint
+            min = OptionalLong.of(-(overrides.maxInt + 1L));
+            max = OptionalLong.of(overrides.maxInt);
         }
         if (min.isPresent() && max.isPresent() && min.getAsLong() > max.getAsLong())
             throw new IllegalArgumentException("The integer lower bound exceeds the upper bound");
@@ -161,9 +188,13 @@ final class Z3Cli {
         var limits = new Z3Options(Map.of(), null, null, timeout, 0, maxSlots,
                 options.has("json") || options.has("useuids"), options.has("addtypes"), improvements,
                 options.has("tl") ? (Integer) options.valueOf("tl") : 0, policy,
-                options.has("z3-encoding-timeout") ? (Integer) options.valueOf("z3-encoding-timeout") : 0);
+                options.has("z3-encoding-timeout") ? (Integer) options.valueOf("z3-encoding-timeout") : 0,
+                // Choco's text for --moo, which the web tools (ClaferMooVisualizer) parse; --useuids,
+                // --addtypes and --json keep claferIG's names
+                options.has("moo") && !options.has("useuids") && !options.has("addtypes") && !options.has("json"));
+        ReplScopes overrides = new ReplScopes();
         try (var backend = new Z3Backend(() -> {
-            ToIr.Result input = chocoRange ? readFallback(file, options) : read(file, options);
+            ToIr.Result input = read(file, options, files(file, options), chocoRange, overrides);
             Frontend.reportWarnings(input, System.err);
             return input;
         }, file.getName(), limits)) {
@@ -184,7 +215,9 @@ final class Z3Cli {
                 }
                 if (!found && (limit == null || limit != 0)) backend.definednessDiagnostics().forEach(System.err::println);
             } else if (options.has("repl")) {
-                new Repl(backend, io, options.has("diff"), REPL.view(options)).run();
+                new Repl(new ScopedRepl(backend, overrides, file,
+                        options.has("scope") ? (Integer) options.valueOf("scope") : 1), io, options.has("diff"),
+                        REPL.view(options)).run();
             } else normal(backend, options, out, limit);
         }
     }

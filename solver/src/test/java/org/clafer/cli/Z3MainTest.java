@@ -91,6 +91,64 @@ public class Z3MainTest {
         assertTrue(Files.readString(dots.resolve("model.cfr.1.dot")).contains("digraph"));
     }
 
+    // The Pareto instances as the web tools (ClaferMooVisualizer) read them: their text without the
+    // $n numbers of the instances, which tell apart the instances of a clafer in either order
+    private static List<String> mooInstances(String output) {
+        var matcher = java.util.regex.Pattern.compile("=== Instance \\d+ Begin ===\n(.*?)--- Instance", java.util.regex.Pattern.DOTALL).matcher(output);
+        List<String> out = new ArrayList<>();
+        while (matcher.find()) out.add(matcher.group(1).replaceAll("\\$\\d+", "").strip());
+        Collections.sort(out);
+        return out;
+    }
+
+    @Test public void mooPrintsInstancesAsChocoDoesForTheWebTools() throws Exception {
+        String bike = """
+                abstract Feature
+                    cost -> decimal
+                    weight -> decimal
+                abstract Bike
+                    Light : Feature ?
+                        [ cost = 19.99 ]
+                        [ weight = 0.25 ]
+                    Rack : Feature ?
+                        [ cost = 34.5 ]
+                        [ weight = 1.2 ]
+                    Frame : Feature
+                        [ cost = 250 ]
+                        [ weight = 9.8 ]
+                    total -> decimal = sum Feature.cost
+                    weight -> decimal = sum Feature.weight
+                aBike : Bike
+                << max aBike.total >>
+                << min aBike.weight >>
+                """;
+        Path file = model(bike);
+        List<String> choco = mooInstances(run("", "--backend", "choco", "--file", file.toString(), "--moo").success().output());
+        Run z3 = z3(file, "--moo").success().contains("Bike__weight -> decimal = 10.05 ");
+        assertEquals(4, choco.size());
+        assertEquals(choco, mooInstances(z3.output()));
+        // auto chooses Z3 for reals; their values are decimal expansions, or exact fractions
+        file = model(bike.replace("decimal", "real").replace("sum Feature.cost", "Frame.cost / 3")
+                .replace("sum Feature.weight", "Frame.weight + (if some Light then Light.weight else 0)"
+                        + " + (if some Rack then Rack.weight else 0)"));
+        Run auto = run("", "--file", file.toString(), "--moo").success().contains("Solving with Z3")
+                .contains("aBike : Bike \n  Frame : Feature \n    cost -> real = 250.0 \n    Feature__weight -> real = 9.8 \n"
+                        + "  total -> real = 250/3 \n  Bike__weight -> real = 9.8 \n");
+        assertEquals(1, mooInstances(auto.output()).size());
+        // claferIG's names when they are asked for
+        run("", "--file", file.toString(), "--moo", "--useuids").success().contains("aBike$1\n").contains("total$1 -> 250/3\n");
+    }
+
+    // as the other backends show them: reals as decimals when they can be, and Alloy's last messages
+    @Test public void replShowsValuesAndLastMessagesAsTheOtherBackends() throws Exception {
+        Path file = model("x -> real\n[ x * 5 = 49 ]\ny -> real\n[ y * 3 = 1 ]\n");
+        z3(file, "-n", "1").success().contains("x -> 9.8\n").contains("y -> 1/3\n");
+        run("n\nn\nq\n", "--backend", "z3", "--file", file.toString(), "--repl")
+                .success().contains("No more instances found. Try increasing the scopes to get more instances (type 'h' for help).");
+        run("n\nn\nq\n", "--backend", "z3", "--file", model("A ?\n[ G no A ]\n").toString(), "--repl", "--tl", "1")
+                .success().contains("No more traces found. Try increasing the scopes or the maximum trace length ('tl')");
+    }
+
     @Test public void validationIsIndependentOfObjectiveAndReportsUndefined() throws Exception {
         Path file = model("x -> integer\n[ x >= 0 && x <= 1 ]\n<< maximize x >>\n"
                 + "assert [ x = 1 ]\nassert [ x >= 0 ]\nassert [ 1 / x = 1 ]\n");
@@ -108,6 +166,29 @@ public class Z3MainTest {
                 .success().contains("constraint");
     }
 
+    @Test public void replAcceptsTheScopeCommandsOfChocoAndAlloy() throws Exception {
+        // the web tools send them whichever backend --backend auto chooses
+        Path file = model("A *\n  r -> real\n[ #A >= 1 && A.r > 0.5 ]\nx -> integer\n");
+        Run run = run("s A 3\ni A\nS 2\nI\nmaxint 7\nsaveScopes\nscope\ns B 1\nS -1\nh\nq\n",
+                "--file", file.toString(), "--repl", "--scope=1");
+        run.success().contains("Z3>").contains("A scope = 3").contains("A scope = 4")
+                .contains("Global scope = 2").contains("Global scope = 3").contains("Max Integer: 7")
+                .contains("A = 4").contains("The model has no clafer B")
+                .contains("The format of the command is: 'S <integer>'").contains("SetGlobalScope");
+        String saved = Files.readString(file.resolveSibling("model.cfr-scope"));
+        assertTrue(saved, saved.contains("{\"lpqName\": \"\", \"scope\": 3}"));
+        assertTrue(saved, saved.contains("{\"lpqName\": \"A\", \"scope\": 4}"));
+    }
+
+    @Test public void realsSumAndMixWithDecimalsAndDoubles() throws Exception {
+        Path file = model("abstract Part\n  c -> real\na : Part\n  [ c = 1.5 ]\nb : Part\n  [ c = 2 ]\n"
+                + "t -> real = sum Part.c\np -> real = product Part.c\n"
+                + "y -> decimal = 1.25\nz -> double = 1.5e0\n[ y < z ]\nm -> real = y + z\n"
+                + "s -> 1, 2.5e0\n  [ this != 1 ]\n");
+        z3(file, "-n", "1").success().contains("t -> 3.5").contains("p -> 3").contains("m -> 2.75")
+                .contains("s -> 2.5").contains("Generated 1 instance(s)");
+    }
+
     @Test public void scopesImportsAndIndividualIntegerEndpointsAreHonored() throws Exception {
         Path dir = temporary.getRoot().toPath();
         Files.writeString(dir.resolve("part.cfr"), "abstract T\n  r -> integer\n");
@@ -116,6 +197,10 @@ public class Z3MainTest {
                 "[{\"defaultScope\":2},{\"lpqName\":\"T::r\",\"scope\":2},{\"int\":[0,6]}]");
         z3(file, "--scope-file", scope.toString(), "-n", "1").success().contains("Generated 0 instance(s)");
         z3(file, "--scope-file", scope.toString(), "--maxint", "7", "-n", "1").success().contains("Generated 1 instance(s)");
+        // the scopes that the Alloy REPL saved, with the root
+        Path alloyScopes = Files.writeString(dir.resolve("alloy.cfr-scope"),
+                "[{\"lpqName\": \"\", \"scope\": 2},{\"lpqName\": \"root\", \"scope\": 1},{\"lpqName\": \"root__A\", \"scope\": 2}]");
+        z3(file, "--scope-file", alloyScopes.toString(), "--maxint", "7", "-n", "1").success().contains("Generated 1 instance(s)");
         file = model("x -> integer = -1000\n");
         z3(file, "--maxint", "0", "-n", "1").success().contains("Generated 1 instance(s)");
         file = model("x -> integer = 4294967296\n");
