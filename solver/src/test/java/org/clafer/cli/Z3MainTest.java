@@ -91,6 +91,64 @@ public class Z3MainTest {
         assertTrue(Files.readString(dots.resolve("model.cfr.1.dot")).contains("digraph"));
     }
 
+    // The Pareto instances as the web tools (ClaferMooVisualizer) read them: their text without the
+    // $n numbers of the instances, which tell apart the instances of a clafer in either order
+    private static List<String> mooInstances(String output) {
+        var matcher = java.util.regex.Pattern.compile("=== Instance \\d+ Begin ===\n(.*?)--- Instance", java.util.regex.Pattern.DOTALL).matcher(output);
+        List<String> out = new ArrayList<>();
+        while (matcher.find()) out.add(matcher.group(1).replaceAll("\\$\\d+", "").strip());
+        Collections.sort(out);
+        return out;
+    }
+
+    @Test public void mooPrintsInstancesAsChocoDoesForTheWebTools() throws Exception {
+        String bike = """
+                abstract Feature
+                    cost -> decimal
+                    weight -> decimal
+                abstract Bike
+                    Light : Feature ?
+                        [ cost = 19.99 ]
+                        [ weight = 0.25 ]
+                    Rack : Feature ?
+                        [ cost = 34.5 ]
+                        [ weight = 1.2 ]
+                    Frame : Feature
+                        [ cost = 250 ]
+                        [ weight = 9.8 ]
+                    total -> decimal = sum Feature.cost
+                    weight -> decimal = sum Feature.weight
+                aBike : Bike
+                << max aBike.total >>
+                << min aBike.weight >>
+                """;
+        Path file = model(bike);
+        List<String> choco = mooInstances(run("", "--backend", "choco", "--file", file.toString(), "--moo").success().output());
+        Run z3 = z3(file, "--moo").success().contains("Bike__weight -> decimal = 10.05 ");
+        assertEquals(4, choco.size());
+        assertEquals(choco, mooInstances(z3.output()));
+        // auto chooses Z3 for reals; their values are decimal expansions, or exact fractions
+        file = model(bike.replace("decimal", "real").replace("sum Feature.cost", "Frame.cost / 3")
+                .replace("sum Feature.weight", "Frame.weight + (if some Light then Light.weight else 0)"
+                        + " + (if some Rack then Rack.weight else 0)"));
+        Run auto = run("", "--file", file.toString(), "--moo").success().contains("Solving with Z3")
+                .contains("aBike : Bike \n  Frame : Feature \n    cost -> real = 250.0 \n    Feature__weight -> real = 9.8 \n"
+                        + "  total -> real = 250/3 \n  Bike__weight -> real = 9.8 \n");
+        assertEquals(1, mooInstances(auto.output()).size());
+        // claferIG's names when they are asked for
+        run("", "--file", file.toString(), "--moo", "--useuids").success().contains("aBike$1\n").contains("total$1 -> 250/3\n");
+    }
+
+    // as the other backends show them: reals as decimals when they can be, and Alloy's last messages
+    @Test public void replShowsValuesAndLastMessagesAsTheOtherBackends() throws Exception {
+        Path file = model("x -> real\n[ x * 5 = 49 ]\ny -> real\n[ y * 3 = 1 ]\n");
+        z3(file, "-n", "1").success().contains("x -> 9.8\n").contains("y -> 1/3\n");
+        run("n\nn\nq\n", "--backend", "z3", "--file", file.toString(), "--repl")
+                .success().contains("No more instances found. Try increasing the scopes to get more instances (type 'h' for help).");
+        run("n\nn\nq\n", "--backend", "z3", "--file", model("A ?\n[ G no A ]\n").toString(), "--repl", "--tl", "1")
+                .success().contains("No more traces found. Try increasing the scopes or the maximum trace length ('tl')");
+    }
+
     @Test public void validationIsIndependentOfObjectiveAndReportsUndefined() throws Exception {
         Path file = model("x -> integer\n[ x >= 0 && x <= 1 ]\n<< maximize x >>\n"
                 + "assert [ x = 1 ]\nassert [ x >= 0 ]\nassert [ 1 / x = 1 ]\n");
@@ -127,7 +185,7 @@ public class Z3MainTest {
                 + "t -> real = sum Part.c\np -> real = product Part.c\n"
                 + "y -> decimal = 1.25\nz -> double = 1.5e0\n[ y < z ]\nm -> real = y + z\n"
                 + "s -> 1, 2.5e0\n  [ this != 1 ]\n");
-        z3(file, "-n", "1").success().contains("t -> 7/2").contains("p -> 3").contains("m -> 11/4")
+        z3(file, "-n", "1").success().contains("t -> 3.5").contains("p -> 3").contains("m -> 2.75")
                 .contains("s -> 2.5").contains("Generated 1 instance(s)");
     }
 
