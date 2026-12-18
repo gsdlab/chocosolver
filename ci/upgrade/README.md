@@ -11,7 +11,7 @@ The same persisted settings files and workspace are reused through these stages:
 
 A Java subprocess positive control proves the compiler tripwire works before the scenarios run. The report records that no deployment has been migrated. Archive and bundle integrity checks prevent testing a mixed installation.
 
-The checks run on every push and pull request in the main `verify` job, on Linux, Windows and Apple Silicon. They invoke the archive's `claferc` and `clafersg` launchers (`.cmd` via `cmd /c` on Windows) rather than `java -jar` directly, on an extracted archive. Editors are not run here: they test the tools in their own CI, and together in the integration CI of the `clafer-tools` repository. Private service/container upgrades are outside this suite.
+The checks run on every pull request in the main `verify` job, on Linux, Windows and Apple Silicon. They invoke the archive's `claferc` and `clafersg` launchers (`.cmd` via `cmd /c` on Windows) rather than `java -jar` directly, on an extracted archive. Editors are not run here: they test the tools in their own CI, and together in the integration CI of the `clafer-tools` repository. Private service/container upgrades are outside this suite.
 
 ## Run locally
 
