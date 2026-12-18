@@ -117,34 +117,9 @@ def language_server(suite):
             child.stdout.close()
 
 
-def verify_consumers(suite, consumers, manifest=None):
-    node = shutil.which('node')
-    require(node, 'Node is required for web integration tests')
-    manifest = manifest if manifest is not None else json.loads(Path(__file__).with_name('consumers.json').read_text())
-    common_revision = manifest['ClaferToolsUICommonPlatform']['revision']
-    for name, source in manifest.items():
-        checkout = consumers / name
-        actual = subprocess.check_output(['git', '-C', str(checkout), 'rev-parse', 'HEAD'], text=True).strip()
-        require(actual == source['revision'], 'Unexpected consumer revision: ' + name)
-        require(not subprocess.check_output(['git', '-C', str(checkout), 'status', '--porcelain', '--untracked-files=no']),
-                'Modified consumer sources: ' + name)
-        if name in ('ClaferIDE', 'ClaferConfigurator', 'ClaferMooVisualizer'):
-            entry = subprocess.check_output(['git', '-C', str(checkout), 'ls-tree', 'HEAD', 'Server/commons'], text=True).split()
-            require(len(entry) >= 3 and entry[2] == common_revision,
-                    f'{name} Server/commons pin does not match ClaferToolsUICommonPlatform ({common_revision})')
-    run = subprocess.run([node, str(Path(__file__).with_name('consumers.cjs')), str(consumers),
-                          str(suite.bundle), str(suite.directory / 'consumer models')], env=suite.env,
-                         capture_output=True, text=True, encoding='utf-8', timeout=240)
-    require(run.returncode == 0 and not suite.attempts.exists(), 'Installed consumers failed\n' + run.stdout + run.stderr)
-    suite.results.append({'case': 'installed-web-consumers', 'status': 'native'})
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root', type=Path)
-    parser.add_argument('--consumers', type=Path, required=True)
-    parser.add_argument('--wiki-adapter', type=Path)
-    parser.add_argument('--ghc', default='ghc')
     parser.add_argument('--report', type=Path)
     args = parser.parse_args()
     root = args.root.resolve()
@@ -167,15 +142,11 @@ def main():
         suite.attempts.unlink()
         suite.native()
         language_server(suite)
-        verify_consumers(suite, args.consumers.resolve())
-        if args.wiki_adapter:
-            suite.wiki_adapter(args.wiki_adapter.resolve(), args.ghc)
-        report = {'version': 1, 'installation_checks_passed': True,
-                  'wiki_adapter_checked': args.wiki_adapter is not None, 'cases': suite.results}
+        report = {'version': 1, 'installation_checks_passed': True, 'cases': suite.results}
         if args.report:
             args.report.parent.mkdir(parents=True, exist_ok=True)
             args.report.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
-    print('Installed Java tools and consumer integrations passed')
+    print('Installed Java tools passed')
 
 
 if __name__ == '__main__':

@@ -852,4 +852,4 @@ Formatted help runs without Haskell: `--help=html`, `--help=text`, `--help=all`,
 
 ### Java-only installation checks
 
-CI exercises the installed compiler, solvers, language server and [web integrations](ci/installation/README.md) with isolated compiler lookup. The strict Linux retirement gate requires an empty compiler fallback inventory and the real wiki adapter. Combined acceptance also requires the full web-application smokes. Editors test the tools in their own repositories, e.g., clafer-vscode's extension host runs against the Java release archive.
+CI exercises the [installed compiler, solvers and language server](ci/installation/README.md) with isolated compiler lookup, and the strict retirement gate requires an empty compiler fallback inventory. The projects that use the tools (the web tools, the wiki and the editors) test them in their own CI, and together in the integration CI of the `clafer-tools` repository.

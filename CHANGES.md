@@ -1,7 +1,7 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
-* The release acceptance no longer runs the editors, clafer-vscode and ClaferToolsST (Sublime Text): the tools do not know about editors, and clafer-vscode's own CI runs its extension host against the Java release archive. Its VS Code download made the acceptance fail on network timeouts.
+* CI tests only the tools themselves: it no longer checks out the projects that use them or records their revisions. The combined release acceptance, the upgrade acceptance with VS Code, and the web tool, wiki adapter and editor checks in the installation and release archive checks moved to the integration CI of the `clafer-tools` repository, whose submodule pointers name the revisions that go together. The deployment preflight tests, which `verify` already ran, no longer have a workflow of their own.
 * The Z3 REPL accepts the scope commands of the Choco and Alloy REPLs, `S`/`SetGlobalScope`, `I`/`IncGlobalScope`, `s`/`setScope`, `i`/`incScope`, `m`/`maxint` and `v`/`saveScopes`, which the web tools send whichever backend `--backend auto` chooses; each change reads the model again, as `r` does.
 * `sum` and `product` of reals type-check, and a set of numbers of two kinds has their common kind: `1, 2.5e0` is a set of doubles, and `1, 2.5, 1.5e0` of reals. Z3 computes an expression with a decimal and a double as a real, as the type checker has it, instead of failing with `Decimal and double do not mix`.
 * The advice for an unsupported model names the backends that solve it: an objective of a temporal model needs `--backend z3 --z3-temporal-objectives initial` or `worst`, and Choco points a temporal model to `auto`, `alloy` or `z3`.

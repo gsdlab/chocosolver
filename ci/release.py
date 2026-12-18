@@ -11,7 +11,7 @@ import tempfile
 import zipfile
 
 from retirement import Suite, require
-from installation.verify import isolated_environment, language_server, verify_consumers
+from installation.verify import isolated_environment, language_server
 
 ROOT = Path(__file__).resolve().parents[1]
 ECORE = '''<?xml version="1.0" encoding="UTF-8"?>
@@ -21,6 +21,19 @@ ECORE = '''<?xml version="1.0" encoding="UTF-8"?>
  <eClassifiers xsi:type="ecore:EClass" name="Person"/>
 </ecore:EPackage>
 '''
+
+
+def verify_bundle_unchanged(bundle, bundle_manifest):
+    """Fail if anything added, removed or rewrote a file of an extracted bundle."""
+    expected_files = set(bundle_manifest['files']) | {'manifest.json'}
+    actual = {p.relative_to(bundle).as_posix() for p in bundle.rglob('*') if p.is_file()}
+    require(actual == expected_files,
+            f'Release bundle contents were altered (extra={sorted(actual - expected_files)}, '
+            f'missing={sorted(expected_files - actual)})')
+    require(json.loads((bundle / 'manifest.json').read_text(encoding='utf-8')) == bundle_manifest,
+            'Release manifest was modified')
+    for name, expected_file in bundle_manifest['files'].items():
+        require(digest(bundle / name) == expected_file, 'Release file was modified: ' + name)
 
 
 def digest(path):
@@ -122,9 +135,6 @@ def bundled_tools(suite):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--consumers', type=Path, required=True)
-    parser.add_argument('--wiki-adapter', type=Path)
-    parser.add_argument('--ghc', default='ghc')
     parser.add_argument('--report', type=Path)
     args = parser.parse_args()
     release = ROOT / 'target/release'
@@ -155,16 +165,12 @@ def main():
         suite.native()
         bundled_tools(suite)
         language_server(suite)
-        verify_consumers(suite, args.consumers.resolve())
-        if args.wiki_adapter:
-            suite.wiki_adapter(args.wiki_adapter.resolve(), args.ghc)
         require(not suite.attempts.exists(), 'Release checks invoked a blocked Haskell executable')
         results = suite.results
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
-        args.report.write_text(json.dumps({'archives_checked': True, 'wiki_adapter_checked': bool(args.wiki_adapter),
-                                          'cases': results}, indent=2) + '\n', encoding='utf-8')
-    print('Extracted release archives, bundled tools and consumer integrations passed')
+        args.report.write_text(json.dumps({'archives_checked': True, 'cases': results}, indent=2) + '\n', encoding='utf-8')
+    print('Extracted release archives and bundled tools passed')
 
 
 if __name__ == '__main__':

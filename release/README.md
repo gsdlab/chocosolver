@@ -64,8 +64,7 @@ From the source checkout, with Python 3.11+, Maven and JDK 21 installed:
 ```sh
 mvn clean verify
 python3 release/package.py [--add DEST=SOURCE ...]
-python3 ci/installation/fetch.py ../installation-consumers
-python3 ci/release.py --consumers ../installation-consumers
+python3 ci/release.py
 ```
 
 The assembler downloads the external JARs pinned in `release/dependencies.json`
@@ -105,18 +104,10 @@ or GHC. CI builds and tests the Linux x86-64 image without pushing it to a
 registry. JavaScript/web integration tests run outside the image.
 
 
-## Combined release acceptance
+## Integration with the projects that use the tools
 
-The `Combined Java release acceptance` workflow packages the current Java revision once. Parallel jobs download that same archive and run the installed compiler/solver, bundled validation tools, language server, and the full ClaferIDE, ClaferConfigurator, ClaferMooVisualizer and Gitit browser smokes. Editors are not tested here, so the tools know nothing about them: clafer-vscode's own CI runs its extension host against the Java release archive, and ClaferToolsST (Sublime Text) has its own unit tests, which it does not yet run in CI. Web servers and browsers are real. The existing release matrix continues to cover Windows and Apple Silicon; the full combined application run is Linux-only.
-
-`ci/acceptance/consumers.json` pins every consumer and its test harness to an immutable revision, with links to the corresponding reviews. ClaferIDE, ClaferConfigurator and ClaferMooVisualizer use merged `release-0-6-1` revisions. Pending Alloy migrations are excluded until their compiler prerequisites and consumer changes have merged. Updating a pin requires rerunning acceptance. The applications' shared-platform submodules must match the recorded shared-platform revision. Gitit still uses GHC as its host; its plugin must not link the Haskell Clafer compiler, and the smoke blocks legacy compiler invocations.
-
-The wiki pin remains provisional: [claferwiki#32](https://github.com/gsdlab/claferwiki/pull/32) depends on [claferwiki#30](https://github.com/gsdlab/claferwiki/pull/30), and both must complete review and merge before this gate is ready to merge. Then update the wiki pin to the merged release revision and rerun the complete acceptance workflow. A passing run against the provisional pin does not clear that dependency.
-
-The Gitit consumer has a 180-minute job budget for a cold build of its Haskell host and dependencies; other consumers retain their 75-minute budget. The longer budget applies even when the Stack cache is empty.
-
-Every job verifies the archive checksum and the extracted file checksums. The final job requires a passing report for every component, matching archive contents and consumer revisions. Missing, skipped, failed, duplicate or mismatched reports cannot produce acceptance. Browser traces and process logs are retained separately from the final report.
-
-For local use, build and package the Java tools as described above, then run `python ci/acceptance.py prepare --consumers /path/to/consumers` into a new directory. Install each web application's locked npm dependencies and Playwright Chromium; build the pinned wiki's Gitit/plugin with Stack. Run `python ci/acceptance.py run --component NAME --archive ARCHIVE --sha256 CHECKSUM --consumers DIRECTORY --report REPORT` for every component listed by `--help`, and aggregate their reports with `python ci/acceptance.py aggregate --reports DIRECTORY --sha256 CHECKSUM --output REPORT`.
-
-The installation component must pass the native and retired-command contract with an empty fallback inventory, including packaged static/temporal Alloy solving, assertions, exports, compiler options, scopes, reloads and saved XML import for Java parity. The Haskell `clafer` and `claferIG` executables are blocked by tested tripwires and must not appear in the Java archive. The pinned IDE and Configurator consumers use Java Alloy; final acceptance also requires the real Gitit checks. A successful report sets `compiler_retirement_ready` while keeping `haskell_retirement_declared` false: separate Haskell `clafer`/`claferIG` installations and private deployment cutover remain separate. The VS Code checks live in clafer-vscode's extension-host suite, and the manual "Java upgrade acceptance" workflow covers editor upgrades. This workflow neither publishes a release nor changes a deployment.
+The web tools (ClaferIDE, ClaferConfigurator, ClaferMooVisualizer), the wiki (claferwiki) and the
+editors (clafer-vscode, ClaferToolsST) are tested with these tools in their own CI, and together in
+the integration CI of the `clafer-tools` repository, whose submodule pointers name the revisions
+that go together. This repository's CI tests only the tools themselves; it checks out no other
+project and records no other project's revision.
