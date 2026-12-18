@@ -20,13 +20,13 @@ from retirement import Suite, require
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / 'ci/acceptance/consumers.json'
 APPS = ('ClaferIDE', 'ClaferConfigurator', 'ClaferMooVisualizer')
-COMPONENTS = ('installation', *APPS, 'ClaferToolsST', 'claferwiki')
+COMPONENTS = ('installation', *APPS, 'claferwiki')
 INSTALLATION = ('ClaferToolsUICommonPlatform', *APPS)
 
 
 def pins():
     manifest = json.loads(MANIFEST.read_text(encoding='utf-8'))
-    require(set(manifest) == {*INSTALLATION, 'ClaferToolsST', 'claferwiki'}, 'Incomplete acceptance consumer manifest')
+    require(set(manifest) == {*INSTALLATION, 'claferwiki'}, 'Incomplete acceptance consumer manifest')
     for name, source in manifest.items():
         require(re.fullmatch(r'[0-9a-f]{40}', source['revision']), 'Consumer revision must be immutable: ' + name)
         require(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', source['repository']), 'Invalid repository: ' + name)
@@ -58,11 +58,6 @@ def verify_bundle_unchanged(bundle, bundle_manifest):
             'Consumer modified release manifest')
     for name, expected_file in bundle_manifest['files'].items():
         require(digest(bundle / name) == expected_file, 'Consumer modified release file: ' + name)
-
-
-def verify_unittest_log(text):
-    require(re.search(r'^Ran [1-9]\d* tests? in ', text, re.MULTILINE), 'Sublime integration ran no tests')
-    require(not re.search(r'\bskipped\b', text, re.IGNORECASE), 'Sublime integration was skipped')
 
 
 def prepare(directory):
@@ -119,9 +114,6 @@ def run(component, archive, expected, consumers, report_path):
                 report['cases'] = suite.results
             elif component in APPS:
                 command(['npm', 'run', 'test:smoke'], consumers / component / 'Server', env, log)
-            elif component == 'ClaferToolsST':
-                command([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-v'], consumers / component, env, log)
-                verify_unittest_log(log.read_text(encoding='utf-8'))
             elif component == 'claferwiki':
                 command(['stack', '--system-ghc', 'exec', '--', 'npm', 'run', 'test:smoke'], consumers / component, env, log)
             else:

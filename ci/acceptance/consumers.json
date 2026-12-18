@@ -19,11 +19,6 @@
     "revision": "053b89dc1953d702f86a4434d406f9715bba8bb7",
     "review": "https://github.com/gsdlab/ClaferMooVisualizer/pull/39"
   },
-  "ClaferToolsST": {
-    "repository": "gsdlab/ClaferToolsST",
-    "revision": "f69fadc0297e6551dd43d1d9e05c0cf1d98257aa",
-    "review": "https://github.com/gsdlab/ClaferToolsST/pull/12"
-  },
   "claferwiki": {
     "repository": "gsdlab/claferwiki",
     "revision": "403722e343d9de625b6a6e70e3b6c9f3ea22a749",

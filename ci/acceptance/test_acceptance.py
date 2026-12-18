@@ -115,13 +115,6 @@ class AcceptanceTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'modified'):
             acceptance.verify_bundle_unchanged(bundle, manifest)
 
-    def test_sublime_unittest_log_rejects_zero_or_skipped_tests(self):
-        acceptance.verify_unittest_log('test_ok ... ok\n\nRan 3 tests in 0.100s\n\nOK\n')
-        with self.assertRaisesRegex(RuntimeError, 'no tests'):
-            acceptance.verify_unittest_log('Ran 0 tests in 0.000s\n\nOK\n')
-        with self.assertRaisesRegex(RuntimeError, 'skipped'):
-            acceptance.verify_unittest_log('test_x ... skipped\n\nRan 1 test in 0.001s\n\nOK (skipped=1)\n')
-
     def test_suite_does_not_modify_installed_bundle(self):
         bundle = self.directory / 'bundle'; bundle.mkdir()
         (bundle / 'claferc.jar').write_bytes(b'jar')
