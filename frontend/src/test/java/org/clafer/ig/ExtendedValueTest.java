@@ -39,6 +39,17 @@ public class ExtendedValueTest {
         assertThrows(IllegalArgumentException.class, () -> new RationalValue(BigInteger.ONE, BigInteger.ZERO));
     }
 
+    // as the other backends show their decimals; JSON keeps the fraction
+    @Test public void realsShowTheirFiniteDecimalExpansion() {
+        var weight = new RationalValue(BigInteger.valueOf(49), BigInteger.valueOf(5));
+        assertEquals("x$1 -> 9.8\n", model(weight).toString());
+        assertTrue(json(weight).contains("\"exact\":\"49/5\""));
+        assertEquals("250.0", new RationalValue(BigInteger.valueOf(250), BigInteger.ONE).text());
+        assertEquals("-287.8675", new RationalValue(BigInteger.valueOf(-115147), BigInteger.valueOf(400)).text());
+        assertEquals("1/6", new RationalValue(BigInteger.ONE, BigInteger.valueOf(6)).text());
+        assertEquals("(root-obj (+ (^ x 2) (- 2)) 2)", new AlgebraicValue("(root-obj (+ (^ x 2) (- 2)) 2)").text());
+    }
+
     @Test public void binary64JsonIsValidAndKeepsNegativeZero() {
         assertTrue(json(new DoubleValue(-0.0)).contains("\"value\":-0.0"));
         assertTrue(json(new DoubleValue(Double.NaN)).contains("\"value\":{\"type\":\"double\",\"value\":\"NaN\"}"));

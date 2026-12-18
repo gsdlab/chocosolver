@@ -106,7 +106,7 @@ public class ChocoTextTest {
         try (var b = backend(source, Z3Options.DEFAULT)) {
             Solution.Instance instance = b.nextInstance();
             assertNull(instance.text());
-            assertEquals("x -> 1\n", SolutionView.solutionText(instance));
+            assertEquals("x -> 1.0\n", SolutionView.solutionText(instance));
         }
     }
 }

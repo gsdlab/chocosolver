@@ -1,9 +1,7 @@
 package org.clafer.z3;
 
 import java.math.BigDecimal;
-import java.math.BigInteger;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import org.clafer.ig.ClaferModel;
 import org.clafer.ig.ClaferModel.*;
@@ -89,8 +87,7 @@ final class ChocoText {
             case IntValue i -> Integer.toString(i.value());
             case BigIntValue i -> i.value().toString();
             case DecimalValue d -> d.text();
-            case RationalValue r -> rational(r.numerator(), r.denominator());
-            case AlgebraicValue a -> a.exact();
+            case RealValue r -> r.text();
             case DoubleValue d -> Double.isFinite(d.value())
                     ? new DecimalValue(new BigDecimal(Double.toString(d.value()))).text() : Double.toString(d.value());
             case StringValue s -> s.value();
@@ -98,13 +95,4 @@ final class ChocoText {
         };
     }
 
-    // a finite decimal expansion when the denominator has no prime factors other than 2 and 5
-    private static String rational(BigInteger numerator, BigInteger denominator) {
-        BigInteger rest = denominator;
-        for (BigInteger p : List.of(BigInteger.TWO, BigInteger.valueOf(5)))
-            while (rest.mod(p).signum() == 0) rest = rest.divide(p);
-        if (!rest.equals(BigInteger.ONE)) return numerator + "/" + denominator;
-        // exact: the quotient terminates
-        return new DecimalValue(new BigDecimal(numerator).divide(new BigDecimal(denominator))).text();
-    }
 }

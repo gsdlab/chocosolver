@@ -139,6 +139,16 @@ public class Z3MainTest {
         run("", "--file", file.toString(), "--moo", "--useuids").success().contains("aBike$1\n").contains("total$1 -> 250/3\n");
     }
 
+    // as the other backends show them: reals as decimals when they can be, and Alloy's last messages
+    @Test public void replShowsValuesAndLastMessagesAsTheOtherBackends() throws Exception {
+        Path file = model("x -> real\n[ x * 5 = 49 ]\ny -> real\n[ y * 3 = 1 ]\n");
+        z3(file, "-n", "1").success().contains("x -> 9.8\n").contains("y -> 1/3\n");
+        run("n\nn\nq\n", "--backend", "z3", "--file", file.toString(), "--repl")
+                .success().contains("No more instances found. Try increasing the scopes to get more instances (type 'h' for help).");
+        run("n\nn\nq\n", "--backend", "z3", "--file", model("A ?\n[ G no A ]\n").toString(), "--repl", "--tl", "1")
+                .success().contains("No more traces found. Try increasing the scopes or the maximum trace length ('tl')");
+    }
+
     @Test public void validationIsIndependentOfObjectiveAndReportsUndefined() throws Exception {
         Path file = model("x -> integer\n[ x >= 0 && x <= 1 ]\n<< maximize x >>\n"
                 + "assert [ x = 1 ]\nassert [ x >= 0 ]\nassert [ 1 / x = 1 ]\n");

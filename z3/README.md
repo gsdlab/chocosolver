@@ -157,8 +157,11 @@ where the type is `int`, `decimal`, `real`, `double`, `string` or the UID of the
 referenced clafer. Numbers are never in scientific notation, and decimals have
 at least one fractional digit. A real with a finite decimal expansion prints as
 that decimal; any other real stays exact, as a fraction `n/d` (e.g. `1/3`) or an
-SMT-LIB `(root-obj ...)`. Without `--moo`, instances have claferIG's names and
-exact values (e.g. `weight$2 -> 49/5`).
+SMT-LIB `(root-obj ...)`. Without `--moo`, instances have claferIG's names, as
+the Alloy backend's do, and their reals too are decimals when they can be (e.g.
+`weight$2 -> 9.8`, `third -> 1/3`); JSON keeps every real exact (`"exact":"49/5"`).
+The REPL's last messages are the Alloy REPL's: `No more instances found. Try
+increasing the scopes ...` and `No more traces found. ...`.
 
 To skip ties, or to work with one vector at a time, use the batch API:
 

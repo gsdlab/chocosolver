@@ -117,7 +117,7 @@ public class CompilerOptionsTest {
         Run z3Auto = run("", realModel, "-l", "-n", "1");
         success(z3Auto);
         assertTrue(z3Auto.output(), z3Auto.output().contains("Solving with Z3"));
-        assertTrue(z3Auto.output(), z3Auto.output().contains("3/2"));
+        assertTrue(z3Auto.output(), z3Auto.output().contains("x -> 1.5\n"));
 
         Path temporal = file("temporal-ss.cfr", "//# OPTIONS --tl=1 --ss=none\nA 3\n[ G some A ]\n");
         Run alloySimple = run("", temporal, "--backend", "alloy", "--ss=simple", "-n", "1");

@@ -58,6 +58,15 @@ public record ClaferModel(List<Clafer> topLevel) {
     /** Exact reals are retained without a dependency on a particular solver. */
     public sealed interface RealValue extends Value {
         String exact();
+
+        /**
+         * The value as the instances show it: as a decimal, as the other backends show their
+         * decimals (e.g., {@code 9.8}, {@code 250.0}), when it has a finite decimal expansion,
+         * otherwise exact. JSON keeps it exact.
+         */
+        default String text() {
+            return exact();
+        }
     }
 
     public record RationalValue(BigInteger numerator, BigInteger denominator) implements RealValue {
@@ -73,6 +82,16 @@ public record ClaferModel(List<Clafer> topLevel) {
 
         @Override public String exact() {
             return denominator.equals(BigInteger.ONE) ? numerator.toString() : numerator + "/" + denominator;
+        }
+
+        /** A decimal when the denominator has no prime factors other than 2 and 5, otherwise n/d. */
+        @Override public String text() {
+            BigInteger rest = denominator;
+            for (BigInteger p : List.of(BigInteger.TWO, BigInteger.valueOf(5)))
+                while (rest.mod(p).signum() == 0) rest = rest.divide(p);
+            if (!rest.equals(BigInteger.ONE)) return exact();
+            // exact: the quotient terminates
+            return new DecimalValue(new BigDecimal(numerator).divide(new BigDecimal(denominator))).text();
         }
     }
 
@@ -150,7 +169,7 @@ public record ClaferModel(List<Clafer> topLevel) {
             case IntValue i -> " -> " + i.value();
             case BigIntValue i -> " -> " + i.value();
             case DecimalValue d -> " -> " + d.text();
-            case RealValue r -> " -> " + r.exact();
+            case RealValue r -> " -> " + r.text();
             case DoubleValue d -> " -> " + d.value();
             case StringValue s -> " -> " + s.value();
         };

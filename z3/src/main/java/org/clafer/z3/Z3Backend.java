@@ -293,7 +293,10 @@ public final class Z3Backend implements Backend, AutoCloseable {
     @Override public Shown next(Repl.Io io) {
         Solution solution = nextSolution();
         if (solution == null) {
-            io.out().println("No more " + (isDynamic() ? "traces within the scopes and trace length." : "instances within the scopes."));
+            // as the Alloy REPL has them, which the web tools recognize
+            io.out().println(isDynamic()
+                    ? "No more traces found. Try increasing the scopes or the maximum trace length ('tl') to get more traces (type 'h' for help)."
+                    : "No more instances found. Try increasing the scopes to get more instances (type 'h' for help).");
             definednessDiagnostics().forEach(io.out()::println);
         }
         return solution == null ? null : new Shown(solution, null);
