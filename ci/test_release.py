@@ -42,22 +42,25 @@ class ReleaseTest(unittest.TestCase):
         release.verify_bundle_unchanged(bundle, manifest)
 
     def test_archive_rejects_haskell_tool_even_with_valid_checksum(self):
-        for tool in ('clafer', 'claferIG', 'claferig', 'CLAFERIG.EXE', 'claferIG.exe', 'claferIG.cmd', 'claferIG.bat'):
+        tools = ('clafer', 'claferIG', 'claferig', 'CLAFERIG.EXE', 'claferIG.exe', 'claferIG.cmd', 'claferIG.bat')
+        for index, tool in enumerate(tools):
             with self.subTest(tool=tool):
-                bundle = self.directory / tool; bundle.mkdir()
+                # One folder per case: macOS and Windows ignore case, so claferIG and claferig would collide.
+                case = self.directory / ('case' + str(index)); case.mkdir()
+                bundle = case / 'bundle'; bundle.mkdir()
                 names = [name + suffix for name in ('claferc', 'clafersg', 'clafer-ls')
                          for suffix in ('', '.cmd', '.jar')] + [tool]
                 for name in names: (bundle / name).write_bytes(b'fixture')
                 manifest = {'files': {name: release.digest(bundle / name) for name in names}}
                 (bundle / 'manifest.json').write_text(json.dumps(manifest))
-                archive = self.directory / (tool + '.zip')
+                archive = case / 'archive.zip'
                 with zipfile.ZipFile(archive, 'w') as package:
                     for entry in bundle.iterdir():
                         info = zipfile.ZipInfo('bundle/' + entry.name)
                         info.external_attr = 0o100755 << 16
                         package.writestr(info, entry.read_bytes())
                 with self.assertRaisesRegex(RuntimeError, 'must not appear in the Java archive'):
-                    release.extract(archive, self.directory / (tool + '-extracted'))
+                    release.extract(archive, case / 'extracted')
 
 
 if __name__ == '__main__': unittest.main()
