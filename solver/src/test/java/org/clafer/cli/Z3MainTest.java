@@ -91,6 +91,54 @@ public class Z3MainTest {
         assertTrue(Files.readString(dots.resolve("model.cfr.1.dot")).contains("digraph"));
     }
 
+    // The Pareto instances as the web tools (ClaferMooVisualizer) read them: their text without the
+    // $n numbers of the instances, which tell apart the instances of a clafer in either order
+    private static List<String> mooInstances(String output) {
+        var matcher = java.util.regex.Pattern.compile("=== Instance \\d+ Begin ===\n(.*?)--- Instance", java.util.regex.Pattern.DOTALL).matcher(output);
+        List<String> out = new ArrayList<>();
+        while (matcher.find()) out.add(matcher.group(1).replaceAll("\\$\\d+", "").strip());
+        Collections.sort(out);
+        return out;
+    }
+
+    @Test public void mooPrintsInstancesAsChocoDoesForTheWebTools() throws Exception {
+        String bike = """
+                abstract Feature
+                    cost -> decimal
+                    weight -> decimal
+                abstract Bike
+                    Light : Feature ?
+                        [ cost = 19.99 ]
+                        [ weight = 0.25 ]
+                    Rack : Feature ?
+                        [ cost = 34.5 ]
+                        [ weight = 1.2 ]
+                    Frame : Feature
+                        [ cost = 250 ]
+                        [ weight = 9.8 ]
+                    total -> decimal = sum Feature.cost
+                    weight -> decimal = sum Feature.weight
+                aBike : Bike
+                << max aBike.total >>
+                << min aBike.weight >>
+                """;
+        Path file = model(bike);
+        List<String> choco = mooInstances(run("", "--backend", "choco", "--file", file.toString(), "--moo").success().output());
+        Run z3 = z3(file, "--moo").success().contains("Bike__weight -> decimal = 10.05 ");
+        assertEquals(4, choco.size());
+        assertEquals(choco, mooInstances(z3.output()));
+        // auto chooses Z3 for reals; their values are decimal expansions, or exact fractions
+        file = model(bike.replace("decimal", "real").replace("sum Feature.cost", "Frame.cost / 3")
+                .replace("sum Feature.weight", "Frame.weight + (if some Light then Light.weight else 0)"
+                        + " + (if some Rack then Rack.weight else 0)"));
+        Run auto = run("", "--file", file.toString(), "--moo").success().contains("Solving with Z3")
+                .contains("aBike : Bike \n  Frame : Feature \n    cost -> real = 250.0 \n    Feature__weight -> real = 9.8 \n"
+                        + "  total -> real = 250/3 \n  Bike__weight -> real = 9.8 \n");
+        assertEquals(1, mooInstances(auto.output()).size());
+        // claferIG's names when they are asked for
+        run("", "--file", file.toString(), "--moo", "--useuids").success().contains("aBike$1\n").contains("total$1 -> 250/3\n");
+    }
+
     @Test public void validationIsIndependentOfObjectiveAndReportsUndefined() throws Exception {
         Path file = model("x -> integer\n[ x >= 0 && x <= 1 ]\n<< maximize x >>\n"
                 + "assert [ x = 1 ]\nassert [ x >= 0 ]\nassert [ 1 / x = 1 ]\n");

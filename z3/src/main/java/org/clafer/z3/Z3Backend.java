@@ -111,7 +111,8 @@ public final class Z3Backend implements Backend, AutoCloseable {
 
     private void open() { if (session == null) throw new IllegalStateException("Z3 backend is closed"); }
     private Solution.Instance solution(Model model) {
-        return new Solution.Instance(Sugarer.sugarInstance(naming, decoder.decode(model)));
+        ClaferModel raw = decoder.decode(model);
+        return new Solution.Instance(Sugarer.sugarInstance(naming, raw), options.chocoText() ? ChocoText.print(raw, infos) : null);
     }
 
     /** Returns null only after a conclusive UNSAT check of the remaining observable assignments. */
@@ -330,7 +331,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
                     scopes.put(words.get(1), Long.parseLong(words.get(2)));
                     Z3Options previous = options;
                     options = new Z3Options(scopes, options.minInt(), options.maxInt(), options.timeoutMillis(),
-                            options.resourceLimit(), options.maxSlots(), options.useUids(), options.addTypes(), options.maxImprovementSteps(), options.traceLength(), options.temporalObjectives(), options.encodingTimeoutMillis());
+                            options.resourceLimit(), options.maxSlots(), options.useUids(), options.addTypes(), options.maxImprovementSteps(), options.traceLength(), options.temporalObjectives(), options.encodingTimeoutMillis(), options.chocoText());
                     try { reload(); } catch (Exception e) { options = previous; throw e; }
                 } else io.out().println("Usage: scope [UID N]");
             }
@@ -342,7 +343,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
                     if (length < 1) throw new IllegalArgumentException("Trace length must be positive");
                     Z3Options previous = options;
                     options = new Z3Options(options.scopes(), options.minInt(), options.maxInt(), options.timeoutMillis(),
-                            options.resourceLimit(), options.maxSlots(), options.useUids(), options.addTypes(), options.maxImprovementSteps(), length, options.temporalObjectives(), options.encodingTimeoutMillis());
+                            options.resourceLimit(), options.maxSlots(), options.useUids(), options.addTypes(), options.maxImprovementSteps(), length, options.temporalObjectives(), options.encodingTimeoutMillis(), options.chocoText());
                     try { reload(); } catch (Exception e) { options = previous; throw e; }
                     io.out().println("Maximum trace length = " + length);
                 }

@@ -3,12 +3,25 @@ package org.clafer.z3;
 import java.math.BigInteger;
 import java.util.Map;
 
-/** Explicit solver limits. Null integer endpoints mean unbounded on that side. */
+/**
+ * Explicit solver limits. Null integer endpoints mean unbounded on that side.
+ *
+ * @param chocoText each instance of a static model also has its text as Choco prints it, for
+ * {@code --moo} (see {@link ChocoText})
+ */
 public record Z3Options(Map<String, Long> scopes, BigInteger minInt, BigInteger maxInt,
         int timeoutMillis, int resourceLimit, int maxSlots, boolean useUids, boolean addTypes,
-        int maxImprovementSteps, int traceLength, TemporalObjectivePolicy temporalObjectives, int encodingTimeoutMillis) {
+        int maxImprovementSteps, int traceLength, TemporalObjectivePolicy temporalObjectives, int encodingTimeoutMillis,
+        boolean chocoText) {
     public enum TemporalObjectivePolicy { REJECT, INITIAL, WORST }
     public static final Z3Options DEFAULT = new Z3Options(Map.of(), null, null, 0, 0, 10000, false, false);
+
+    public Z3Options(Map<String, Long> scopes, BigInteger minInt, BigInteger maxInt,
+            int timeoutMillis, int resourceLimit, int maxSlots, boolean useUids, boolean addTypes,
+            int maxImprovementSteps, int traceLength, TemporalObjectivePolicy temporalObjectives, int encodingTimeoutMillis) {
+        this(scopes, minInt, maxInt, timeoutMillis, resourceLimit, maxSlots, useUids, addTypes,
+                maxImprovementSteps, traceLength, temporalObjectives, encodingTimeoutMillis, false);
+    }
 
     public Z3Options(Map<String, Long> scopes, BigInteger minInt, BigInteger maxInt,
             int timeoutMillis, int resourceLimit, int maxSlots, boolean useUids, boolean addTypes,
