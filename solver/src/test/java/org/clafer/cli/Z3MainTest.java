@@ -185,7 +185,7 @@ public class Z3MainTest {
                 + "t -> real = sum Part.c\np -> real = product Part.c\n"
                 + "y -> decimal = 1.25\nz -> double = 1.5e0\n[ y < z ]\nm -> real = y + z\n"
                 + "s -> 1, 2.5e0\n  [ this != 1 ]\n");
-        z3(file, "-n", "1").success().contains("t -> 7/2").contains("p -> 3").contains("m -> 11/4")
+        z3(file, "-n", "1").success().contains("t -> 3.5").contains("p -> 3").contains("m -> 2.75")
                 .contains("s -> 2.5").contains("Generated 1 instance(s)");
     }
 
