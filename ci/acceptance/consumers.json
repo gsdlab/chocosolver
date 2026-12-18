@@ -1,9 +1,4 @@
 {
-  "clafer-vscode": {
-    "repository": "gsdlab/clafer-vscode",
-    "revision": "beddfcc1f31ceb797a49d39afec5f725ff80673f",
-    "review": "https://github.com/gsdlab/clafer-vscode/pull/12"
-  },
   "ClaferToolsUICommonPlatform": {
     "repository": "gsdlab/ClaferToolsUICommonPlatform",
     "revision": "83882ba35298ba6eaea2bf26ec991155afe8de72",
@@ -23,11 +18,6 @@
     "repository": "gsdlab/ClaferMooVisualizer",
     "revision": "053b89dc1953d702f86a4434d406f9715bba8bb7",
     "review": "https://github.com/gsdlab/ClaferMooVisualizer/pull/39"
-  },
-  "ClaferToolsST": {
-    "repository": "gsdlab/ClaferToolsST",
-    "revision": "f69fadc0297e6551dd43d1d9e05c0cf1d98257aa",
-    "review": "https://github.com/gsdlab/ClaferToolsST/pull/12"
   },
   "claferwiki": {
     "repository": "gsdlab/claferwiki",
