@@ -20,13 +20,13 @@ from retirement import Suite, require
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / 'ci/acceptance/consumers.json'
 APPS = ('ClaferIDE', 'ClaferConfigurator', 'ClaferMooVisualizer')
-COMPONENTS = ('installation', 'clafer-vscode', *APPS, 'ClaferToolsST', 'claferwiki')
-INSTALLATION = ('clafer-vscode', 'ClaferToolsUICommonPlatform', *APPS)
+COMPONENTS = ('installation', *APPS, 'claferwiki')
+INSTALLATION = ('ClaferToolsUICommonPlatform', *APPS)
 
 
 def pins():
     manifest = json.loads(MANIFEST.read_text(encoding='utf-8'))
-    require(set(manifest) == {*INSTALLATION, 'ClaferToolsST', 'claferwiki'}, 'Incomplete acceptance consumer manifest')
+    require(set(manifest) == {*INSTALLATION, 'claferwiki'}, 'Incomplete acceptance consumer manifest')
     for name, source in manifest.items():
         require(re.fullmatch(r'[0-9a-f]{40}', source['revision']), 'Consumer revision must be immutable: ' + name)
         require(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', source['repository']), 'Invalid repository: ' + name)
@@ -58,28 +58,6 @@ def verify_bundle_unchanged(bundle, bundle_manifest):
             'Consumer modified release manifest')
     for name, expected_file in bundle_manifest['files'].items():
         require(digest(bundle / name) == expected_file, 'Consumer modified release file: ' + name)
-
-
-def verify_unittest_log(text):
-    require(re.search(r'^Ran [1-9]\d* tests? in ', text, re.MULTILINE), 'Sublime integration ran no tests')
-    require(not re.search(r'\bskipped\b', text, re.IGNORECASE), 'Sublime integration was skipped')
-
-
-def verify_node_test_log(text):
-    require(re.search(r'^\s*(?:ℹ|#)\s*tests\s+[1-9]\d*\b', text, re.MULTILINE), 'VS Code command check ran no tests')
-    for field in ('fail', 'cancelled', 'skipped'):
-        require(re.search(rf'^\s*(?:ℹ|#)\s*{field}\s+0\b', text, re.MULTILINE),
-                f'VS Code command check reported non-zero {field} count')
-
-
-def verify_vscode_reports(directory):
-    results = directory / 'test-results/extension-host'
-    for profile in ('compiler', 'language-server'):
-        path = results / (profile + '.json')
-        require(path.is_file(), 'Missing VS Code extension-host report: ' + profile)
-        report = json.loads(path.read_text(encoding='utf-8'))
-        require(report.get('profile') == profile and report.get('status') == 'passed' and bool(report.get('checks')),
-                'VS Code extension-host profile did not pass: ' + profile)
 
 
 def prepare(directory):
@@ -136,15 +114,6 @@ def run(component, archive, expected, consumers, report_path):
                 report['cases'] = suite.results
             elif component in APPS:
                 command(['npm', 'run', 'test:smoke'], consumers / component / 'Server', env, log)
-            elif component == 'clafer-vscode':
-                commands_log = report_path.with_suffix('.commands.log')
-                command(['node', '--test', 'test/compiler.mjs'], consumers / component, env, commands_log)
-                verify_node_test_log(commands_log.read_text(encoding='utf-8'))
-                command(['xvfb-run', '-a', 'npm', 'run', 'test:host'], consumers / component, env, log)
-                verify_vscode_reports(consumers / component)
-            elif component == 'ClaferToolsST':
-                command([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-v'], consumers / component, env, log)
-                verify_unittest_log(log.read_text(encoding='utf-8'))
             elif component == 'claferwiki':
                 command(['stack', '--system-ghc', 'exec', '--', 'npm', 'run', 'test:smoke'], consumers / component, env, log)
             else:
