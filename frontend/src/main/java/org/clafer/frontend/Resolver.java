@@ -199,8 +199,9 @@ final class Resolver {
             if (p1 == p2 && p1 != Prim.TBoolean || p1 == Prim.TBoolean && p2 == Prim.TBoolean) {
                 return t1;
             }
-            if (p1 == Prim.TDecimal && p2 == Prim.TInteger || p1 == Prim.TInteger && p2 == Prim.TDecimal) {
-                return Prim.TDecimal;
+            // a set of numbers of two kinds, e.g., 1, 2.5e0, has their common kind
+            if (numeric(p1) && numeric(p2)) {
+                return primMeet(p1, p2);
             }
         }
         if (t1 instanceof TClafer c1 && t2 instanceof TClafer c2) {
@@ -2161,11 +2162,12 @@ final class Resolver {
                 ok = true;
                 result = Prim.TInteger;
             } else if (op.equals("sum")) {
-                ok = is(t, Prim.TInteger) || is(t, Prim.TDecimal) || is(t, Prim.TDouble);
-                result = is(t, Prim.TDouble) ? Prim.TDouble : is(t, Prim.TDecimal) ? Prim.TDecimal : Prim.TInteger;
+                ok = is(t, Prim.TInteger) || is(t, Prim.TDecimal) || is(t, Prim.TDouble) || is(t, Prim.TReal);
+                result = is(t, Prim.TReal) ? Prim.TReal : is(t, Prim.TDouble) ? Prim.TDouble
+                        : is(t, Prim.TDecimal) ? Prim.TDecimal : Prim.TInteger;
             } else if (op.equals("product")) {
-                ok = is(t, Prim.TInteger) || is(t, Prim.TDouble);
-                result = is(t, Prim.TDouble) ? Prim.TDouble : Prim.TInteger;
+                ok = is(t, Prim.TInteger) || is(t, Prim.TDouble) || is(t, Prim.TReal);
+                result = is(t, Prim.TReal) ? Prim.TReal : is(t, Prim.TDouble) ? Prim.TDouble : Prim.TInteger;
             } else if (Set.of("-", "min", "max", "minimize", "maximize").contains(op)) {
                 ok = numeric(t);
                 result = t;
