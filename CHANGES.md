@@ -1,6 +1,7 @@
 # chocosolver version 0.6.1, unreleased
 
 * Minor release with Clafer 0.6.1.
+* The REPL prompts name the backend: `Choco> `, `Alloy> ` and `Z3> `, instead of `ClaferChocoIG> `, `claferIG> ` and `ClaferZ3IG> `. The web tools recognize the new prompts.
 * The Java release archives are `clafer-tools-java-<version>.tar.gz` and `.zip`, for every OS and CPU, each with its `<archive>.sha256` instead of `SHA256SUMS`, and unpack into `clafer-tools-<version>/`, as the Haskell bundle does. `release/package.py --add DEST=SOURCE` bundles other files, e.g., native libraries, which the manifest and the release checks include.
 * `clafersg` and, on Windows, `clafersg.cmd` pass the optimized MiniSat prover for the current OS and CPU to Alloy, `lib/<os>-<arch>/` next to the launcher (e.g., `lib/linux-x86_64/libminisatprover.so`, `lib/windows-arm64/minisatprover.dll`), if it is there; otherwise Alloy uses its own build. `clafersg` read `lib/libminisatprover.so` for any CPU, and `clafersg.cmd` none.
 * Retry rate-limited release dependency downloads up to five attempts, using Retry-After or exponential backoff with each wait capped at one minute. Checksum mismatches and other HTTP errors still fail immediately, and unverified downloads are never cached.

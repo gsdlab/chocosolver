@@ -776,7 +776,7 @@ public final class AlloyBackend implements Backend {
 
     @Override
     public String prompt() {
-        return "claferIG> ";
+        return "Alloy> ";
     }
 
     @Override

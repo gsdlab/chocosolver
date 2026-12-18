@@ -101,7 +101,7 @@ public class Z3MainTest {
     @Test public void replScopesReloadChecksAndViewsUseZ3() throws Exception {
         Path file = model("A *\nassert [ no A ]\n<< maximize #A >>\n");
         run("scope A 2\nn\ncheck\nr\nn\nq\n", "--backend", "z3", "--file", file.toString(),
-                "--repl", "--json", "--diff").success().contains("ClaferZ3IG>")
+                "--repl", "--json", "--diff").success().contains("Z3>")
                 .contains("\"uid\":\"A$2\"").contains("counterexample").contains("Reloaded.");
         file = model("A\n[ no A ]\n");
         run("unsatCore\nq\n", "--backend", "z3", "--file", file.toString(), "--repl")
@@ -255,7 +255,7 @@ public class Z3MainTest {
         }
         Path file = model("r -> real = 1\nassert [ r = 1 ]\n");
         run("", "--file", file.toString(), "-v").success().contains("Assertion holds");
-        run("q\n", "--file", file.toString(), "--repl").success().contains("ClaferZ3IG>");
+        run("q\n", "--file", file.toString(), "--repl").success().contains("Z3>");
     }
 
     @Test public void allocationErrorsExplainTheDeclarationAndUserLimit() throws Exception {

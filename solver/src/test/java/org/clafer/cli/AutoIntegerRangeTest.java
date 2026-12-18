@@ -85,10 +85,10 @@ public class AutoIntegerRangeTest {
 
     @Test public void automaticFallbackDoesNotRestartAnActiveRepl() throws Exception {
         var repl = run(model(12), "m 1000000000\nx x\nq\n", "--repl");
-        assertTrue(repl.toString(), repl.out().contains("ClaferChocoIG>"));
+        assertTrue(repl.toString(), repl.out().contains("Choco>"));
         assertTrue(repl.toString(), (repl.out() + repl.err()).contains("integer addition requires bounds"));
         assertFalse(repl.toString(), repl.err().contains("Falling back"));
-        assertFalse(repl.toString(), repl.out().contains("ClaferZ3IG>"));
+        assertFalse(repl.toString(), repl.out().contains("Z3>"));
     }
 
     @Test public void fallbackCarriesChocoIntegerBoundsIncludingTheInferredLowerEndpoint() throws Exception {

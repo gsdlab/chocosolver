@@ -399,7 +399,7 @@ car
 --- Instance 1 End ---
 
 
-ClaferChocoIG> h
+Choco> h
 'h'elp                              Print the REPL commands.
 'n'ext                              Generate the next instance.
 <enter>                             Generate the next instance.
@@ -422,7 +422,7 @@ strate'g'y <smaller|larger|random>  Set search strategy to prefer smaller, prefe
 symmetry'B'reaking                  Toggle symmetry breaking basic/full.
 'q'uit                              Exit the REPL sesssion.
 
-ClaferChocoIG>
+Choco>
 ```
 
 Each command can be invoked using a full name, e.g., `IncGlobalScope`, or using a shortcut, e.g., `I`, as indicated by `'I'`.
@@ -626,7 +626,7 @@ The configuration is done in the `<host-tool-path>/Server/Backends/backends.json
                 {"id": "quit", "command": "q\n", "label" : "Quit", "tooltip": "Exit the IG safely"}
             ],
             "presentation_specifics": {
-                "prompt_title": "ChocoIG> "
+                "prompt_title": "Choco> "
             }
         },
     ]
