@@ -20,6 +20,15 @@ public class WikiRendererTest {
         assertTrue(result.document().startsWith("<!DOCTYPE html>"));
     }
 
+    @Test public void pageBlocksShowTheirEscapes() {
+        WikiRenderer.Result result = WikiRenderer.render("A\n[alloy|\nfact { some r_A }\n|]\n//# FRAGMENT\nB\n[choco|// x|]\n");
+        assertTrue(result.errors().toString(), result.ok());
+        assertTrue(result.fragments().get(0), result.fragments().get(0).contains("<pre class=\"escape\">[alloy|\nfact { some r_A }\n|]</pre>"));
+        assertTrue(result.fragments().get(1), result.fragments().get(1).contains("<pre class=\"escape\">[choco|// x|]</pre>"));
+        assertFalse(result.fragments().get(1), result.fragments().get(1).contains("comment"));
+        assertTrue(result.css().contains(".escape {"));
+    }
+
     @Test public void errorsHaveStructuredPositionsAndKeepAllPageBlocks() {
         WikiRenderer.Result result = WikiRenderer.render("A\n//# FRAGMENT\n[ missing ]\n//# FRAGMENT\n");
         assertFalse(result.ok());

@@ -64,9 +64,14 @@ public final class HtmlGenerator {
             line += (int) f.text().chars().filter(c -> c == '\n').count();
         }
         for (Token token : ClaferLexer.lex(result.files().text()).others()) {
-            if (token.kind() != TokenKind.COMMENT) continue;
             String text = token.text();
             SourceSpan s = token.span();
+            if (token.kind() == TokenKind.ESCAPE) {
+                // a part of the model, so shown also without the comments, as written (as clafer -m html)
+                events.add(new Event(s.line(), s.column(), "<pre class=\"escape\">" + escape(text) + "</pre>\n", false));
+                continue;
+            }
+            if (token.kind() != TokenKind.COMMENT) continue;
             if (s.column() == 1 && isFragment(text)) {
                 events.add(new Event(s.line(), s.column(), "", true));
             } else if (comments) {
