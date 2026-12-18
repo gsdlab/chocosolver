@@ -177,8 +177,8 @@ Keep those tools in a separate directory. The Java bundle does not install a
 and optional claferIG backends remain separate compatibility choices.
 
 Before removing Haskell from a deployment, use the combined reviewed versions
-and run [strict retirement checks](frontend/RETIREMENT.md) and
-[combined release acceptance](release/README.md#combined-release-acceptance).
-Acceptance establishes compiler independence for the tested workflows. It does
+and run [strict retirement checks](frontend/RETIREMENT.md) and the
+[integration tests](release/README.md#integration-with-the-projects-that-use-the-tools).
+They establish compiler independence for the tested workflows. It does
 not migrate private server configurations, retire claferIG, or remove Gitit's
 Haskell host. Keep any intentionally retained legacy installation explicit.

@@ -26,14 +26,14 @@ Supply only applicable options; repeat file options for the other applications, 
 - Explicit legacy compiler selections and retired Choco/AlloyLtl export or Haskell frontend flags are identified. Existing `.js` input and selecting the Choco solver remain supported.
 - Editor tool directories are compared with the selected bundle. Layers are reported independently; the utility does not reproduce editor precedence or prove the consumer code has been upgraded. Missing explicit settings and server PATH resolution need maintainer review.
 - Backend configurations identify generated-JavaScript consumers and optional claferIG dependencies. Retaining claferIG requires a matching separate legacy installation; changing static Alloy to a different solver is a semantic decision.
-- With `--check-runtime`, only Java property/version and optional Graphviz version probes run, with timeouts. Use `--java` to select the intended runtime. This does not test native solver library loading; release acceptance does that.
+- With `--check-runtime`, only Java property/version and optional Graphviz version probes run, with timeouts. Use `--java` to select the intended runtime. This does not test native solver library loading; the release archive checks do that.
 - Deployment text inspection identifies likely references but cannot interpret includes, shell expansion, Docker build stages, generated commands or live service environments. Those files always retain a manual-review finding. Variables and foreign/relative paths are not silently treated as verified paths. No configured wrapper is run.
 
 ## Maintainer handoff
 
 1. Merge the reviewed Java/compiler consumer migrations and prepare one candidate with the reviewed consumer versions. Keep the old installation separate for deliberate legacy use or rollback.
 2. Run preflight against the actual user, workspace and service files. Save its report locally. Resolve each finding in the relevant deployment repository; preserve unrelated settings and existing models/outputs.
-3. Repeat preflight inside the target service/container environment. Run strict retirement and combined release acceptance against the final candidate. Gitit still needs its Haskell host; its Java adapter must not depend on the Haskell Clafer compiler.
+3. Repeat preflight inside the target service/container environment. Run strict retirement and the integration tests of the `clafer-tools` repository against the final candidate. Gitit still needs its Haskell host; its Java adapter must not depend on the Haskell Clafer compiler.
 4. The maintainer chooses whether each optional claferIG integration stays on a separate legacy deployment. Only then should they publish/install the candidate, restart the affected services and check their real workflows. Keep the previous service configuration available for rollback until the new deployment is accepted.
 
 This preparation does not ask other contributors to migrate the maintainer's deployment or require them to share private configurations. A clean inspection is useful evidence for the selected inputs, not a declaration that every consumer or installation has migrated.

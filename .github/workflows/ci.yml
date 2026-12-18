@@ -55,46 +55,20 @@ jobs:
         run: python ci/model_json.py .
       - name: Verify Alloy metadata and source mappings
         run: python ci/alloy_metadata.py .
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: runner.os == 'Linux'
-        with:
-          repository: gsdlab/claferwiki
-          ref: f36c401299e6e325d359ee6a8da3971083bd8e89
-          path: claferwiki
-          persist-credentials: false
-      - name: Install wiki adapter test dependencies
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ghc libghc-aeson-dev libghc-async-dev graphviz
+      # The projects that use these tools (web tools, wiki, editors) test them in their own CI and
+      # together in the integration CI of wiselabuw/clafer-tools; nothing here checks them out.
       - name: Verify Haskell retirement contract
-        run: |
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            python ci/retirement.py . --require-retired --wiki-adapter ../claferwiki --ghc /usr/bin/ghc --report target/retirement.json
-          else
-            python ci/retirement.py . --report target/retirement.json
-          fi
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '22'
-      - name: Fetch pinned compiler consumers
-        run: python ci/installation/fetch.py ../installation-consumers
+        run: python ci/retirement.py . --require-retired --report target/retirement.json
       - name: Verify Java-only installation
+        run: python ci/installation/verify.py . --report target/installation.json
+      - name: Test release assembly and archive check failures
         run: |
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            python ci/installation/verify.py . --consumers ../installation-consumers --wiki-adapter ../claferwiki --ghc /usr/bin/ghc --report target/installation.json
-          else
-            python ci/installation/verify.py . --consumers ../installation-consumers --report target/installation.json
-          fi
-      - name: Test release assembly failures
-        run: python -m unittest discover -s release -p 'test_*.py'
+          python -m unittest discover -s release -p 'test_*.py'
+          python -m unittest discover -s ci -p 'test_release.py'
       - name: Assemble Java release archives
         run: python release/package.py
       - name: Verify extracted release archives
-        run: |
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            python ci/release.py --consumers ../installation-consumers --wiki-adapter ../claferwiki --ghc /usr/bin/ghc --report target/release-checks.json
-          else
-            python ci/release.py --consumers ../installation-consumers --report target/release-checks.json
-          fi
+        run: python ci/release.py --report target/release-checks.json
       - name: Verify upgrade preflight and Java-side upgrade checks
         run: |
           python -m unittest discover -s deployment -p 'test_*.py'
@@ -107,9 +81,9 @@ jobs:
           assert len(archives) == 1
           with archives[0].open('rb') as source:
               digest = hashlib.file_digest(source, 'sha256').hexdigest()
-          subprocess.run([sys.executable, 'ci/upgrade/verify.py', '--no-editor',
+          subprocess.run([sys.executable, 'ci/upgrade/verify.py',
                           '--archive', str(archives[0]), '--sha256', digest,
-                          '--report', 'target/upgrade-no-editor.json'], check=True)
+                          '--report', 'target/upgrade.json'], check=True)
           PY
       - name: Build and verify Java runtime image
         if: runner.os == 'Linux'
@@ -138,5 +112,5 @@ jobs:
             chocosolver/target/retirement.json
             chocosolver/target/installation.json
             chocosolver/target/release-checks.json
-            chocosolver/target/upgrade-no-editor.json
+            chocosolver/target/upgrade.json
           if-no-files-found: warn
