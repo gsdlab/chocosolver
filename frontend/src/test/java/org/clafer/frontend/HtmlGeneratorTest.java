@@ -9,9 +9,11 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import static org.junit.Assert.*;
 import org.junit.Test;
+import static org.junit.Assume.assumeTrue;
 
 public class HtmlGeneratorTest {
     private String html(String source, boolean comments) {
@@ -212,6 +214,37 @@ public class HtmlGeneratorTest {
             }
         }
         assertTrue("No accepted models in the compiler corpus", checked > 0);
+    }
+
+    /** An escape is a part of the model: shown as written, also without the comments (gsdlab/claferwiki#15). */
+    @Test public void escapesAreShownAsWritten() throws Exception {
+        String source = "A ?\n[alloy|\nfact {\n    some r_A // <one>\n}\n|]\nB\n    [choco|x & y|]\n";
+        for (boolean comments : List.of(false, true)) {
+            String rendered = html(source, comments);
+            String alloy = "<pre class=\"escape\">[alloy|\nfact {\n    some r_A // &lt;one&gt;\n}\n|]</pre>\n";
+            assertTrue(rendered, rendered.contains(alloy));
+            assertTrue(rendered, rendered.contains("<pre class=\"escape\">[choco|x &amp; y|]</pre>\n"));
+            // a line of an escape is not a comment, and the escape is between A and B
+            assertFalse(rendered, rendered.contains("inlinecomment"));
+            assertTrue(rendered, rendered.indexOf("id=\"A\"") < rendered.indexOf(alloy)
+                    && rendered.indexOf(alloy) < rendered.indexOf("id=\"B\""));
+            parseHtml(rendered);
+        }
+        assertTrue(HtmlGenerator.css().contains(".escape {"));
+    }
+
+    /** The escapes as clafer -m html shows them, in its regression of the positive model escapes.cfr. */
+    @Test public void escapesAgreeWithTheCompiler() throws Exception {
+        Path test = ClaferParserConformanceTest.clafer().toPath().resolve("test");
+        Path regression = test.resolve("regression/escapes.html.reg");
+        assumeTrue("clafer's regressions", Files.isRegularFile(regression));
+        String expected = Files.readString(regression, StandardCharsets.UTF_8);
+        Matcher escape = Pattern.compile("<pre class=\"escape\">.*?</pre>\n", Pattern.DOTALL).matcher(expected);
+        List<String> escapes = escape.results().map(m -> m.group()).toList();
+        assumeTrue("a compiler that shows the escapes", !escapes.isEmpty());
+        String rendered = html(Files.readString(test.resolve("positive/escapes.cfr"), StandardCharsets.UTF_8), false);
+        for (String e : escapes) assertTrue(e + "\nin\n" + rendered, rendered.contains(e));
+        assertEquals(2, escapes.size());
     }
 
     private static void parseHtml(String html) throws Exception {
