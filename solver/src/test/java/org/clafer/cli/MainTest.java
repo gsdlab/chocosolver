@@ -235,7 +235,8 @@ public class MainTest {
         File model = cfr(dir, "model.cfr", "A\n  b ?\n[some A.b]\n");
         Run run = chocosolverWithStub(dir, null, "--file", model.getPath(), "-n", "2");
         assertEquals(run.output(), 0, run.exitCode());
-        assertTrue(run.output(), run.output().contains("Compiling the Clafer model...\n"));
+        assertTrue(run.output(), run.output().startsWith(
+                "Solving with Choco (the static model has no real or double values)...\nCompiling the Clafer model...\n"));
         assertTrue(run.output(), run.output().contains("A \n  b \n"));
         assertTrue(run.output(), run.output().contains("Generated 1 instance(s) within the scope"));
         assertEquals("", calls(dir));
@@ -268,6 +269,22 @@ public class MainTest {
         assertEquals(run.output(), "", calls(dir));
     }
 
+    // a chosen backend is not announced: only auto says which backend it chose
+    @Test
+    public void testChosenBackendNotAnnounced() throws Exception {
+        Path dir = Files.createTempDirectory("cfr");
+        File model = cfr(dir, "model.cfr", "A\n  b ?\n");
+        Run run = chocosolverWithStub(dir, null, "--file", model.getPath(), "--backend", "choco", "-n", "1");
+        assertEquals(run.output(), 0, run.exitCode());
+        assertFalse(run.output(), run.output().contains("Solving with"));
+        File temporal = cfr(dir, "temporal.cfr", "//# OPTIONS --tl=3\nA ?\n[always some A]\n");
+        run = chocosolverWithStub(dir, null, "--file", temporal.getPath(), "--backend", "alloy", "-n", "1");
+        assertEquals(run.output(), 0, run.exitCode());
+        assertFalse(run.output(), run.output().contains("Solving with"));
+        run = chocosolverWithStub(dir, null, "--file", temporal.getPath(), "-n", "1");
+        assertTrue(run.output(), run.output().startsWith("Solving with Alloy (the model is temporal)...\n"));
+    }
+
     // the REPL of a temporal model: claferIG's, with Alloy
     @Test
     public void testTemporalRepl() throws Exception {
@@ -275,7 +292,8 @@ public class MainTest {
         File model = cfr(dir, "model.cfr", "//# OPTIONS --tl=3\nA ?\n[always some A]\n");
         Run run = chocosolverWithInput("n\nscope\nfork 1\nx A\nq\n", "--file", model.getPath(), "--repl");
         assertEquals(run.output(), 0, run.exitCode());
-        assertTrue(run.output(), run.output().startsWith("Compiling the Clafer model...\n"
+        assertTrue(run.output(), run.output().startsWith("Solving with Alloy (the model is temporal)...\n"
+                + "Compiling the Clafer model...\n"
                 + "Type 'h' for the list of available REPL commands\n\n=== Trace 1 Begin ===\n"));
         assertTrue(run.output(), run.output().contains("Alloy> Global scope = 1\n  A scope = 1\n"));
         assertTrue(run.output(), run.output().contains("No other trace has the states of the last trace before"

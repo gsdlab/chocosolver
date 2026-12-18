@@ -201,6 +201,7 @@ public class Main
         Optional<ToIr.Result> temporal = backend.equals("auto") || backend.equals("choco")
                 ? Temporal.read(inputFile, options) : Optional.empty();
         boolean alloySelected = backend.equals("alloy") || backend.equals("auto") && temporal.isPresent();
+        boolean autoAlloy = backend.equals("auto") && temporal.isPresent();
         if (options.has("bitwidth")) {
             if (!alloySelected) {
                 usageError("--bitwidth requires the Alloy backend; select --backend alloy for static models");
@@ -241,6 +242,12 @@ public class Main
             usageError("Choco does not solve temporal models; use --backend auto or alloy, or --backend z3");
             return;
         }
+
+        // auto names the backend it chooses, as it does for Z3 above
+        if (autoAlloy)
+            System.out.println("Solving with Alloy (the model is temporal)...");
+        else if (backend.equals("auto"))
+            System.out.println("Solving with Choco (the static model has no real or double values)...");
 
         String fileName = inputFile.toString();
         // a .cfr file that is not an explicit model is compiled first, by the Java frontend
