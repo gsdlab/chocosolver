@@ -166,6 +166,29 @@ public class Z3MainTest {
                 .success().contains("constraint");
     }
 
+    @Test public void replAcceptsTheScopeCommandsOfChocoAndAlloy() throws Exception {
+        // the web tools send them whichever backend --backend auto chooses
+        Path file = model("A *\n  r -> real\n[ #A >= 1 && A.r > 0.5 ]\nx -> integer\n");
+        Run run = run("s A 3\ni A\nS 2\nI\nmaxint 7\nsaveScopes\nscope\ns B 1\nS -1\nh\nq\n",
+                "--file", file.toString(), "--repl", "--scope=1");
+        run.success().contains("ClaferZ3IG>").contains("A scope = 3").contains("A scope = 4")
+                .contains("Global scope = 2").contains("Global scope = 3").contains("Max Integer: 7")
+                .contains("A = 4").contains("The model has no clafer B")
+                .contains("The format of the command is: 'S <integer>'").contains("SetGlobalScope");
+        String saved = Files.readString(file.resolveSibling("model.cfr-scope"));
+        assertTrue(saved, saved.contains("{\"lpqName\": \"\", \"scope\": 3}"));
+        assertTrue(saved, saved.contains("{\"lpqName\": \"A\", \"scope\": 4}"));
+    }
+
+    @Test public void realsSumAndMixWithDecimalsAndDoubles() throws Exception {
+        Path file = model("abstract Part\n  c -> real\na : Part\n  [ c = 1.5 ]\nb : Part\n  [ c = 2 ]\n"
+                + "t -> real = sum Part.c\np -> real = product Part.c\n"
+                + "y -> decimal = 1.25\nz -> double = 1.5e0\n[ y < z ]\nm -> real = y + z\n"
+                + "s -> 1, 2.5e0\n  [ this != 1 ]\n");
+        z3(file, "-n", "1").success().contains("t -> 7/2").contains("p -> 3").contains("m -> 11/4")
+                .contains("s -> 2.5").contains("Generated 1 instance(s)");
+    }
+
     @Test public void scopesImportsAndIndividualIntegerEndpointsAreHonored() throws Exception {
         Path dir = temporary.getRoot().toPath();
         Files.writeString(dir.resolve("part.cfr"), "abstract T\n  r -> integer\n");
@@ -174,6 +197,10 @@ public class Z3MainTest {
                 "[{\"defaultScope\":2},{\"lpqName\":\"T::r\",\"scope\":2},{\"int\":[0,6]}]");
         z3(file, "--scope-file", scope.toString(), "-n", "1").success().contains("Generated 0 instance(s)");
         z3(file, "--scope-file", scope.toString(), "--maxint", "7", "-n", "1").success().contains("Generated 1 instance(s)");
+        // the scopes that the Alloy REPL saved, with the root
+        Path alloyScopes = Files.writeString(dir.resolve("alloy.cfr-scope"),
+                "[{\"lpqName\": \"\", \"scope\": 2},{\"lpqName\": \"root\", \"scope\": 1},{\"lpqName\": \"root__A\", \"scope\": 2}]");
+        z3(file, "--scope-file", alloyScopes.toString(), "--maxint", "7", "-n", "1").success().contains("Generated 1 instance(s)");
         file = model("x -> integer = -1000\n");
         z3(file, "--maxint", "0", "-n", "1").success().contains("Generated 1 instance(s)");
         file = model("x -> integer = 4294967296\n");
