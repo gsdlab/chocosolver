@@ -285,6 +285,8 @@ public final class Z3Backend implements Backend, AutoCloseable {
         } finally { base.pop(); }
     }
 
+    /** The scope of each clafer, by its name, as the {@code scope} command shows them. */
+    public Map<String, Long> scopes() { open(); return Collections.unmodifiableMap(slots.scopes); }
     @Override public boolean isDynamic() { return temporal != null; }
     @Override public String prompt() { return "\nClaferZ3IG> "; }
     @Override public String help() { return "next, check, scope [UID N], r (reload), unsatCore, fork STATE, config, tl N, quit\n"; }

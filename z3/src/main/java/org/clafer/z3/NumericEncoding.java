@@ -27,11 +27,9 @@ final class NumericEncoding {
         if (a == b) return a;
         if (a == OBJECT || b == OBJECT || a == STRING || b == STRING || a == BOOLEAN || b == BOOLEAN)
             throw new IllegalArgumentException("Incompatible operand types: " + a + " and " + b);
-        if (a == REAL || b == REAL) return REAL;
-        if (a == DOUBLE || b == DOUBLE) {
-            if (a == DECIMAL || b == DECIMAL) throw new IllegalArgumentException("Decimal and double do not mix");
-            return DOUBLE;
-        }
+        // a decimal and a double have only real in common, as the type checker has it
+        if (a == REAL || b == REAL || (a == DECIMAL || b == DECIMAL) && (a == DOUBLE || b == DOUBLE)) return REAL;
+        if (a == DOUBLE || b == DOUBLE) return DOUBLE;
         return DECIMAL;
     }
 

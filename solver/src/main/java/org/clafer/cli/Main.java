@@ -238,7 +238,7 @@ public class Main
             return;
         }
         if (backend.equals("choco") && temporal.isPresent()) {
-            usageError("Choco does not solve temporal models; use --backend alloy or --backend auto");
+            usageError("Choco does not solve temporal models; use --backend auto or alloy, or --backend z3");
             return;
         }
 
