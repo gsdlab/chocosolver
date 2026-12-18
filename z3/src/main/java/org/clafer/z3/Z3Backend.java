@@ -289,7 +289,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
     /** The scope of each clafer, by its name, as the {@code scope} command shows them. */
     public Map<String, Long> scopes() { open(); return Collections.unmodifiableMap(slots.scopes); }
     @Override public boolean isDynamic() { return temporal != null; }
-    @Override public String prompt() { return "\nClaferZ3IG> "; }
+    @Override public String prompt() { return "\nZ3> "; }
     @Override public String help() { return "next, check, scope [UID N], r (reload), unsatCore, fork STATE, config, tl N, quit\n"; }
     @Override public void start(Repl.Io io) { io.out().println("Z3 " + (isDynamic() ? "temporal" : "static") + " backend; type help for commands."); }
     @Override public Shown next(Repl.Io io) {

@@ -159,7 +159,7 @@ public class Z3MainTest {
     @Test public void replScopesReloadChecksAndViewsUseZ3() throws Exception {
         Path file = model("A *\nassert [ no A ]\n<< maximize #A >>\n");
         run("scope A 2\nn\ncheck\nr\nn\nq\n", "--backend", "z3", "--file", file.toString(),
-                "--repl", "--json", "--diff").success().contains("ClaferZ3IG>")
+                "--repl", "--json", "--diff").success().contains("Z3>")
                 .contains("\"uid\":\"A$2\"").contains("counterexample").contains("Reloaded.");
         file = model("A\n[ no A ]\n");
         run("unsatCore\nq\n", "--backend", "z3", "--file", file.toString(), "--repl")
@@ -171,7 +171,7 @@ public class Z3MainTest {
         Path file = model("A *\n  r -> real\n[ #A >= 1 && A.r > 0.5 ]\nx -> integer\n");
         Run run = run("s A 3\ni A\nS 2\nI\nmaxint 7\nsaveScopes\nscope\ns B 1\nS -1\nh\nq\n",
                 "--file", file.toString(), "--repl", "--scope=1");
-        run.success().contains("ClaferZ3IG>").contains("A scope = 3").contains("A scope = 4")
+        run.success().contains("Z3>").contains("A scope = 3").contains("A scope = 4")
                 .contains("Global scope = 2").contains("Global scope = 3").contains("Max Integer: 7")
                 .contains("A = 4").contains("The model has no clafer B")
                 .contains("The format of the command is: 'S <integer>'").contains("SetGlobalScope");
@@ -340,7 +340,7 @@ public class Z3MainTest {
         }
         Path file = model("r -> real = 1\nassert [ r = 1 ]\n");
         run("", "--file", file.toString(), "-v").success().contains("Assertion holds");
-        run("q\n", "--file", file.toString(), "--repl").success().contains("ClaferZ3IG>");
+        run("q\n", "--file", file.toString(), "--repl").success().contains("Z3>");
     }
 
     @Test public void allocationErrorsExplainTheDeclarationAndUserLimit() throws Exception {

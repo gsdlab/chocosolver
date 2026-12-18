@@ -144,7 +144,7 @@ public class REPL {
 
         @Override
         public String prompt() {
-            return "\nClaferChocoIG> ";
+            return "\nChoco> ";
         }
 
         @Override

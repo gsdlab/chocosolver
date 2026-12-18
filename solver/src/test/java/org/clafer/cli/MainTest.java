@@ -277,7 +277,7 @@ public class MainTest {
         assertEquals(run.output(), 0, run.exitCode());
         assertTrue(run.output(), run.output().startsWith("Compiling the Clafer model...\n"
                 + "Type 'h' for the list of available REPL commands\n\n=== Trace 1 Begin ===\n"));
-        assertTrue(run.output(), run.output().contains("claferIG> Global scope = 1\n  A scope = 1\n"));
+        assertTrue(run.output(), run.output().contains("Alloy> Global scope = 1\n  A scope = 1\n"));
         assertTrue(run.output(), run.output().contains("No other trace has the states of the last trace before"
                 + " state 1."));
         assertTrue(run.output(), run.output().contains("The command 'x' is for static models, which Choco solves."));
@@ -335,11 +335,11 @@ public class MainTest {
         File model = cfr(dir, "model.cfr", "A\n  B ?\n\nassert [ A.B ]\nassert [ some A ]\n");
         Run run = chocosolverWithInput(dir, "check\ncheck 5\ncheck 1\nq\n", "--file", "model.cfr", "--repl");
         assertEquals(run.output(), 0, run.exitCode());
-        assertTrue(run.output(), run.output().contains("ClaferChocoIG> Counterexample of: A.B (model.cfr:4:10)\n\n"
+        assertTrue(run.output(), run.output().contains("Choco> Counterexample of: A.B (model.cfr:4:10)\n\n"
                 + "=== Instance 2 Begin ===\n\nA \n\n--- Instance 2 End ---\n\n"
                 + "No counterexample: some A (model.cfr:5:10)\n"
                 + "2 assertion(s) checked within the scopes: 1 with a counterexample.\n"));
-        assertTrue(run.output(), run.output().contains("ClaferChocoIG> No counterexample: some A (model.cfr:5:10)\n"
+        assertTrue(run.output(), run.output().contains("Choco> No counterexample: some A (model.cfr:5:10)\n"
                 + "1 assertion(s) checked within the scopes: 0 with a counterexample.\n"));
         assertTrue(run.output(), run.output().contains("The model has no assertion on line 1."));
     }
