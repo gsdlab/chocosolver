@@ -11,6 +11,7 @@ import edu.mit.csail.sdg.ast.CommandScope;
 import edu.mit.csail.sdg.ast.Decl;
 import edu.mit.csail.sdg.ast.Expr;
 import edu.mit.csail.sdg.ast.ExprConstant;
+import edu.mit.csail.sdg.ast.ExprList;
 import edu.mit.csail.sdg.ast.ExprQt;
 import edu.mit.csail.sdg.ast.Func;
 import edu.mit.csail.sdg.ast.Sig;
@@ -104,12 +105,17 @@ public final class AlloySession {
     // The solution of the model, as solved by the last resolve: if it is unsatisfiable, the
     // model has no instances, and its unsat core explains why.
     private A4Solution resolved;
+    // The command that produced `resolved`, and the lazily computed prover solution for its unsat core.
+    private Command resolvedCommand;
+    private A4Solution proverResolved;
+    private int proverCoreMinimization = -1;
     private boolean dynamic;
     // In a dynamic model, the traces given so far are excluded from the next solutions, and the
     // configurations given so far from the next configuration. The next trace is solved for
     // when it is asked for, after the trace shown last.
     private Expr givenTraces = ExprConstant.TRUE;
     private Expr givenConfigurations = ExprConstant.TRUE;
+    private List<A4Solution> pendingConfigurations = new ArrayList<>();
     private A4Solution shown;
     private boolean stale;
     // the static model gave its last instance
@@ -123,6 +129,9 @@ public final class AlloySession {
 
     AlloySession(SATFactory solver) {
         options.coreMinimization = 2; // fastest
+        // Partial instance inference triggers quadratic PardinusBounds.resolve() overhead on
+        // Alloy 6.2.0 and slows static model translation even with Alloy PR #355.
+        options.inferPartialInstance = false;
         options.solver = solver;
     }
 
@@ -179,11 +188,19 @@ public final class AlloySession {
         rep.minimizedAfter = 0;
         givenTraces = ExprConstant.TRUE;
         givenConfigurations = ExprConstant.TRUE;
+        pendingConfigurations.clear();
         shown = null;
         stale = false;
         exhausted = false;
-        ans = TranslateAlloyToKodkod.execute_command(rep, world.getAllReachableSigs(), command,
-                dynamic ? options : withoutSkolems(options));
+        proverResolved = null;
+        proverCoreMinimization = -1;
+        resolvedCommand = command;
+        A4Options resolveOptions = dynamic ? options : withoutSkolems(options);
+        if (useFastInitialSolver()) {
+            resolveOptions = withoutCore(resolveOptions);
+        }
+        ans = TranslateAlloyToKodkod.execute_command(rep, world.getAllReachableSigs(),
+                prepareCommand(command), resolveOptions);
         resolved = ans;
     }
 
@@ -194,13 +211,24 @@ public final class AlloySession {
         if (exhausted) {
             return Optional.empty();
         }
-        if (dynamic && stale) {
-            // Alloy does not enumerate the traces of a temporal model: it gives few of them,
-            // of the length it found first, or none at all, depending on the model. Instead,
-            // the next trace is solved for, without the traces given so far. The reporter of
-            // the model stays as it is, since no more traces is not an unsat core of the model.
-            ans = TranslateAlloyToKodkod.execute_command(new Reporter(), world.getAllReachableSigs(),
-                    command.change(command.formula.and(givenTraces)), withoutCore(options));
+        if (stale) {
+            if (dynamic) {
+                // Alloy does not enumerate the traces of a temporal model: it gives few of them,
+                // of the length it found first, or none at all, depending on the model. Instead,
+                // the next trace is solved for, without the traces given so far. The reporter of
+                // the model stays as it is, since no more traces is not an unsat core of the model.
+                ans = TranslateAlloyToKodkod.execute_command(new Reporter(), world.getAllReachableSigs(),
+                        prepareCommand(command.change(command.formula.and(givenTraces))), withoutCore(options));
+            } else {
+                A4Solution nextAns = ans.next();
+                // AlloyIG quits here: the static model has no more instances
+                if (nextAns == ans) {
+                    exhausted = true;
+                    stale = false;
+                    return Optional.empty();
+                }
+                ans = nextAns;
+            }
             stale = false;
         }
         if (!ans.satisfiable()) {
@@ -210,21 +238,10 @@ public final class AlloySession {
         if (dynamic) {
             List<Sig.Field> fields = stateFields(world.getAllReachableSigs());
             givenTraces = givenTraces.and(sameStates(ans, visible(fields, fields), ans.getTraceLength(), true).not());
-            givenConfigurations = givenConfigurations.and(
-                    sameStates(ans, visible(staticFields(fields), fields), 1, false).not());
-            shown = ans;
-            stale = true;
-        } else {
-            givenConfigurations = givenConfigurations.and(
-                    sameStates(ans, structure(world.getAllReachableSigs()), 1, false).not());
-            shown = ans;
-            A4Solution nextAns = ans.next();
-            // AlloyIG quits here: the static model has no more instances
-            if (nextAns == ans) {
-                exhausted = true;
-            }
-            ans = nextAns;
         }
+        pendingConfigurations.add(ans);
+        shown = ans;
+        stale = true;
         return Optional.of(xml);
     }
 
@@ -251,11 +268,14 @@ public final class AlloySession {
         A4Solution other = null;
         if ((dynamic || !fork) && shown != null) {
             List<Sig.Field> fields = stateFields(world.getAllReachableSigs());
+            if (!fork) {
+                flushPendingConfigurations(fields);
+            }
             Expr formula = fork
                     ? sameStates(shown, visible(fields, fields), forkState, false)
                     : givenConfigurations;
             other = TranslateAlloyToKodkod.execute_command(new Reporter(), world.getAllReachableSigs(),
-                    command.change(command.formula.and(givenTraces).and(formula)),
+                    prepareCommand(command.change(command.formula.and(givenTraces).and(formula))),
                     withoutCore(dynamic ? options : withoutSkolems(options)));
         }
         if (other == null || !other.satisfiable()) {
@@ -266,17 +286,11 @@ public final class AlloySession {
         shown = other;
         if (dynamic) {
             givenTraces = givenTraces.and(sameStates(other, visible(fields, fields), other.getTraceLength(), true).not());
-            givenConfigurations = givenConfigurations.and(
-                    sameStates(other, visible(staticFields(fields), fields), 1, false).not());
-            ans = other;
-            stale = true;
-        } else {
-            // the next instances continue from this one, without the configurations so far
-            givenConfigurations = givenConfigurations.and(
-                    sameStates(other, structure(world.getAllReachableSigs()), 1, false).not());
-            ans = other.next();
-            exhausted = ans == other;
         }
+        pendingConfigurations.add(other);
+        ans = other;
+        stale = true;
+        exhausted = false;
         return Optional.of(xml);
     }
 
@@ -292,9 +306,9 @@ public final class AlloySession {
             if (a.check && a.label.equals(assertion)) {
                 Command c = command;
                 counterexample = TranslateAlloyToKodkod.execute_command(new Reporter(), world.getAllReachableSigs(),
-                        new Command(a.pos, a.nameExpr, a.label, true, c.overall, c.bitwidth, c.maxseq, c.minprefix,
-                                c.maxprefix, a.expects, c.scope, c.additionalExactScopes, a.commandKeyword,
-                                a.formula, a.parent),
+                        prepareCommand(new Command(a.pos, a.nameExpr, a.label, true, c.overall, c.bitwidth, c.maxseq,
+                                c.minprefix, c.maxprefix, a.expects, c.scope, c.additionalExactScopes,
+                                a.commandKeyword, a.formula, a.parent)),
                         checkOptions);
             }
         }
@@ -359,8 +373,9 @@ public final class AlloySession {
      * its state is saved first and restored once completed.
      */
     public void saveState() {
-        state = Util.saveState(sigs, new StateExtra(rep.minimizedBefore, rep.minimizedAfter, ans, resolved, command,
-                givenTraces, givenConfigurations, shown, stale, exhausted));
+        state = Util.saveState(sigs, new StateExtra(rep.minimizedBefore, rep.minimizedAfter, ans, resolved,
+                resolvedCommand, proverResolved, proverCoreMinimization, command,
+                givenTraces, givenConfigurations, List.copyOf(pendingConfigurations), shown, stale, exhausted));
     }
 
     /**
@@ -372,9 +387,13 @@ public final class AlloySession {
         rep.minimizedAfter = extra.minimizedAfter();
         ans = extra.answer();
         resolved = extra.resolved();
+        resolvedCommand = extra.resolvedCommand();
+        proverResolved = extra.proverResolved();
+        proverCoreMinimization = extra.proverCoreMinimization();
         command = extra.command();
         givenTraces = extra.givenTraces();
         givenConfigurations = extra.givenConfigurations();
+        pendingConfigurations = new ArrayList<>(extra.pendingConfigurations());
         shown = extra.shown();
         stale = extra.stale();
         exhausted = extra.exhausted();
@@ -412,7 +431,24 @@ public final class AlloySession {
     public List<int[]> unsatCore() {
         List<int[]> core = new ArrayList<>();
         if (isUnsatisfiable() && supportsUnsatCores()) {
-            Set<Pos> unsatCore = resolved.highLevelCore().a;
+            A4Solution coreSol = resolved;
+            if (proverResolved != null && proverCoreMinimization == options.coreMinimization) {
+                coreSol = proverResolved;
+            } else if (useFastInitialSolver()) {
+                try {
+                    Reporter coreRep = new Reporter();
+                    A4Options coreOptions = dynamic ? options : withoutSkolems(options);
+                    coreSol = TranslateAlloyToKodkod.execute_command(coreRep, world.getAllReachableSigs(),
+                            prepareCommand(resolvedCommand != null ? resolvedCommand : command), coreOptions);
+                    rep.minimizedBefore = coreRep.minimizedBefore;
+                    rep.minimizedAfter = coreRep.minimizedAfter;
+                    proverResolved = coreSol;
+                    proverCoreMinimization = options.coreMinimization;
+                } catch (Err e) {
+                    return core;
+                }
+            }
+            Set<Pos> unsatCore = coreSol.highLevelCore().a;
             for (Pos p : unsatCore) {
                 // The second column is one less than it should be.
                 core.add(new int[]{p.y, p.x, p.y2, p.x2 + 1});
@@ -421,11 +457,177 @@ public final class AlloySession {
         return core;
     }
 
+    private boolean useFastInitialSolver() {
+        return options.solver.prover() && SATFactory.get("minisat").isPresent();
+    }
+
+    // Alloy's BoundsComputer.size(sig, n, false) encodes a non-exact scope n >= 2 on a
+    // non-top-level signature whose upper bound exceeds n as n nested existential quantifiers
+    // (O(upper^n) in FOL2BoolTranslator). Simply omitting the CommandScope is not enough because
+    // ScopeComputer.derive_abstract_scope() re-infers n as the sum of the children's scopes.
+    // For an intermediate abstract signature whose direct children already enforce a total upper
+    // bound <= n (and are not all fixed-lower-bound), raising its non-exact scope to its top-level
+    // ancestor's scope prevents derive_abstract_scope() from re-inferring n and guarantees
+    // upper.size() <= scope without allocating any extra atoms or relaxing any constraint.
+    private Command prepareCommand(Command c) throws Err {
+        if (sigs == null) {
+            return c;
+        }
+        Map<Sig, CommandScope> bySig = new java.util.IdentityHashMap<>();
+        for (CommandScope cs : c.scope) {
+            bySig.put(cs.sig, cs);
+        }
+        Map<Sig.PrimSig, Long> effectiveUpper = new java.util.IdentityHashMap<>();
+        Map<Sig.PrimSig, Integer> raised = new java.util.IdentityHashMap<>();
+        for (Sig s : sigs) {
+            if (!(s instanceof Sig.PrimSig ps) || ps.builtin || ps.isTopLevel() || ps.isAbstract == null) {
+                continue;
+            }
+            if (ps.children().isEmpty() || allExactDescendants(ps, bySig)) {
+                continue;
+            }
+            CommandScope cs = bySig.get(ps);
+            if (cs != null && (cs.isExact || cs.startingScope != cs.endingScope || cs.startingScope < 2)) {
+                continue;
+            }
+            int topScope = topLevelScope(ps, c, bySig);
+            if (topScope < 2) {
+                continue;
+            }
+            long childSum = childrenUpperBound(ps, bySig, effectiveUpper);
+            if (childSum < 2 || childSum >= topScope) {
+                continue;
+            }
+            if (cs == null || (cs.startingScope < topScope && childSum <= cs.startingScope)) {
+                raised.put(ps, topScope);
+            }
+        }
+        if (raised.isEmpty()) {
+            return c;
+        }
+        List<CommandScope> updated = new ArrayList<>(c.scope.size() + raised.size());
+        for (CommandScope cs : c.scope) {
+            Integer target = cs.sig instanceof Sig.PrimSig ps ? raised.remove(ps) : null;
+            updated.add(target != null ? setCommandScopeSize(target, cs) : cs);
+        }
+        for (var entry : raised.entrySet()) {
+            updated.add(new CommandScope(entry.getKey(), false, entry.getValue()));
+        }
+        return new Command(c.pos, c.nameExpr, c.label, c.check, c.overall, c.bitwidth, c.maxseq,
+                c.minprefix, c.maxprefix, c.expects, updated, c.additionalExactScopes,
+                c.commandKeyword, c.formula, c.parent);
+    }
+
+    private static int topLevelScope(Sig.PrimSig sig, Command c, Map<Sig, CommandScope> bySig) {
+        Sig.PrimSig top = sig;
+        while (!top.isTopLevel()) {
+            top = top.parent;
+        }
+        CommandScope cs = bySig.get(top);
+        if (cs != null) {
+            return cs.startingScope == cs.endingScope ? cs.startingScope : -1;
+        }
+        if (top.isOne != null || top.isLone != null) {
+            return 1;
+        }
+        return c.overall >= 0 ? c.overall : (c.scope.isEmpty() ? 3 : -1);
+    }
+
+    private static boolean allExactDescendants(Sig.PrimSig sig, Map<Sig, CommandScope> bySig) {
+        CommandScope cs = bySig.get(sig);
+        if ((sig.isOne != null && sig.isVariable == null) || (cs != null && cs.isExact)) {
+            return true;
+        }
+        if (sig.isAbstract == null || sig.children().isEmpty()) {
+            return false;
+        }
+        for (Sig.PrimSig child : sig.children()) {
+            if (!allExactDescendants(child, bySig)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static long childrenUpperBound(Sig.PrimSig sig, Map<Sig, CommandScope> bySig,
+            Map<Sig.PrimSig, Long> memo) {
+        SafeList<Sig.PrimSig> children = sig.children();
+        if (children.isEmpty()) {
+            return -1;
+        }
+        long childSum = 0;
+        for (Sig.PrimSig child : children) {
+            long bound = effectiveUpperBound(child, bySig, memo);
+            if (bound < 0) {
+                return -1;
+            }
+            childSum += bound;
+        }
+        return childSum;
+    }
+
+    private static long effectiveUpperBound(Sig.PrimSig sig, Map<Sig, CommandScope> bySig,
+            Map<Sig.PrimSig, Long> memo) {
+        Long cached = memo.get(sig);
+        if (cached != null) {
+            return cached;
+        }
+        long result = -1;
+        if (sig.isOne != null || sig.isLone != null) {
+            result = 1;
+        } else if (sig.isAbstract != null) {
+            SafeList<Sig.PrimSig> children = sig.children();
+            if (!children.isEmpty()) {
+                long sum = 0;
+                boolean allBounded = true;
+                for (Sig.PrimSig child : children) {
+                    long b = effectiveUpperBound(child, bySig, memo);
+                    if (b < 0) {
+                        allBounded = false;
+                        break;
+                    }
+                    sum += b;
+                }
+                if (allBounded) {
+                    result = sum;
+                }
+            }
+        }
+        CommandScope cs = bySig.get(sig);
+        if (cs != null && cs.startingScope == cs.endingScope
+                && (cs.isExact || cs.startingScope <= 1 || sig.isTopLevel() || sig.isAbstract == null)) {
+            long csBound = cs.startingScope;
+            result = result < 0 ? csBound : Math.min(result, csBound);
+        }
+        memo.put(sig, result);
+        return result;
+    }
+
     // ----------------------------------------------------------------------
     // AlloyIG's helpers
     // ----------------------------------------------------------------------
     private record StateExtra(int minimizedBefore, int minimizedAfter, A4Solution answer, A4Solution resolved,
-            Command command, Expr givenTraces, Expr givenConfigurations, A4Solution shown, boolean stale, boolean exhausted) {
+            Command resolvedCommand, A4Solution proverResolved, int proverCoreMinimization,
+            Command command, Expr givenTraces, Expr givenConfigurations, List<A4Solution> pendingConfigurations,
+            A4Solution shown, boolean stale, boolean exhausted) {
+    }
+
+    private void flushPendingConfigurations(List<Sig.Field> fields) throws Err {
+        if (pendingConfigurations.isEmpty()) {
+            return;
+        }
+        List<? extends Expr> configFields = dynamic
+                ? visible(staticFields(fields), fields)
+                : structure(world.getAllReachableSigs());
+        List<Expr> conjuncts = new ArrayList<>(pendingConfigurations.size() + 1);
+        if (givenConfigurations != ExprConstant.TRUE) {
+            conjuncts.add(givenConfigurations);
+        }
+        for (A4Solution sol : pendingConfigurations) {
+            conjuncts.add(sameStates(sol, configFields, 1, false).not());
+        }
+        givenConfigurations = andAll(conjuncts);
+        pendingConfigurations.clear();
     }
 
     private static CommandScope setCommandScopeSize(int scopeSize, CommandScope cs) throws ErrorSyntax {
@@ -513,20 +715,23 @@ public final class AlloySession {
         return e;
     }
 
+    private record AtomVar(Decl decl, Sig.PrimSig sig) {
+    }
+
     // The expression of an atom: the sig of a one sig, a number, or a variable for the atom.
-    private static Expr atom(String label, Sig.PrimSig sig, Map<String, Decl> vars) throws Err {
+    private static Expr atom(String label, Sig.PrimSig sig, Map<String, AtomVar> vars) throws Err {
         if (sig.isOne != null) {
             return sig;
         }
         if (sig.builtin) {
             return ExprConstant.makeNUMBER(Integer.parseInt(label));
         }
-        Decl decl = vars.get(label);
-        if (decl == null) {
-            decl = sig.oneOf("atom" + vars.size());
-            vars.put(label, decl);
+        AtomVar var = vars.get(label);
+        if (var == null) {
+            var = new AtomVar(sig.oneOf("atom" + vars.size()), sig);
+            vars.put(label, var);
         }
-        return decl.get();
+        return var.decl().get();
     }
 
     // The relations of a configuration of a dynamic model, which do not change over time.
@@ -558,18 +763,28 @@ public final class AlloySession {
         return structure;
     }
 
+    private static Expr andAll(List<Expr> conjuncts) {
+        if (conjuncts.isEmpty()) {
+            return ExprConstant.TRUE;
+        }
+        if (conjuncts.size() == 1) {
+            return conjuncts.get(0);
+        }
+        return ExprList.make(Pos.UNKNOWN, Pos.UNKNOWN, ExprList.Op.AND, conjuncts);
+    }
+
     // Some distinct atoms make the given relations in the first states of the trace equal to those
     // of the given trace, up to a renaming of its atoms; with the loop, from the loop state, the
     // trace repeats the loop, so that it is the given trace.
     private static Expr sameStates(A4Solution ans, List<? extends Expr> fields, int count, boolean withLoop)
             throws Err {
-        Map<String, Decl> vars = new LinkedHashMap<>();
+        Map<String, AtomVar> vars = new LinkedHashMap<>();
         // an instance of a static model has no trace, but it is one state
         int length = Math.max(ans.getTraceLength(), 1);
         int loop = ans.getLoopState();
         Expr trace = ExprConstant.TRUE;
         for (int s = Math.min(count, length) - 1; s >= 0; s--) {
-            Expr st = ExprConstant.TRUE;
+            List<Expr> stateConjuncts = new ArrayList<>(fields.size());
             for (Expr field : fields) {
                 Expr value = null;
                 for (A4Tuple tuple : (A4TupleSet) ans.eval(field, s)) {
@@ -580,22 +795,45 @@ public final class AlloySession {
                     }
                     value = value == null ? t : value.plus(t);
                 }
-                st = st.and(value == null ? field.no() : field.equal(value));
+                stateConjuncts.add(value == null ? field.no() : field.equal(value));
             }
+            Expr st = andAll(stateConjuncts);
             trace = s == Math.min(count, length) - 1 ? st : st.and(trace.after());
         }
         if (withLoop) {
-            Expr periodic = ExprConstant.TRUE;
+            List<Expr> periodicConjuncts = new ArrayList<>(fields.size());
             for (Expr field : fields) {
-                periodic = periodic.and(field.equal(repeat(field, length - loop, true)));
+                periodicConjuncts.add(field.equal(repeat(field, length - loop, true)));
             }
-            trace = trace.and(repeat(periodic.always(), loop, false));
+            trace = trace.and(repeat(andAll(periodicConjuncts).always(), loop, false));
         }
-        List<Decl> decls = new ArrayList<>(vars.values());
-        for (int i = 0; i < decls.size(); i++) {
-            for (int j = i + 1; j < decls.size(); j++) {
-                trace = decls.get(i).get().equal(decls.get(j).get()).not().and(trace);
+        List<AtomVar> atomVars = new ArrayList<>(vars.values());
+        List<Decl> decls = new ArrayList<>(atomVars.size());
+        Map<Sig.PrimSig, List<AtomVar>> byTopSig = new java.util.IdentityHashMap<>();
+        for (AtomVar v : atomVars) {
+            decls.add(v.decl());
+            Sig.PrimSig top = v.sig();
+            while (!top.isTopLevel()) {
+                top = top.parent;
             }
+            byTopSig.computeIfAbsent(top, k -> new ArrayList<>()).add(v);
+        }
+        List<Expr> distinct = new ArrayList<>();
+        for (List<AtomVar> group : byTopSig.values()) {
+            for (int i = 0; i < group.size(); i++) {
+                AtomVar vi = group.get(i);
+                for (int j = i + 1; j < group.size(); j++) {
+                    AtomVar vj = group.get(j);
+                    if (vi.sig() == vj.sig() || vi.sig().isSameOrDescendentOf(vj.sig())
+                            || vj.sig().isSameOrDescendentOf(vi.sig())) {
+                        distinct.add(vi.decl().get().equal(vj.decl().get()).not());
+                    }
+                }
+            }
+        }
+        if (!distinct.isEmpty()) {
+            distinct.add(trace);
+            trace = andAll(distinct);
         }
         return decls.isEmpty() ? trace : ExprQt.Op.SOME.make(Pos.UNKNOWN, Pos.UNKNOWN, decls, trace);
     }

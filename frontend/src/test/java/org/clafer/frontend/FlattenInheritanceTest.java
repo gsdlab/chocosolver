@@ -107,6 +107,68 @@ public class FlattenInheritanceTest {
         assertTrue(text, text.indexOf("y__2") < text.indexOf("x__2"));
         assertFalse(text, text.contains("C : B"));
     }
+
+    @Test public void flattensTwoLevelHierarchyWithInheritedMemberConstraints() {
+        String source = """
+                abstract Req
+                  impl
+                  proof ?
+                abstract ProofReq : Req
+                  [ some proof ]
+                abstract Spec
+                  r1 : ProofReq
+                  r2 : ProofReq
+                  [ some r1 => some r2 ]
+                m : Spec
+                  assert [ some r1 => some r2 ]
+                """;
+        String text = ExplicitPrinter.print(compile(source).model(), false);
+        assertFalse(text, text.contains("m : Spec"));
+        assertTrue(text, text.contains("0..* m 1..1 {"));
+        assertTrue(text, text.contains("0..* r1__2 1..1 {"));
+        assertTrue(text, text.contains("0..* r2__2 1..1 {"));
+        assertTrue(text, text.contains("[some this.proof__2]"));
+        assertTrue(text, text.contains("assert [all this_ : m | (some this_.r1__2) => (some this_.r2__2)]"));
+        assertTrue(text, ToIr.toIr(text).messages().isEmpty());
+    }
+
+    @Test public void flattensConcreteChildrenInsideRetainedAbstract() {
+        String source = """
+                abstract Req
+                  impl
+                  proof ?
+                abstract ProofReq : Req
+                  [ some proof ]
+                abstract Spec
+                  r1 : ProofReq
+                  r2 : ProofReq
+                  assert [ some r1.proof ]
+                m : Spec
+                """;
+        String text = ExplicitPrinter.print(compile(source).model(), false);
+        assertTrue(text, text.contains("m : Spec"));
+        assertFalse(text, text.contains("r1 : ProofReq"));
+        assertFalse(text, text.contains("r2 : ProofReq"));
+        assertTrue(text, text.contains("0..* r1 1..1 {"));
+        assertTrue(text, text.contains("0..* r2 1..1 {"));
+        assertTrue(text, text.contains("assert [all this_ : Spec | some this_.r1.proof__2]"));
+        assertTrue(text, ToIr.toIr(text).messages().isEmpty());
+    }
+
+    @Test public void retainsAbstractForLocalAndReferenceJoinsButFlattensConcreteNav() {
+        for (String retainCase : List.of(
+                "abstract A\n  child ?\nB : A\n  [ all v : B | some v.child ]\n",
+                "abstract A\n  child ?\nB : A\nC : A\nr -> B ++ C\n[ some r.child ]\n")) {
+            assertEquals(retainCase,
+                    ExplicitPrinter.print(ToIr.toIr(retainCase).model(), false),
+                    ExplicitPrinter.print(compile(retainCase).model(), false));
+        }
+        String concreteNav = "abstract A\n  child ?\nB : A\n[ some B.child ]\n";
+        String text = ExplicitPrinter.print(compile(concreteNav).model(), false);
+        assertFalse(text, text.contains("B : A"));
+        assertTrue(text, text.contains("0..* B 1..1 {"));
+        assertTrue(text, ToIr.toIr(text).messages().isEmpty());
+    }
     @Test public void matchesLegacyExpansionForOrdinaryHierarchies() throws Exception {
         Process probe;
         try { probe = new ProcessBuilder("clafer", "--numeric-version").start(); }

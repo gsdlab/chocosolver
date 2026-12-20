@@ -28,9 +28,10 @@ final class FlattenInheritance {
     private final Map<String, Integer> counts = new HashMap<>();
     private final Map<Node, String> uids = new IdentityHashMap<>();
 
-    private FlattenInheritance(Symbols.Result symbols, Names names) {
+    private FlattenInheritance(Model model, Symbols.Result symbols, Names names) {
         this.symbols = symbols;
         symbols.all().forEach(c -> taken.add(c.uid()));
+        Map<SourceSpan, Exp> joinLeftByRightSpan = collectJoinLefts(model);
         // References, initializers, transitions, explicit bounds, goals and assertions
         // belong to the abstract family; keep its identity rather than duplicating or dropping them.
         for (ClaferSymbol c : symbols.all()) {
@@ -70,11 +71,17 @@ final class FlattenInheritance {
             ClaferSymbol c = use.getValue();
             if (c.isAbstract()) retain(c);
             boolean inRef = refSpans.stream().anyMatch(rs -> contains(rs, span));
+            Exp joinLeft = joinLeftByRightSpan.get(span);
+            ClaferSymbol enclosing = innermostEnclosing(span);
             for (ClaferSymbol p = c.parent().orElse(null); p != null; p = p.parent().orElse(null)) {
-                if (p.isAbstract() && (inRef || !contains(p.declaration().span(), span))) retain(p);
+                if (p.isAbstract() && (inRef
+                        || (!contains(p.declaration().span(), span)
+                            && !isSafeMemberUse(joinLeft, p, enclosing, names)))) {
+                    retain(p);
+                }
             }
             for (ClaferSymbol a : symbols.all()) {
-                if (a.isAbstract() && contains(a.declaration().span(), span) && !isWithin(c, a)) {
+                if (a.isAbstract() && contains(a.declaration().span(), span) && !isWithinOrInherited(c, a)) {
                     externalNames.computeIfAbsent(a, k -> new HashSet<>()).add(c.name());
                 }
             }
@@ -129,7 +136,7 @@ final class FlattenInheritance {
     }
 
     static Result expand(Model model, Symbols.Result symbols, Names names) {
-        FlattenInheritance f = new FlattenInheritance(symbols, names);
+        FlattenInheritance f = new FlattenInheritance(model, symbols, names);
         List<Declaration> declarations = new ArrayList<>();
         for (Declaration d : model.declarations()) {
             if (d instanceof Element e) declarations.add(f.element(e, false));
@@ -149,9 +156,107 @@ final class FlattenInheritance {
     }
 
     private void retainWithAncestors(ClaferSymbol c) {
-        for (ClaferSymbol p = c; p != null; p = p.parent().orElse(null)) {
+        retain(c);
+        for (ClaferSymbol p = c.parent().orElse(null); p != null; p = p.parent().orElse(null)) {
             if (p.isAbstract()) retain(p);
         }
+    }
+
+    private ClaferSymbol innermostEnclosing(SourceSpan span) {
+        ClaferSymbol best = null;
+        for (ClaferSymbol s : symbols.all()) {
+            SourceSpan sSpan = s.declaration().span();
+            if (contains(sSpan, span) && (best == null || contains(best.declaration().span(), sSpan))) {
+                best = s;
+            }
+        }
+        return best;
+    }
+
+    private static boolean inheritsFromSelf(ClaferSymbol sym, ClaferSymbol ancestor) {
+        for (ClaferSymbol s = sym; s != null; s = s.superClafer().orElse(null)) {
+            if (s == ancestor) return true;
+        }
+        return false;
+    }
+
+    private static boolean inheritsFrom(ClaferSymbol at, ClaferSymbol ancestor) {
+        for (ClaferSymbol cur = at; cur != null; cur = cur.parent().orElse(null)) {
+            if (inheritsFromSelf(cur, ancestor)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isWithinOrInherited(ClaferSymbol symbol, ClaferSymbol clafer) {
+        for (ClaferSymbol s = clafer; s != null; s = s.superClafer().orElse(null)) {
+            if (isWithin(symbol, s)) return true;
+        }
+        return false;
+    }
+
+    private static Map<SourceSpan, Exp> collectJoinLefts(Model model) {
+        Map<SourceSpan, Exp> out = new HashMap<>();
+        Resolver.forEachExp(model, e -> {
+            if (e instanceof Binary b && b.op() == BinaryOp.Join) {
+                out.put(b.right().span(), b.left());
+                if (b.right() instanceof ClaferId id && !id.name().path().isEmpty()) {
+                    out.put(id.name().path().get(id.name().path().size() - 1).span(), b.left());
+                }
+            }
+        });
+        return out;
+    }
+
+    private static boolean isSafeMemberUse(Exp joinLeft, ClaferSymbol targetAbstract, ClaferSymbol enclosing,
+            Names names) {
+        if (joinLeft == null) {
+            return inheritsFrom(enclosing, targetAbstract);
+        }
+        return safeJoinTarget(joinLeft, targetAbstract, enclosing, names);
+    }
+
+    private static boolean safeJoinTarget(Exp left, ClaferSymbol targetAbstract, ClaferSymbol enclosing, Names names) {
+        if (left instanceof ClaferId id) {
+            List<Ident> path = id.name().path();
+            if (path.size() == 1) {
+                String text = path.get(0).text();
+                if (text.equals("this")) return inheritsFromSelf(enclosing, targetAbstract);
+                if (text.equals("parent"))
+                    return enclosing != null && inheritsFromSelf(enclosing.parent().orElse(null), targetAbstract);
+            }
+            ClaferSymbol sym = resolvedSymbol(id, names);
+            if (sym == null) return false;
+            if (!sym.isAbstract() && inheritsFromSelf(sym, targetAbstract)) return true;
+            return isWithin(sym, targetAbstract) && inheritsFrom(enclosing, targetAbstract);
+        }
+        if (left instanceof Binary b && b.op() == BinaryOp.Join && b.right() instanceof ClaferId rightId) {
+            if (!isAllClaferNav(b.left(), names)) return false;
+            ClaferSymbol sym = resolvedSymbol(rightId, names);
+            if (sym == null) return false;
+            if (!sym.isAbstract() && inheritsFromSelf(sym, targetAbstract)) return true;
+            return isWithin(sym, targetAbstract) && safeJoinTarget(b.left(), targetAbstract, enclosing, names);
+        }
+        return false;
+    }
+
+    private static boolean isAllClaferNav(Exp e, Names names) {
+        if (e instanceof ClaferId id) {
+            List<Ident> path = id.name().path();
+            if (path.size() == 1 && (path.get(0).text().equals("this") || path.get(0).text().equals("parent"))) {
+                return true;
+            }
+            return resolvedSymbol(id, names) != null;
+        }
+        return e instanceof Binary b && b.op() == BinaryOp.Join
+                && isAllClaferNav(b.left(), names) && isAllClaferNav(b.right(), names);
+    }
+
+    private static ClaferSymbol resolvedSymbol(ClaferId id, Names names) {
+        ClaferSymbol sym = names.uses().get(id.span());
+        if (sym == null && !id.name().path().isEmpty()) {
+            sym = names.uses().get(id.name().path().get(id.name().path().size() - 1).span());
+        }
+        return sym;
     }
 
     private static boolean hasGoalOrAssertion(Node n) {
@@ -231,8 +336,17 @@ final class FlattenInheritance {
     private Element declaration(Element source, boolean copy) {
         ClaferSymbol c = symbols.of(source).orElseThrow();
         if (c.isAbstract()) {
-            remember(c);
-            return source;
+            if (!retained.contains(c) || !hasFlattenableDescendant(c) || !(source instanceof Clafer d)) {
+                remember(c);
+                return source;
+            }
+            List<Element> rewritten = new ArrayList<>();
+            for (Element child : block(d)) rewritten.add(element(child, false));
+            Clafer result = new Clafer(d.span(), d.isAbstract(), d.modifiers(), d.groupCard(), d.name(),
+                    d.superClafer(), d.reference(), d.card(), d.init(), d.transition(),
+                    Optional.of(new Elements(d.elements().map(Elements::span).orElse(d.span()), rewritten)));
+            uids.put(result, c.uid());
+            return result;
         }
         String uid = copy ? copyUid(c.uid()) : c.uid();
         List<Element> inherited = new ArrayList<>();
@@ -272,6 +386,16 @@ final class FlattenInheritance {
                 Optional.of(new Elements(span, elements)));
         uids.put(result, uid);
         return result;
+    }
+
+    private boolean hasFlattenableDescendant(ClaferSymbol c) {
+        for (ClaferSymbol child : c.children()) {
+            if (!child.isAbstract() && child.superClafer().filter(s -> !retained.contains(s)).isPresent()) {
+                return true;
+            }
+            if (hasFlattenableDescendant(child)) return true;
+        }
+        return false;
     }
 
     private void remember(ClaferSymbol c) {
