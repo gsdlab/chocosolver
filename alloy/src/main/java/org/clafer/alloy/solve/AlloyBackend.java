@@ -1135,7 +1135,7 @@ public final class AlloyBackend implements Backend {
      * the lines of the unsat core marked, and the scope of the clafer
      * declared on the line, as claferIG's {@code ShowClaferModel}.
      */
-    private void showClaferModel(Repl.Io io) {
+    private void showClaferModel(Repl.Io io) throws Err {
         printBitwidthIntRange(io, bitwidth);
         io.out().println("Global scope  = " + globalScope + "\n");
         // the constraints of the unsat core: a constraint on the line where it starts, a cardinality by its text

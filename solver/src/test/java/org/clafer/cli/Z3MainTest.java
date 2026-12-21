@@ -278,7 +278,8 @@ public class Z3MainTest {
         String original = run("", "--file", file.toString(), "-n", "1").success().output();
         assertEquals(original, run("", "--file", file.toString(), "-n", "1", "--backend", "auto").success().output());
         // auto says which backend it chose; otherwise Choco's output is the same
-        assertEquals(original, "Solving with Choco (the static model has no real or double values)...\n"
+        assertEquals(original, "Solving with Choco (the static model has no real or double values)..."
+                + System.lineSeparator()
                 + run("", "--file", file.toString(), "-n", "1", "--backend", "choco").success().output());
         run("", "--file", file.toString(), "-n", "1", "--backend", "alloy").success().contains("Generated 1 instance(s)");
         file = model("//# OPTIONS --tl=3\nA ?\n[always some A]\n");
