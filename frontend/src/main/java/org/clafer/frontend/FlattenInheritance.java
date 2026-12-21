@@ -74,7 +74,14 @@ final class FlattenInheritance {
             Exp joinLeft = joinLeftByRightSpan.get(span);
             ClaferSymbol enclosing = innermostEnclosing(span);
             for (ClaferSymbol p = c.parent().orElse(null); p != null; p = p.parent().orElse(null)) {
+                // A bare sibling name inside a nested member is resolved globally after
+                // copying; multiple specializations can then make that name ambiguous.
+                // Keep the family until copied expressions preserve these lexical bindings.
+                boolean nestedSibling = joinLeft == null && enclosing != null
+                        && inheritsFrom(enclosing, p) && !inheritsFromSelf(enclosing, p)
+                        && !isWithinOrInherited(c, enclosing);
                 if (p.isAbstract() && (inRef
+                        || nestedSibling
                         || (!contains(p.declaration().span(), span)
                             && !isSafeMemberUse(joinLeft, p, enclosing, names)))) {
                     retain(p);

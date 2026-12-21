@@ -82,20 +82,17 @@ final class AlloyLtl {
     private final List<IClafer> allClafers;
     private final String forScopes;
     private final boolean staticModel;
-    private final boolean hasEscapes;
     private final Set<String> statics;
     private final Set<String> staticRefs;
     private final Set<String> enumLiterals;
 
     private AlloyLtl(boolean validate, Map<String, IClafer> uidIClaferMap, List<IClafer> allClafers,
-            String forScopes, Set<String> statics, Set<String> staticRefs, Set<String> enumLiterals,
-            boolean staticModel, boolean hasEscapes) {
+            String forScopes, Set<String> statics, Set<String> staticRefs, Set<String> enumLiterals, boolean staticModel) {
         this.validate = validate;
         this.uidIClaferMap = uidIClaferMap;
         this.allClafers = allClafers;
         this.forScopes = forScopes;
         this.staticModel = staticModel;
-        this.hasEscapes = hasEscapes;
         this.statics = statics;
         this.staticRefs = staticRefs;
         this.enumLiterals = enumLiterals;
@@ -141,8 +138,7 @@ final class AlloyLtl {
         if (!staticModel) parts.add(tl + " steps");
         String forScopes = "for 1" + (parts.isEmpty() ? "" : " but " + String.join(", ", parts));
         new AlloyLet(map, scopes).lower(root);
-        AlloyLtl genEnv = new AlloyLtl(validate, map, clafers, forScopes, statics, staticRefs, literals,
-                staticModel, !escapes.isEmpty());
+        AlloyLtl genEnv = new AlloyLtl(validate, map, clafers, forScopes, statics, staticRefs, literals, staticModel);
         List<Concat> cs = new ArrayList<>();
         for (IClafer c : nested) {
             cs.add(genEnv.genClafer(c));
@@ -308,16 +304,9 @@ final class AlloyLtl {
         };
     }
 
-    private String aliveRef(String uid) {
-        return staticModel ? uid : aliveName(uid);
-    }
-
     private String rel(IClafer c) {
         if (isEnumLiteral(c)) {
             return "(" + c.uid + "->" + rootIdent + ")";
-        }
-        if (staticModel) {
-            return "(~@" + genRelName(c.uid) + ")";
         }
         return "(@" + genParentName(c.uid) + " :> " + parentOf(c).map(p -> aliveName(p.uid)).orElse(rootIdent) + ")";
     }
@@ -352,20 +341,10 @@ final class AlloyLtl {
         List<Concat> parts = new ArrayList<>();
         parts.add(claferDecl(isEnumLiteral(c), c, plus(showSet(cs("\n, "), genRelations(c)),
                 optShowSet(filterNull(genConstraints(c))))));
-        if (!isRoot(c)) {
-            if (!staticModel) {
-                parts.add(aliveFun(c));
-            } else if (hasEscapes) {
-                parts.add(cs("fun " + aliveName(c.uid) + " : set " + c.uid + " { " + c.uid + " }"));
-            }
-        }
-        // In static models, every concrete clafer's atoms are owned via `one @r_c.self_` in
-        // genStructure, so every non-empty abstract signature is automatically populated only by
-        // its concrete descendants' existing atoms. Unextended abstract signatures still need
-        // `no c` because Alloy allows atoms in an abstract sig with no subsignatures.
-        if (staticModel && !isRoot(c) && c.isAbstract && subsOf(c).isEmpty()) {
-            parts.add(mkFact(cs("no " + c.uid)));
-        }
+        parts.add(isRoot(c) ? cs("") : aliveFun(c));
+        // Temporal signatures contain atoms that can be absent in a state. Static signatures
+        // contain only existing instances; otherwise enumeration includes invisible duplicates.
+        if (staticModel && !isRoot(c)) parts.add(mkFact(cs(c.uid + " = " + aliveName(c.uid))));
         parts.add(mkFact(cintercalate(cs("\n  "), filterNull(genStructure(c)))));
         parts.add(cunlines(genFacts(c)));
         parts.add(cconcat(getAssertions(c).stream().map(p -> mkAssert(c, p)).toList()));
@@ -411,7 +390,7 @@ final class AlloyLtl {
      */
     private List<Concat> genRelations(IClafer c) {
         List<Concat> out = new ArrayList<>();
-        if (!staticModel && hasContainment(c) && !c.isAbstract && !isEnumLiteral(c)) {
+        if (hasContainment(c) && !c.isAbstract && !isEnumLiteral(c)) {
             out.add(cs(genParentName(c.uid) + " : lone " + parentOf(c).map(AlloyLtl::sigOf).orElse(rootIdent)));
         }
         if (c.reference != null) {
@@ -483,13 +462,10 @@ final class AlloyLtl {
             return List.of(cs((staticModel ? "@" : "always @") + rel + " = "
                     + (rels.isEmpty() ? "none->none" : "(" + String.join(" + ", rels) + ")")));
         }
-        if (staticModel) {
-            return List.of(cs("all " + selfIdent + " : " + c.uid + " | one @" + rel + "." + selfIdent));
-        }
         IClafer parent = parentOf(c).orElseThrow();
         return List.of(
-                cs("always ~@" + rel + " in @" + genParentName(c.uid)),
-                isRoot(parent) ? cs("") : cs("always @" + rel + ".univ in " + aliveName(parent.uid)));
+                cs((staticModel ? "~@" : "always ~@") + rel + " in @" + genParentName(c.uid)),
+                isRoot(parent) ? cs("") : cs((staticModel ? "@" : "always @") + rel + ".univ in " + aliveName(parent.uid)));
     }
 
     /**
@@ -506,7 +482,7 @@ final class AlloyLtl {
         if (c.reference != null) {
             refConsts.add(cs("one this.@" + genRefName(uid)));
             String target = refType(c);
-            if (!staticModel && !target.equals("Int") && findIClafer(target) != null) {
+            if (!target.equals("Int") && findIClafer(target) != null) {
                 refConsts.add(cs("this.@" + genRefName(uid) + " in " + aliveName(target)));
             }
             inheritedReference(c).ifPresent(s -> refConsts.add(
@@ -1005,7 +981,7 @@ final class AlloyLtl {
                 } else if (sid.equals(rootIdent)) {
                     sid2 = rootIdent;
                 } else if (id.isTop()) {
-                    sid2 = aliveRef(sid);
+                    sid2 = aliveName(sid);
                 } else {
                     sid2 = "@" + genRelName(sid);
                 }
@@ -1027,9 +1003,9 @@ final class AlloyLtl {
     /**
      * The context instance, as long as it exists.
      */
-    private String thisAlive(List<String> resPath) {
+    private static String thisAlive(List<String> resPath) {
         if (!resPath.isEmpty() && !resPath.get(0).equals(rootIdent)) {
-            return staticModel ? thisIdent : "(this & " + aliveName(resPath.get(0)) + ")";
+            return "(this & " + aliveName(resPath.get(0)) + ")";
         }
         return rootIdent;
     }

@@ -115,7 +115,9 @@ public final class AlloySession {
     // when it is asked for, after the trace shown last.
     private Expr givenTraces = ExprConstant.TRUE;
     private Expr givenConfigurations = ExprConstant.TRUE;
-    private List<A4Solution> pendingConfigurations = new ArrayList<>();
+    // Only the latest displayed solution is kept pending. Convert it to a formula
+    // before advancing, so a long `next` session does not retain every solver state.
+    private A4Solution pendingConfiguration;
     private A4Solution shown;
     private boolean stale;
     // the static model gave its last instance
@@ -188,7 +190,7 @@ public final class AlloySession {
         rep.minimizedAfter = 0;
         givenTraces = ExprConstant.TRUE;
         givenConfigurations = ExprConstant.TRUE;
-        pendingConfigurations.clear();
+        pendingConfiguration = null;
         shown = null;
         stale = false;
         exhausted = false;
@@ -212,6 +214,7 @@ public final class AlloySession {
             return Optional.empty();
         }
         if (stale) {
+            flushPendingConfiguration(stateFields(world.getAllReachableSigs()));
             if (dynamic) {
                 // Alloy does not enumerate the traces of a temporal model: it gives few of them,
                 // of the length it found first, or none at all, depending on the model. Instead,
@@ -239,7 +242,7 @@ public final class AlloySession {
             List<Sig.Field> fields = stateFields(world.getAllReachableSigs());
             givenTraces = givenTraces.and(sameStates(ans, visible(fields, fields), ans.getTraceLength(), true).not());
         }
-        pendingConfigurations.add(ans);
+        pendingConfiguration = ans;
         shown = ans;
         stale = true;
         return Optional.of(xml);
@@ -268,9 +271,7 @@ public final class AlloySession {
         A4Solution other = null;
         if ((dynamic || !fork) && shown != null) {
             List<Sig.Field> fields = stateFields(world.getAllReachableSigs());
-            if (!fork) {
-                flushPendingConfigurations(fields);
-            }
+            flushPendingConfiguration(fields);
             Expr formula = fork
                     ? sameStates(shown, visible(fields, fields), forkState, false)
                     : givenConfigurations;
@@ -287,7 +288,7 @@ public final class AlloySession {
         if (dynamic) {
             givenTraces = givenTraces.and(sameStates(other, visible(fields, fields), other.getTraceLength(), true).not());
         }
-        pendingConfigurations.add(other);
+        pendingConfiguration = other;
         ans = other;
         stale = true;
         exhausted = false;
@@ -375,7 +376,7 @@ public final class AlloySession {
     public void saveState() {
         state = Util.saveState(sigs, new StateExtra(rep.minimizedBefore, rep.minimizedAfter, ans, resolved,
                 resolvedCommand, proverResolved, proverCoreMinimization, command,
-                givenTraces, givenConfigurations, List.copyOf(pendingConfigurations), shown, stale, exhausted));
+                givenTraces, givenConfigurations, pendingConfiguration, shown, stale, exhausted));
     }
 
     /**
@@ -393,7 +394,7 @@ public final class AlloySession {
         command = extra.command();
         givenTraces = extra.givenTraces();
         givenConfigurations = extra.givenConfigurations();
-        pendingConfigurations = new ArrayList<>(extra.pendingConfigurations());
+        pendingConfiguration = extra.pendingConfiguration();
         shown = extra.shown();
         stale = extra.stale();
         exhausted = extra.exhausted();
@@ -427,26 +428,24 @@ public final class AlloySession {
      * model run out. Alloy reports no minimized core when it finds the model
      * unsatisfiable without solving, e.g., {@code [ some b ]} and
      * {@code [ no b ]}, so the core is not checked by its size.
+     *
+     * @throws Err if the prover cannot compute the explanation
      */
-    public List<int[]> unsatCore() {
+    public List<int[]> unsatCore() throws Err {
         List<int[]> core = new ArrayList<>();
         if (isUnsatisfiable() && supportsUnsatCores()) {
             A4Solution coreSol = resolved;
             if (proverResolved != null && proverCoreMinimization == options.coreMinimization) {
                 coreSol = proverResolved;
             } else if (useFastInitialSolver()) {
-                try {
-                    Reporter coreRep = new Reporter();
-                    A4Options coreOptions = dynamic ? options : withoutSkolems(options);
-                    coreSol = TranslateAlloyToKodkod.execute_command(coreRep, world.getAllReachableSigs(),
-                            prepareCommand(resolvedCommand != null ? resolvedCommand : command), coreOptions);
-                    rep.minimizedBefore = coreRep.minimizedBefore;
-                    rep.minimizedAfter = coreRep.minimizedAfter;
-                    proverResolved = coreSol;
-                    proverCoreMinimization = options.coreMinimization;
-                } catch (Err e) {
-                    return core;
-                }
+                Reporter coreRep = new Reporter();
+                A4Options coreOptions = dynamic ? options : withoutSkolems(options);
+                coreSol = TranslateAlloyToKodkod.execute_command(coreRep, world.getAllReachableSigs(),
+                        prepareCommand(resolvedCommand != null ? resolvedCommand : command), coreOptions);
+                rep.minimizedBefore = coreRep.minimizedBefore;
+                rep.minimizedAfter = coreRep.minimizedAfter;
+                proverResolved = coreSol;
+                proverCoreMinimization = options.coreMinimization;
             }
             Set<Pos> unsatCore = coreSol.highLevelCore().a;
             for (Pos p : unsatCore) {
@@ -458,7 +457,7 @@ public final class AlloySession {
     }
 
     private boolean useFastInitialSolver() {
-        return options.solver.prover() && SATFactory.get("minisat").isPresent();
+        return options.solver.prover() && SATFactory.find("minisat").filter(SATFactory::isPresent).isPresent();
     }
 
     // Alloy's BoundsComputer.size(sig, n, false) encodes a non-exact scope n >= 2 on a
@@ -608,26 +607,19 @@ public final class AlloySession {
     // ----------------------------------------------------------------------
     private record StateExtra(int minimizedBefore, int minimizedAfter, A4Solution answer, A4Solution resolved,
             Command resolvedCommand, A4Solution proverResolved, int proverCoreMinimization,
-            Command command, Expr givenTraces, Expr givenConfigurations, List<A4Solution> pendingConfigurations,
+            Command command, Expr givenTraces, Expr givenConfigurations, A4Solution pendingConfiguration,
             A4Solution shown, boolean stale, boolean exhausted) {
     }
 
-    private void flushPendingConfigurations(List<Sig.Field> fields) throws Err {
-        if (pendingConfigurations.isEmpty()) {
+    private void flushPendingConfiguration(List<Sig.Field> fields) throws Err {
+        if (pendingConfiguration == null) {
             return;
         }
         List<? extends Expr> configFields = dynamic
                 ? visible(staticFields(fields), fields)
                 : structure(world.getAllReachableSigs());
-        List<Expr> conjuncts = new ArrayList<>(pendingConfigurations.size() + 1);
-        if (givenConfigurations != ExprConstant.TRUE) {
-            conjuncts.add(givenConfigurations);
-        }
-        for (A4Solution sol : pendingConfigurations) {
-            conjuncts.add(sameStates(sol, configFields, 1, false).not());
-        }
-        givenConfigurations = andAll(conjuncts);
-        pendingConfigurations.clear();
+        givenConfigurations = givenConfigurations.and(sameStates(pendingConfiguration, configFields, 1, false).not());
+        pendingConfiguration = null;
     }
 
     private static CommandScope setCommandScopeSize(int scopeSize, CommandScope cs) throws ErrorSyntax {
@@ -866,8 +858,8 @@ public final class AlloySession {
 
     private static A4Options withoutCore(A4Options options) {
         A4Options without = options.dup();
-        SATFactory minisat = SATFactory.get("minisat");
-        without.solver = minisat.isPresent() ? minisat : SATFactory.get("sat4j");
+        without.solver = SATFactory.find("minisat").filter(SATFactory::isPresent)
+                .orElseGet(() -> SATFactory.get("sat4j"));
         return without;
     }
 

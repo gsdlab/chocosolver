@@ -169,6 +169,23 @@ public class FlattenInheritanceTest {
         assertTrue(text, text.contains("0..* B 1..1 {"));
         assertTrue(text, ToIr.toIr(text).messages().isEmpty());
     }
+    @Test public void retainsNestedUnqualifiedSiblingReferences() {
+        String source = """
+                abstract Svc
+                abstract Server
+                  m : Svc ?
+                    [this in services]
+                  services -> Svc *
+                Task
+                  a : Server
+                  b : Server
+                """;
+        for (String suffix : List.of("", "  [#a.services = 1]\n")) {
+            assertEquals(ExplicitPrinter.print(ToIr.toIr(source + suffix).model(), false),
+                    ExplicitPrinter.print(compile(source + suffix).model(), false));
+        }
+    }
+
     @Test public void matchesLegacyExpansionForOrdinaryHierarchies() throws Exception {
         Process probe;
         try { probe = new ProcessBuilder("clafer", "--numeric-version").start(); }

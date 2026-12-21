@@ -4,6 +4,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
 import org.clafer.alloy.AlloyGenerator;
@@ -70,6 +72,38 @@ public class StaticAlloyBackendTest {
         } finally { backend.quit(); }
     }
 
+    @Test(timeout = 60000) public void staticEncodingPreservesSymmetryBreaking() throws Exception {
+        for (var model : java.util.Map.of("telematics.cfr", 6, "Telematics_PLA.cfr", 6,
+                "ClaferToolsDemo_Variant_Derivation.cfr", 4).entrySet()) {
+            String source = Files.readString(Path.of(System.getProperty("clafer.dir"),
+                    "test", "positive", model.getKey()));
+            AlloyBackend backend = backend(source);
+            try {
+                backend.prepare();
+                int count = 0;
+                while (backend.next(quiet) != null) {
+                    assertTrue(model.getKey() + " repeats additional symmetric instances", ++count <= model.getValue());
+                }
+                assertEquals(model.getKey(), model.getValue().intValue(), count);
+            } finally { backend.quit(); }
+        }
+    }
+
+    @Test(timeout = 60000) public void flattenedNestedSiblingReferencesKeepTheirInstances() throws Exception {
+        count("""
+                //# OPTIONS --flatten-inheritance
+                abstract Svc
+                abstract Server
+                  m : Svc ?
+                    [this in services]
+                  services -> Svc *
+                Task
+                  a : Server
+                  b : Server
+                  [#a.services = 1]
+                """, 5);
+    }
+
     @Test public void failedReloadPreservesActiveModelAndCapturedConstraints() throws Exception {
         String[] source = {"A *\n[ let chosen = A in #chosen = 1 ]\n"};
         AlloyBackend backend = new AlloyBackend(() -> ToIr.toIr(source[0]), "reload.cfr",
@@ -89,7 +123,7 @@ public class StaticAlloyBackendTest {
         } finally { backend.quit(); }
     }
 
-    @Test(timeout = 60000) public void compactStaticEncodingHandlesHierarchyParentUnextendedAbstractAndEscapes() throws Exception {
+    @Test(timeout = 60000) public void staticEncodingHandlesHierarchyParentUnextendedAbstractAndEscapes() throws Exception {
         String model = """
                 abstract Empty
                 abstract Base
@@ -104,14 +138,13 @@ public class StaticAlloyBackendTest {
         var ir = ToIr.toIr(model);
         assertTrue(ir.messages().toString(), ir.messages().isEmpty());
         String als = AlloyGenerator.translate(ir.model(), ir.scopes().orElseThrow().clafers(), 10).code();
-        assertFalse(als, als.contains("p_A"));
-        assertFalse(als, als.contains("fun alive_Base"));
-        assertTrue(als, als.contains("no Empty"));
-        assertTrue(als, als.contains("one @r_A."));
+        assertTrue(als, als.contains("p_A"));
+        assertTrue(als, als.contains("fun alive_Base"));
+        assertTrue(als, als.contains("Empty = alive_Empty"));
         // A.flag=0 => child=0 (1); A.flag=1 => child in {0,1} (2); B.flag in {0,1} (2); ref in {A,B} (2) => 3*2*2 = 12
         count(model, 12);
 
-        // With raw Alloy escapes referencing alive_*, compatibility aliases are still emitted.
+        // Raw Alloy escapes can still refer to alive_* functions.
         String escaped = "A ?\n[alloy|fact { some alive_A }|]\n";
         var escIr = ToIr.toIr(escaped);
         assertTrue(escIr.messages().toString(), escIr.messages().isEmpty());
