@@ -16,6 +16,7 @@ RUNS = {
     'core': ['-m', 'clafer', '--core', '--meta-data'],
     'provenance': ['-m', 'clafer', '--core', '--record-provenance'],
     'alloy': ['-m', 'alloy', '-m', 'alloyltl'],
+    'nl': ['--nl', '-m', 'clafer', '-so'],
 }
 OUTPUTS = ('.des.cfr', '.core.cfr', '.cfr-map', '.des.cfr-scope', '.core.cfr-scope', '.als')
 

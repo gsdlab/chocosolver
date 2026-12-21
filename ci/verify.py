@@ -20,7 +20,8 @@ def corpus(root):
 
 def results(root):
     suites = {"solver": ("Z3StaticConformanceTest", "Z3TemporalConformanceTest"),
-              "frontend": ("FrozenCommandConformanceTest", "ClaferParserConformanceTest", "ScopeConformanceTest")}
+              "frontend": ("FrozenCommandConformanceTest", "ClaferParserConformanceTest", "ScopeConformanceTest",
+                           "ExperimentalLayoutConformanceTest")}
     for module, suite in ((module, suite) for module, names in suites.items() for suite in names):
         path = root / module / "target" / "surefire-reports" / f"TEST-org.clafer.frontend.{suite}.xml"
         report = ET.parse(path).getroot()
