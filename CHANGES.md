@@ -1,4 +1,4 @@
-# chocosolver version 0.6.1, unreleased
+# chocosolver version 0.6.1, Dec 22, 2026
 
 * Minor release with Clafer 0.6.1.
 * Static Alloy models with large abstract hierarchies solve faster through redundant-scope elimination and reduced translation overhead. When a prover is configured and MiniSat is available, the first solve uses MiniSat; an unsatisfiable model is solved a second time with the prover only when an unsat core is requested. If MiniSat is unavailable, initial solving keeps the configured solver and checks, forks and configurations use SAT4J. Prover failures are reported instead of returning an empty core. Static enumeration keeps the existing symmetry-breaking encoding and defers work for the next instance until it is requested; configuration history retains formulas rather than every past solver state.
