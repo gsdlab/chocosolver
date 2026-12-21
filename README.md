@@ -297,6 +297,14 @@ clafersg --backend z3 --file model.cfr --repl
 clafersg --backend z3 --file model.cfr -v
 ```
 
+Integer bounds affect which solutions and Pareto points are feasible. Choco uses
+`-128..127` by default for integer references; explicit Z3 solving leaves omitted
+integer endpoints unbounded. Set both `--minint` and `--maxint` to the same values
+when comparing the backends. For example, `ClaferToolsDemo_Adding_Quality.cfr`
+has the same 10 Pareto points on both backends with `-128..127`, and the same 16
+with `-128..1000`: the six additional points have costs above 127. A report of
+all optima is relative to the effective bounds.
+
 With static Z3 models, objectives automatically select Pareto optimization. Only solutions with
 a proof that no feasible dominator exists are emitted. Open or unbounded real
 objectives, timeouts and incomplete searches can report **inconclusive**, which
@@ -337,6 +345,13 @@ A model can consist of several files (Clafer 0.5.4): the files that the model im
 The compiler's errors give the file in which they are (`Compile error at lib.cfr:3:11...`).
 
 The scopes come from the model: the compiler infers a scope for each clafer from the multiplicities.
+On Choco and Z3, `--scope N` supplies a default only for declarations without
+their own scope. It does not override compiler-inferred scopes. By default, rich `.cfr`
+models already have those, so changing `--scope` alone does not change their
+bounds. For example, `A 3` still has three instances with `--scope 2`. To change
+a declaration's bound, use its `lpqName` entry in a scope file or the REPL's
+`s UID N` command.
+
 A `.cfr-scope` file next to the model (`model.cfr-scope` for `model.cfr` or `model.js`), or the one given by `--scope-file`, sets the scopes of the clafers that it lists, e.g., smaller ones for a faster instance generation:
 
 ```

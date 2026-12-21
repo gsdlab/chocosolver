@@ -36,6 +36,27 @@ class ReferenceIntegrityTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'Incomplete CLI reference'):
             verify(self.root)
 
+    def test_missing_experimental_layout_mode_fails_even_if_manifest_is_edited(self):
+        manifest_path = self.root / 'manifest.json'
+        manifest = json.loads(manifest_path.read_text())
+        del manifest['runs']['nl']
+        for path in (self.root / 'test/cli/nl').iterdir():
+            del manifest['files'][path.relative_to(self.root).as_posix()]
+        shutil.rmtree(self.root / 'test/cli/nl')
+        manifest_path.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(RuntimeError, 'Incomplete CLI capture modes'):
+            verify(self.root)
+
+    def test_missing_experimental_layout_case_fails_even_if_manifest_is_edited(self):
+        path = next((self.root / 'test/cli/nl').glob('*.properties'))
+        manifest_path = self.root / 'manifest.json'
+        manifest = json.loads(manifest_path.read_text())
+        del manifest['files'][path.relative_to(self.root).as_posix()]
+        path.unlink()
+        manifest_path.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(RuntimeError, 'Incomplete CLI reference: nl'):
+            verify(self.root)
+
     def test_unrecorded_file_fails(self):
         (self.root / 'unexpected').write_text('unexpected')
         with self.assertRaisesRegex(RuntimeError, 'inventory changed'):

@@ -33,7 +33,7 @@ def verify(root):
         actual = {p.name for p in (root / 'test/parse-trees' / group).iterdir()}
         if not expected or actual != expected:
             raise RuntimeError('Incomplete parser reference: ' + group)
-    if set(manifest['runs']) != {'rich', 'core', 'provenance', 'alloy'}:
+    if set(manifest['runs']) != {'rich', 'core', 'provenance', 'alloy', 'nl'}:
         raise RuntimeError('Incomplete CLI capture modes')
     for mode in manifest['runs']:
         if {p.name for p in (root / 'test/cli' / mode).iterdir()} != {p.name + '.properties' for p in positive}:
