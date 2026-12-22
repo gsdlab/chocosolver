@@ -2159,7 +2159,10 @@ final class Resolver {
                 ok = isTBoolean(t);
                 result = Prim.TBoolean;
             } else if (op.equals("#")) {
-                ok = true;
+                // Counting a clafer must not also count its implicit presence
+                // test. Keeping that invalid alternative duplicates every
+                // cardinality and grows arithmetic combinations exponentially.
+                ok = !isTBoolean(t);
                 result = Prim.TInteger;
             } else if (op.equals("sum")) {
                 ok = is(t, Prim.TInteger) || is(t, Prim.TDecimal) || is(t, Prim.TDouble) || is(t, Prim.TReal);
