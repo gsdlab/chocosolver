@@ -6,6 +6,7 @@
 * Set unions discard invalid implicit-presence alternatives before combining operands, preventing exponential memory growth on long unions. Explicitly Boolean union operands receive a type diagnostic ([#161](https://github.com/gsdlab/chocosolver/pull/161)).
 * Choco compiles string-valued conditionals, including reference branches, unequal or empty strings, and conditionals composed with concatenation ([#162](https://github.com/gsdlab/chocosolver/pull/162)).
 * Quantifiers over unions and navigation directly from unions resolve members using the operands’ common type, including inherited members and nested paths ([#163](https://github.com/gsdlab/chocosolver/pull/163)).
+* Cardinality rejects Boolean operands during name resolution, preventing exponential memory growth in sums of optional-feature cardinalities and reporting explicit Boolean operands as type errors ([#164](https://github.com/gsdlab/chocosolver/pull/164)).
 
 # chocosolver version 0.6.1, Dec 22, 2026
 
