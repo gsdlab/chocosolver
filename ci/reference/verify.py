@@ -5,6 +5,13 @@ from pathlib import Path
 import sys
 
 REVISION = '160d8512936e6fa20afc4f85b53a4f17b891f344'
+RUNS = {
+    'rich': ['-m', 'clafer', '--meta-data'],
+    'core': ['-m', 'clafer', '--core', '--meta-data'],
+    'provenance': ['-m', 'clafer', '--core', '--record-provenance'],
+    'alloy': ['-m', 'alloy', '-m', 'alloyltl'],
+    'nl': ['--nl', '-m', 'clafer', '-so'],
+}
 
 
 def verify(root):
@@ -33,8 +40,10 @@ def verify(root):
         actual = {p.name for p in (root / 'test/parse-trees' / group).iterdir()}
         if not expected or actual != expected:
             raise RuntimeError('Incomplete parser reference: ' + group)
-    if set(manifest['runs']) != {'rich', 'core', 'provenance', 'alloy', 'nl'}:
+    if set(manifest['runs']) != set(RUNS):
         raise RuntimeError('Incomplete CLI capture modes')
+    if manifest['runs'] != RUNS:
+        raise RuntimeError('Unexpected CLI capture flags')
     for mode in manifest['runs']:
         if {p.name for p in (root / 'test/cli' / mode).iterdir()} != {p.name + '.properties' for p in positive}:
             raise RuntimeError('Incomplete CLI reference: ' + mode)

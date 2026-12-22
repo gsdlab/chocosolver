@@ -1,5 +1,6 @@
 package org.clafer.frontend;
 
+import java.math.BigInteger;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -28,6 +29,7 @@ import org.clafer.frontend.Syntax.Exp;
 import org.clafer.frontend.Syntax.GroupKeyword;
 import org.clafer.frontend.Syntax.Ident;
 import org.clafer.frontend.Syntax.Literal;
+import org.clafer.frontend.Syntax.LiteralKind;
 import org.clafer.frontend.Syntax.Model;
 import org.clafer.frontend.Syntax.NCard;
 import org.clafer.frontend.Syntax.Node;
@@ -461,7 +463,8 @@ public final class Symbols {
 
         private void declareClafer(Clafer c, ClaferSymbol parent) {
             Optional<Interval> writtenCard = c.card().flatMap(this::card);
-            Optional<Syntax.Reference> reference = c.reference();
+            Optional<Syntax.Reference> reference = c.reference().map(r ->
+                    new Syntax.Reference(r.span(), r.bag(), foldReferenceTarget(r.exp())));
             Optional<Exp> superExp = c.superClafer().map(Syntax.Super::exp);
             Optional<InitKind> init = c.init().map(i -> switch (i.how()) {
                 case Constant -> InitKind.FIXED;
@@ -568,6 +571,40 @@ public final class Symbols {
                 error(span, "The bound " + text + " is too large");
                 return Optional.empty();
             }
+        }
+
+        /**
+         * Adapted from Frank Zeyda's Sigil-Logic/clafer a13f1a4 and 08cf2c5.
+         * Normalize before constant-initializer recognition and name navigation.
+         * BigInteger avoids introducing overflow while folding integer targets.
+         */
+        private static Exp foldReferenceTarget(Exp exp) {
+            if (exp instanceof Unary u) {
+                Exp operand = foldReferenceTarget(u.exp());
+                if (u.op() == UnaryOp.Minus && operand instanceof Literal l && l.kind() != LiteralKind.Str) {
+                    String value = l.text().startsWith("-") ? l.text().substring(1) : "-" + l.text();
+                    return new Literal(u.span(), l.kind(), value);
+                }
+                return new Unary(u.span(), u.op(), operand);
+            }
+            if (exp instanceof Binary b) {
+                Exp left = foldReferenceTarget(b.left()), right = foldReferenceTarget(b.right());
+                if (left instanceof Literal a && a.kind() == LiteralKind.Int
+                        && right instanceof Literal z && z.kind() == LiteralKind.Int) {
+                    BigInteger x = new BigInteger(a.text()), y = new BigInteger(z.text());
+                    BigInteger value = switch (b.op()) {
+                        case Add -> x.add(y);
+                        case Sub -> x.subtract(y);
+                        case Mul -> x.multiply(y);
+                        case Div -> y.signum() == 0 ? null : x.divide(y);
+                        case Rem -> y.signum() == 0 ? null : x.remainder(y);
+                        default -> null;
+                    };
+                    if (value != null) return new Literal(b.span(), LiteralKind.Int, value.toString());
+                }
+                return new Binary(b.span(), b.op(), left, right);
+            }
+            return exp;
         }
 
         /**
