@@ -1,0 +1,6 @@
+//# OPTIONS --import=lib.cfr
+A : Base
+[ G some A ]
+[alloy| fact Escape { helper } |]
+[choco|// not Alloy
+|]

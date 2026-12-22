@@ -23,12 +23,29 @@ import org.clafer.frontend.SourceSpan;
  * The Alloy 6 code of a temporal model, as {@code clafer -m alloy} writes it
  * ({@code P.als}): the port of the compiler's {@code Generator/AlloyLtl.hs}
  * ({@link AlloyLtl}) on the input the compiler builds for it
- * ({@link AlloyInput}). Static models are solved with Choco, and have no
- * Alloy code here.
+ * ({@link AlloyInput}). The compiler also uses this encoding for static Alloy output.
  */
 public final class AlloyGenerator {
 
     private AlloyGenerator() {
+    }
+
+    /** Raw Alloy body and its span in the concatenated original model, excluding delimiters. */
+    public record Escape(String code, SourceSpan source) {}
+
+    /** Extract actual Alloy tokens in source/import order; comments, strings and Choco escapes are ignored. */
+    public static List<Escape> escapes(String source) {
+        return escapes(source, org.clafer.frontend.ModelOptions.of(source));
+    }
+
+    /** Include experimental layout's legacy transformations when the compiler selects them. */
+    public static List<Escape> escapes(String source, org.clafer.frontend.ModelOptions options) {
+        return org.clafer.frontend.ClaferParser.parse(source, options).comments().stream()
+                .filter(t -> t.kind() == org.clafer.frontend.TokenKind.ESCAPE && t.text().startsWith("[alloy|"))
+                .map(t -> new Escape(t.text().substring(7, t.text().length() - 2).replace("\r\n", "\n"),
+                        new SourceSpan(t.span().line(), t.span().column() + 7,
+                                t.span().endLine(), t.span().endColumn() - 2)))
+                .toList();
     }
 
     /**
@@ -36,9 +53,14 @@ public final class AlloyGenerator {
      */
     public static final class UnsupportedModel extends Exception {
 
-        UnsupportedModel(String message) {
-            super(message);
+        private final SourceSpan span;
+
+        UnsupportedModel(AlloyInput.Unsupported failure) {
+            super(failure.getMessage());
+            span = failure.span();
         }
+
+        public java.util.Optional<SourceSpan> span() { return java.util.Optional.ofNullable(span); }
     }
 
     /**
@@ -54,12 +76,85 @@ public final class AlloyGenerator {
     public static String generate(Ir.Model rich, Map<String, Long> scopes, int traceLength, boolean keepUnused,
             boolean validate)
             throws UnsupportedModel {
+        return generate(rich, scopes, traceLength, keepUnused, validate, List.of());
+    }
+
+    /** Generate with raw Alloy bodies extracted from the original source. */
+    public static String generate(Ir.Model rich, Map<String, Long> scopes, int traceLength, boolean keepUnused,
+            boolean validate, List<Escape> escapes) throws UnsupportedModel {
         try {
             AlloyInput.Input in = AlloyInput.input(rich, scopes, traceLength, keepUnused);
             return AlloyLtl.genAlloyLtlModule(in.statics(), in.staticRefs(), in.literals(), validate, in.root(),
-                    in.scopes(), in.traceLength()).code();
+                    in.scopes(), in.traceLength(), escapes).code();
         } catch (AlloyInput.Unsupported e) {
-            throw new UnsupportedModel(e.getMessage());
+            throw new UnsupportedModel(e);
+        }
+    }
+
+    /** A compiler trace, including group cardinalities omitted from solver unsat cores. */
+    public record SourceMapping(long line, long column, long endLine, long endColumn,
+            String kind, String id, boolean group, String uid, SourceSpan source) {}
+
+    /**
+     * Compiler output and non-default solver scopes. {@code mapping} retains legacy
+     * trimmed coordinates; {@code sourceMapping} covers complete generated expressions.
+     */
+    public record CompilerOutput(String code, List<SourceMapping> mapping, Map<String, Long> scopes,
+            List<SourceMapping> sourceMapping) {
+        public CompilerOutput(String code, List<SourceMapping> mapping, Map<String, Long> scopes) {
+            this(code, mapping, scopes, mapping);
+        }
+    }
+
+    public static CompilerOutput compile(Ir.Model rich, Map<String, Long> scopes, int traceLength,
+            boolean keepUnused, boolean validate) throws UnsupportedModel {
+        return compile(rich, scopes, traceLength, keepUnused, validate, List.of());
+    }
+
+    /** Generate and map raw Alloy bodies along with the compiled Clafer regions. */
+    public static CompilerOutput compile(Ir.Model rich, Map<String, Long> scopes, int traceLength,
+            boolean keepUnused, boolean validate, List<Escape> escapes) throws UnsupportedModel {
+        try {
+            AlloyInput.Input input = AlloyInput.input(rich, scopes, traceLength, keepUnused);
+            AlloyLtl.Result output = AlloyLtl.genAlloyLtlModule(input.statics(), input.staticRefs(), input.literals(),
+                    validate, input.root(), input.scopes(), input.traceLength(), escapes);
+            Map<Object, SourceSpan> spans = new IdentityHashMap<>();
+            positions(input.root(), spans, new ArrayList<>());
+            Map<Object, String> ids = new IdentityHashMap<>();
+            Map<String, String> originalNames = new java.util.HashMap<>();
+            input.names().forEach((uid, name) -> originalNames.put(name, uid));
+            List<SourceMapping> mapping = new ArrayList<>();
+            List<SourceMapping> sourceMapping = new ArrayList<>();
+            for (var entry : output.mapping()) {
+                AlloyLtl.Span span = entry.legacySpan();
+                String kind, id, uid = null;
+                boolean group = false;
+                SourceSpan source = null;
+                switch (entry.trace()) {
+                    case IrPExp e -> {
+                        kind = "IrPExp";
+                        id = ids.computeIfAbsent(e.pUid(), ignored -> "e" + ids.size() + "_");
+                        source = spans.get(e.pUid());
+                    }
+                    case Concat.EscapeTrace e -> { kind = "AlloyEscape"; id = "escape" + e.index(); source = e.source(); }
+                    case LowerCard c -> { kind = "LowerCard"; id = c.pUid(); group = c.isGroup(); }
+                    case UpperCard c -> { kind = "UpperCard"; id = c.pUid(); group = c.isGroup(); }
+                    case ExactCard c -> { kind = "ExactCard"; id = c.pUid(); group = c.isGroup(); }
+                    default -> { continue; }
+                }
+                if (!kind.equals("IrPExp") && !kind.equals("AlloyEscape")) uid = originalNames.getOrDefault(id, id);
+                mapping.add(new SourceMapping(span.startLine(), span.startColumn(), span.endLine(), span.endColumn(),
+                        kind, id, group, uid, source));
+                AlloyLtl.Span full = entry.sourceSpan();
+                sourceMapping.add(new SourceMapping(full.startLine(), full.startColumn(), full.endLine(), full.endColumn(),
+                        kind, id, group, uid, source));
+            }
+            Map<String, Long> exportedScopes = new java.util.TreeMap<>();
+            input.scopes().forEach(e -> exportedScopes.put(originalNames.getOrDefault(e.getKey(), e.getKey()), e.getValue()));
+            return new CompilerOutput(output.code(), List.copyOf(mapping), java.util.Collections.unmodifiableMap(exportedScopes),
+                    List.copyOf(sourceMapping));
+        } catch (AlloyInput.Unsupported e) {
+            throw new UnsupportedModel(e);
         }
     }
 
@@ -106,7 +201,7 @@ public final class AlloyGenerator {
     }
 
     /**
-     * The Alloy code of a temporal model for solving it, as claferIG has the
+     * The Alloy code of a static or temporal model for solving it, as claferIG has the
      * compiler write it: with {@code -k}, so that no abstract clafer is
      * removed.
      *
@@ -116,14 +211,21 @@ public final class AlloyGenerator {
      */
     public static Translation translate(Ir.Model rich, Map<String, Long> scopes, int traceLength)
             throws UnsupportedModel {
+        return translate(rich, scopes, traceLength, List.of());
+    }
+
+    /** Translate for solving, retaining the supplied raw Alloy bodies. */
+    public static Translation translate(Ir.Model rich, Map<String, Long> scopes, int traceLength,
+            List<Escape> escapes) throws UnsupportedModel {
         AlloyInput.Input in;
         AlloyLtl.Result result;
         try {
             in = AlloyInput.input(rich, scopes, traceLength, true);
             result = AlloyLtl.genAlloyLtlModule(in.statics(), in.staticRefs(), in.literals(), false, in.root(),
-                    in.scopes(), in.traceLength());
+                    in.scopes(), in.traceLength(), escapes, rich.options().traceLength().isEmpty()
+                            && org.clafer.frontend.Core.firstTemporal(rich).isEmpty());
         } catch (AlloyInput.Unsupported e) {
-            throw new UnsupportedModel(e.getMessage());
+            throw new UnsupportedModel(e);
         }
         Map<Object, SourceSpan> spans = new IdentityHashMap<>();
         List<Assertion> assertions = new ArrayList<>();
@@ -131,9 +233,9 @@ public final class AlloyGenerator {
         assertions.sort(Comparator.comparing(Assertion::span,
                 Comparator.comparingInt(SourceSpan::line).thenComparingInt(SourceSpan::column)));
         List<Mapped> mapping = new ArrayList<>();
-        for (Map.Entry<AlloyLtl.Span, Concat.IrTrace> e : result.mapping()) {
-            AlloyLtl.Span at = e.getKey();
-            Mapped m = switch (e.getValue()) {
+        for (var e : result.mapping()) {
+            AlloyLtl.Span at = e.legacySpan();
+            Mapped m = switch (e.trace()) {
                 case IrPExp p -> spans.containsKey(p.pUid())
                         ? new Mapped(at.startLine(), at.startColumn(), at.endLine(), at.endColumn(), Kind.CONSTRAINT,
                                 null, spans.get(p.pUid())) : null;
@@ -150,7 +252,7 @@ public final class AlloyGenerator {
             }
         }
         Map<Integer, String> strings = new LinkedHashMap<>();
-        in.strings().forEach((text, i) -> strings.put(i, text));
+        in.strings().forEach((text, i) -> strings.put(i, org.clafer.frontend.Lexer.unescape(text)));
         return new Translation(result.code(), List.copyOf(mapping), strings, Map.copyOf(in.names()),
                 List.copyOf(assertions), AlloyInput.maxInModel(rich));
     }
@@ -178,6 +280,10 @@ public final class AlloyGenerator {
     private static void subexpressions(PExp p, Map<Object, SourceSpan> spans) {
         spans.putIfAbsent(p.pid(), p.inPos());
         switch (p.exp()) {
+            case Mirror.ILet l -> {
+                subexpressions(l.value(), spans);
+                subexpressions(l.body(), spans);
+            }
             case IDeclPExp d -> {
                 d.oDecls().forEach(x -> subexpressions(x.body(), spans));
                 subexpressions(d.bpexp(), spans);

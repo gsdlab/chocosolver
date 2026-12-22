@@ -78,7 +78,7 @@ public class ScopesTest {
         write("sub/lib.cfr", "//# OPTIONS --import=base.cfr --maxint=40\nabstract Vehicle\n  wheel 2..4\n");
         write("sub/base.cfr", "//# OPTIONS --minint=-30\nabstract Thing\nb\n  [some nothere]\n");
         ToIr.Result result = ToIr.read(model);
-        String base = folder.getRoot() + "/sub/base.cfr";
+        String base = folder.getRoot().toPath().resolve("sub/base.cfr").toString();
         assertEquals(List.of(base + ":4:9: Name resolver: 'nothere' not found within paths:b\nin context of '\"b\"'"),
                 result.messages());
         write("sub/base.cfr", "//# OPTIONS --minint=-30\nabstract Thing\n");
@@ -95,20 +95,20 @@ public class ScopesTest {
     public void testImportErrors() throws IOException {
         String dir = folder.getRoot().toString();
         String missing = write("imp2.cfr", "//# OPTIONS --import=missing.cfr\nA\n");
-        assertEquals(List.of(missing + ": the file " + dir + "/missing.cfr does not exist"), ToIr.read(missing).messages());
+        assertEquals(List.of(missing + ": the file " + Path.of(dir, "missing.cfr") + " does not exist"), ToIr.read(missing).messages());
         String text = write("imp3.cfr", "//# OPTIONS --import=notes.txt\nA\n");
-        assertEquals(List.of(text + ": the import " + dir + "/notes.txt is not a .cfr file"), ToIr.read(text).messages());
+        assertEquals(List.of(text + ": the import " + Path.of(dir, "notes.txt") + " is not a .cfr file"), ToIr.read(text).messages());
         String cycle = write("cyc1.cfr", "//# OPTIONS --import=cyc2.cfr\nA\n");
         write("cyc2.cfr", "//# OPTIONS --import=cyc1.cfr\nB\n");
-        assertEquals(List.of("Import cycle: " + dir + "/cyc1.cfr imports " + dir + "/cyc2.cfr imports " + dir
-                + "/cyc1.cfr"), ToIr.read(cycle).messages());
+        assertEquals(List.of("Import cycle: " + Path.of(dir, "cyc1.cfr") + " imports "
+                + Path.of(dir, "cyc2.cfr") + " imports " + Path.of(dir, "cyc1.cfr")), ToIr.read(cycle).messages());
         String ss = write("imp4.cfr", "//# OPTIONS --import=ssn.cfr\nA\n");
         write("ssn.cfr", "//# OPTIONS --ss=none\nB\n");
-        assertEquals(List.of("The option --ss must be the same in all files of the model: it differs in " + dir
-                + "/ssn.cfr from " + ss), ToIr.read(ss).messages());
+        assertEquals(List.of("The option --ss must be the same in all files of the model: it differs in "
+                + Path.of(dir, "ssn.cfr") + " from " + ss), ToIr.read(ss).messages());
         String meta = write("imp5.cfr", "//# OPTIONS --import=meta.cfr\nA\n");
         write("meta.cfr", "//# OPTIONS --meta-data\nB\n");
-        assertEquals(List.of(dir + "/meta.cfr: the option --meta-data can only be given in the compiled model or on the"
+        assertEquals(List.of(Path.of(dir, "meta.cfr") + ": the option --meta-data can only be given in the compiled model or on the"
                 + " command line, not in an imported file"), ToIr.read(meta).messages());
     }
 

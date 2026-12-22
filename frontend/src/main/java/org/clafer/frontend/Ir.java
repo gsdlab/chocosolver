@@ -452,10 +452,13 @@ public final class Ir {
     /**
      * The prefix operators. {@code sum} and {@code product} are printed with
      * the {@code .dref} they take from each instance, which is not in the
-     * tree: {@code sum x.dref} is {@code Unary(SUM, x)}.
+     * tree: {@code sum x.dref} is {@code Unary(SUM, x)}. {@code SUM_VALUES} and
+     * {@code PRODUCT_VALUES} take values, e.g., {@code sum old} in
+     * {@code let old = x.dref in sum old}; each occurrence of a value counts.
      */
     public enum UnaryOp {
-        NOT("!"), MINUS("-"), CARD("#"), SUM("sum "), PRODUCT("product "), MAX("max "), MIN("min "),
+        NOT("!"), MINUS("-"), CARD("#"), SUM("sum "), PRODUCT("product "),
+        SUM_VALUES("sum "), PRODUCT_VALUES("product "), MAX("max "), MIN("min "),
         LENGTH("length "), INVERSE("~"), CLOSURE("^"), REFLEXIVE_CLOSURE("*");
 
         private final String syntax;
@@ -558,12 +561,21 @@ public final class Ir {
 
     /**
      * A function of strings, {@code concat(a, b)}, {@code prefix(a, b)} or
-     * {@code suffix(a, b)}.
+     * {@code suffix(a, b)}, or the evaluated binding {@code let(name, value, body)}.
+     * A let's first argument is a {@link NameExp} binder, scoped only over the third
+     * argument; its value is evaluated once, strictly, in the surrounding environment.
+     * This uses the existing extensible call representation without adding a sealed
+     * expression variant. Both explicit let spellings use this representation;
+     * source bindings capture values by default.
      */
     public record Call(SourceSpan span, String function, List<Exp> args) implements Exp {
 
+        public boolean isLet() { return function.equals("let"); }
+
         public Call {
             args = List.copyOf(args);
+            if (function.equals("let") && (args.size() != 3 || !(args.getFirst() instanceof NameExp)))
+                throw new IllegalArgumentException("let requires a name, value and body");
         }
     }
 

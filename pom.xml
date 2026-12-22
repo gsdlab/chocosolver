@@ -4,16 +4,17 @@
 
     <groupId>org.clafer</groupId>
     <artifactId>org.clafer</artifactId>
-    <version>0.6.0</version>
+    <version>0.6.1</version>
     <packaging>pom</packaging>
 
     <name>org.clafer</name>
     <url>http://github.com/gsdlab/chocosolver</url>
-    <description>The Java implementation of Clafer: the frontend (claferc), the language server (clafer-ls), the Alloy 6 backend, and clafersg, the Clafer solution generator with Choco 6 and Alloy 6.</description>
+    <description>The Java implementation of Clafer: the frontend (claferc), the language server (clafer-ls), the Alloy 6 and Z3 backends, and clafersg, the Clafer solution generator with Choco 6, Alloy 6 and Z3.</description>
 
     <modules>
         <module>frontend</module>
         <module>alloy</module>
+        <module>z3</module>
         <module>solver</module>
         <module>lsp</module>
     </modules>
@@ -23,8 +24,8 @@
         <maven.compiler.release>21</maven.compiler.release>
         <!-- the number of JVMs that run the test classes; e.g., -Dtest.forks=1 runs them one by one -->
         <test.forks>1C</test.forks>
-        <!-- the Clafer checkout whose regressions the tests read -->
-        <clafer.dir>${maven.multiModuleProjectDirectory}/../clafer</clafer.dir>
+        <!-- Self-contained reference captured from the pinned Haskell compiler. -->
+        <clafer.dir>${maven.multiModuleProjectDirectory}/reference/clafer</clafer.dir>
     </properties>
 
     <dependencies>
@@ -39,6 +40,11 @@
     <build>
         <pluginManagement>
             <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-resources-plugin</artifactId>
+                    <version>3.3.1</version>
+                </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-compiler-plugin</artifactId>

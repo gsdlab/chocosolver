@@ -1,0 +1,29 @@
+open util/integer
+pred show {}
+
+
+abstract sig A
+{ r_c : set c }
+{ all disj x, y : this.@r_c | (x.@c_ref) != (y.@c_ref)  }
+
+sig c
+{ c_ref : one C }
+{ one @r_c.this }
+
+one sig A1 extends A
+{}
+{ (#(this.@r_c)) = 2 }
+
+fact { #B = 0 }
+abstract sig B extends A
+{}
+
+abstract sig C
+{}
+
+one sig C1 extends C
+{}
+
+one sig C2 extends C
+{}
+

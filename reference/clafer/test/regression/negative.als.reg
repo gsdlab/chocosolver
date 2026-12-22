@@ -1,0 +1,11 @@
+open util/integer
+pred show {}
+
+
+one sig z
+{ r_y : one y }
+{ ((this.@r_y).@y_ref) = (-1.mul[1]) }
+
+one sig y
+{ y_ref : one Int }
+

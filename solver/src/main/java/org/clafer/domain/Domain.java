@@ -13,6 +13,7 @@ import java.util.function.IntPredicate;
 import java.util.stream.IntStream;
 import java.util.stream.StreamSupport;
 import org.clafer.common.Util;
+import org.clafer.common.IntegerRangeException;
 import org.clafer.ir.IrException;
 
 /**
@@ -428,7 +429,7 @@ public class Domain {
      *
      * @param low
      * @param high
-     * @return {@code this.intersection({low, low + 1, ..., high})
+     * @return {@code this.intersection({low, low + 1, ..., high})}
      */
     public Domain boundBetween(int low, int high) {
         return boundLow(low).boundHigh(high);
@@ -610,14 +611,28 @@ public class Domain {
      * @return the shifted domain
      */
     public Domain offset(int c) {
-        if (c == 0) {
+        return offset((long) c);
+    }
+
+    /** Shift using a wide offset, for example when undoing an int offset. */
+    public Domain offset(long c) {
+        if (c == 0 || isEmpty()) {
             return this;
         }
+        checkAdditionBounds(Math.addExact(getLowBound(), c), Math.addExact(getHighBound(), c));
         int[] newBounds = new int[bounds.length];
         for (int i = 0; i < newBounds.length; i++) {
-            newBounds[i] = bounds[i] + c;
+            newBounds[i] = (int) (bounds[i] + c);
         }
         return new Domain(newBounds);
+    }
+
+    private static void checkAdditionBounds(long low, long high) {
+        // Regions store their upper bound exclusively, so MAX_VALUE itself
+        // cannot be represented. Never turn an overflow into a false domain.
+        if (low < Integer.MIN_VALUE || high >= Integer.MAX_VALUE) {
+            throw new IntegerRangeException("integer addition", low, high);
+        }
     }
 
     public Domain add(Domain other) {
@@ -627,11 +642,18 @@ public class Domain {
         if (other.isEmpty()) {
             return other;
         }
+        checkAdditionBounds((long) getLowBound() + other.getLowBound(),
+                (long) getHighBound() + other.getHighBound());
         if (isConstant()) {
             return other.offset(getLowBound());
         }
         if (other.isConstant()) {
             return offset(other.getLowBound());
+        }
+        // Addition is commutative. Shift the larger region array fewer times,
+        // avoiding repeated growing unions for fragmented partial sums.
+        if (bounds.length > other.bounds.length) {
+            return other.add(this);
         }
         Domain sum = null;
         for (int i = 0; i < bounds.length; i += 2) {

@@ -1,0 +1,1826 @@
+{
+  "iModule": {
+    "_mDecls": [
+      {
+        "_iClafer": {
+          "_card": [
+            0,
+            -1
+          ],
+          "_elements": [
+            {
+              "_iClafer": {
+                "_card": [
+                  0,
+                  -1
+                ],
+                "_elements": [
+                  {
+                    "_iClafer": {
+                      "_card": [
+                        0,
+                        1
+                      ],
+                      "_elements": [],
+                      "_gcard": {
+                        "_interval": [
+                          0,
+                          -1
+                        ],
+                        "_isKeyword": false
+                      },
+                      "_glCard": [
+                        0,
+                        -1
+                      ],
+                      "_ident": "input",
+                      "_modifiers": {
+                        "_abstract": false,
+                        "_enum": false,
+                        "_final": false,
+                        "_finalReferences": [],
+                        "_initial": false
+                      },
+                      "_parentUID": "Port",
+                      "_reference": null,
+                      "_super": null,
+                      "_uid": "input"
+                    },
+                    "tag": "IEClafer"
+                  },
+                  {
+                    "_iClafer": {
+                      "_card": [
+                        0,
+                        1
+                      ],
+                      "_elements": [],
+                      "_gcard": {
+                        "_interval": [
+                          0,
+                          -1
+                        ],
+                        "_isKeyword": false
+                      },
+                      "_glCard": [
+                        0,
+                        -1
+                      ],
+                      "_ident": "output",
+                      "_modifiers": {
+                        "_abstract": false,
+                        "_enum": false,
+                        "_final": false,
+                        "_finalReferences": [],
+                        "_initial": false
+                      },
+                      "_parentUID": "Port",
+                      "_reference": null,
+                      "_super": null,
+                      "_uid": "output"
+                    },
+                    "tag": "IEClafer"
+                  }
+                ],
+                "_gcard": {
+                  "_interval": [
+                    1,
+                    -1
+                  ],
+                  "_isKeyword": true
+                },
+                "_glCard": [
+                  0,
+                  -1
+                ],
+                "_ident": "Port",
+                "_modifiers": {
+                  "_abstract": true,
+                  "_enum": false,
+                  "_final": false,
+                  "_finalReferences": [],
+                  "_initial": false
+                },
+                "_parentUID": "Component",
+                "_reference": null,
+                "_super": null,
+                "_uid": "Port"
+              },
+              "tag": "IEClafer"
+            },
+            {
+              "_iClafer": {
+                "_card": [
+                  0,
+                  -1
+                ],
+                "_elements": [],
+                "_gcard": {
+                  "_interval": [
+                    1,
+                    -1
+                  ],
+                  "_isKeyword": true
+                },
+                "_glCard": [
+                  0,
+                  -1
+                ],
+                "_ident": "TemperaturePort",
+                "_modifiers": {
+                  "_abstract": true,
+                  "_enum": false,
+                  "_final": false,
+                  "_finalReferences": [],
+                  "_initial": false
+                },
+                "_parentUID": "Component",
+                "_reference": {
+                  "_isSet": true,
+                  "_ref": {
+                    "_exp": {
+                      "_binding": {
+                        "contents": "integer",
+                        "tag": "GlobalBind"
+                      },
+                      "_isTop": true,
+                      "_modName": "",
+                      "_sident": "integer",
+                      "tag": "IClaferId"
+                    },
+                    "_iType": {
+                      "tag": "TInteger"
+                    }
+                  },
+                  "_refModifiers": []
+                },
+                "_super": {
+                  "_exp": {
+                    "_binding": {
+                      "contents": "Port",
+                      "tag": "GlobalBind"
+                    },
+                    "_isTop": false,
+                    "_modName": "",
+                    "_sident": "Port",
+                    "tag": "IClaferId"
+                  },
+                  "_iType": {
+                    "_hi": [
+                      "Port"
+                    ],
+                    "tag": "TClafer"
+                  }
+                },
+                "_uid": "TemperaturePort"
+              },
+              "tag": "IEClafer"
+            }
+          ],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            0,
+            -1
+          ],
+          "_ident": "Component",
+          "_modifiers": {
+            "_abstract": true,
+            "_enum": false,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "clafer",
+          "_reference": null,
+          "_super": null,
+          "_uid": "Component"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_iClafer": {
+          "_card": [
+            0,
+            -1
+          ],
+          "_elements": [
+            {
+              "_iClafer": {
+                "_card": [
+                  1,
+                  1
+                ],
+                "_elements": [
+                  {
+                    "_cpexp": {
+                      "_exp": {
+                        "_bpexp": {
+                          "_exp": {
+                            "_exps": [
+                              {
+                                "_exp": {
+                                  "_exps": [
+                                    {
+                                      "_exp": {
+                                        "_binding": {
+                                          "contents": "from",
+                                          "tag": "GlobalBind"
+                                        },
+                                        "_isTop": true,
+                                        "_modName": "",
+                                        "_sident": "this",
+                                        "tag": "IClaferId"
+                                      },
+                                      "_iType": {
+                                        "_hi": [
+                                          "from"
+                                        ],
+                                        "tag": "TClafer"
+                                      }
+                                    },
+                                    {
+                                      "_exp": {
+                                        "_binding": {
+                                          "contents": "from",
+                                          "tag": "GlobalBind"
+                                        },
+                                        "_isTop": true,
+                                        "_modName": "",
+                                        "_sident": "dref",
+                                        "tag": "IClaferId"
+                                      },
+                                      "_iType": {
+                                        "_so": {
+                                          "_hi": [
+                                            "from"
+                                          ],
+                                          "tag": "TClafer"
+                                        },
+                                        "_ta": {
+                                          "_hi": [
+                                            "TemperaturePort",
+                                            "Port"
+                                          ],
+                                          "tag": "TClafer"
+                                        },
+                                        "tag": "TMap"
+                                      }
+                                    }
+                                  ],
+                                  "_op": ".",
+                                  "tag": "IFunExp"
+                                },
+                                "_iType": {
+                                  "_hi": [
+                                    "TemperaturePort",
+                                    "Port"
+                                  ],
+                                  "tag": "TClafer"
+                                }
+                              },
+                              {
+                                "_exp": {
+                                  "_binding": {
+                                    "contents": "output",
+                                    "tag": "GlobalBind"
+                                  },
+                                  "_isTop": false,
+                                  "_modName": "",
+                                  "_sident": "output",
+                                  "tag": "IClaferId"
+                                },
+                                "_iType": {
+                                  "_hi": [
+                                    "output"
+                                  ],
+                                  "tag": "TClafer"
+                                }
+                              }
+                            ],
+                            "_op": ".",
+                            "tag": "IFunExp"
+                          },
+                          "_iType": {
+                            "_hi": [
+                              "output"
+                            ],
+                            "tag": "TClafer"
+                          }
+                        },
+                        "_oDecls": [],
+                        "_quant": "ISome",
+                        "tag": "IDeclPExp"
+                      },
+                      "_iType": {
+                        "tag": "TBoolean"
+                      }
+                    },
+                    "_isHard": true,
+                    "tag": "IEConstraint"
+                  }
+                ],
+                "_gcard": {
+                  "_interval": [
+                    0,
+                    -1
+                  ],
+                  "_isKeyword": false
+                },
+                "_glCard": [
+                  0,
+                  -1
+                ],
+                "_ident": "from",
+                "_modifiers": {
+                  "_abstract": false,
+                  "_enum": false,
+                  "_final": false,
+                  "_finalReferences": [],
+                  "_initial": false
+                },
+                "_parentUID": "TemperatureConnector",
+                "_reference": {
+                  "_isSet": true,
+                  "_ref": {
+                    "_exp": {
+                      "_exps": [
+                        {
+                          "_exp": {
+                            "_binding": {
+                              "contents": "Component",
+                              "tag": "GlobalBind"
+                            },
+                            "_isTop": true,
+                            "_modName": "",
+                            "_sident": "Component",
+                            "tag": "IClaferId"
+                          },
+                          "_iType": {
+                            "_hi": [
+                              "Component"
+                            ],
+                            "tag": "TClafer"
+                          }
+                        },
+                        {
+                          "_exp": {
+                            "_binding": {
+                              "contents": "TemperaturePort",
+                              "tag": "GlobalBind"
+                            },
+                            "_isTop": false,
+                            "_modName": "",
+                            "_sident": "TemperaturePort",
+                            "tag": "IClaferId"
+                          },
+                          "_iType": {
+                            "_hi": [
+                              "TemperaturePort"
+                            ],
+                            "tag": "TClafer"
+                          }
+                        }
+                      ],
+                      "_op": ".",
+                      "tag": "IFunExp"
+                    },
+                    "_iType": {
+                      "_hi": [
+                        "TemperaturePort",
+                        "Port"
+                      ],
+                      "tag": "TClafer"
+                    }
+                  },
+                  "_refModifiers": []
+                },
+                "_super": null,
+                "_uid": "from"
+              },
+              "tag": "IEClafer"
+            },
+            {
+              "_iClafer": {
+                "_card": [
+                  1,
+                  1
+                ],
+                "_elements": [
+                  {
+                    "_cpexp": {
+                      "_exp": {
+                        "_bpexp": {
+                          "_exp": {
+                            "_exps": [
+                              {
+                                "_exp": {
+                                  "_exps": [
+                                    {
+                                      "_exp": {
+                                        "_binding": {
+                                          "contents": "to",
+                                          "tag": "GlobalBind"
+                                        },
+                                        "_isTop": true,
+                                        "_modName": "",
+                                        "_sident": "this",
+                                        "tag": "IClaferId"
+                                      },
+                                      "_iType": {
+                                        "_hi": [
+                                          "to"
+                                        ],
+                                        "tag": "TClafer"
+                                      }
+                                    },
+                                    {
+                                      "_exp": {
+                                        "_binding": {
+                                          "contents": "to",
+                                          "tag": "GlobalBind"
+                                        },
+                                        "_isTop": true,
+                                        "_modName": "",
+                                        "_sident": "dref",
+                                        "tag": "IClaferId"
+                                      },
+                                      "_iType": {
+                                        "_so": {
+                                          "_hi": [
+                                            "to"
+                                          ],
+                                          "tag": "TClafer"
+                                        },
+                                        "_ta": {
+                                          "_hi": [
+                                            "TemperaturePort",
+                                            "Port"
+                                          ],
+                                          "tag": "TClafer"
+                                        },
+                                        "tag": "TMap"
+                                      }
+                                    }
+                                  ],
+                                  "_op": ".",
+                                  "tag": "IFunExp"
+                                },
+                                "_iType": {
+                                  "_hi": [
+                                    "TemperaturePort",
+                                    "Port"
+                                  ],
+                                  "tag": "TClafer"
+                                }
+                              },
+                              {
+                                "_exp": {
+                                  "_binding": {
+                                    "contents": "input",
+                                    "tag": "GlobalBind"
+                                  },
+                                  "_isTop": false,
+                                  "_modName": "",
+                                  "_sident": "input",
+                                  "tag": "IClaferId"
+                                },
+                                "_iType": {
+                                  "_hi": [
+                                    "input"
+                                  ],
+                                  "tag": "TClafer"
+                                }
+                              }
+                            ],
+                            "_op": ".",
+                            "tag": "IFunExp"
+                          },
+                          "_iType": {
+                            "_hi": [
+                              "input"
+                            ],
+                            "tag": "TClafer"
+                          }
+                        },
+                        "_oDecls": [],
+                        "_quant": "ISome",
+                        "tag": "IDeclPExp"
+                      },
+                      "_iType": {
+                        "tag": "TBoolean"
+                      }
+                    },
+                    "_isHard": true,
+                    "tag": "IEConstraint"
+                  }
+                ],
+                "_gcard": {
+                  "_interval": [
+                    0,
+                    -1
+                  ],
+                  "_isKeyword": false
+                },
+                "_glCard": [
+                  0,
+                  -1
+                ],
+                "_ident": "to",
+                "_modifiers": {
+                  "_abstract": false,
+                  "_enum": false,
+                  "_final": false,
+                  "_finalReferences": [],
+                  "_initial": false
+                },
+                "_parentUID": "TemperatureConnector",
+                "_reference": {
+                  "_isSet": true,
+                  "_ref": {
+                    "_exp": {
+                      "_exps": [
+                        {
+                          "_exp": {
+                            "_binding": {
+                              "contents": "Component",
+                              "tag": "GlobalBind"
+                            },
+                            "_isTop": true,
+                            "_modName": "",
+                            "_sident": "Component",
+                            "tag": "IClaferId"
+                          },
+                          "_iType": {
+                            "_hi": [
+                              "Component"
+                            ],
+                            "tag": "TClafer"
+                          }
+                        },
+                        {
+                          "_exp": {
+                            "_binding": {
+                              "contents": "TemperaturePort",
+                              "tag": "GlobalBind"
+                            },
+                            "_isTop": false,
+                            "_modName": "",
+                            "_sident": "TemperaturePort",
+                            "tag": "IClaferId"
+                          },
+                          "_iType": {
+                            "_hi": [
+                              "TemperaturePort"
+                            ],
+                            "tag": "TClafer"
+                          }
+                        }
+                      ],
+                      "_op": ".",
+                      "tag": "IFunExp"
+                    },
+                    "_iType": {
+                      "_hi": [
+                        "TemperaturePort",
+                        "Port"
+                      ],
+                      "tag": "TClafer"
+                    }
+                  },
+                  "_refModifiers": []
+                },
+                "_super": null,
+                "_uid": "to"
+              },
+              "tag": "IEClafer"
+            },
+            {
+              "_cpexp": {
+                "_exp": {
+                  "_exps": [
+                    {
+                      "_exp": {
+                        "_exps": [
+                          {
+                            "_exp": {
+                              "_exps": [
+                                {
+                                  "_exp": {
+                                    "_exps": [
+                                      {
+                                        "_exp": {
+                                          "_binding": {
+                                            "contents": "TemperatureConnector",
+                                            "tag": "GlobalBind"
+                                          },
+                                          "_isTop": true,
+                                          "_modName": "",
+                                          "_sident": "this",
+                                          "tag": "IClaferId"
+                                        },
+                                        "_iType": {
+                                          "_hi": [
+                                            "TemperatureConnector"
+                                          ],
+                                          "tag": "TClafer"
+                                        }
+                                      },
+                                      {
+                                        "_exp": {
+                                          "_binding": {
+                                            "contents": "to",
+                                            "tag": "GlobalBind"
+                                          },
+                                          "_isTop": false,
+                                          "_modName": "",
+                                          "_sident": "to",
+                                          "tag": "IClaferId"
+                                        },
+                                        "_iType": {
+                                          "_hi": [
+                                            "to"
+                                          ],
+                                          "tag": "TClafer"
+                                        }
+                                      }
+                                    ],
+                                    "_op": ".",
+                                    "tag": "IFunExp"
+                                  },
+                                  "_iType": {
+                                    "_hi": [
+                                      "to"
+                                    ],
+                                    "tag": "TClafer"
+                                  }
+                                },
+                                {
+                                  "_exp": {
+                                    "_binding": {
+                                      "contents": "to",
+                                      "tag": "GlobalBind"
+                                    },
+                                    "_isTop": true,
+                                    "_modName": "",
+                                    "_sident": "dref",
+                                    "tag": "IClaferId"
+                                  },
+                                  "_iType": {
+                                    "_so": {
+                                      "_hi": [
+                                        "to"
+                                      ],
+                                      "tag": "TClafer"
+                                    },
+                                    "_ta": {
+                                      "_hi": [
+                                        "TemperaturePort",
+                                        "Port"
+                                      ],
+                                      "tag": "TClafer"
+                                    },
+                                    "tag": "TMap"
+                                  }
+                                }
+                              ],
+                              "_op": ".",
+                              "tag": "IFunExp"
+                            },
+                            "_iType": {
+                              "_hi": [
+                                "TemperaturePort",
+                                "Port"
+                              ],
+                              "tag": "TClafer"
+                            }
+                          },
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "contents": "TemperaturePort",
+                                "tag": "GlobalBind"
+                              },
+                              "_isTop": true,
+                              "_modName": "",
+                              "_sident": "dref",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_so": {
+                                "_hi": [
+                                  "TemperaturePort",
+                                  "Port"
+                                ],
+                                "tag": "TClafer"
+                              },
+                              "_ta": {
+                                "tag": "TInteger"
+                              },
+                              "tag": "TMap"
+                            }
+                          }
+                        ],
+                        "_op": ".",
+                        "tag": "IFunExp"
+                      },
+                      "_iType": {
+                        "tag": "TInteger"
+                      }
+                    },
+                    {
+                      "_exp": {
+                        "_exps": [
+                          {
+                            "_exp": {
+                              "_exps": [
+                                {
+                                  "_exp": {
+                                    "_exps": [
+                                      {
+                                        "_exp": {
+                                          "_binding": {
+                                            "contents": "TemperatureConnector",
+                                            "tag": "GlobalBind"
+                                          },
+                                          "_isTop": true,
+                                          "_modName": "",
+                                          "_sident": "this",
+                                          "tag": "IClaferId"
+                                        },
+                                        "_iType": {
+                                          "_hi": [
+                                            "TemperatureConnector"
+                                          ],
+                                          "tag": "TClafer"
+                                        }
+                                      },
+                                      {
+                                        "_exp": {
+                                          "_binding": {
+                                            "contents": "from",
+                                            "tag": "GlobalBind"
+                                          },
+                                          "_isTop": false,
+                                          "_modName": "",
+                                          "_sident": "from",
+                                          "tag": "IClaferId"
+                                        },
+                                        "_iType": {
+                                          "_hi": [
+                                            "from"
+                                          ],
+                                          "tag": "TClafer"
+                                        }
+                                      }
+                                    ],
+                                    "_op": ".",
+                                    "tag": "IFunExp"
+                                  },
+                                  "_iType": {
+                                    "_hi": [
+                                      "from"
+                                    ],
+                                    "tag": "TClafer"
+                                  }
+                                },
+                                {
+                                  "_exp": {
+                                    "_binding": {
+                                      "contents": "from",
+                                      "tag": "GlobalBind"
+                                    },
+                                    "_isTop": true,
+                                    "_modName": "",
+                                    "_sident": "dref",
+                                    "tag": "IClaferId"
+                                  },
+                                  "_iType": {
+                                    "_so": {
+                                      "_hi": [
+                                        "from"
+                                      ],
+                                      "tag": "TClafer"
+                                    },
+                                    "_ta": {
+                                      "_hi": [
+                                        "TemperaturePort",
+                                        "Port"
+                                      ],
+                                      "tag": "TClafer"
+                                    },
+                                    "tag": "TMap"
+                                  }
+                                }
+                              ],
+                              "_op": ".",
+                              "tag": "IFunExp"
+                            },
+                            "_iType": {
+                              "_hi": [
+                                "TemperaturePort",
+                                "Port"
+                              ],
+                              "tag": "TClafer"
+                            }
+                          },
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "contents": "TemperaturePort",
+                                "tag": "GlobalBind"
+                              },
+                              "_isTop": true,
+                              "_modName": "",
+                              "_sident": "dref",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_so": {
+                                "_hi": [
+                                  "TemperaturePort",
+                                  "Port"
+                                ],
+                                "tag": "TClafer"
+                              },
+                              "_ta": {
+                                "tag": "TInteger"
+                              },
+                              "tag": "TMap"
+                            }
+                          }
+                        ],
+                        "_op": ".",
+                        "tag": "IFunExp"
+                      },
+                      "_iType": {
+                        "tag": "TInteger"
+                      }
+                    }
+                  ],
+                  "_op": "=",
+                  "tag": "IFunExp"
+                },
+                "_iType": {
+                  "tag": "TBoolean"
+                }
+              },
+              "_isHard": true,
+              "tag": "IEConstraint"
+            }
+          ],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            0,
+            -1
+          ],
+          "_ident": "TemperatureConnector",
+          "_modifiers": {
+            "_abstract": true,
+            "_enum": false,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "clafer",
+          "_reference": null,
+          "_super": null,
+          "_uid": "TemperatureConnector"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_iClafer": {
+          "_card": [
+            1,
+            1
+          ],
+          "_elements": [
+            {
+              "_iClafer": {
+                "_card": [
+                  1,
+                  1
+                ],
+                "_elements": [
+                  {
+                    "_cpexp": {
+                      "_exp": {
+                        "_bpexp": {
+                          "_exp": {
+                            "_exps": [
+                              {
+                                "_exp": {
+                                  "_binding": {
+                                    "contents": "sensor__temperature",
+                                    "tag": "GlobalBind"
+                                  },
+                                  "_isTop": true,
+                                  "_modName": "",
+                                  "_sident": "this",
+                                  "tag": "IClaferId"
+                                },
+                                "_iType": {
+                                  "_hi": [
+                                    "sensor__temperature"
+                                  ],
+                                  "tag": "TClafer"
+                                }
+                              },
+                              {
+                                "_exp": {
+                                  "_binding": {
+                                    "contents": "output",
+                                    "tag": "GlobalBind"
+                                  },
+                                  "_isTop": false,
+                                  "_modName": "",
+                                  "_sident": "output",
+                                  "tag": "IClaferId"
+                                },
+                                "_iType": {
+                                  "_hi": [
+                                    "output"
+                                  ],
+                                  "tag": "TClafer"
+                                }
+                              }
+                            ],
+                            "_op": ".",
+                            "tag": "IFunExp"
+                          },
+                          "_iType": {
+                            "_hi": [
+                              "output"
+                            ],
+                            "tag": "TClafer"
+                          }
+                        },
+                        "_oDecls": [],
+                        "_quant": "ISome",
+                        "tag": "IDeclPExp"
+                      },
+                      "_iType": {
+                        "tag": "TBoolean"
+                      }
+                    },
+                    "_isHard": true,
+                    "tag": "IEConstraint"
+                  }
+                ],
+                "_gcard": {
+                  "_interval": [
+                    1,
+                    -1
+                  ],
+                  "_isKeyword": true
+                },
+                "_glCard": [
+                  1,
+                  1
+                ],
+                "_ident": "temperature",
+                "_modifiers": {
+                  "_abstract": false,
+                  "_enum": false,
+                  "_final": false,
+                  "_finalReferences": [],
+                  "_initial": false
+                },
+                "_parentUID": "sensor",
+                "_reference": null,
+                "_super": {
+                  "_exp": {
+                    "_binding": {
+                      "contents": "TemperaturePort",
+                      "tag": "GlobalBind"
+                    },
+                    "_isTop": false,
+                    "_modName": "",
+                    "_sident": "TemperaturePort",
+                    "tag": "IClaferId"
+                  },
+                  "_iType": {
+                    "_hi": [
+                      "TemperaturePort"
+                    ],
+                    "tag": "TClafer"
+                  }
+                },
+                "_uid": "sensor__temperature"
+              },
+              "tag": "IEClafer"
+            }
+          ],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            1,
+            1
+          ],
+          "_ident": "sensor",
+          "_modifiers": {
+            "_abstract": false,
+            "_enum": false,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "root",
+          "_reference": null,
+          "_super": {
+            "_exp": {
+              "_binding": {
+                "contents": "Component",
+                "tag": "GlobalBind"
+              },
+              "_isTop": true,
+              "_modName": "",
+              "_sident": "Component",
+              "tag": "IClaferId"
+            },
+            "_iType": {
+              "_hi": [
+                "Component"
+              ],
+              "tag": "TClafer"
+            }
+          },
+          "_uid": "sensor"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_iClafer": {
+          "_card": [
+            1,
+            1
+          ],
+          "_elements": [
+            {
+              "_iClafer": {
+                "_card": [
+                  1,
+                  1
+                ],
+                "_elements": [
+                  {
+                    "_cpexp": {
+                      "_exp": {
+                        "_bpexp": {
+                          "_exp": {
+                            "_exps": [
+                              {
+                                "_exp": {
+                                  "_binding": {
+                                    "contents": "controller__temperature",
+                                    "tag": "GlobalBind"
+                                  },
+                                  "_isTop": true,
+                                  "_modName": "",
+                                  "_sident": "this",
+                                  "tag": "IClaferId"
+                                },
+                                "_iType": {
+                                  "_hi": [
+                                    "controller__temperature"
+                                  ],
+                                  "tag": "TClafer"
+                                }
+                              },
+                              {
+                                "_exp": {
+                                  "_binding": {
+                                    "contents": "input",
+                                    "tag": "GlobalBind"
+                                  },
+                                  "_isTop": false,
+                                  "_modName": "",
+                                  "_sident": "input",
+                                  "tag": "IClaferId"
+                                },
+                                "_iType": {
+                                  "_hi": [
+                                    "input"
+                                  ],
+                                  "tag": "TClafer"
+                                }
+                              }
+                            ],
+                            "_op": ".",
+                            "tag": "IFunExp"
+                          },
+                          "_iType": {
+                            "_hi": [
+                              "input"
+                            ],
+                            "tag": "TClafer"
+                          }
+                        },
+                        "_oDecls": [],
+                        "_quant": "ISome",
+                        "tag": "IDeclPExp"
+                      },
+                      "_iType": {
+                        "tag": "TBoolean"
+                      }
+                    },
+                    "_isHard": true,
+                    "tag": "IEConstraint"
+                  }
+                ],
+                "_gcard": {
+                  "_interval": [
+                    1,
+                    -1
+                  ],
+                  "_isKeyword": true
+                },
+                "_glCard": [
+                  1,
+                  1
+                ],
+                "_ident": "temperature",
+                "_modifiers": {
+                  "_abstract": false,
+                  "_enum": false,
+                  "_final": false,
+                  "_finalReferences": [],
+                  "_initial": false
+                },
+                "_parentUID": "controller",
+                "_reference": null,
+                "_super": {
+                  "_exp": {
+                    "_binding": {
+                      "contents": "TemperaturePort",
+                      "tag": "GlobalBind"
+                    },
+                    "_isTop": false,
+                    "_modName": "",
+                    "_sident": "TemperaturePort",
+                    "tag": "IClaferId"
+                  },
+                  "_iType": {
+                    "_hi": [
+                      "TemperaturePort"
+                    ],
+                    "tag": "TClafer"
+                  }
+                },
+                "_uid": "controller__temperature"
+              },
+              "tag": "IEClafer"
+            }
+          ],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            1,
+            1
+          ],
+          "_ident": "controller",
+          "_modifiers": {
+            "_abstract": false,
+            "_enum": false,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "root",
+          "_reference": null,
+          "_super": {
+            "_exp": {
+              "_binding": {
+                "contents": "Component",
+                "tag": "GlobalBind"
+              },
+              "_isTop": true,
+              "_modName": "",
+              "_sident": "Component",
+              "tag": "IClaferId"
+            },
+            "_iType": {
+              "_hi": [
+                "Component"
+              ],
+              "tag": "TClafer"
+            }
+          },
+          "_uid": "controller"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_iClafer": {
+          "_card": [
+            1,
+            1
+          ],
+          "_elements": [
+            {
+              "_cpexp": {
+                "_exp": {
+                  "_exps": [
+                    {
+                      "_exp": {
+                        "_exps": [
+                          {
+                            "_exp": {
+                              "_exps": [
+                                {
+                                  "_exp": {
+                                    "_binding": {
+                                      "contents": "con1",
+                                      "tag": "GlobalBind"
+                                    },
+                                    "_isTop": true,
+                                    "_modName": "",
+                                    "_sident": "this",
+                                    "tag": "IClaferId"
+                                  },
+                                  "_iType": {
+                                    "_hi": [
+                                      "con1"
+                                    ],
+                                    "tag": "TClafer"
+                                  }
+                                },
+                                {
+                                  "_exp": {
+                                    "_binding": {
+                                      "contents": "from",
+                                      "tag": "GlobalBind"
+                                    },
+                                    "_isTop": false,
+                                    "_modName": "",
+                                    "_sident": "from",
+                                    "tag": "IClaferId"
+                                  },
+                                  "_iType": {
+                                    "_hi": [
+                                      "from"
+                                    ],
+                                    "tag": "TClafer"
+                                  }
+                                }
+                              ],
+                              "_op": ".",
+                              "tag": "IFunExp"
+                            },
+                            "_iType": {
+                              "_hi": [
+                                "from"
+                              ],
+                              "tag": "TClafer"
+                            }
+                          },
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "tag": "NoBind"
+                              },
+                              "_isTop": true,
+                              "_modName": "",
+                              "_sident": "dref",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_so": {
+                                "_hi": [
+                                  "from"
+                                ],
+                                "tag": "TClafer"
+                              },
+                              "_ta": {
+                                "_hi": [
+                                  "TemperaturePort",
+                                  "Port"
+                                ],
+                                "tag": "TClafer"
+                              },
+                              "tag": "TMap"
+                            }
+                          }
+                        ],
+                        "_op": ".",
+                        "tag": "IFunExp"
+                      },
+                      "_iType": {
+                        "_so": {
+                          "_hi": [
+                            "from"
+                          ],
+                          "tag": "TClafer"
+                        },
+                        "_ta": {
+                          "_hi": [
+                            "TemperaturePort",
+                            "Port"
+                          ],
+                          "tag": "TClafer"
+                        },
+                        "tag": "TMap"
+                      }
+                    },
+                    {
+                      "_exp": {
+                        "_exps": [
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "contents": "sensor",
+                                "tag": "GlobalBind"
+                              },
+                              "_isTop": true,
+                              "_modName": "",
+                              "_sident": "sensor",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_hi": [
+                                "sensor"
+                              ],
+                              "tag": "TClafer"
+                            }
+                          },
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "contents": "sensor__temperature",
+                                "tag": "GlobalBind"
+                              },
+                              "_isTop": false,
+                              "_modName": "",
+                              "_sident": "sensor__temperature",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_hi": [
+                                "sensor__temperature"
+                              ],
+                              "tag": "TClafer"
+                            }
+                          }
+                        ],
+                        "_op": ".",
+                        "tag": "IFunExp"
+                      },
+                      "_iType": {
+                        "_hi": [
+                          "sensor__temperature"
+                        ],
+                        "tag": "TClafer"
+                      }
+                    }
+                  ],
+                  "_op": "=",
+                  "tag": "IFunExp"
+                },
+                "_iType": {
+                  "tag": "TBoolean"
+                }
+              },
+              "_isHard": true,
+              "tag": "IEConstraint"
+            },
+            {
+              "_cpexp": {
+                "_exp": {
+                  "_exps": [
+                    {
+                      "_exp": {
+                        "_exps": [
+                          {
+                            "_exp": {
+                              "_exps": [
+                                {
+                                  "_exp": {
+                                    "_binding": {
+                                      "contents": "con1",
+                                      "tag": "GlobalBind"
+                                    },
+                                    "_isTop": true,
+                                    "_modName": "",
+                                    "_sident": "this",
+                                    "tag": "IClaferId"
+                                  },
+                                  "_iType": {
+                                    "_hi": [
+                                      "con1"
+                                    ],
+                                    "tag": "TClafer"
+                                  }
+                                },
+                                {
+                                  "_exp": {
+                                    "_binding": {
+                                      "contents": "to",
+                                      "tag": "GlobalBind"
+                                    },
+                                    "_isTop": false,
+                                    "_modName": "",
+                                    "_sident": "to",
+                                    "tag": "IClaferId"
+                                  },
+                                  "_iType": {
+                                    "_hi": [
+                                      "to"
+                                    ],
+                                    "tag": "TClafer"
+                                  }
+                                }
+                              ],
+                              "_op": ".",
+                              "tag": "IFunExp"
+                            },
+                            "_iType": {
+                              "_hi": [
+                                "to"
+                              ],
+                              "tag": "TClafer"
+                            }
+                          },
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "tag": "NoBind"
+                              },
+                              "_isTop": true,
+                              "_modName": "",
+                              "_sident": "dref",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_so": {
+                                "_hi": [
+                                  "to"
+                                ],
+                                "tag": "TClafer"
+                              },
+                              "_ta": {
+                                "_hi": [
+                                  "TemperaturePort",
+                                  "Port"
+                                ],
+                                "tag": "TClafer"
+                              },
+                              "tag": "TMap"
+                            }
+                          }
+                        ],
+                        "_op": ".",
+                        "tag": "IFunExp"
+                      },
+                      "_iType": {
+                        "_so": {
+                          "_hi": [
+                            "to"
+                          ],
+                          "tag": "TClafer"
+                        },
+                        "_ta": {
+                          "_hi": [
+                            "TemperaturePort",
+                            "Port"
+                          ],
+                          "tag": "TClafer"
+                        },
+                        "tag": "TMap"
+                      }
+                    },
+                    {
+                      "_exp": {
+                        "_exps": [
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "contents": "controller",
+                                "tag": "GlobalBind"
+                              },
+                              "_isTop": true,
+                              "_modName": "",
+                              "_sident": "controller",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_hi": [
+                                "controller"
+                              ],
+                              "tag": "TClafer"
+                            }
+                          },
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "contents": "controller__temperature",
+                                "tag": "GlobalBind"
+                              },
+                              "_isTop": false,
+                              "_modName": "",
+                              "_sident": "controller__temperature",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_hi": [
+                                "controller__temperature"
+                              ],
+                              "tag": "TClafer"
+                            }
+                          }
+                        ],
+                        "_op": ".",
+                        "tag": "IFunExp"
+                      },
+                      "_iType": {
+                        "_hi": [
+                          "controller__temperature"
+                        ],
+                        "tag": "TClafer"
+                      }
+                    }
+                  ],
+                  "_op": "=",
+                  "tag": "IFunExp"
+                },
+                "_iType": {
+                  "tag": "TBoolean"
+                }
+              },
+              "_isHard": true,
+              "tag": "IEConstraint"
+            }
+          ],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            1,
+            1
+          ],
+          "_ident": "con1",
+          "_modifiers": {
+            "_abstract": false,
+            "_enum": false,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "root",
+          "_reference": null,
+          "_super": {
+            "_exp": {
+              "_binding": {
+                "contents": "TemperatureConnector",
+                "tag": "GlobalBind"
+              },
+              "_isTop": true,
+              "_modName": "",
+              "_sident": "TemperatureConnector",
+              "tag": "IClaferId"
+            },
+            "_iType": {
+              "_hi": [
+                "TemperatureConnector"
+              ],
+              "tag": "TClafer"
+            }
+          },
+          "_uid": "con1"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_cpexp": {
+          "_exp": {
+            "_exps": [
+              {
+                "_exp": {
+                  "_exps": [
+                    {
+                      "_exp": {
+                        "_exps": [
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "contents": "controller",
+                                "tag": "GlobalBind"
+                              },
+                              "_isTop": true,
+                              "_modName": "",
+                              "_sident": "controller",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_hi": [
+                                "controller"
+                              ],
+                              "tag": "TClafer"
+                            }
+                          },
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "contents": "controller__temperature",
+                                "tag": "GlobalBind"
+                              },
+                              "_isTop": false,
+                              "_modName": "",
+                              "_sident": "controller__temperature",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_hi": [
+                                "controller__temperature"
+                              ],
+                              "tag": "TClafer"
+                            }
+                          }
+                        ],
+                        "_op": ".",
+                        "tag": "IFunExp"
+                      },
+                      "_iType": {
+                        "_hi": [
+                          "controller__temperature"
+                        ],
+                        "tag": "TClafer"
+                      }
+                    },
+                    {
+                      "_exp": {
+                        "_binding": {
+                          "tag": "NoBind"
+                        },
+                        "_isTop": true,
+                        "_modName": "",
+                        "_sident": "dref",
+                        "tag": "IClaferId"
+                      },
+                      "_iType": {
+                        "_so": {
+                          "_hi": [
+                            "TemperaturePort",
+                            "Port"
+                          ],
+                          "tag": "TClafer"
+                        },
+                        "_ta": {
+                          "tag": "TInteger"
+                        },
+                        "tag": "TMap"
+                      }
+                    }
+                  ],
+                  "_op": ".",
+                  "tag": "IFunExp"
+                },
+                "_iType": {
+                  "_so": {
+                    "_hi": [
+                      "TemperaturePort",
+                      "Port"
+                    ],
+                    "tag": "TClafer"
+                  },
+                  "_ta": {
+                    "tag": "TInteger"
+                  },
+                  "tag": "TMap"
+                }
+              },
+              {
+                "_exp": {
+                  "_exps": [
+                    {
+                      "_exp": {
+                        "_exps": [
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "contents": "sensor",
+                                "tag": "GlobalBind"
+                              },
+                              "_isTop": true,
+                              "_modName": "",
+                              "_sident": "sensor",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_hi": [
+                                "sensor"
+                              ],
+                              "tag": "TClafer"
+                            }
+                          },
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "contents": "sensor__temperature",
+                                "tag": "GlobalBind"
+                              },
+                              "_isTop": false,
+                              "_modName": "",
+                              "_sident": "sensor__temperature",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_hi": [
+                                "sensor__temperature"
+                              ],
+                              "tag": "TClafer"
+                            }
+                          }
+                        ],
+                        "_op": ".",
+                        "tag": "IFunExp"
+                      },
+                      "_iType": {
+                        "_hi": [
+                          "sensor__temperature"
+                        ],
+                        "tag": "TClafer"
+                      }
+                    },
+                    {
+                      "_exp": {
+                        "_binding": {
+                          "tag": "NoBind"
+                        },
+                        "_isTop": true,
+                        "_modName": "",
+                        "_sident": "dref",
+                        "tag": "IClaferId"
+                      },
+                      "_iType": {
+                        "_so": {
+                          "_hi": [
+                            "TemperaturePort",
+                            "Port"
+                          ],
+                          "tag": "TClafer"
+                        },
+                        "_ta": {
+                          "tag": "TInteger"
+                        },
+                        "tag": "TMap"
+                      }
+                    }
+                  ],
+                  "_op": ".",
+                  "tag": "IFunExp"
+                },
+                "_iType": {
+                  "_so": {
+                    "_hi": [
+                      "TemperaturePort",
+                      "Port"
+                    ],
+                    "tag": "TClafer"
+                  },
+                  "_ta": {
+                    "tag": "TInteger"
+                  },
+                  "tag": "TMap"
+                }
+              }
+            ],
+            "_op": "=",
+            "tag": "IFunExp"
+          },
+          "_iType": {
+            "tag": "TBoolean"
+          }
+        },
+        "_isHard": false,
+        "tag": "IEConstraint"
+      }
+    ],
+    "_mName": ""
+  }
+}

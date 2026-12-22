@@ -9,6 +9,8 @@ import java.util.Set;
 import java.util.function.Function;
 import org.chocosolver.solver.Model;
 import org.chocosolver.solver.Solution;
+import org.chocosolver.solver.constraints.Constraint;
+import org.chocosolver.solver.exception.ContradictionException;
 import org.chocosolver.solver.search.strategy.Search;
 import org.chocosolver.solver.search.strategy.strategy.AbstractStrategy;
 import org.chocosolver.solver.variables.IntVar;
@@ -121,7 +123,38 @@ public class GlobalCardAnalyzer implements Analyzer {
                 model.arithm(lowCards.get(inverse.getKey()), "=", lowCards.get(inverse.getValue())).post();
                 model.arithm(highCards.get(inverse.getKey()), "=", highCards.get(inverse.getValue())).post();
             }
-            AbstractStrategy<IntVar> strategy = Search.domOverWDegSearch(intVars);
+            boolean feasible = true;
+            try {
+                model.getSolver().propagate();
+            } catch (ContradictionException e) {
+                feasible = false;
+            }
+            Map<AstClafer, Integer> lowLb = null;
+            Map<AstClafer, Integer> highUb = null;
+            Map<AstClafer, Integer> bestLow = null;
+            Map<AstClafer, Integer> bestHigh = null;
+            if (feasible) {
+                lowLb = new HashMap<>(analysis.getClafers().size() * 2);
+                highUb = new HashMap<>(analysis.getClafers().size() * 2);
+                for (AstClafer clafer : analysis.getClafers()) {
+                    lowLb.put(clafer, lowCards.get(clafer).getLB());
+                    highUb.put(clafer, highCards.get(clafer).getUB());
+                }
+                boolean allLowOptimal = satisfiesLow(analysis, lowLb);
+                boolean allHighOptimal = satisfiesHigh(analysis, highUb);
+                bestLow = new HashMap<>();
+                bestHigh = new HashMap<>();
+                if (allLowOptimal) {
+                    bestLow.putAll(lowLb);
+                }
+                if (allHighOptimal) {
+                    bestHigh.putAll(highUb);
+                }
+                if (!allLowOptimal || !allHighOptimal) {
+                    model.getSolver().reset();
+                }
+            }
+            AbstractStrategy<IntVar> strategy = null;
 
             // Optimize each global cardinality individually.
             for (Set<AstClafer> component : order) {
@@ -135,24 +168,53 @@ public class GlobalCardAnalyzer implements Analyzer {
                                 globalCardMap.put(clafer, new Card(globalCard.getLow(), globalCard.getHigh()));
                             }
                         } else {
+                            if (!feasible) {
+                                break;
+                            }
+                            Integer knownLow = bestLow.get(clafer);
+                            Integer knownHigh = bestHigh.get(clafer);
+                            if (knownLow != null && knownHigh != null) {
+                                assert knownLow >= globalCardMap.get(clafer).getLow();
+                                assert knownHigh <= globalCardMap.get(clafer).getHigh();
+                                globalCardMap.put(clafer, new Card(knownLow, knownHigh));
+                                continue;
+                            }
+                            if (strategy == null) {
+                                strategy = Search.domOverWDegSearch(intVars);
+                            }
                             IntVar lowCard = lowCards.get(clafer);
                             IntVar highCard = highCards.get(clafer);
 
                             // We can optimize the low and high card at once since they do not affect each other.
                             IntVar objective = model.intVar("Objective@" + clafer.getName(), highCard.getLB() - lowCard.getUB(), highCard.getUB() - lowCard.getLB());
-                            model.post(Constraints.equalArcConsistent(highCard, model.intMinusView(lowCard), objective));
-
-                            model.getSolver().setSearch(Search.inputOrderUBSearch(objective), strategy);
-                            // Reset removes the limit, so each optimization gets its own.
-                            model.getSolver().limitTime(5000);
-                            Solution solution = model.getSolver().findOptimalSolution(objective, true);
-                            // A solution found before the limit is not proven optimal, its bounds may be too tight.
-                            boolean optimal = !model.getSolver().isStopCriterionMet();
-                            // Reset also when there is no solution, the solver is reused for the next clafer.
-                            model.getSolver().reset();
+                            Constraint objConstraint = Constraints.equalArcConsistent(highCard, model.intMinusView(lowCard), objective);
+                            model.post(objConstraint);
+                            Solution solution;
+                            boolean optimal;
+                            try {
+                                model.getSolver().setSearch(Search.inputOrderUBSearch(objective), strategy);
+                                // Reset removes the limit, so each optimization gets its own.
+                                model.getSolver().limitTime(5000);
+                                solution = model.getSolver().findOptimalSolution(objective, true);
+                                // A solution found before the limit is not proven optimal, its bounds may be too tight.
+                                optimal = !model.getSolver().isStopCriterionMet();
+                                // Reset also when there is no solution, the solver is reused for the next clafer.
+                                model.getSolver().reset();
+                            } finally {
+                                model.unpost(objConstraint);
+                            }
 
                             if (solution == null || !optimal) {
                                 break;
+                            }
+                            // Reuse this feasible witness for any other clafer already at its root bound.
+                            for (AstClafer other : analysis.getClafers()) {
+                                if (!bestLow.containsKey(other) && solution.getIntVal(lowCards.get(other)) == lowLb.get(other)) {
+                                    bestLow.put(other, lowLb.get(other));
+                                }
+                                if (!bestHigh.containsKey(other) && solution.getIntVal(highCards.get(other)) == highUb.get(other)) {
+                                    bestHigh.put(other, highUb.get(other));
+                                }
                             }
                             assert solution.getIntVal(lowCard) >= globalCardMap.get(clafer).getLow();
                             assert solution.getIntVal(highCard) <= globalCardMap.get(clafer).getHigh();
@@ -185,6 +247,64 @@ public class GlobalCardAnalyzer implements Analyzer {
             throw new InsufficientScopeException(insufficientScopes);
         }
         return analysis.setGlobalCardMap(globalCardMap);
+    }
+
+    private static boolean satisfiesLow(Analysis analysis, Map<AstClafer, Integer> vals) {
+        for (AstClafer clafer : analysis.getClafers()) {
+            long parentLow = vals.get(clafer);
+            for (AstConcreteClafer child : clafer.getChildren()) {
+                Card card = analysis.getCard(child);
+                if (card.hasLow() && parentLow * card.getLow() != vals.get(child)) {
+                    return false;
+                }
+            }
+            if (clafer instanceof AstAbstractClafer) {
+                long sum = 0;
+                for (AstClafer sub : ((AstAbstractClafer) clafer).getSubs()) {
+                    sum += vals.get(sub);
+                }
+                if (sum != parentLow) {
+                    return false;
+                }
+            }
+        }
+        for (Entry<AstClafer, AstClafer> inverse : analysis.getInverseMap().entrySet()) {
+            if (!vals.get(inverse.getKey()).equals(vals.get(inverse.getValue()))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean satisfiesHigh(Analysis analysis, Map<AstClafer, Integer> vals) {
+        for (AstClafer clafer : analysis.getClafers()) {
+            long parentHigh = vals.get(clafer);
+            for (AstConcreteClafer child : clafer.getChildren()) {
+                Card card = analysis.getCard(child);
+                long childHigh = vals.get(child);
+                if (card.hasLow() && childHigh < parentHigh * card.getLow()) {
+                    return false;
+                }
+                if (card.hasHigh() && childHigh > parentHigh * card.getHigh()) {
+                    return false;
+                }
+            }
+            if (clafer instanceof AstAbstractClafer) {
+                long sum = 0;
+                for (AstClafer sub : ((AstAbstractClafer) clafer).getSubs()) {
+                    sum += vals.get(sub);
+                }
+                if (sum != parentHigh) {
+                    return false;
+                }
+            }
+        }
+        for (Entry<AstClafer, AstClafer> inverse : analysis.getInverseMap().entrySet()) {
+            if (!vals.get(inverse.getKey()).equals(vals.get(inverse.getValue()))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static int maxLowCard(AstClafer clafer, Map<AstClafer, Card> globalCardMap) {

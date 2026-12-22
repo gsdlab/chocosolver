@@ -11,6 +11,10 @@ import org.clafer.ig.ClaferModel.AliasValue;
 import org.clafer.ig.ClaferModel.Clafer;
 import org.clafer.ig.ClaferModel.IntValue;
 import org.clafer.ig.ClaferModel.StringValue;
+import org.clafer.ig.ClaferModel.BigIntValue;
+import org.clafer.ig.ClaferModel.DecimalValue;
+import org.clafer.ig.ClaferModel.RealValue;
+import org.clafer.ig.ClaferModel.DoubleValue;
 
 /**
  * The JSON of a solution, as claferIG's {@code JSONGenerator.hs} writes it
@@ -127,6 +131,22 @@ public final class JsonGenerator {
             case null -> {
             }
             case IntValue v -> sb.append(",\"value\":").append(v.value());
+            case BigIntValue v -> sb.append(",\"value\":").append(v.value());
+            case DecimalValue v -> sb.append(",\"value\":").append(v.text());
+            case RealValue v -> {
+                sb.append(",\"value\":{\"type\":\"real\",\"exact\":");
+                string(v.exact(), sb);
+                sb.append('}');
+            }
+            case DoubleValue v -> {
+                sb.append(",\"value\":");
+                if (Double.isFinite(v.value())) sb.append(v.value());
+                else {
+                    sb.append("{\"type\":\"double\",\"value\":");
+                    string(Double.toString(v.value()), sb);
+                    sb.append('}');
+                }
+            }
             case AliasValue a -> {
                 sb.append(",\"value\":");
                 string(a.alias().name(), sb);

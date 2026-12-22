@@ -43,8 +43,13 @@ public final class ClaferParser {
      * @param comments the comments and escapes, in order
      * @param diagnostics the errors of the lexer, the layout and the parser,
      * in order
+     * @param warnings non-fatal diagnostics about implicit operator grouping
      */
-    public record Result(Model model, List<Token> comments, List<Diagnostic> diagnostics) {
+    public record Result(Model model, List<Token> comments, List<Diagnostic> diagnostics,
+            List<Diagnostic> warnings) {
+        public Result(Model model, List<Token> comments, List<Diagnostic> diagnostics) {
+            this(model, comments, diagnostics, List.of());
+        }
     }
 
     private static final class ParseError extends RuntimeException {
@@ -85,6 +90,10 @@ public final class ClaferParser {
     private final List<Token> tokens;
     private int pos = 0;
     private final List<Diagnostic> diagnostics = new ArrayList<>();
+    private final List<Diagnostic> warnings = new ArrayList<>();
+    // Parentheses are deliberately absent from Syntax. Remember them only while parsing.
+    private final Set<Exp> parenthesized = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private final Map<Exp, SourceSpan> unionOperators = new java.util.IdentityHashMap<>();
 
     private ClaferParser(List<Token> tokens) {
         this.tokens = tokens;
@@ -97,19 +106,36 @@ public final class ClaferParser {
      * @return its tree, comments and errors
      */
     public static Result parse(String source) {
-        ClaferLexer.Result lexed = ClaferLexer.lex(source);
-        Layout.Result laid = Layout.resolve(lexed);
+        return parse(source, ModelOptions.of(source));
+    }
+
+    /** Parse explicit braces without interpreting indentation when --no-layout is set. */
+    public static Result parse(String source, boolean noLayout) {
+        return parse(source, noLayout, false);
+    }
+
+    /** Parse with the combined model/command-line layout options. No-layout takes precedence over --nl. */
+    public static Result parse(String source, ModelOptions options) {
+        return parse(source, options.noLayout(), options.others().contains("--nl"));
+    }
+
+    private static Result parse(String source, boolean noLayout, boolean experimental) {
+        ClaferLexer.Result lexed = experimental && !noLayout ? ExperimentalLayout.lex(source) : ClaferLexer.lex(source);
+        noLayout |= experimental;
+        Layout.Result laid = noLayout ? new Layout.Result(lexed.tokens(), List.of()) : Layout.resolve(lexed);
         ClaferParser parser = new ClaferParser(laid.tokens());
         parser.diagnostics.addAll(lexed.diagnostics());
         parser.diagnostics.addAll(laid.diagnostics());
         Model model = parser.model();
-        sameLineClafers(model.declarations().stream()
+        if (!noLayout) sameLineClafers(model.declarations().stream()
                 .filter(d -> d instanceof Element).map(d -> (Element) d).toList(), parser.diagnostics);
         List<Diagnostic> sorted = new ArrayList<>(parser.diagnostics);
         sorted.sort((a, b) -> a.span().line() != b.span().line()
                 ? Integer.compare(a.span().line(), b.span().line())
                 : Integer.compare(a.span().column(), b.span().column()));
-        return new Result(model, lexed.others(), Collections.unmodifiableList(sorted));
+        parser.warnings.sort(java.util.Comparator.comparingInt((Diagnostic d) -> d.span().line())
+                .thenComparingInt(d -> d.span().column()));
+        return new Result(model, lexed.others(), Collections.unmodifiableList(sorted), List.copyOf(parser.warnings));
     }
 
     // ------------------------------------------------------------------
@@ -206,8 +232,12 @@ public final class ClaferParser {
     private ParseError error(Token at, String message) {
         if (at.kind() == TokenKind.EOF && tokens.size() > 1) {
             Token lastToken = tokens.get(tokens.size() - 2);
-            return new ParseError(new Diagnostic(SourceSpan.at(lastToken.span().line(),
-                    lastToken.span().column() + lastToken.text().length()), message));
+            SourceSpan span = lastToken.span();
+            boolean hasExtent = span.endLine() != span.line() || span.endColumn() != span.column();
+            int line = hasExtent ? span.endLine() : span.line();
+            int column = hasExtent ? span.endColumn()
+                    : span.column() + lastToken.text().codePointCount(0, lastToken.text().length());
+            return new ParseError(new Diagnostic(SourceSpan.at(line, column), message));
         }
         return new ParseError(new Diagnostic(SourceSpan.at(at.span().line(), at.span().column()), message));
     }
@@ -838,6 +868,8 @@ public final class ClaferParser {
             BinaryOp op = at("+") ? BinaryOp.Add : BinaryOp.Sub;
             pos++;
             Exp right = exp18();
+            warnUnionOperand(left, op);
+            warnUnionOperand(right, op);
             left = new Binary(join(left, right), op, left, right);
         }
         return left;
@@ -849,9 +881,24 @@ public final class ClaferParser {
             BinaryOp op = at("*") ? BinaryOp.Mul : at("/") ? BinaryOp.Div : BinaryOp.Rem;
             pos++;
             Exp right = exp19();
+            warnUnionOperand(left, op);
+            warnUnionOperand(right, op);
             left = new Binary(join(left, right), op, left, right);
         }
         return left;
+    }
+
+    private void warnUnionOperand(Exp operand, BinaryOp arithmetic) {
+        if (operand instanceof Binary union
+                && (union.op() == BinaryOp.Union || union.op() == BinaryOp.UnionCom)
+                && !parenthesized.contains(operand)) {
+            warnings.add(new Diagnostic(unionOperators.get(union), "'" + union.op().syntax()
+                    + "' binds tighter than '" + arithmetic.syntax()
+                    + "'; add parentheses to make the intended grouping explicit."
+                    + (arithmetic == BinaryOp.Add
+                            ? " For a set of sums or concatenations, parenthesize each sum or concatenation."
+                            : " For a set of arithmetic results, parenthesize each calculation.")));
+        }
     }
 
     private Exp exp19() {
@@ -900,9 +947,10 @@ public final class ClaferParser {
         Exp left = exp24();
         while (at("++") || at(",")) {
             BinaryOp op = at("++") ? BinaryOp.Union : BinaryOp.UnionCom;
-            pos++;
+            Token operator = take();
             Exp right = exp24();
             left = new Binary(join(left, right), op, left, right);
+            unionOperators.put(left, operator.span());
         }
         return left;
     }
@@ -966,6 +1014,7 @@ public final class ClaferParser {
                     pos++;
                     Exp e = exp();
                     expect(")");
+                    parenthesized.add(e);
                     return e;
                 }
                 throw error(t, "Expected an expression but found " + show(t));

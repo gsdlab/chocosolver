@@ -67,7 +67,7 @@ public final class ExplicitParser {
             "never", PatternKind.NEVER, "sometime", PatternKind.SOMETIME,
             "lonce", PatternKind.LONCE, "always", PatternKind.ALWAYS);
     private static final Set<String> Calls = Set.of(
-            "concat", "prefix", "suffix", "upcast", "downcast", "connected", "dref", "parent");
+            "concat", "prefix", "suffix", "let", "upcast", "downcast", "connected", "dref", "parent");
 
     static {
         for (BinaryOp op : BinaryOp.values()) {
@@ -650,12 +650,22 @@ public final class ExplicitParser {
     }
 
     /**
-     * expr := quantified | if | pattern | temporal | anchor | unary
+     * expr := let | quantified | if | pattern | temporal | anchor | unary
      * | operand [must ... | transition | (op operand)*]
      */
     private Exp parseExpr(int end) {
         Token t = at(end);
         if (t.kind() == TokenKind.WORD) {
+            if (t.isWord("let") && pos + 2 < end && tokens.get(pos + 1).kind() == TokenKind.WORD
+                    && tokens.get(pos + 2).isSymbol("=")) {
+                pos++;
+                Name local = typeName(take(end));
+                expect(end, "=");
+                Exp value = parseOperand(end);
+                expectWord(end, "in");
+                Exp body = parseExpr(end);
+                return new Call(from(t), "let", List.of(new NameExp(local.span(), local.text()), value, body));
+            }
             if (Quantifiers.containsKey(t.text()) && operandFollows(end)) {
                 return parseQuantified(end);
             }
@@ -807,11 +817,12 @@ public final class ExplicitParser {
         Exp arg = parseOperand(end);
         if (op == UnaryOp.SUM || op == UnaryOp.PRODUCT) {
             // The dref that sum and product take from each instance is
-            // printed, but not in the tree.
-            if (!(arg instanceof Dref dref)) {
-                throw error(t, t.text() + " takes the dref of each instance: write " + t.text() + " x.dref");
+            // printed, but not in the tree; without one, they take values.
+            if (arg instanceof Dref dref) {
+                arg = dref.left();
+            } else {
+                op = op == UnaryOp.SUM ? UnaryOp.SUM_VALUES : UnaryOp.PRODUCT_VALUES;
             }
-            arg = dref.left();
         }
         return new Unary(from(t), op, arg);
     }
@@ -1029,6 +1040,15 @@ public final class ExplicitParser {
         expect(end, "(");
         Exp result;
         switch (name.text()) {
+            case "let" -> {
+                Name local = typeName(take(end));
+                expect(end, ",");
+                Exp value = parseExpr(end);
+                expect(end, ",");
+                Exp body = parseExpr(end);
+                expect(end, ")");
+                return new Call(from(name), "let", List.of(new NameExp(local.span(), local.text()), value, body));
+            }
             case "dref", "parent" -> {
                 Name clafer = typeName(take(end));
                 expect(end, ")");

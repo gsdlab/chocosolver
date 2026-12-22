@@ -104,7 +104,7 @@ final class ScopeAnalysis {
                 }
             }
         }
-        this.constraints = resolver.constraints;
+        this.constraints = resolver.constraints.stream().map(Resolver::scopeExpression).toList();
     }
 
     private Cl add(Resolver resolver, Ir.ClaferDecl d) {

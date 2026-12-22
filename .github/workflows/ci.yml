@@ -1,0 +1,115 @@
+name: Java 21 backends
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      intel_macos:
+        description: Run only Intel macOS compatibility checks
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ inputs.intel_macos || false }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-15 is Apple Silicon; Intel is an explicit manual check.
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.intel_macos && '["macos-26-intel"]' || '["ubuntu-latest","windows-latest","macos-15"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: chocosolver
+    steps:
+      - name: Preserve regression fixture line endings
+        working-directory: ${{ github.workspace }}
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.eol lf
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: chocosolver
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: chocosolver/**/pom.xml
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Verify the frozen reference
+        run: python ci/reference/verify.py reference/clafer && python -m unittest discover -s ci/reference -p "test_*.py"
+      - name: Test and package
+        run: mvn -B -ntp -Dtest.forks=2 verify
+      - name: Verify conformance execution and packaged CLI
+        run: python ci/verify.py results . && python ci/verify.py smoke .
+      - name: Verify native model JSON
+        run: python ci/model_json.py .
+      - name: Verify Alloy metadata and source mappings
+        run: python ci/alloy_metadata.py .
+      # The projects that use these tools (web tools, wiki, editors) test them in their own CI and
+      # together in the integration CI of wiselabuw/clafer-tools; nothing here checks them out.
+      - name: Verify Haskell retirement contract
+        run: python ci/retirement.py . --require-retired --report target/retirement.json
+      - name: Verify Java-only installation
+        run: python ci/installation/verify.py . --report target/installation.json
+      - name: Test release assembly and archive check failures
+        run: |
+          python -m unittest discover -s release -p 'test_*.py'
+          python -m unittest discover -s ci -p 'test_release.py'
+      - name: Assemble Java release archives
+        run: python release/package.py
+      - name: Verify extracted release archives
+        run: python ci/release.py --report target/release-checks.json
+      - name: Verify upgrade preflight and Java-side upgrade checks
+        run: |
+          python -m unittest discover -s deployment -p 'test_*.py'
+          python -m unittest discover -s ci/upgrade -p 'test_*.py'
+          python - <<'PY'
+          import hashlib, os, subprocess, sys
+          from pathlib import Path
+          suffix = '*.zip' if os.name == 'nt' else '*.tar.gz'
+          archives = list(Path('target/release').glob(suffix))
+          assert len(archives) == 1
+          with archives[0].open('rb') as source:
+              digest = hashlib.file_digest(source, 'sha256').hexdigest()
+          subprocess.run([sys.executable, 'ci/upgrade/verify.py',
+                          '--archive', str(archives[0]), '--sha256', digest,
+                          '--report', 'target/upgrade.json'], check=True)
+          PY
+      - name: Build and verify Java runtime image
+        if: runner.os == 'Linux'
+        run: |
+          docker build -f release/Dockerfile -t clafer-java:ci .
+          python ci/release_container.py clafer-java:ci
+      - name: Save Java release candidates
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: clafer-tools-java
+          compression-level: 0
+          retention-days: 7
+          path: |
+            chocosolver/target/release/clafer-tools-java-*.tar.gz
+            chocosolver/target/release/clafer-tools-java-*.zip
+            chocosolver/target/release/clafer-tools-java-*.sha256
+          if-no-files-found: error
+      - name: Save test reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports-${{ matrix.os }}
+          path: |
+            chocosolver/**/target/surefire-reports/
+            chocosolver/target/retirement.json
+            chocosolver/target/installation.json
+            chocosolver/target/release-checks.json
+            chocosolver/target/upgrade.json
+          if-no-files-found: warn

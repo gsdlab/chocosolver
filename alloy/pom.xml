@@ -5,7 +5,7 @@
     <parent>
         <groupId>org.clafer</groupId>
         <artifactId>org.clafer</artifactId>
-        <version>0.6.0</version>
+        <version>0.6.1</version>
     </parent>
 
     <artifactId>clafer-alloy</artifactId>
@@ -26,8 +26,9 @@
             <artifactId>org.alloytools.alloy.core</artifactId>
             <version>6.2.0</version>
         </dependency>
-        <!-- the native solvers: minisat, and minisat.prover for the unsat cores; the prover of claferIG's
-             optimized build, when it is given in alloy.native.lib.minisatprover, until
+        <!-- the native solvers: minisat, and minisat.prover for the unsat cores; the optimized builds of
+             both, when they are given in alloy.native.lib.minisat and alloy.native.lib.minisatprover (the
+             clafersg launchers pass lib/<os>-<arch>/ of the clafer-tools bundles), until
              AlloyTools/org.alloytools.alloy#352 is fixed by #353 -->
         <dependency>
             <groupId>org.alloytools</groupId>

@@ -11,8 +11,26 @@ import org.junit.Test;
  */
 public class ToIrTest {
 
+    @Test(timeout = 10000)
+    public void longBooleanShorthandMatchesExplicitPresence() {
+        String declarations = "Root { P { Q { Leaf {\n  a ? {}\n  b ? {}\n";
+        List<String> visible = List.of("Root", "P", "Q", "Leaf", "a", "b");
+        for (String op : List.of(" || ", " && ", " => ")) {
+            var names = java.util.stream.IntStream.range(0, 80)
+                    .mapToObj(i -> visible.get(i % visible.size())).toList();
+            String shorthand = String.join(op, names);
+            String spelledOut = String.join(op, names.stream().map(n -> "some " + n).toList());
+            assertEquals(explicit(declarations + "[" + spelledOut + "] } } } }"),
+                    explicit(declarations + "[" + shorthand + "] } } } }", ToIr.LetMode.CAPTURE));
+        }
+    }
+
     private static String explicit(String source) {
-        ToIr.Result result = ToIr.toIr(source);
+        return explicit(source, ToIr.LetMode.SUBSTITUTE);
+    }
+
+    private static String explicit(String source, ToIr.LetMode mode) {
+        ToIr.Result result = ToIr.toIr(source, mode);
         assertEquals(List.of(), result.diagnostics());
         return ExplicitPrinter.print(result.model());
     }
@@ -137,7 +155,7 @@ public class ToIrTest {
         assertEquals(List.of("[Gr.cost.dref = 2]"), constraints(model + "[Gr.cost = 2]\n"));
         assertEquals(List.of("[some this.y]"), constraints(model + "  [some y]\n"));
         assertEquals(List.of("[some this.Gr__x]"), constraints(model + "  [this.x]\n"));
-        assertEquals(List.of("[1 = 1]"), constraints(model + "  [let v = 1 in v = 1]\n"));
+        assertEquals(List.of("[let v = 1 in v = 1]"), constraints(model + "  [let v = 1 in v = 1]\n"));
         assertEquals(List.of("[0 < 1]"), constraints(model + "  [parent]\n"));
         assertEquals(List.of("[(sum Fe.cost.dref) > 1]"), constraints(model + "  [sum Fe.cost > 1]\n"));
         assertEquals(List.of("[((Gr.cost.dref + 1) = 3) && (some this.Gr__x)]"),

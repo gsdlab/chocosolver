@@ -68,16 +68,15 @@ final class All {
     }
 
     /**
-     * The traces of a temporal model, which Alloy finds.
+     * The static instances or temporal traces that Alloy finds.
      */
     static void runTemporal(File inputFile, ToIr.Result ir, OptionSet options) throws Exception {
         AlloyBackend backend = Temporal.backend(inputFile, ir, options);
         try {
             Repl.Io quiet = new Repl.Io(null, new PrintStream(OutputStream.nullOutputStream()),
                     new PrintStream(OutputStream.nullOutputStream()));
-            if (!options.has("scope")) {
-                backend.allScopes(new Repl.Io(null, System.out, System.err), (int) options.valueOf("all"));
-            }
+            backend.allScopes(new Repl.Io(null, System.out, System.err), (int) options.valueOf("all"),
+                    options.has("scope") ? (Integer) options.valueOf("scope") : null);
             backend.prepare();
             Saver saver = new Saver(inputFile, options, backend::jsonInfo);
             while (saver.more()) {
@@ -96,7 +95,7 @@ final class All {
     /**
      * Writes the n-th solution to its file, as claferIG's {@code saveAll}.
      */
-    private static final class Saver {
+    static final class Saver {
 
         private final String modelFileName;
         private final String saveDir;
@@ -107,9 +106,13 @@ final class All {
         private int counter = 1;
 
         Saver(File inputFile, OptionSet options, Function<String, JsonGenerator.Info> infos) {
+            this(inputFile, options, infos, options.has("n") ? (Integer) options.valueOf("n") : null);
+        }
+
+        Saver(File inputFile, OptionSet options, Function<String, JsonGenerator.Info> infos, Integer max) {
             this.modelFileName = inputFile.getPath();
             this.saveDir = options.has("savedir") ? (String) options.valueOf("savedir") : null;
-            this.max = options.has("n") ? (Integer) options.valueOf("n") : null;
+            this.max = max;
             this.json = options.has("json");
             this.dot = options.has("dot");
             this.infos = infos;

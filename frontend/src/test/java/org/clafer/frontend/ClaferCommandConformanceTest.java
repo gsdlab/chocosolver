@@ -7,14 +7,16 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
 import org.junit.runners.Parameterized.Parameter;
@@ -27,12 +29,15 @@ import org.junit.runners.Parameterized.Parameters;
  * {@code -m clafer --core --record-provenance}. The standard output, the exit
  * code and every file written ({@code P.des.cfr}, {@code P.core.cfr},
  * {@code P.cfr-map}, {@code P.des.cfr-scope}, {@code P.core.cfr-scope}) are
- * the compiler's, byte for byte. The models are copied to
- * {@code target/clafer-command}, once for the compiler and once for the Java
- * side; without {@code clafer} on the path, the test is skipped.
+ * the compiler's, byte for byte. Each invocation copies the inputs into fresh
+ * temporary directories for the compiler and Java. Without {@code clafer} on
+ * the path, the test is skipped.
  */
 @RunWith(Parameterized.class)
 public class ClaferCommandConformanceTest {
+
+    @Rule
+    public TemporaryFolder temporary = TemporaryFolder.builder().assureDeletion().build();
 
     @Parameter(0)
     public String name;
@@ -67,18 +72,25 @@ public class ClaferCommandConformanceTest {
     }
 
     private static boolean hasClafer() {
+        Process p = null;
         try {
-            Process p = new ProcessBuilder("clafer", "--numeric-version").redirectErrorStream(true)
+            p = new ProcessBuilder("clafer", "--numeric-version").redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
             return p.waitFor(60, TimeUnit.SECONDS) && p.exitValue() == 0;
-        } catch (IOException | InterruptedException e) {
+        } catch (IOException e) {
             return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        } finally {
+            if (p != null) p.destroyForcibly();
         }
     }
 
     private static Boolean clafer;
 
     private static synchronized boolean clafer() {
+        if (!Boolean.getBoolean("clafer.live")) return false;
         if (clafer == null) {
             clafer = hasClafer();
         }
@@ -86,18 +98,16 @@ public class ClaferCommandConformanceTest {
     }
 
     /**
-     * The positive models, which a model may import, copied once to the
-     * folder.
+     * Copy the inputs, including models imported by this case. Never reuse
+     * generated output or a copy left by a previous build/corpus revision.
      */
-    private static synchronized File copy(String side) throws IOException {
-        File dir = new File("target/clafer-command/" + side).getAbsoluteFile();
-        File done = new File(dir, ".copied");
-        if (!done.isFile()) {
-            dir.mkdirs();
-            for (File f : positive().listFiles((d, n) -> n.endsWith(".cfr") || n.endsWith(".cfr-scope"))) {
-                Files.copy(f.toPath(), new File(dir, f.getName()).toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
-            done.createNewFile();
+    private File copy(String side) throws IOException {
+        File dir = temporary.newFolder(side);
+        File[] inputs = positive().listFiles((d, n) -> (n.endsWith(".cfr") || n.endsWith(".cfr-scope"))
+                && Outputs.stream().noneMatch(n::endsWith));
+        if (inputs == null) throw new IOException("Cannot list conformance inputs: " + positive());
+        for (File f : inputs) {
+            Files.copy(f.toPath(), new File(dir, f.getName()).toPath());
         }
         return dir;
     }
@@ -111,7 +121,6 @@ public class ClaferCommandConformanceTest {
         for (String ext : Outputs) {
             File f = new File(dir, base + ext);
             files.add(ext + ": " + (f.isFile() ? Files.readString(f.toPath(), StandardCharsets.UTF_8) : "none"));
-            f.delete();
         }
         // the messages name the model by its path, which is in the folder of each side
         return new Outcome(code, out.replace(dir.getPath() + "/", ""), files);
@@ -123,20 +132,29 @@ public class ClaferCommandConformanceTest {
         List<String> args = new ArrayList<>(Runs.get(Integer.parseInt(run)));
         File hs = copy("hs");
         args.add(new File(hs, name).getPath());
-        Process p = new ProcessBuilder(new ArrayList<>(List.of("clafer")) {
-            {
-                addAll(args);
-            }
-        }).directory(hs).redirectErrorStream(true).start();
-        String hsOut = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        assumeTrue("clafer finishes", p.waitFor(300, TimeUnit.SECONDS));
-        Outcome expected = outcome(hs, p.exitValue(), hsOut);
+        List<String> command = new ArrayList<>(List.of("clafer"));
+        command.addAll(args);
+        File output = temporary.newFile("compiler-output");
+        Process p = new ProcessBuilder(command).directory(hs).redirectErrorStream(true)
+                .redirectOutput(output).start();
+        Outcome expected;
+        try {
+            assertTrue("clafer finishes", p.waitFor(300, TimeUnit.SECONDS));
+            expected = outcome(hs, p.exitValue(), Files.readString(output.toPath(), StandardCharsets.UTF_8));
+        } finally {
+            p.destroyForcibly();
+            p.waitFor();
+        }
 
         File java = copy("java");
         args.set(args.size() - 1, new File(java, name).getPath());
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        // This case must exercise native capture, even with an older Haskell
+        // compiler on PATH. Fallback must not turn it into a substitution test.
+        String fallback = name.equals("let_binding.cfr")
+                ? new File(temporary.getRoot(), "unavailable-compiler").getPath() : "clafer";
         int code = new ClaferCommand(new ByteArrayInputStream(new byte[0]),
-                new PrintStream(bytes, true, StandardCharsets.UTF_8), "clafer").run(args);
+                new PrintStream(bytes, true, StandardCharsets.UTF_8), fallback).run(args);
         Outcome actual = outcome(java, code, bytes.toString(StandardCharsets.UTF_8));
         assertEquals(expected, actual);
     }

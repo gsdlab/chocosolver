@@ -251,4 +251,58 @@ public class ExplicitParserTest {
                         0..* v : Val 1..1 {}
                         """));
     }
+
+    /**
+     * Constraints on an abstract clafer with no concrete specializations (both
+     * authored directly and left behind by {@code -i} flattening) are vacuous
+     * and must not fail type-checking on {@code parent}.
+     */
+    @Test
+    public void testUninstantiatedAbstractParentConstraintSucceedsInChoco() {
+        // Plain uninstantiated abstract with [ some parent ] (no -i).
+        ToIr.Result plain = ToIr.toIr("""
+                abstract Top
+                  [ some parent ]
+                abstract Sub : Top
+                extra ?
+                """);
+        assertEquals(List.of(), plain.messages());
+        ToAst.Result plainAst = ToAst.toAst(plain.model());
+        assertEquals(List.of(), plainAst.diagnostics());
+        Scope plainScope = ScopeFile.parse(plain.scopes().orElseThrow().scopeFile(), "plain.cfr-scope")
+                .applyTo(Scope.builder().toScope(), plainAst.model());
+        ClaferSolver plainSolver = ClaferCompiler.compile(plainAst.model(), plainScope);
+        int plainCount = 0;
+        while (plainSolver.find()) {
+            plainCount++;
+        }
+        assertEquals(2, plainCount);
+
+        // Flattened top-level and mixed-depth abstract specializations (as in parent_of_top_level.cfr).
+        ToIr.Result flattened = ToIr.toIr("""
+                //# OPTIONS -i
+                extra ?
+                abstract Top
+                  [ some parent ]
+                top1 : Top
+                top2 : Top
+                abstract Feat
+                  [ some parent ]
+                  [ #parent = 1 ]
+                f1 : Feat
+                g
+                  f2 : Feat
+                """);
+        assertEquals(List.of(), flattened.messages());
+        ToAst.Result flatAst = ToAst.toAst(flattened.model());
+        assertEquals(List.of(), flatAst.diagnostics());
+        Scope flatScope = ScopeFile.parse(flattened.scopes().orElseThrow().scopeFile(), "flattened.cfr-scope")
+                .applyTo(Scope.builder().toScope(), flatAst.model());
+        ClaferSolver flatSolver = ClaferCompiler.compile(flatAst.model(), flatScope);
+        int flatCount = 0;
+        while (flatSolver.find()) {
+            flatCount++;
+        }
+        assertEquals(2, flatCount);
+    }
 }

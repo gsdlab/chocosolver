@@ -1,0 +1,51 @@
+package org.clafer.z3;
+
+import java.math.BigInteger;
+import java.util.Map;
+
+/**
+ * Explicit solver limits. Null integer endpoints mean unbounded on that side.
+ *
+ * @param chocoText each instance of a static model also has its text as Choco prints it, for
+ * {@code --moo} (see {@link ChocoText})
+ */
+public record Z3Options(Map<String, Long> scopes, BigInteger minInt, BigInteger maxInt,
+        int timeoutMillis, int resourceLimit, int maxSlots, boolean useUids, boolean addTypes,
+        int maxImprovementSteps, int traceLength, TemporalObjectivePolicy temporalObjectives, int encodingTimeoutMillis,
+        boolean chocoText) {
+    public enum TemporalObjectivePolicy { REJECT, INITIAL, WORST }
+    public static final Z3Options DEFAULT = new Z3Options(Map.of(), null, null, 0, 0, 10000, false, false);
+
+    public Z3Options(Map<String, Long> scopes, BigInteger minInt, BigInteger maxInt,
+            int timeoutMillis, int resourceLimit, int maxSlots, boolean useUids, boolean addTypes,
+            int maxImprovementSteps, int traceLength, TemporalObjectivePolicy temporalObjectives, int encodingTimeoutMillis) {
+        this(scopes, minInt, maxInt, timeoutMillis, resourceLimit, maxSlots, useUids, addTypes,
+                maxImprovementSteps, traceLength, temporalObjectives, encodingTimeoutMillis, false);
+    }
+
+    public Z3Options(Map<String, Long> scopes, BigInteger minInt, BigInteger maxInt,
+            int timeoutMillis, int resourceLimit, int maxSlots, boolean useUids, boolean addTypes,
+            int maxImprovementSteps, int traceLength) {
+        this(scopes, minInt, maxInt, timeoutMillis, resourceLimit, maxSlots, useUids, addTypes,
+                maxImprovementSteps, traceLength, TemporalObjectivePolicy.REJECT, 0);
+    }
+
+    public Z3Options(Map<String, Long> scopes, BigInteger minInt, BigInteger maxInt,
+            int timeoutMillis, int resourceLimit, int maxSlots, boolean useUids, boolean addTypes) {
+        this(scopes, minInt, maxInt, timeoutMillis, resourceLimit, maxSlots, useUids, addTypes, 256);
+    }
+
+    public Z3Options(Map<String, Long> scopes, BigInteger minInt, BigInteger maxInt,
+            int timeoutMillis, int resourceLimit, int maxSlots, boolean useUids, boolean addTypes, int maxImprovementSteps) {
+        this(scopes, minInt, maxInt, timeoutMillis, resourceLimit, maxSlots, useUids, addTypes, maxImprovementSteps, 0);
+    }
+
+    public Z3Options {
+        java.util.Objects.requireNonNull(temporalObjectives);
+        scopes = Map.copyOf(scopes);
+        if (scopes.values().stream().anyMatch(n -> n < 0) || timeoutMillis < 0 || resourceLimit < 0 || maxSlots < 1 || maxImprovementSteps < 0 || traceLength < 0 || encodingTimeoutMillis < 0)
+            throw new IllegalArgumentException("Scopes and solver limits must be nonnegative");
+        if (minInt != null && maxInt != null && minInt.compareTo(maxInt) > 0)
+            throw new IllegalArgumentException("The integer lower bound exceeds the upper bound");
+    }
+}

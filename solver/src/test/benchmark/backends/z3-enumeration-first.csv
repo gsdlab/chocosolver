@@ -1,0 +1,7 @@
+version,model,repeat,status,wall_seconds,instances,search_first_seconds
+release,driverPowerWindow,0,COMPLETE,1.817472,1,0.494574788
+release,driverPowerWindow,2,COMPLETE,1.717688,1,0.485990741
+release,driverPowerWindow,1,COMPLETE,1.717478,1,0.481732906
+fixed,driverPowerWindow,0,COMPLETE,1.817635,1,0.594761407
+fixed,driverPowerWindow,2,COMPLETE,1.867656,1,0.621556253
+fixed,driverPowerWindow,1,COMPLETE,1.817523,1,0.600226435

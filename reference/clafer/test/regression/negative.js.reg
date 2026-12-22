@@ -1,0 +1,7 @@
+defaultScope(1);
+stringLength(16);
+
+$z = Clafer("z").withCard(1, 1);
+$y = $z.addChild("y").withCard(1, 1);
+$y.refToUnique(Int);
+$z.addConstraint(equal(joinRef(join($this(), $y)), constant(-1)));

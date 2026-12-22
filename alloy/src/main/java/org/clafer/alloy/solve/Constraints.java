@@ -125,8 +125,8 @@ public final class Constraints {
     }
 
     /**
-     * The lines of the model's text, the columns counting a tab up to the
-     * next multiple of 8, as the compiler does.
+     * The lines of the model's text, with Unicode code-point columns and tabs
+     * expanded up to the next multiple of 8, as the compiler does.
      */
     public static List<String> text(ModelFiles files) {
         List<String> out = new ArrayList<>();
@@ -160,11 +160,16 @@ public final class Constraints {
     }
 
     private static String drop(String s, int n) {
-        return n >= s.length() ? "" : s.substring(Math.max(n, 0));
+        return s.substring(index(s, n));
     }
 
     private static String take(String s, int n) {
-        return n >= s.length() ? s : s.substring(0, Math.max(n, 0));
+        return s.substring(0, index(s, n));
+    }
+
+    // Source columns count code points; substring indexes count UTF-16 units.
+    private static int index(String s, int codePoints) {
+        return s.offsetByCodePoints(0, Math.max(0, Math.min(codePoints, s.codePointCount(0, s.length()))));
     }
 
     private static String extract(List<String> text, SourceSpan s) {
@@ -200,12 +205,17 @@ public final class Constraints {
     // the line with its tabs as spaces, up to the next multiple of 8
     private static String expandTabs(String line) {
         StringBuilder sb = new StringBuilder();
-        for (char ch : line.toCharArray()) {
+        int column = 0;
+        for (int offset = 0; offset < line.length();) {
+            int ch = line.codePointAt(offset);
+            offset += Character.charCount(ch);
             if (ch == '\t') {
-                int n = 8 - sb.length() % 8;
+                int n = 8 - column % 8;
                 sb.append(" ".repeat(n));
+                column += n;
             } else {
-                sb.append(ch);
+                sb.appendCodePoint(ch);
+                column++;
             }
         }
         return sb.toString();

@@ -7,9 +7,9 @@ import java.security.CodeSource;
 import java.util.Optional;
 
 /**
- * The Clafer compiler, the Haskell {@code clafer}, that the Java tools run for what they do not do
- * themselves ({@code clafersg} for a model with a {@code [choco| |]} escape or with
- * {@code --haskell-frontend}, {@code claferc} for the modes it forwards):
+ * Locates an externally installed legacy Haskell {@code clafer} executable for
+ * explicit opt-in live conformance tests and source compatibility. Neither
+ * {@code claferc} nor {@code clafersg} invokes it at runtime:
  * <ul>
  * <li>{@code -Dclafer.executable}, if it is set;</li>
  * <li>otherwise {@code clafer} next to the jar of this class, as in Clafer Tools, where both

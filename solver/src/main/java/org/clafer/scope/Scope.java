@@ -25,18 +25,16 @@ import org.clafer.common.Check;
  * <p>
  * Example 1:
  * <pre>
- * Map&lt;AstClafer, Integer&gt; map = new HashMap&lt;&gt();
+ * Map&lt;AstClafer, Integer&gt; map = new HashMap&lt;&gt;();
  * map.put(claferA, 3);
  * map.put(claferB, 2);
  * Scope scope = new Scope(map, 3, -16, 16, null, null, 10, (char) 0x20, (char) 0x7e);
  * </pre>
- * </p>
  * <p>
  * Example 2:
  * <pre>
  * Scope scope = Scope.setScope(claferA, 3).setScope(claferB, 2).defaultScope(3).intLow(-16).intHigh(16).toScope();
  * </pre>
- * </p>
  * <p>
  * Both examples construct the same scope.
  * </p>
@@ -53,7 +51,6 @@ import org.clafer.common.Check;
  * C : int
  * [A * A * A + B * B * B = C * C * C]
  * </pre>
- * </p>
  * <p>
  * Example 2:
  * <pre>
@@ -62,7 +59,6 @@ import org.clafer.common.Check;
  * C 2..*
  * [#A * #A * #A + #B * #B * #B = #C * #C * #C]
  * </pre>
- * </p>
  * Both examples are attempting to prove/disprove Fermat's last theorem for k=3,
  * although this easily generalizes for any k. Unfortunately this is too
  * difficult, so the solver only attempts to prove/disprove upto a certain

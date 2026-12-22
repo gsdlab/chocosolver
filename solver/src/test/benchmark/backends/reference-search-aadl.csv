@@ -1,0 +1,10 @@
+build,backend,solver_timeout_ms,repeat,seconds,count,observed_count,valid,search_first_seconds,search_last_seconds
+before,z3,10000,0,34.237,,0,False,,
+after,z3,10000,0,26.173,,0,False,,
+before,z3,30000,0,74.279,,0,False,,
+after,z3,30000,0,110.6,7,7,True,87.439340286,100.921607487
+after,z3,30000,1,102.903,7,7,True,74.489050437,92.041399108
+after,z3,30000,2,93.315,7,7,True,63.488083619,83.013728642
+after,choco,,0,2.62,7,7,True,,
+after,choco,,2,2.572,7,7,True,,
+after,choco,,1,2.571,7,7,True,,

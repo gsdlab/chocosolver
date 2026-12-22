@@ -1,0 +1,4 @@
+x -> integer ? {
+  [initially X this . dref = 7]
+}
+[initially some x]assert [initially X some x]

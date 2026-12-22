@@ -6,7 +6,7 @@
     <parent>
         <groupId>org.clafer</groupId>
         <artifactId>org.clafer</artifactId>
-        <version>0.6.0</version>
+        <version>0.6.1</version>
     </parent>
 
     <artifactId>clafersg</artifactId>
@@ -54,6 +54,12 @@
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
+        </dependency>
+        <!-- Opt-in static SMT and Pareto optimization backend. -->
+        <dependency>
+            <groupId>org.clafer</groupId>
+            <artifactId>clafer-z3</artifactId>
+            <version>${project.version}</version>
         </dependency>
         <!-- the Alloy backend of a temporal model's solutions -->
         <dependency>

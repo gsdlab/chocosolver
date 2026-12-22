@@ -1,0 +1,97 @@
+open util/integer
+pred show {}
+
+
+lone sig MISC_FILESYSTEMS
+{ r_MISC_FILESYSTEMS__display : one MISC_FILESYSTEMS__display
+, r_CYGPKG_FS_JFFS2 : lone CYGPKG_FS_JFFS2 }
+{ (some this.@r_MISC_FILESYSTEMS__display) => (((this.@r_MISC_FILESYSTEMS__display).@MISC_FILESYSTEMS__display_ref) = 0) }
+
+lone sig MISC_FILESYSTEMS__display
+{ MISC_FILESYSTEMS__display_ref : one Int }
+{ one r_MISC_FILESYSTEMS__display }
+
+lone sig CYGPKG_FS_JFFS2
+{ r_CYGPKG_FS_JFFS2__display : one CYGPKG_FS_JFFS2__display
+, r_CYGOPT_FS_JFFS2_DEBUG : one CYGOPT_FS_JFFS2_DEBUG
+, r_CYGOPT_FS_JFFS2_NAND : lone CYGOPT_FS_JFFS2_NAND
+, r_CYGOPT_FS_JFFS2_COMPRESS : lone CYGOPT_FS_JFFS2_COMPRESS }
+{ one r_CYGPKG_FS_JFFS2
+  (some this.@r_CYGPKG_FS_JFFS2__display) => (((this.@r_CYGPKG_FS_JFFS2__display).@CYGPKG_FS_JFFS2__display_ref) = 1)
+  some CYGPKG_CRC
+  some MTD
+  (some this.@r_CYGOPT_FS_JFFS2_NAND) <=> (some HAS_IOMEM)
+  some this.@r_CYGOPT_FS_JFFS2_COMPRESS }
+
+lone sig CYGPKG_FS_JFFS2__display
+{ CYGPKG_FS_JFFS2__display_ref : one Int }
+{ one r_CYGPKG_FS_JFFS2__display }
+
+lone sig CYGOPT_FS_JFFS2_DEBUG
+{ CYGOPT_FS_JFFS2_DEBUG_ref : one Int
+, r_CYGOPT_FS_JFFS2_DEBUG__display : one CYGOPT_FS_JFFS2_DEBUG__display
+, r_description : one description }
+{ one r_CYGOPT_FS_JFFS2_DEBUG
+  (this.@CYGOPT_FS_JFFS2_DEBUG_ref) = 0
+  (some this.@r_CYGOPT_FS_JFFS2_DEBUG__display) => (((this.@r_CYGOPT_FS_JFFS2_DEBUG__display).@CYGOPT_FS_JFFS2_DEBUG__display_ref) = 2)
+  (0 <= (this.@CYGOPT_FS_JFFS2_DEBUG_ref)) && ((this.@CYGOPT_FS_JFFS2_DEBUG_ref) <= 2)
+  (some this.@r_description) => (((this.@r_description).@description_ref) = 3) }
+
+lone sig CYGOPT_FS_JFFS2_DEBUG__display
+{ CYGOPT_FS_JFFS2_DEBUG__display_ref : one Int }
+{ one r_CYGOPT_FS_JFFS2_DEBUG__display }
+
+lone sig description
+{ description_ref : one Int }
+{ one r_description }
+
+lone sig CYGOPT_FS_JFFS2_NAND
+{}
+{ one r_CYGOPT_FS_JFFS2_NAND }
+
+lone sig CYGOPT_FS_JFFS2_COMPRESS
+{ r_CYGOPT_FS_JFFS2_COMPRESS__display : one CYGOPT_FS_JFFS2_COMPRESS__display
+, r_CYGOPT_FS_JFFS2_COMPRESS_ZLIB : lone CYGOPT_FS_JFFS2_COMPRESS_ZLIB
+, r_CYGOPT_FS_JFFS2_COMPRESS_CMODE : one CYGOPT_FS_JFFS2_COMPRESS_CMODE }
+{ one r_CYGOPT_FS_JFFS2_COMPRESS
+  (some this.@r_CYGOPT_FS_JFFS2_COMPRESS__display) => (((this.@r_CYGOPT_FS_JFFS2_COMPRESS__display).@CYGOPT_FS_JFFS2_COMPRESS__display_ref) = 4)
+  some this.@r_CYGOPT_FS_JFFS2_COMPRESS_ZLIB }
+
+lone sig CYGOPT_FS_JFFS2_COMPRESS__display
+{ CYGOPT_FS_JFFS2_COMPRESS__display_ref : one Int }
+{ one r_CYGOPT_FS_JFFS2_COMPRESS__display }
+
+lone sig CYGOPT_FS_JFFS2_COMPRESS_ZLIB
+{ r_CYGOPT_FS_JFFS2_COMPRESS_ZLIB__display : one CYGOPT_FS_JFFS2_COMPRESS_ZLIB__display }
+{ one r_CYGOPT_FS_JFFS2_COMPRESS_ZLIB
+  (some this.@r_CYGOPT_FS_JFFS2_COMPRESS_ZLIB__display) => (((this.@r_CYGOPT_FS_JFFS2_COMPRESS_ZLIB__display).@CYGOPT_FS_JFFS2_COMPRESS_ZLIB__display_ref) = 5)
+  some CYGPKG_COMPRESS_ZLIB }
+
+lone sig CYGOPT_FS_JFFS2_COMPRESS_ZLIB__display
+{ CYGOPT_FS_JFFS2_COMPRESS_ZLIB__display_ref : one Int }
+{ one r_CYGOPT_FS_JFFS2_COMPRESS_ZLIB__display }
+
+lone sig CYGOPT_FS_JFFS2_COMPRESS_CMODE
+{ CYGOPT_FS_JFFS2_COMPRESS_CMODE_ref : one Int
+, r_CYGOPT_FS_JFFS2_COMPRESS_CMODE__display : one CYGOPT_FS_JFFS2_COMPRESS_CMODE__display }
+{ one r_CYGOPT_FS_JFFS2_COMPRESS_CMODE
+  (this.@CYGOPT_FS_JFFS2_COMPRESS_CMODE_ref) = 6
+  (some this.@r_CYGOPT_FS_JFFS2_COMPRESS_CMODE__display) => (((this.@r_CYGOPT_FS_JFFS2_COMPRESS_CMODE__display).@CYGOPT_FS_JFFS2_COMPRESS_CMODE__display_ref) = 7)
+  (((this.@CYGOPT_FS_JFFS2_COMPRESS_CMODE_ref) = 8) || ((this.@CYGOPT_FS_JFFS2_COMPRESS_CMODE_ref) = 6)) || ((this.@CYGOPT_FS_JFFS2_COMPRESS_CMODE_ref) = 9) }
+
+lone sig CYGOPT_FS_JFFS2_COMPRESS_CMODE__display
+{ CYGOPT_FS_JFFS2_COMPRESS_CMODE__display_ref : one Int }
+{ one r_CYGOPT_FS_JFFS2_COMPRESS_CMODE__display }
+
+one sig CYGPKG_CRC
+{}
+
+one sig MTD
+{}
+
+one sig CYGPKG_COMPRESS_ZLIB
+{}
+
+one sig HAS_IOMEM
+{}
+

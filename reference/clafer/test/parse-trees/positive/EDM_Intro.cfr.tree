@@ -1,0 +1,34 @@
+midYearReview : Meeting {
+  month -> Month = June chair -> Member = Steven room -> Room = C [some onlineParticipant]
+}
+Steven : Member C : Room {
+  whiteboard audioConferencing 
+}
+ondemandMeeting : Meeting {
+  chair -> Member = Joanna [no onlineParticipant]room -> Room = D 
+}
+Joanna : Member D : Room {
+  whiteboard 
+}
+abstract Meeting {
+  chair -> Member participant -> Member + [chair not in participant]onlineParticipant -> Member * [chair not in onlineParticipant]room -> Room {
+    [this . capacity >= # participant + 1]
+  }
+  [some onlineParticipant => room . audioConferencing]
+}
+enum Month = June | July abstract Member abstract Room {
+  capacity -> integer or whiteboard {
+    traditional electronic 
+  }
+  projector ? computer ? audioConferencing ? 
+}
+M : Member 5 SueAgenda : Agenda {
+  m1 -> Meeting ? = M1 m2 -> Meeting ? = M2 
+}
+M1 : Meeting ? M2 : Meeting ? {
+  time -> integer = 10 
+}
+abstract Agenda {
+  mt -> Meeting * 
+}
+

@@ -590,7 +590,6 @@ public class Constraints {
      *     Age -> integer
      *   [Animal.Age = 1000]
      * </pre>
-     * </p>
      * <p>
      * {@code Animal.Age} is a set with a very large envelope. However, due to
      * static analysis of the model, it is easy to see that the cardinality must

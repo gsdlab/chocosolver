@@ -6,8 +6,9 @@ all:
 	mvn install $(BUILD_DATE)
 
 javadoc:
-	mvn javadoc:javadoc -Dlinksource=true
-	@echo "Developer reminder: Copy the contents of target/site/apidocs to the gh-pages branch to update the online Javadocs."
+	mvn package javadoc:aggregate -DskipTests -Dlinksource=true \
+		-DexcludePackageNames=org.alloytools.*:org.chocosolver.*
+	@echo "Developer reminder: Copy the contents of target/reports/apidocs to the gh-pages branch to update the online Javadocs."
 
 jacoco:
 	mvn org.jacoco:jacoco-maven-plugin:prepare-agent test org.jacoco:jacoco-maven-plugin:report
@@ -17,16 +18,21 @@ clean:
 	mvn clean
 
 install:
-	mkdir -p $(to)
-	cp -f README.md $(to)/clafersg-README.md
-	cp -f solver/target/clafersg-0.6.0-jar-with-dependencies.jar $(to)/clafersg.jar
-	cp -f solver/clafersg $(to)/clafersg
-	cp -f lsp/target/clafer-language-server-0.6.0-jar-with-dependencies.jar $(to)/clafer-ls.jar
-	cp -f lsp/clafer-ls $(to)/clafer-ls
-	cp -f frontend/target/clafer-frontend-0.6.0-jar-with-dependencies.jar $(to)/claferc.jar
-	cp -f frontend/claferc $(to)/claferc
+	mkdir -p "$(to)"
+	cp -f README.md "$(to)/clafersg-README.md"
+	cp -f solver/target/clafersg-0.6.1-jar-with-dependencies.jar "$(to)/clafersg.jar"
+	cp -f solver/clafersg "$(to)/clafersg"
+	cp -f lsp/target/clafer-language-server-0.6.1-jar-with-dependencies.jar "$(to)/clafer-ls.jar"
+	cp -f lsp/clafer-ls "$(to)/clafer-ls"
+	cp -f frontend/target/clafer-frontend-0.6.1-jar-with-dependencies.jar "$(to)/claferc.jar"
+	cp -f frontend/claferc "$(to)/claferc"
 
 snapshotInstall:
-	mkdir -p $(to)
-	cp -f README.md $(to)/clafersg-README.md
-	cp -f solver/target/clafersg-0.6.0-SNAPSHOT-jar-with-dependencies.jar $(to)/clafersg.jar
+	mkdir -p "$(to)"
+	cp -f README.md "$(to)/clafersg-README.md"
+	cp -f solver/target/clafersg-0.6.1-SNAPSHOT-jar-with-dependencies.jar "$(to)/clafersg.jar"
+
+# Assemble an already-built Maven release; no Haskell compiler is packaged.
+.PHONY: release
+release:
+	python3 release/package.py

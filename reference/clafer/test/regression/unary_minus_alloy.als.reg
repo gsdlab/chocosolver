@@ -1,0 +1,11 @@
+open util/integer
+pred show {}
+
+
+one sig x
+{ x_ref : one Int }
+
+fact { (x.@x_ref) = ((-1.mul[(1.plus[2])]).div[3]) }
+assert assertAt_6_10 { (x.@x_ref) = (-1.mul[1]) }
+check assertAt_6_10 for 1
+

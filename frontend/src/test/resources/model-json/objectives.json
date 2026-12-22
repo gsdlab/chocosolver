@@ -1,0 +1,317 @@
+{
+  "objectives": {
+    "_attributes": [
+      "weight",
+      "literals"
+    ],
+    "_qualities": [
+      "max # A",
+      "min sum weight"
+    ]
+  },
+  "iModule": {
+    "_mDecls": [
+      {
+        "_iClafer": {
+          "_card": [
+            0,
+            -1
+          ],
+          "_elements": [],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            0,
+            -1
+          ],
+          "_ident": "A",
+          "_modifiers": {
+            "_abstract": false,
+            "_enum": false,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "root",
+          "_reference": null,
+          "_super": null,
+          "_uid": "A"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_iClafer": {
+          "_card": [
+            2,
+            3
+          ],
+          "_elements": [],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            2,
+            3
+          ],
+          "_ident": "weight",
+          "_modifiers": {
+            "_abstract": false,
+            "_enum": false,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "root",
+          "_reference": {
+            "_isSet": true,
+            "_ref": {
+              "_exp": {
+                "_binding": {
+                  "contents": "integer",
+                  "tag": "GlobalBind"
+                },
+                "_isTop": true,
+                "_modName": "",
+                "_sident": "integer",
+                "tag": "IClaferId"
+              },
+              "_iType": {
+                "tag": "TInteger"
+              }
+            },
+            "_refModifiers": []
+          },
+          "_super": null,
+          "_uid": "weight"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_iClafer": {
+          "_card": [
+            1,
+            1
+          ],
+          "_elements": [],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            1,
+            1
+          ],
+          "_ident": "literals",
+          "_modifiers": {
+            "_abstract": false,
+            "_enum": false,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "root",
+          "_reference": {
+            "_isSet": true,
+            "_ref": {
+              "_exp": {
+                "_exps": [
+                  {
+                    "_exp": {
+                      "_exps": [
+                        {
+                          "_exp": {
+                            "_iint": 1,
+                            "tag": "IInt"
+                          },
+                          "_iType": {
+                            "tag": "TInteger"
+                          }
+                        },
+                        {
+                          "_exp": {
+                            "_iint": 2,
+                            "tag": "IInt"
+                          },
+                          "_iType": {
+                            "tag": "TInteger"
+                          }
+                        }
+                      ],
+                      "_op": "++",
+                      "tag": "IFunExp"
+                    },
+                    "_iType": {
+                      "tag": "TInteger"
+                    }
+                  },
+                  {
+                    "_exp": {
+                      "_iint": 3,
+                      "tag": "IInt"
+                    },
+                    "_iType": {
+                      "tag": "TInteger"
+                    }
+                  }
+                ],
+                "_op": "++",
+                "tag": "IFunExp"
+              },
+              "_iType": {
+                "tag": "TInteger"
+              }
+            },
+            "_refModifiers": []
+          },
+          "_super": null,
+          "_uid": "literals"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_cpexp": {
+          "_exp": {
+            "_exps": [
+              {
+                "_exp": {
+                  "_exps": [
+                    {
+                      "_exp": {
+                        "_exps": [
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "contents": "weight",
+                                "tag": "GlobalBind"
+                              },
+                              "_isTop": true,
+                              "_modName": "",
+                              "_sident": "weight",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_hi": [
+                                "weight"
+                              ],
+                              "tag": "TClafer"
+                            }
+                          },
+                          {
+                            "_exp": {
+                              "_binding": {
+                                "tag": "NoBind"
+                              },
+                              "_isTop": true,
+                              "_modName": "",
+                              "_sident": "dref",
+                              "tag": "IClaferId"
+                            },
+                            "_iType": {
+                              "_so": {
+                                "_hi": [
+                                  "weight"
+                                ],
+                                "tag": "TClafer"
+                              },
+                              "_ta": {
+                                "tag": "TInteger"
+                              },
+                              "tag": "TMap"
+                            }
+                          }
+                        ],
+                        "_op": ".",
+                        "tag": "IFunExp"
+                      },
+                      "_iType": {
+                        "_so": {
+                          "_hi": [
+                            "weight"
+                          ],
+                          "tag": "TClafer"
+                        },
+                        "_ta": {
+                          "tag": "TInteger"
+                        },
+                        "tag": "TMap"
+                      }
+                    }
+                  ],
+                  "_op": "sum",
+                  "tag": "IFunExp"
+                },
+                "_iType": {
+                  "tag": "TInteger"
+                }
+              }
+            ],
+            "_op": "minimize",
+            "tag": "IFunExp"
+          },
+          "_iType": {
+            "tag": "TInteger"
+          }
+        },
+        "_isMaximize": false,
+        "tag": "IEGoal"
+      },
+      {
+        "_cpexp": {
+          "_exp": {
+            "_exps": [
+              {
+                "_exp": {
+                  "_exps": [
+                    {
+                      "_exp": {
+                        "_binding": {
+                          "contents": "A",
+                          "tag": "GlobalBind"
+                        },
+                        "_isTop": true,
+                        "_modName": "",
+                        "_sident": "A",
+                        "tag": "IClaferId"
+                      },
+                      "_iType": {
+                        "_hi": [
+                          "A"
+                        ],
+                        "tag": "TClafer"
+                      }
+                    }
+                  ],
+                  "_op": "#",
+                  "tag": "IFunExp"
+                },
+                "_iType": {
+                  "tag": "TInteger"
+                }
+              }
+            ],
+            "_op": "maximize",
+            "tag": "IFunExp"
+          },
+          "_iType": {
+            "tag": "TInteger"
+          }
+        },
+        "_isMaximize": true,
+        "tag": "IEGoal"
+      }
+    ],
+    "_mName": ""
+  }
+}

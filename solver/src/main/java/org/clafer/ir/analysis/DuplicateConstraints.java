@@ -26,11 +26,11 @@ public class DuplicateConstraints {
      * Reduce.
      *
      * <ol>
-     * <li>a = b & a ≤ b to a = b</li>
-     * <li>a ≠ b & a &lt; b to a &lt; b</li>
-     * <li>a ≠ b & a ≤ b to a &lt; b</li>
-     * <li>a &lt; b & a ≤ b to a &lt; b</li>
-     * <li>a ≤ b & b ≤ a to a = b</li>
+     * <li>a = b &amp; a ≤ b to a = b</li>
+     * <li>a ≠ b &amp; a &lt; b to a &lt; b</li>
+     * <li>a ≠ b &amp; a ≤ b to a &lt; b</li>
+     * <li>a &lt; b &amp; a ≤ b to a &lt; b</li>
+     * <li>a ≤ b &amp; b ≤ a to a = b</li>
      * </ol>
      *
      * @param module the module to remove duplicates

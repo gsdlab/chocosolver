@@ -50,9 +50,15 @@ public final class ToIr {
      * @param files the files of the model, whose lines the diagnostics are in
      * @param names what the names refer to, for the language server, or
      * {@link Names#None} if the model has errors before the resolver
+     * @param warnings non-fatal source diagnostics, separate from errors and {@link Result#messages()}
      */
     public record Result(Ir.Model model, List<Diagnostic> diagnostics, List<String> errors, Optional<Scopes> scopes,
-            ModelFiles files, Names names) {
+            ModelFiles files, Names names, List<Diagnostic> warnings) {
+
+        public Result(Ir.Model model, List<Diagnostic> diagnostics, List<String> errors, Optional<Scopes> scopes,
+                ModelFiles files, Names names) {
+            this(model, diagnostics, errors, scopes, files, names, List.of());
+        }
 
         /**
          * @return the errors without a position if there are any, else the
@@ -73,6 +79,18 @@ public final class ToIr {
     private static Result failed(String error, ModelFiles files) {
         return new Result(empty(), List.of(new Diagnostic(SourceSpan.at(1, 1), error)), List.of(error),
                 Optional.empty(), files, Names.None);
+    }
+
+    /** Capture is the source-language semantics; SUBSTITUTE is a legacy comparison mode. */
+    public enum LetMode { SUBSTITUTE, CAPTURE }
+
+    /** Preserve evaluated set bindings for backends that implement {@code let(name, value, body)}. */
+    public static Result toIr(String source, LetMode mode) {
+        return toIr(ModelFiles.of("", source), mode);
+    }
+
+    public static Result read(String path, LetMode mode) {
+        return toIr(ModelFiles.read(path, List.of()), mode);
     }
 
     /**
@@ -100,12 +118,30 @@ public final class ToIr {
      * with their options combined.
      */
     public static Result toIr(ModelFiles files) {
+        return toIr(files, LetMode.CAPTURE);
+    }
+
+    record ResolvedModel(Syntax.Model syntax, Symbols.Result symbols, Resolver resolver, Ir.Model model) {}
+
+    public static Result toIr(ModelFiles files, LetMode mode) {
+        return toIr(files, mode, null);
+    }
+
+    static Result toIr(ModelFiles files, LetMode mode, java.util.function.Consumer<ResolvedModel> export) {
+        java.util.Objects.requireNonNull(mode);
         if (!files.errors().isEmpty()) {
             return new Result(empty(), files.errors().stream().map(e -> new Diagnostic(SourceSpan.at(1, 1), e))
                     .toList(), files.errors(), Optional.empty(), files, Names.None);
         }
         String source = files.text();
-        ClaferParser.Result parsed = ClaferParser.parse(source);
+        ClaferParser.Result parsed = ClaferParser.parse(source, files.options());
+        Result result = toIr(files, mode, parsed, export);
+        return new Result(result.model(), result.diagnostics(), result.errors(), result.scopes(),
+                files, result.names(), parsed.warnings());
+    }
+
+    private static Result toIr(ModelFiles files, LetMode mode, ClaferParser.Result parsed,
+            java.util.function.Consumer<ResolvedModel> export) {
         if (!parsed.diagnostics().isEmpty()) {
             return failed(parsed.diagnostics(), files);
         }
@@ -136,7 +172,15 @@ public final class ToIr {
         if (!symbols.diagnostics().isEmpty()) {
             return failed(symbols.diagnostics(), files);
         }
-        return toIr(model, symbols, o, files);
+        if (o.others().contains("-i")) {
+            Result original = toIr(model, symbols, o, files, mode, null);
+            if (!original.messages().isEmpty()) return original;
+            FlattenInheritance.Result flat = FlattenInheritance.expand(model, symbols, original.names());
+            model = flat.model();
+            symbols = Symbols.analyze(model, flat.uids());
+            if (!symbols.diagnostics().isEmpty()) return failed(symbols.diagnostics(), files);
+        }
+        return toIr(model, symbols, o, files, mode, export);
     }
 
     private static Ir.Model empty() {
@@ -171,14 +215,16 @@ public final class ToIr {
             Optional<Integer> decimalDigits) {
         ModelOptions o = new ModelOptions(options.core(), options.traceLength(), java.util.OptionalLong.empty(),
                 java.util.OptionalLong.empty(), decimalDigits, true, List.of(), Set.of());
-        return toIr(model, symbols, o, ModelFiles.of("", ""));
+        return toIr(model, symbols, o, ModelFiles.of("", ""), LetMode.CAPTURE, null);
     }
 
-    private static Result toIr(Syntax.Model model, Symbols.Result symbols, ModelOptions o, ModelFiles files) {
-        Resolver resolver = new Resolver(symbols, model, o.decimalDigits());
+    private static Result toIr(Syntax.Model model, Symbols.Result symbols, ModelOptions o, ModelFiles files, LetMode mode,
+            java.util.function.Consumer<ResolvedModel> export) {
+        Resolver resolver = new Resolver(symbols, model, o.decimalDigits(), mode == LetMode.CAPTURE);
         // a temporal model has a trace length, 10 unless given, as in the compiler; a static one has none
         Ir.Options options = new Ir.Options(o.core(), resolver.isDynamic()
                 ? OptionalInt.of(o.traceLength().orElse(10)) : OptionalInt.empty());
+        resolver.exportExpressions = export != null;
         Builder builder = new Builder(symbols, resolver);
         List<Ir.Element> elements = new ArrayList<>();
         for (Syntax.Declaration d : model.declarations()) {
@@ -223,6 +269,8 @@ public final class ToIr {
         diagnostics.sort((a, b) -> a.span().line() != b.span().line()
                 ? Integer.compare(a.span().line(), b.span().line())
                 : Integer.compare(a.span().column(), b.span().column()));
+        if (export != null && diagnostics.isEmpty() && errors.isEmpty())
+            export.accept(new ResolvedModel(model, symbols, resolver, ir));
         return new Result(ir, List.copyOf(diagnostics), errors, scopes, files, Names.of(symbols, resolver.nameUses));
     }
 
@@ -319,9 +367,28 @@ public final class ToIr {
          * {@code all this_ : A.b | ...}, with {@code this} as {@code this_}.
          */
         private Ir.Exp quantified(ClaferSymbol clafer, Ir.Exp body, SourceSpan span) {
-            Ir.Name local = new Ir.Name(span, "this_");
+            String name = "this_";
+            if (containsLet(body)) while (containsName(body, name)) name += "_";
+            Ir.Name local = new Ir.Name(span, name);
             Ir.Decl decl = new Ir.Decl(span, false, List.of(local), instancesOf(clafer, span));
-            return new Ir.Quantified(span, Ir.Quantifier.ALL, List.of(decl), thisToLocal(body));
+            Ir.Exp rewritten = name.equals("this_") ? thisToLocal(body)
+                    : thisToLocal(body, local.text());
+            return new Ir.Quantified(span, Ir.Quantifier.ALL, List.of(decl), rewritten);
+        }
+
+        private static boolean containsLet(Ir.Node node) {
+            return node instanceof Ir.Call c && c.isLet() || Core.children(node).stream().anyMatch(Builder::containsLet);
+        }
+
+        private static boolean containsName(Ir.Node node, String name) {
+            return node instanceof Ir.NameExp n && n.name().equals(name)
+                    || node instanceof Ir.Name declared && declared.text().equals(name)
+                    || Core.children(node).stream().anyMatch(n -> containsName(n, name));
+        }
+
+        private static Ir.Exp thisToLocal(Ir.Exp expression, String local) {
+            if (expression instanceof Ir.This t) return new Ir.NameExp(t.span(), local);
+            return ToCore.mapChildren(expression, e -> thisToLocal(e, local));
         }
 
         private static Ir.Exp instancesOf(ClaferSymbol c, SourceSpan span) {
@@ -346,6 +413,7 @@ public final class ToIr {
                 case Ir.Quantified q -> new Ir.Quantified(q.span(), q.quantifier(), q.decls().stream()
                         .map(d -> new Ir.Decl(d.span(), d.disjoint(), d.locals(), thisToLocal(d.set()))).toList(),
                         thisToLocal(q.body()));
+                case Ir.Call c -> new Ir.Call(c.span(), c.function(), c.args().stream().map(Builder::thisToLocal).toList());
                 case Ir.QuantifiedSet q -> new Ir.QuantifiedSet(q.span(), q.quantifier(), thisToLocal(q.set()));
                 case Ir.Temporal t -> new Ir.Temporal(t.span(), t.op(), t.args().stream().map(Builder::thisToLocal).toList());
                 case Ir.Anchor a -> new Ir.Anchor(a.span(), a.initially(), thisToLocal(a.body()));

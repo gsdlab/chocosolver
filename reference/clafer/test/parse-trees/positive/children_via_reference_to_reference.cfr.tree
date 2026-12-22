@@ -1,0 +1,7 @@
+abstract A {
+  x ? 
+}
+a : A 2 ref1 -> A ref2 -> ref1 {
+  [this . x]
+}
+

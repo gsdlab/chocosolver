@@ -1,11 +1,10 @@
 /**
  * This package provides the IR used as in intermediate language during
  * compilation.
- * <center> AST -> <b>IR</b> -> Choco</center>
+ * <p>AST &rarr; <b>IR</b> &rarr; Choco</p>
  * <p>
  * It resembles the Choco API except for two facts.
  * </p>
- * <p>
  * <ol>
  * <li> Boolean expressions in the IR unify Choco Constraints, BoolVars, and
  * LogOps. The IR will try to optimally compile to whichever Choco construct is
@@ -17,11 +16,10 @@
  * Choco.
  * </li>
  * </ol>
- * </p>
  * <p>
  * The IR is designed to make optimization easy at the expense of being harder
  * to use. The IR is internal, and most use cases should not use this package.
- * Use the {@link org.clafer.compiler}</code> package to go straight from AST to
+ * Use the {@link org.clafer.compiler} package to go straight from AST to
  * IR.
  * </p>
  * <p>

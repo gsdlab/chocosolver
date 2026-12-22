@@ -33,6 +33,7 @@ import org.clafer.alloy.Mirror.IElement;
 import org.clafer.alloy.Mirror.IExp;
 import org.clafer.alloy.Mirror.IFunExp;
 import org.clafer.alloy.Mirror.IInt;
+import org.clafer.alloy.Mirror.ILet;
 import org.clafer.alloy.Mirror.IType;
 import org.clafer.alloy.Mirror.Interval;
 import org.clafer.alloy.Mirror.PExp;
@@ -61,7 +62,7 @@ final class AlloyLtl {
      * The generated code, and the map from its positions to the parts of the
      * model.
      */
-    record Result(String code, List<Map.Entry<Span, IrTrace>> mapping) {
+    record Result(String code, List<Mapping> mapping) {
     }
 
     /**
@@ -70,6 +71,9 @@ final class AlloyLtl {
     record Span(long startLine, long startColumn, long endLine, long endColumn) {
     }
 
+    /** Legacy trimmed coordinates and complete generated coordinates for the same trace. */
+    record Mapping(Span legacySpan, Span sourceSpan, IrTrace trace) {}
+
     // ----------------------------------------------------------------------
     // GenEnv
     // ----------------------------------------------------------------------
@@ -77,16 +81,18 @@ final class AlloyLtl {
     private final Map<String, IClafer> uidIClaferMap;
     private final List<IClafer> allClafers;
     private final String forScopes;
+    private final boolean staticModel;
     private final Set<String> statics;
     private final Set<String> staticRefs;
     private final Set<String> enumLiterals;
 
     private AlloyLtl(boolean validate, Map<String, IClafer> uidIClaferMap, List<IClafer> allClafers,
-            String forScopes, Set<String> statics, Set<String> staticRefs, Set<String> enumLiterals) {
+            String forScopes, Set<String> statics, Set<String> staticRefs, Set<String> enumLiterals, boolean staticModel) {
         this.validate = validate;
         this.uidIClaferMap = uidIClaferMap;
         this.allClafers = allClafers;
         this.forScopes = forScopes;
+        this.staticModel = staticModel;
         this.statics = statics;
         this.staticRefs = staticRefs;
         this.enumLiterals = enumLiterals;
@@ -106,6 +112,19 @@ final class AlloyLtl {
      */
     static Result genAlloyLtlModule(Set<String> statics, Set<String> staticRefs, Set<String> literals,
             boolean validate, IClafer root, List<Map.Entry<String, Long>> scopes, int tl) {
+        return genAlloyLtlModule(statics, staticRefs, literals, validate, root, scopes, tl, List.of());
+    }
+
+    static Result genAlloyLtlModule(Set<String> statics, Set<String> staticRefs, Set<String> literals,
+            boolean validate, IClafer root, List<Map.Entry<String, Long>> scopes, int tl,
+            List<AlloyGenerator.Escape> escapes) {
+        return genAlloyLtlModule(statics, staticRefs, literals, validate, root, scopes, tl, escapes, false);
+    }
+
+    /** Static solving uses immutable relations and no unused lifetime atoms or temporal wrappers. */
+    static Result genAlloyLtlModule(Set<String> statics, Set<String> staticRefs, Set<String> literals,
+            boolean validate, IClafer root, List<Map.Entry<String, Long>> scopes, int tl,
+            List<AlloyGenerator.Escape> escapes, boolean staticModel) {
         List<IClafer> nested = nestedClafers(root);
         List<IClafer> clafers = nested.subList(1, nested.size());
         Map<String, IClafer> map = new HashMap<>();
@@ -116,17 +135,19 @@ final class AlloyLtl {
         for (Map.Entry<String, Long> s : scopes) {
             parts.add(s.getValue() + " " + s.getKey());
         }
-        parts.add(tl + " steps");
-        String forScopes = "for 1 but " + String.join(", ", parts);
-        AlloyLtl genEnv = new AlloyLtl(validate, map, clafers, forScopes, statics, staticRefs, literals);
+        if (!staticModel) parts.add(tl + " steps");
+        String forScopes = "for 1" + (parts.isEmpty() ? "" : " but " + String.join(", ", parts));
+        new AlloyLet(map, scopes).lower(root);
+        AlloyLtl genEnv = new AlloyLtl(validate, map, clafers, forScopes, statics, staticRefs, literals, staticModel);
         List<Concat> cs = new ArrayList<>();
         for (IClafer c : nested) {
             cs.add(genEnv.genClafer(c));
         }
-        Concat output = plus(genEnv.header(), cconcat(cs));
-        List<Map.Entry<Span, IrTrace>> mapping = mapLineCol(output).stream()
-                .filter(e -> e.getValue() != NoTrace.NoTrace).toList();
-        return new Result(flatten(output), mapping);
+        Concat output = plus(genEnv.header(escapes), cconcat(cs));
+        String code = flatten(output);
+        List<Mapping> mapping = mapLineCol(output, code).stream()
+                .filter(e -> e.trace() != NoTrace.NoTrace).toList();
+        return new Result(code, mapping);
     }
 
     static List<IClafer> nestedClafers(IClafer c) {
@@ -138,8 +159,16 @@ final class AlloyLtl {
         return out;
     }
 
-    private Concat header() {
-        return cs("open util/integer\n" + "pred show {}\n" + (validate ? "" : "run show " + forScopes) + "\n" + "\n");
+    private Concat header(List<AlloyGenerator.Escape> escapes) {
+        List<Concat> chunks = new ArrayList<>();
+        chunks.add(cs("open util/integer\n"));
+        for (int i = 0; i < escapes.size(); i++) {
+            AlloyGenerator.Escape escape = escapes.get(i);
+            chunks.add(cat(new Concat.EscapeTrace(i, escape.source()), List.of(cs(escape.code()))));
+            chunks.add(cs("\n"));
+        }
+        chunks.add(cs("pred show {}\n" + (validate ? "" : "run show " + forScopes) + "\n\n"));
+        return cconcat(chunks);
     }
 
     // ----------------------------------------------------------------------
@@ -172,7 +201,7 @@ final class AlloyLtl {
     }
 
     private boolean isStatic(IClafer c) {
-        return isRoot(c) || statics.contains(c.uid);
+        return staticModel || isRoot(c) || statics.contains(c.uid);
     }
 
     private boolean isEnumLiteral(IClafer c) {
@@ -313,6 +342,9 @@ final class AlloyLtl {
         parts.add(claferDecl(isEnumLiteral(c), c, plus(showSet(cs("\n, "), genRelations(c)),
                 optShowSet(filterNull(genConstraints(c))))));
         parts.add(isRoot(c) ? cs("") : aliveFun(c));
+        // Temporal signatures contain atoms that can be absent in a state. Static signatures
+        // contain only existing instances; otherwise enumeration includes invisible duplicates.
+        if (staticModel && !isRoot(c)) parts.add(mkFact(cs(c.uid + " = " + aliveName(c.uid))));
         parts.add(mkFact(cintercalate(cs("\n  "), filterNull(genStructure(c)))));
         parts.add(cunlines(genFacts(c)));
         parts.add(cconcat(getAssertions(c).stream().map(p -> mkAssert(c, p)).toList()));
@@ -362,7 +394,7 @@ final class AlloyLtl {
             out.add(cs(genParentName(c.uid) + " : lone " + parentOf(c).map(AlloyLtl::sigOf).orElse(rootIdent)));
         }
         if (c.reference != null) {
-            out.add(cs(var(staticRefs.contains(c.uid)) + genRefName(c.uid) + " : set " + refType(c)));
+            out.add(cs(var(staticModel || staticRefs.contains(c.uid)) + genRefName(c.uid) + " : set " + refType(c)));
         }
         for (IClafer c2 : containedClafers(c)) {
             out.add(cat(NoTrace.NoTrace, List.of(cs(var(isStatic(c2)) + genRelName(c2.uid) + " : set " + c2.uid))));
@@ -427,13 +459,13 @@ final class AlloyLtl {
         String rel = genRelName(c.uid);
         if (c.isAbstract) {
             List<String> rels = subsOf(c).stream().map(s -> "@" + genRelName(s.uid)).toList();
-            return List.of(cs("always @" + rel + " = "
+            return List.of(cs((staticModel ? "@" : "always @") + rel + " = "
                     + (rels.isEmpty() ? "none->none" : "(" + String.join(" + ", rels) + ")")));
         }
         IClafer parent = parentOf(c).orElseThrow();
         return List.of(
-                cs("always ~@" + rel + " in @" + genParentName(c.uid)),
-                isRoot(parent) ? cs("") : cs("always @" + rel + ".univ in " + aliveName(parent.uid)));
+                cs((staticModel ? "~@" : "always ~@") + rel + " in @" + genParentName(c.uid)),
+                isRoot(parent) ? cs("") : cs((staticModel ? "@" : "always @") + rel + ".univ in " + aliveName(parent.uid)));
     }
 
     /**
@@ -443,7 +475,7 @@ final class AlloyLtl {
     private List<Concat> genConstraints(IClafer c) {
         String uid = c.uid;
         String alive = aliveName(uid);
-        Function<Concat, Concat> always = x -> isRoot(c)
+        Function<Concat, Concat> always = x -> staticModel ? x : isRoot(c)
                 ? cconcat(cs("always ("), x, cs(")"))
                 : cconcat(cs("always (this in "), cs(alive), cs(" implies ("), x, cs("))"));
         List<Concat> refConsts = new ArrayList<>();
@@ -457,7 +489,7 @@ final class AlloyLtl {
                     cs("this.@" + genRefName(uid) + " in this.@" + genRefName(s.uid))));
         }
         List<Concat> absentConsts = new ArrayList<>();
-        if (!isRoot(c) && c.reference != null) {
+        if (!staticModel && !isRoot(c) && c.reference != null) {
             absentConsts.add(cs("always (this not in " + alive + " implies no this.@" + genRefName(uid) + ")"));
         }
         List<Concat> all = new ArrayList<>(refConsts);
@@ -525,7 +557,11 @@ final class AlloyLtl {
      * The constraint for every instance of the clafer, in every snapshot in
      * which it exists.
      */
-    private static Concat forEveryInstance(IClafer c, Concat x) {
+    private Concat forEveryInstance(IClafer c, Concat x) {
+        if (staticModel) {
+            return isRoot(c) ? bindTo(rootIdent, x)
+                    : cconcat(cs("all " + selfIdent + " : " + c.uid + " | "), bindSelf(x));
+        }
         if (isRoot(c)) {
             return bindTo(rootIdent, cconcat(cs("always ("), x, cs(")")));
         }
@@ -691,7 +727,7 @@ final class AlloyLtl {
             return cs("");
         }
         if (crd2.equals("one") || crd2.equals("lone") || crd2.equals("some")) {
-            return cs(crd2 + " " + element);
+            return plus(interval, cs(" " + element));
         }
         return interval;
     }
@@ -895,8 +931,8 @@ final class AlloyLtl {
 
     static boolean hasTemporal(PExp p) {
         return switch (p.exp()) {
-            case IFunExp f -> f.op().equals(iFinally) || f.op().equals(iWeakPrevious) || ltlOps.contains(f.op())
-                    || f.exps().stream().anyMatch(AlloyLtl::hasTemporal);
+            case IFunExp f -> !f.op().equals("$value") && (f.op().equals(iFinally) || f.op().equals(iWeakPrevious) || ltlOps.contains(f.op())
+                    || f.exps().stream().anyMatch(AlloyLtl::hasTemporal));
             case IDeclPExp d -> hasTemporal(d.bpexp());
             default -> false;
         };
@@ -908,9 +944,12 @@ final class AlloyLtl {
         switch (exp) {
             case IDeclPExp d -> {
                 List<Concat> decls = d.oDecls().stream().map(x -> genDecl(resPath, x)).toList();
+                Concat body = genPExp2(resPath, d.bpexp());
+                // some (c => a else b) must quantify the conditional's value.
+                if (d.bpexp().exp() instanceof IFunExp f && f.op().equals(iIfThenElse)) body = brArg(body);
                 return cat(new IrPExp(p.pid()), List.of(cs(genQuant(d.quant())), cs(" "),
                         cintercalate(cs(", "), decls), cs(d.oDecls().isEmpty() ? "" : " | "),
-                        genPExp2(resPath, d.bpexp())));
+                        body));
             }
             case IClaferId id -> {
                 String sid = id.sident();
@@ -954,6 +993,7 @@ final class AlloyLtl {
             case IFunExp f -> {
                 return genIFunExp(p.pid(), resPath, transformExp(f));
             }
+            case ILet ignored -> throw new IllegalStateException("Unlowered let capture");
             case IInt i -> {
                 return cs(Long.toString(i.value()));
             }
@@ -1017,6 +1057,10 @@ final class AlloyLtl {
         String op = f.op();
         List<PExp> exps = f.exps();
         IrTrace trace = new IrPExp(pid);
+        if (op.equals("$value")) return brArg(genPExp(resPath, exps.getFirst()));
+        if (op.equals("$comprehension")) return cconcat(cs("{"), genPExp2(resPath, exps.get(0)),
+                cs(" : "), genPExp2(resPath, exps.get(1)), cs(" | "), genPExp(resPath, exps.get(2)), cs("}"));
+        if (op.equals("$guard")) return genIFunExp(pid, resPath, new IFunExp(iImpl, exps));
         if (op.equals("min") && exps.size() == 1) {
             return cat(trace, List.of(cs("min["), genPExp2(resPath, exps.get(0)), cs("]")));
         }
@@ -1301,28 +1345,45 @@ final class AlloyLtl {
     // ----------------------------------------------------------------------
     // mapping line/columns between Clafer and Alloy code
     // ----------------------------------------------------------------------
-    private static List<Map.Entry<Span, IrTrace>> mapLineCol(Concat code) {
-        long[] lineCol = {1, 1};
-        List<Map.Entry<Span, IrTrace>> mapping = new ArrayList<>();
-        mapLineCol2(code, lineCol, mapping);
+    private static List<Mapping> mapLineCol(Concat code, String text) {
+        long[] lineCol = {1, 1, 0}; // line, column and absolute character offset
+        List<Mapping> mapping = new ArrayList<>();
+        mapLineCol2(code, lineCol, mapping, text);
         return mapping;
     }
 
-    private static void mapLineCol2(Concat c, long[] lineCol, List<Map.Entry<Span, IrTrace>> mapping) {
+    private static void mapLineCol2(Concat c, long[] lineCol, List<Mapping> mapping, String text) {
         switch (c) {
             case Concat.CString s -> addCode(lineCol, s.text());
             case Concat.Cat k -> {
                 long startLine = lineCol[0];
                 long startCol = lineCol[1];
+                int startOffset = (int) lineCol[2];
                 for (Concat n : k.nodes()) {
-                    mapLineCol2(n, lineCol, mapping);
+                    mapLineCol2(n, lineCol, mapping, text);
                 }
-                String flat = flatten(c);
-                long raiseStart = countLeading("([", flat);
-                long deductEnd = -countLeading(")]", new StringBuilder(flat).reverse().toString());
+                int endOffset = (int) lineCol[2];
+                int grouping = 0;
+                // Each traced Cat contains a complete expression. Also include immediately
+                // enclosing parentheses added outside it (e.g. by brArg), without swallowing
+                // brackets that belong to an enclosing Alloy function application.
+                if (k.srcPos() instanceof IrPExp) {
+                    while (startOffset > grouping && endOffset + grouping < text.length()
+                            && text.charAt(startOffset - grouping - 1) == '('
+                            && text.charAt(endOffset + grouping) == ')') grouping++;
+                }
+                Span sourceSpan = new Span(startLine, startCol - grouping, lineCol[0], lineCol[1] + grouping);
+                long raiseStart = 0;
+                long deductEnd = 0;
+                if (!(k.srcPos() instanceof Concat.EscapeTrace)) {
+                    String flat = flatten(c);
+                    raiseStart = countLeading("([", flat);
+                    deductEnd = -countLeading(")]", new StringBuilder(flat).reverse().toString());
+                }
                 // the compiler conses each mapping onto the front
-                mapping.add(0, Map.entry(new Span(startLine, startCol + raiseStart, lineCol[0], lineCol[1] + deductEnd),
-                        k.srcPos()));
+                mapping.add(0, new Mapping(
+                        new Span(startLine, startCol + raiseStart, lineCol[0], lineCol[1] + deductEnd),
+                        sourceSpan, k.srcPos()));
             }
         }
     }
@@ -1341,5 +1402,6 @@ final class AlloyLtl {
         long newCol = last < 0 ? str.length() : str.length() - last - 1;
         lineCol[1] = (newLines > 0 ? 1 : lineCol[1]) + newCol;
         lineCol[0] += newLines;
+        lineCol[2] += str.length();
     }
 }

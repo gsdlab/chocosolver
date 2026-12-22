@@ -141,6 +141,9 @@ public final class ExplicitPrinter {
                     + e.decls().stream().map(ExplicitPrinter::decl).collect(Collectors.joining(", "))
                     + " | " + print(e.body());
             case QuantifiedSet e -> e.quantifier().keyword() + " " + operand(e.set());
+            case Call e when e.isLet() -> "let " + print(e.args().get(0)) + " = " + operand(e.args().get(1))
+                    + " in " + (e.args().get(2) instanceof Transition
+                            ? "(" + print(e.args().get(2)) + ")" : print(e.args().get(2)));
             case Call e -> e.function() + "(" + e.args().stream().map(ExplicitPrinter::print)
                     .collect(Collectors.joining(", ")) + ")";
             case RelationOf e -> (e.isDref() ? "dref(" : "parent(") + e.clafer().text() + ")";
@@ -204,7 +207,7 @@ public final class ExplicitPrinter {
             case DoubleLit e -> true;
             case StringLit e -> true;
             case NoClafer e -> true;
-            case Call e -> true;
+            case Call e -> !e.isLet();
             case RelationOf e -> true;
             case Cast e -> true;
             case Connected e -> true;

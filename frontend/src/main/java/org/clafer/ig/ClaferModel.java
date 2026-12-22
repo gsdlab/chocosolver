@@ -2,6 +2,9 @@ package org.clafer.ig;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.math.BigInteger;
+import java.math.BigDecimal;
+import java.util.Objects;
 
 /**
  * An instance of a model, as claferIG's {@code ClaferModel.hs} has it: its
@@ -37,6 +40,67 @@ public record ClaferModel(List<Clafer> topLevel) {
     }
 
     public record IntValue(int value) implements Value {
+    }
+
+    public record BigIntValue(BigInteger value) implements Value {
+        public BigIntValue { Objects.requireNonNull(value); }
+    }
+
+    public record DecimalValue(BigDecimal value) implements Value {
+        public DecimalValue { value = Objects.requireNonNull(value).stripTrailingZeros(); }
+
+        public String text() {
+            String text = value.toPlainString();
+            return text.contains(".") ? text : text + ".0";
+        }
+    }
+
+    /** Exact reals are retained without a dependency on a particular solver. */
+    public sealed interface RealValue extends Value {
+        String exact();
+
+        /**
+         * The value as the instances show it: as a decimal, as the other backends show their
+         * decimals (e.g., {@code 9.8}, {@code 250.0}), when it has a finite decimal expansion,
+         * otherwise exact. JSON keeps it exact.
+         */
+        default String text() {
+            return exact();
+        }
+    }
+
+    public record RationalValue(BigInteger numerator, BigInteger denominator) implements RealValue {
+        public RationalValue {
+            Objects.requireNonNull(numerator);
+            Objects.requireNonNull(denominator);
+            if (denominator.signum() == 0) throw new IllegalArgumentException("Zero denominator");
+            BigInteger gcd = numerator.gcd(denominator);
+            if (denominator.signum() < 0) gcd = gcd.negate();
+            numerator = numerator.divide(gcd);
+            denominator = denominator.divide(gcd);
+        }
+
+        @Override public String exact() {
+            return denominator.equals(BigInteger.ONE) ? numerator.toString() : numerator + "/" + denominator;
+        }
+
+        /** A decimal when the denominator has no prime factors other than 2 and 5, otherwise n/d. */
+        @Override public String text() {
+            BigInteger rest = denominator;
+            for (BigInteger p : List.of(BigInteger.TWO, BigInteger.valueOf(5)))
+                while (rest.mod(p).signum() == 0) rest = rest.divide(p);
+            if (!rest.equals(BigInteger.ONE)) return exact();
+            // exact: the quotient terminates
+            return new DecimalValue(new BigDecimal(numerator).divide(new BigDecimal(denominator))).text();
+        }
+    }
+
+    /** An exact SMT-LIB root-object expression, never a decimal approximation. */
+    public record AlgebraicValue(String exact) implements RealValue {
+        public AlgebraicValue { Objects.requireNonNull(exact); }
+    }
+
+    public record DoubleValue(double value) implements Value {
     }
 
     public record StringValue(String value) implements Value {
@@ -103,6 +167,10 @@ public record ClaferModel(List<Clafer> topLevel) {
         return switch (v) {
             case AliasValue a -> " -> " + a.alias().name();
             case IntValue i -> " -> " + i.value();
+            case BigIntValue i -> " -> " + i.value();
+            case DecimalValue d -> " -> " + d.text();
+            case RealValue r -> " -> " + r.text();
+            case DoubleValue d -> " -> " + d.value();
             case StringValue s -> " -> " + s.value();
         };
     }

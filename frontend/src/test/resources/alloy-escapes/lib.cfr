@@ -1,0 +1,5 @@
+abstract Base
+[alloy|
+// imported
+pred helper { some A }
+|]

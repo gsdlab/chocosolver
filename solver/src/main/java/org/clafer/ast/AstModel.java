@@ -15,15 +15,16 @@ import java.util.List;
  * abstract Feature
  *     Cost -> integer
  * Database : Feature
- * </pre> Although the model is written syntactically like above, its
+ * </pre>
+ * Although the model is written syntactically like above, its
  * representation internally is more like:
  * <pre>
  * #root#
  *     abstract Feature
  *         Cost -> integer
  *     Database : Feature
- * </pre> {@code #root#} is represented by this class.
- * </p>
+ * </pre>
+ * {@code #root#} is represented by this class.
  *
  * @author jimmy
  */

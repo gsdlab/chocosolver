@@ -85,6 +85,7 @@ public class ExplicitCoreTest {
         assertEquals(List.of(), built.diagnostics().stream().map(Diagnostic::toString).toList());
         // the Choco output of the model, if the compiler gives one
         assumeTrue(jsFile().isFile());
+        // Read the generated JavaScript unchanged, as ordinary CLI input is read.
         JavascriptFile js = Javascript.readModel(jsFile());
         Scope scope = ScopeFile.parse(ScopeFile.print(js.getModel(), js.getScope()), "model.cfr-scope")
                 .applyTo(js.getScope(), built.model());

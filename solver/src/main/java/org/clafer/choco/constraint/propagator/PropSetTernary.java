@@ -10,7 +10,7 @@ import org.chocosolver.util.ESat;
 import org.chocosolver.util.objects.setDataStructures.ISetIterator;
 
 /**
- * TODO: implement as two reifysetequal && result subset (consequent union alternative)
+ * TODO: implement as two reifysetequal &amp;&amp; result subset (consequent union alternative)
  *  
  * @author jimmy
  */

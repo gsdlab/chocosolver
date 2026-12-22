@@ -247,19 +247,29 @@ public class ImportsTest {
         ImportOptions inRoot = new ImportOptions(List.of(root), false, Optional.empty(), true);
         // the model need not be inside
         assertEquals(List.of(y, z), paths(read(z, List.of(), inRoot)));
-        assertEquals(w + ": the import " + root + "/../x.cfr is outside the folders from which files can be imported",
+        assertEquals(w + ": the import " + Path.of(root, "../x.cfr") + " is outside the folders from which files can be imported",
                 error(read(w, List.of(), inRoot)));
-        assertEquals(v + ": the import " + root + "/link.cfr is outside the folders from which files can be imported",
+        assertEquals(v + ": the import " + Path.of(root, "link.cfr") + " is outside the folders from which files can be imported",
                 error(read(v, List.of(), inRoot)));
         assertEquals(y + ": the import " + x + " is outside the folders from which files can be imported",
                 error(read(y, List.of(x), inRoot)));
-        assertEquals(List.of(root + "/../x.cfr", w), paths(read(w, List.of(),
+        assertEquals(List.of(Path.of(root, "../x.cfr").toString(), w), paths(read(w, List.of(),
                 new ImportOptions(List.of(root, folder.getRoot().getPath()), false, Optional.empty(), true))));
         assertEquals(z + ": the import " + y + " is outside the folders from which files can be imported",
                 error(read(z, List.of(), new ImportOptions(List.of(folder.getRoot() + "/none"), false,
                         Optional.empty(), true))));
         // the roots do not restrict URLs
         assertEquals(List.of(u + "b.cfr", y), paths(read(y, List.of(u + "b.cfr"), inRoot)));
+    }
+
+    @Test
+    public void testRelativeImportFromStdin() {
+        Map<String, String> sources = Map.of(
+                ModelFiles.Stdin, "//# OPTIONS --import=library.cfr\nA\n",
+                "library.cfr", "B\n");
+        ModelFiles files = ModelFiles.read(ModelFiles.Stdin, List.of(),
+                path -> Optional.ofNullable(sources.get(path)), ImportOptions.LocalOnly);
+        assertEquals(List.of("library.cfr", ModelFiles.Stdin), paths(files));
     }
 
     @Test

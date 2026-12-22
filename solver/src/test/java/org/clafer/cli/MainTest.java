@@ -33,6 +33,9 @@ public class MainTest {
             + "assert(greaterThanEqual(joinRef(global(age)), constant(0)));\n";
 
     private record Run(int exitCode, String output) {
+        Run {
+            output = output.replace("\r\n", "\n");
+        }
     }
 
     // runs chocosolver with the arguments in a new JVM, with the classpath of the tests
@@ -52,8 +55,24 @@ public class MainTest {
     // calls next to it and, with js, writes the model's .js file and exits with 0, otherwise 1
     private static Run chocosolverWithStub(Path stubDir, String js, String... args)
             throws IOException, InterruptedException {
-        Path stub = stubDir.resolve("clafer");
-        Files.writeString(stub, "#!/bin/bash\n"
+        boolean windows = File.separatorChar == '\\';
+        Path stub = stubDir.resolve(windows ? "clafer.cmd" : "clafer");
+        Path stubJs = stubDir.resolve("stub.js");
+        if (js == null) {
+            Files.deleteIfExists(stubJs);
+        } else {
+            Files.writeString(stubJs, js);
+        }
+        Files.writeString(stub, windows ? "@echo off\r\n"
+                + "echo %*>>\"%~dp0calls\"\r\n"
+                + ":last\r\n"
+                + "if \"%~1\"==\"\" goto compile\r\n"
+                + "set \"model=%~1\"\r\nshift\r\ngoto last\r\n"
+                + ":compile\r\n"
+                + "if not exist \"%~dp0stub.js\" goto failure\r\n"
+                + "copy /y \"%~dp0stub.js\" \"%model:~0,-4%.js\" >nul\r\nexit /b 0\r\n"
+                + ":failure\r\necho stub: the model has errors\r\nexit /b 1\r\n"
+                : "#!/bin/bash\n"
                 + "echo \"$@\" >> \"${0%/*}/calls\"\n"
                 + "f=\"${@: -1}\"\n"
                 + "if [ -n \"$STUB_JS\" ]; then printf '%s' \"$STUB_JS\" > \"${f%.cfr}.js\"; exit 0; fi\n"
@@ -63,6 +82,9 @@ public class MainTest {
                 Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-cp", System.getProperty("java.class.path"),
                 Main.class.getName()));
+        if (windows) {
+            command.add(1, "-Dclafer.executable=" + stub);
+        }
         command.addAll(List.of(args));
         ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
         builder.environment().put("PATH", stubDir.toString());
@@ -99,7 +121,7 @@ public class MainTest {
 
     private static String calls(Path stubDir) throws IOException {
         Path calls = stubDir.resolve("calls");
-        return Files.exists(calls) ? Files.readString(calls) : "";
+        return Files.exists(calls) ? Files.readString(calls).replace("\r\n", "\n") : "";
     }
 
     private static File cfr(Path dir, String name, String text) throws IOException {
@@ -213,14 +235,15 @@ public class MainTest {
         File model = cfr(dir, "model.cfr", "A\n  b ?\n[some A.b]\n");
         Run run = chocosolverWithStub(dir, null, "--file", model.getPath(), "-n", "2");
         assertEquals(run.output(), 0, run.exitCode());
-        assertTrue(run.output(), run.output().contains("Compiling the Clafer model...\n"));
+        assertTrue(run.output(), run.output().startsWith(
+                "Solving with Choco (the static model has no real or double values)...\nCompiling the Clafer model...\n"));
         assertTrue(run.output(), run.output().contains("A \n  b \n"));
         assertTrue(run.output(), run.output().contains("Generated 1 instance(s) within the scope"));
         assertEquals("", calls(dir));
         assertFalse(new File(dir.toFile(), "model.js").exists());
     }
 
-    // the errors of a model are the Java frontend's, at their positions, if the compiler rejects it too
+    // Java errors retain their positions without consulting the legacy compiler.
     @Test
     public void testJavaFrontendErrors() throws Exception {
         Path dir = Files.createTempDirectory("cfr");
@@ -228,9 +251,9 @@ public class MainTest {
         Run run = chocosolverWithStub(dir, null, "--file", model.getPath());
         assertEquals(run.output(), 1, run.exitCode());
         assertTrue(run.output(), run.output().contains(model.getPath() + ":3:6: Name resolver: 'c' not found"));
-        assertTrue(run.output(), run.output().contains("Clafer compilation failed. Aborting..."));
         assertFalse(run.output(), run.output().contains("stub"));
-        assertTrue(calls(dir), calls(dir).endsWith(model.getPath() + "\n"));
+        assertEquals("", calls(dir));
+        assertFalse(Files.exists(dir.resolve("model.js")));
     }
 
     // a temporal model: the Java frontend's message at its temporal construct
@@ -246,6 +269,22 @@ public class MainTest {
         assertEquals(run.output(), "", calls(dir));
     }
 
+    // a chosen backend is not announced: only auto says which backend it chose
+    @Test
+    public void testChosenBackendNotAnnounced() throws Exception {
+        Path dir = Files.createTempDirectory("cfr");
+        File model = cfr(dir, "model.cfr", "A\n  b ?\n");
+        Run run = chocosolverWithStub(dir, null, "--file", model.getPath(), "--backend", "choco", "-n", "1");
+        assertEquals(run.output(), 0, run.exitCode());
+        assertFalse(run.output(), run.output().contains("Solving with"));
+        File temporal = cfr(dir, "temporal.cfr", "//# OPTIONS --tl=3\nA ?\n[always some A]\n");
+        run = chocosolverWithStub(dir, null, "--file", temporal.getPath(), "--backend", "alloy", "-n", "1");
+        assertEquals(run.output(), 0, run.exitCode());
+        assertFalse(run.output(), run.output().contains("Solving with"));
+        run = chocosolverWithStub(dir, null, "--file", temporal.getPath(), "-n", "1");
+        assertTrue(run.output(), run.output().startsWith("Solving with Alloy (the model is temporal)...\n"));
+    }
+
     // the REPL of a temporal model: claferIG's, with Alloy
     @Test
     public void testTemporalRepl() throws Exception {
@@ -253,9 +292,10 @@ public class MainTest {
         File model = cfr(dir, "model.cfr", "//# OPTIONS --tl=3\nA ?\n[always some A]\n");
         Run run = chocosolverWithInput("n\nscope\nfork 1\nx A\nq\n", "--file", model.getPath(), "--repl");
         assertEquals(run.output(), 0, run.exitCode());
-        assertTrue(run.output(), run.output().startsWith("Compiling the Clafer model...\n"
+        assertTrue(run.output(), run.output().startsWith("Solving with Alloy (the model is temporal)...\n"
+                + "Compiling the Clafer model...\n"
                 + "Type 'h' for the list of available REPL commands\n\n=== Trace 1 Begin ===\n"));
-        assertTrue(run.output(), run.output().contains("claferIG> Global scope = 1\n  A scope = 1\n"));
+        assertTrue(run.output(), run.output().contains("Alloy> Global scope = 1\n  A scope = 1\n"));
         assertTrue(run.output(), run.output().contains("No other trace has the states of the last trace before"
                 + " state 1."));
         assertTrue(run.output(), run.output().contains("The command 'x' is for static models, which Choco solves."));
@@ -313,11 +353,11 @@ public class MainTest {
         File model = cfr(dir, "model.cfr", "A\n  B ?\n\nassert [ A.B ]\nassert [ some A ]\n");
         Run run = chocosolverWithInput(dir, "check\ncheck 5\ncheck 1\nq\n", "--file", "model.cfr", "--repl");
         assertEquals(run.output(), 0, run.exitCode());
-        assertTrue(run.output(), run.output().contains("ClaferChocoIG> Counterexample of: A.B (model.cfr:4:10)\n\n"
+        assertTrue(run.output(), run.output().contains("Choco> Counterexample of: A.B (model.cfr:4:10)\n\n"
                 + "=== Instance 2 Begin ===\n\nA \n\n--- Instance 2 End ---\n\n"
                 + "No counterexample: some A (model.cfr:5:10)\n"
                 + "2 assertion(s) checked within the scopes: 1 with a counterexample.\n"));
-        assertTrue(run.output(), run.output().contains("ClaferChocoIG> No counterexample: some A (model.cfr:5:10)\n"
+        assertTrue(run.output(), run.output().contains("Choco> No counterexample: some A (model.cfr:5:10)\n"
                 + "1 assertion(s) checked within the scopes: 0 with a counterexample.\n"));
         assertTrue(run.output(), run.output().contains("The model has no assertion on line 1."));
     }
@@ -388,44 +428,109 @@ public class MainTest {
         assertFalse(Files.exists(dir.resolve("model.cfr.2.data")));
     }
 
-    // a model that the Java frontend rejects and the compiler compiles: the compiler's output, with a note
+    // Even a legacy compiler that would succeed cannot override a native diagnostic.
     @Test
-    public void testFallbackOnRejection() throws Exception {
-        Path dir = Files.createTempDirectory("cfr");
-        File model = cfr(dir, "model.cfr", "A\n  b -> integer\n[b = c]\n");
-        Run run = chocosolverWithStub(dir, MODEL, "--file", model.getPath(), "-n", "1");
-        assertEquals(run.output(), 0, run.exitCode());
-        assertTrue(run.output(), run.output().contains("The Java frontend rejected the model, which the Haskell"
-                + " compiler (clafer) compiles"));
-        assertTrue(run.output(), run.output().contains(model.getPath() + ":3:6: Name resolver: 'c' not found"));
-        assertTrue(run.output(), run.output().contains("age"));
+    public void testNativeRejectionIsFinal() throws Exception {
+        for (String backend : List.of("auto", "choco")) {
+            for (String source : List.of("A\n  b -> integer\n[b = c]\n", "A {\n",
+                    "[ let unused = missing in 1 = 1 ]\n", "r -> real\n")) {
+                Path dir = Files.createTempDirectory("cfr");
+                File model = cfr(dir, "model.cfr", source);
+                // Auto intentionally selects Z3 for real models; force Choco for that diagnostic.
+                if (backend.equals("auto") && source.equals("r -> real\n")) continue;
+                String diagnostic = frontendDiagnostic(model);
+                Run run = chocosolverWithStub(dir, MODEL, "--backend", backend, "--file", model.getPath());
+                assertEquals(run.output(), 1, run.exitCode());
+                assertTrue(run.output(), run.output().contains(diagnostic));
+                assertEquals("", calls(dir));
+                assertFalse(Files.exists(dir.resolve("model.js")));
+                assertFalse(run.output(), run.output().contains("Generated "));
+            }
+        }
     }
 
-    // --haskell-frontend: the compiler's output, with the imports of the command line
+    private static String frontendDiagnostic(File model) throws Exception {
+        try {
+            Frontend.readWithJava(model, List.of());
+            throw new AssertionError("Expected a native diagnostic");
+        } catch (Frontend.ModelException e) {
+            return e.getMessage();
+        }
+    }
+
     @Test
-    public void testHaskellFrontend() throws Exception {
+    public void testImportedRejectionDoesNotTouchLegacyOutput() throws Exception {
         Path dir = Files.createTempDirectory("cfr");
         File model = cfr(dir, "model.cfr", "A\n");
-        Run run = chocosolverWithStub(dir, MODEL, "--file", model.getPath(), "-n", "1", "--haskell-frontend",
-                "--import", "lib.cfr");
-        assertEquals(run.output(), 0, run.exitCode());
-        assertTrue(run.output(), run.output().contains("age"));
-        assertEquals("-k -m choco --import=lib.cfr " + model.getPath() + "\n", calls(dir));
-        // the compiler's errors, as before the Java frontend
-        run = chocosolverWithStub(dir, null, "--file", model.getPath(), "--haskell-frontend");
+        File library = cfr(dir, "lib.cfr", "[ missing ]\n");
+        Path output = dir.resolve("model.js");
+        Files.writeString(output, "Existing JavaScript must not be read or overwritten.");
+        Run run = chocosolverWithStub(dir, MODEL, "--file", model.getPath(), "--import", library.getPath());
         assertEquals(run.output(), 1, run.exitCode());
-        assertTrue(run.output(), run.output().contains("stub: the model has errors\nClafer compilation failed."));
+        assertTrue(run.output(), run.output().contains(library.getPath() + ":1:3: Name resolver: 'missing' not found"));
+        assertEquals("", calls(dir));
+        assertEquals("Existing JavaScript must not be read or overwritten.", Files.readString(output));
+        assertFalse(run.output(), run.output().contains("Generated "));
     }
 
-    // a [choco| |] escape is JavaScript, which only the compiler's output runs
+    // Retired selection is rejected before touching source, old JavaScript or output files.
+    @Test
+    public void testRetiredHaskellFrontend() throws Exception {
+        Path dir = Files.createTempDirectory("cfr");
+        File model = cfr(dir, "model.cfr", "A\n");
+        Path js = dir.resolve("model.js");
+        Files.writeString(js, MODEL);
+        for (String backend : List.of("auto", "choco", "z3", "alloy")) {
+            Run run = chocosolverWithStub(dir, MODEL, "--file", model.getPath(), "--backend", backend,
+                    "--haskell-frontend", "--output", dir.resolve("output.txt").toString());
+            assertEquals(run.output(), 1, run.exitCode());
+            assertTrue(run.output(), run.output().contains("--haskell-frontend has been retired"));
+            assertEquals("", calls(dir));
+            assertEquals(MODEL, Files.readString(js));
+            assertFalse(Files.exists(dir.resolve("output.txt")));
+        }
+        Run javascript = chocosolverWithStub(dir, MODEL, "--file", js.toString(), "--haskell-frontend");
+        assertEquals(1, javascript.exitCode());
+        assertEquals("", calls(dir));
+        Run nativeJs = chocosolverWithStub(dir, null, "--file", js.toString(), "-n", "1");
+        assertEquals(nativeJs.output(), 0, nativeJs.exitCode());
+        assertTrue(nativeJs.output(), nativeJs.output().contains("age"));
+        assertEquals("", calls(dir));
+    }
+
+    // A Choco escape runs natively and must never invoke the compiler stub.
     @Test
     public void testChocoEscape() throws Exception {
         Path dir = Files.createTempDirectory("cfr");
-        File model = cfr(dir, "model.cfr", "A\n[choco|// a comment|]\n");
+        File model = cfr(dir, "model.cfr", "A\n[choco|Constraint(none(global($A)));|]\n");
         Run run = chocosolverWithStub(dir, MODEL, "--file", model.getPath(), "-n", "1");
         assertEquals(run.output(), 0, run.exitCode());
-        assertTrue(run.output(), run.output().contains("has a [choco| |] escape"));
-        assertTrue(run.output(), run.output().contains("age"));
+        assertTrue(run.output(), run.output().contains("Generated 0 instance(s)"));
+        assertFalse(Files.exists(dir.resolve("calls")));
+        assertFalse(Files.exists(dir.resolve("model.js")));
+    }
+
+    @Test
+    public void testChocoTextInCommentsDoesNotRequireLegacyFrontend() throws Exception {
+        Path dir = Files.createTempDirectory("cfr");
+        File model = cfr(dir, "model.cfr", "A\n// [choco|not an escape|]\n/* [choco|also a comment|] */\n");
+        Run run = chocosolverWithStub(dir, MODEL, "--file", model.getPath(), "-n", "1");
+        assertEquals(run.output(), 0, run.exitCode());
+        assertTrue(run.output(), run.output().contains("Generated 1 instance(s)"));
+        assertEquals("", calls(dir));
+
+        File temporal = cfr(dir, "temporal.cfr", "A ?\n[ G F A ]\n// [choco|not an escape|]\n");
+        Run temporalRun = chocosolverWithStub(dir, MODEL, "--file", temporal.getPath(), "-n", "1");
+        assertEquals(temporalRun.output(), 0, temporalRun.exitCode());
+        assertTrue(temporalRun.output(), temporalRun.output().contains("Generated 1 trace(s)"));
+        assertEquals("", calls(dir));
+
+        cfr(dir, "escape_lib.cfr", "[choco|Clafer('added').withCard(1,1);|]\n");
+        File imported = cfr(dir, "imported_escape.cfr", "//# OPTIONS --import=escape_lib.cfr\nA\n");
+        Run jsonRun = chocosolverWithStub(dir, MODEL, "--file", imported.getPath(), "--json", "-n", "1");
+        assertEquals(jsonRun.output(), 0, jsonRun.exitCode());
+        assertTrue(jsonRun.output(), jsonRun.output().contains("\"ident\":\"added\",\"uid\":\"added$1\",\"cardMin\":1,\"cardMax\":1"));
+        assertEquals("", calls(dir));
     }
 
     // serves the files of the map on 127.0.0.1, at /m/NAME; the others are 404
@@ -465,36 +570,33 @@ public class MainTest {
             File inside = cfr(dir.resolve("models"), "inside.cfr", "A : L\n");
             File imports = cfr(dir.resolve("models"), "imports.cfr", "//# OPTIONS --import=../lib.cfr\nA : L\n");
             // inside the root
-            Run run = chocosolverWithStub(dir, null, "--import-root=" + dir, "--file", imports.getPath(), "-n", "1");
+            Run run = chocosolverWithStub(dir, MODEL, "--import-root=" + dir, "--file", imports.getPath(), "-n", "1");
             assertEquals(run.output(), 0, run.exitCode());
             assertTrue(run.output(), run.output().contains("10"));
-            // outside it: the compiler's error, which the stub compiler does not undo
-            run = chocosolverWithStub(dir, null, "--import-root=" + dir.resolve("models"), "--file",
+            // outside it: the native import error, without consulting the legacy compiler
+            run = chocosolverWithStub(dir, MODEL, "--import-root=" + dir.resolve("models"), "--file",
                     imports.getPath(), "-n", "1");
             assertEquals(run.output(), 1, run.exitCode());
-            assertTrue(run.output(), run.output().contains(imports.getPath() + ": the import " + dir
-                    + "/models/../lib.cfr is outside the folders from which files can be imported"));
+            assertTrue(run.output(), run.output().contains(imports.getPath() + ": the import "
+                    + dir.resolve("models/../lib.cfr") + " is outside the folders from which files can be imported"));
             // the model's imports relative to the URL of --import-base, from which only URLs can be imported
-            run = chocosolverWithStub(dir, null, "--import-base", base(server) + "inside.cfr", "--file",
+            run = chocosolverWithStub(dir, MODEL, "--import-base", base(server) + "inside.cfr", "--file",
                     imports.getPath(), "-n", "1");
             assertEquals(run.output(), 1, run.exitCode());
             assertTrue(run.output(), run.output().contains("cannot read " + base(server).replace("/m/", "/lib.cfr")
                     + ": HTTP 404 Not Found"));
             File relative = cfr(dir.resolve("models"), "relative.cfr", "//# OPTIONS --import=lib.cfr\nA : L\n");
-            run = chocosolverWithStub(dir, null, "--import-base", base(server) + "inside.cfr", "--file",
+            run = chocosolverWithStub(dir, MODEL, "--import-base", base(server) + "inside.cfr", "--file",
                     relative.getPath(), "-n", "1");
             assertEquals(run.output(), 0, run.exitCode());
             assertTrue(run.output(), run.output().contains("10"));
             // only public addresses, which 127.0.0.1 is not
-            run = chocosolverWithStub(dir, null, "--public-imports", "--import", base(server) + "lib.cfr", "--file",
+            run = chocosolverWithStub(dir, MODEL, "--public-imports", "--import", base(server) + "lib.cfr", "--file",
                     inside.getPath(), "-n", "1");
             assertEquals(run.output(), 1, run.exitCode());
             assertTrue(run.output(), run.output().contains("cannot read " + base(server) + "lib.cfr: the host"
                     + " 127.0.0.1 has no public address"));
-            assertEquals("-k -m choco --import-root=" + dir.resolve("models") + " " + imports.getPath() + "\n"
-                    + "-k -m choco --import-base=" + base(server) + "inside.cfr " + imports.getPath() + "\n"
-                    + "-k -m choco --import=" + base(server) + "lib.cfr --public-imports " + inside.getPath()
-                    + "\n", calls(dir));
+            assertEquals("", calls(dir));
         } finally {
             server.stop(0);
         }

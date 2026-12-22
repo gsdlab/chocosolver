@@ -2,16 +2,22 @@
 
 # chocosolver
 
-##### v0.6.0
+##### v0.6.1
 
 An instance generator and multi-objective optimizer backend for [Clafer](http://clafer.org) using the Choco 6.0.2 constraint programming library. There are two ways to use the project:
 programmatically via the Java API or via the command-line interface (CLI).
 
-The API documentation (javadoc) of all the Java tools of Clafer 0.6.0, `org.clafer` (clafersg, claferc and clafer-ls), is at [gsdlab.github.io/chocosolver](https://gsdlab.github.io/chocosolver/).
+The CLI also includes Alloy for static and temporal models and a [Z3 backend](z3/README.md)
+for static and temporal models, with Pareto optimization over integer, decimal and real objectives.
+Temporal optimization requires an explicit initial-state or worst-case policy.
+Z3 supports unbounded integers, exact reals, binary64 doubles and native strings;
+its native libraries are bundled with the Maven dependency.
+
+The API documentation (javadoc) of all the Java tools of Clafer 0.6.1, `org.clafer` (clafersg, claferc and clafer-ls), is at [gsdlab.github.io/chocosolver](https://gsdlab.github.io/chocosolver/).
 
 The CLI is used by
 [ClaferIDE](https://github.com/gsdlab/ClaferIDE),
-[ClaferMooVisualizer](https://github.com/gsdlab/ClaferMooVisalizer), and [ClaferConfigurator](https://github.com/gsdlab/ClaferConfigurator).
+[ClaferMooVisualizer](https://github.com/gsdlab/ClaferMooVisualizer), and [ClaferConfigurator](https://github.com/gsdlab/ClaferConfigurator).
 
 Note: the name "choco-solver" refers to the [Java library for Constraint Programming](http://choco-solver.org/), whereas "chocosolver" (without the "-") is the name of this project. We might change the name in the future to avoid confusion.
 
@@ -24,12 +30,24 @@ Note: the name "choco-solver" refers to the [Java library for Constraint Program
 
 ## Getting Clafer Tools
 
+For the Java 0.6.1 tools, start with the [migration guide](MIGRATING_TO_JAVA.md)
+and [runnable examples](examples/migration/README.md). They cover direct `.cfr`
+solving, native compilation, editor/server settings and remaining legacy workflows.
+
 ### Installation from binaries
 
-Binary distributions of the release 0.5.4 of Clafer Tools can be downloaded from [Clafer Tools - Binary Distributions](http://wiselab.uwaterloo.ca/clafer-tools-binary-distributions).
+Binary distributions of Clafer Tools can be downloaded from [Clafer Tools - Binary Distributions](http://wiselab.uwaterloo.ca/clafer-tools-binary-distributions).
 
 1. download the binaries and unpack `<target directory>` of your choice
 2. add the `<target directory>` to your system path so that the executables can be found
+
+### Java-only release archives
+
+The Java tools can be packaged as ZIP/TAR archives with Unix and Windows launchers,
+the Alloy validator and Ecore converter, or as a Java runtime image with Graphviz.
+See [the release guide](release/README.md) for assembly, installation and verification.
+CI uploads tested archives as workflow artifacts; it does not publish releases.
+The bundle requires Java 21 and does not install the legacy `clafer` command.
 
 ### Integration with text editors:
 
@@ -46,23 +64,49 @@ Binary distributions of the release 0.5.4 of Clafer Tools can be downloaded from
 * completion of the names in scope, and after a `.` of the children of a path,
 * rename of a clafer or a local, refused for a name that is reserved or already taken.
 
-It is the module `lsp/` (the artifact `clafer-language-server`), built on [Eclipse LSP4J](https://github.com/eclipse-lsp4j/lsp4j); `mvn package` writes `lsp/target/clafer-language-server-0.6.0-jar-with-dependencies.jar`, and `make install` copies it as `clafer-ls.jar`, with the launcher `clafer-ls`.
+It is the module `lsp/` (the artifact `clafer-language-server`), built on [Eclipse LSP4J](https://github.com/eclipse-lsp4j/lsp4j); `mvn package` writes `lsp/target/clafer-language-server-0.6.1-jar-with-dependencies.jar`, and `make install` copies it as `clafer-ls.jar`, with the launcher `clafer-ls`.
+
+### Union and arithmetic precedence
+
+Union (`,` or `++`) binds tighter than arithmetic (`+`, `-`, `*`, `/`, `%`).
+For example, `1 + 1, 3` means `1 + (1 ++ 3)`, whose integer value is 5.
+Write `(1 + 1), 3` for the set containing 2 and 3.
+Similarly, write `("a" + "x"), ("b" + "x")` for a set of concatenated strings.
+Without those parentheses, `"a" + "x", "b" + "x"` concatenates a set;
+Z3's strict definedness requires each concatenation operand to have one value.
+
+The Java frontend warns when an arithmetic operand is an unparenthesized union.
+`clafersg` prints these warnings on stderr, and the language server reports them
+as warnings at the union operator. Parenthesizing the union explicitly also
+silences the warning when that grouping is intended. Parsing and solver
+semantics are unchanged.
+
+### HTML and model diagrams
+
+`claferc -m html --self-contained --add-comments model.cfr` writes linked,
+styled source to `model.html`. `-m graph` writes a simplified model diagram to
+`model.dot`; `-m cvlgraph` writes the CVL diagram to `model.cvl.dot`. These three
+modes can be combined and run entirely in Java. Graphviz is needed only when
+rendering DOT to an image or embedding diagrams with `--add-graph`.
+
+The `claferc --wiki` interface provides HTML fragments, diagrams, statistics and
+diagnostics to ClaferWiki without a Haskell compiler dependency. See
+[the presentation interface](frontend/PRESENTATION.md) for options, the protocol
+and compatibility details.
 
 ### Installation from the source code
 
 ## Prerequisites
 
-* [Choco 6.0.2](https://github.com/chocoteam/choco-solver), v6.0.2.
-* [Java 21+](https://adoptium.net/), 64bit.
-* [Maven 3.2+](http://maven.apache.org/). Required for building the project.
+* [Java 21+](https://adoptium.net/), 64-bit.
+* [Maven](https://maven.apache.org/) for building from source. Maven resolves the
+  Choco, Alloy and Z3 dependencies; they do not need a separate solver installation.
+* Graphviz for rendered model diagrams, if used. Native library/platform requirements
+  are described in the Java bundle's release guide.
 
-## Recommended but optional
-
-* [Clafer compiler](https://github.com/gsdlab/clafer), v0.5.4.
-  - This backend provides an API for solving Clafer models. The Clafer compiler can compile a Clafer model down to the proper API calls.
-  - The API calls can also be written manually quite easily with a bit of extra typing (examples down below).
-
-Follow the installation instructions in the [README.md](https://github.com/gsdlab/clafer#clafer).
+The Java tools never start the Haskell compiler. Retired command requests fail
+with migration guidance; see the [cutover policy](MIGRATING_TO_JAVA.md#retired-compiler-commands).
+Legacy claferIG and historical reproduction workflows need a separate installation.
 
 ## Installation
 
@@ -80,13 +124,13 @@ Include the following XML snippet in your POM to use the API in your Maven proje
 <dependency>
     <groupId>org.clafer</groupId>
     <artifactId>clafersg</artifactId>
-    <version>0.6.0</version>
+    <version>0.6.1</version>
 </dependency>
 ```
 
-The CLI is installed to `solver/target/clafersg-0.6.0-jar-with-dependencies.jar`;
+The CLI is installed to `solver/target/clafersg-0.6.1-jar-with-dependencies.jar`;
 however, in the Clafer Tools binary distribution it is called `clafersg.jar`, with its launcher `clafersg`, the Clafer solution generator
-(`chocosolver`, its old name, is deprecated: Clafer Tools 0.6.0 no longer installs it, nor `chocosolver.jar`). The language server is `lsp/target/clafer-language-server-0.6.0-jar-with-dependencies.jar`, called `clafer-ls.jar` there.
+(`chocosolver`, its old name, is deprecated: Clafer Tools 0.6.0 no longer installs it, nor `chocosolver.jar`). The language server is `lsp/target/clafer-language-server-0.6.1-jar-with-dependencies.jar`, called `clafer-ls.jar` there.
 
 You can deploy the files the same way as in Clafer Tools binary distribution by executing
 
@@ -102,6 +146,25 @@ When building the tools, the branches should match.
 Releases from branches `master` are guaranteed to work well together.
 Development versions from branches `develop` should work well together but this might not always be the case.
 
+The compiler also supports native [model JSON](frontend/MODEL_JSON.md), including
+combined output requests alongside explicit models, Alloy and presentation.
+
+Conformance tests use the [bundled frozen reference](reference/README.md), including
+captured `let` bindings and decoded JavaScript strings. No Haskell compiler or
+neighboring checkout is needed. Optional live comparisons require
+`-Dclafer.live=true` and the matching pinned compiler on `PATH`.
+
+
+
+### Continuous integration
+
+The [temporal-semantics suite](frontend/TEMPORAL_SEMANTICS.md) independently checks Java pattern expansions and past-time Alloy formulas with nuXmv, with Haskell fallback blocked.
+
+Pull requests run the Java 21 backend checks on Linux, Windows and
+Apple Silicon macOS 15 (`macos-15`). To check Intel macOS, open **Actions →
+Java 21 backends → Run workflow**, select the branch, and enable **Run only Intel
+macOS compatibility checks**. That manual run checks only Intel macOS and does not cancel normal CI.
+Leave the option disabled to run the normal three-platform checks manually.
 
 # Getting started with the CLI
 
@@ -112,6 +175,8 @@ java -jar clafersg.jar --help
 
 Option                                  Description
 ------                                  -----------
+--alloysolution, --alloy-solution       Import a saved Alloy XML solution using --file model.cfr,
+  <File: Alloy XML file>                  without solving.
 --all [Integer: global scope]           Save the instances, or the traces of a temporal model,
                                           to <model>.1.data, <model>.2.data, ... (at most -n of
                                           them), as claferIG's --all: with the scopes of the
@@ -119,6 +184,12 @@ Option                                  Description
                                           given global scope (default: 1).
 --addtypes                              Add the super clafer of each clafer to the prettified
                                           output (the default output always has them).
+--backend <auto|choco|alloy|z3>         Solver: auto (Choco for static, Z3 for static real/double,
+                                          Alloy for temporal), choco, alloy, or z3 (default: auto).
+-b, --bitwidth <Integer>                Alloy integer bitwidth (4..30, default 4); raised when
+                                          literals or scopes require it.
+-c, --check-duplicates                  Require unique declaration names, including imports.
+--dataFile <File: text file>            Text file to store time (in seconds) to find each instance.
 --decimal-digits <Integer>              Specify the number of fractional digits of decimals
                                           (overrides the model's).
 --diff                                  In the REPL, show each next instance, or state of a trace,
@@ -130,15 +201,14 @@ Option                                  Description
                                           clafer' prints it): read it directly, without the
                                           Clafer compiler. A model whose first line is '//#
                                           OPTIONS --explicit' is one without this option.
+-f, --skip-resolver                     Treat declaration names as UIDs; require unique names
+                                          without apostrophes.
 --file <File: Clafer model file (.cfr), Input file in .cfr or .js format.
   explicit or not, or Clafer Javascript
   file (.js)>
---haskell-frontend                      Compile the .cfr model with the Haskell compiler (clafer
-                                          -m choco), as before chocosolver 0.6.0, rather than with
-                                          the Java frontend. Without it, the Haskell compiler
-                                          compiles only the models that the Java frontend cannot
-                                          ([choco| |] escapes) or rejects.
+--haskell-frontend                      Retired: remove this option to compile .cfr with Java.
 --help                                  Show help.
+-i, --flatten-inheritance               Expand safe inheritance using the Java compiler.
 --import <Clafer file or URL>           Compile the .cfr model together with the given Clafer
                                           file or URL, relative to the current directory
                                           (repeatable); a model also imports files with
@@ -150,10 +220,12 @@ Option                                  Description
 -j, --json                              Show the solutions as JSON, one line for each, and save
                                           them so with --all, as claferIG's --json (which implies
                                           --useuids).
+-l, --no-layout                         Ignore indentation and use explicit braces.
 --maxint <Integer>                      Specify maximum integer value.
 --minint <Integer>                      Specify minimum integer value.
 --moo                                   Run in multi-objective optimization mode.
 -n <Integer>                            Specify the maximum number of instances.
+--noprint                               Don't print the instances to the console or a file.
 --output <File: text file>              Output instances to the given file.
 --public-imports                        Allow only URL imports from public addresses, as
                                           clafer's --public-imports.
@@ -166,6 +238,18 @@ Option                                  Description
                                           file (by default, from the model's .cfr-scope file,
                                           e.g., model.cfr-scope, if it exists).
 --search <ClaferSearchStrategy>         PreferSmallerInstances/PreferLargerInstances/Random.
+--ss, --scope-strategy <none|simple>    Compiler scope analysis: none or simple; overrides file
+                                          options.
+--time                                  Time how long it takes to find all instances.
+--timeout <Integer>                     Z3 timeout per solver check, in milliseconds (optimization
+                                          defaults to 10000).
+--tl <Integer>                          Maximum trace length for Alloy temporal models or
+                                          --backend z3 (default: source value or 10).
+--z3-encoding-timeout <Integer>         Cooperative Z3 construction deadline in milliseconds.
+--z3-temporal-objectives <policy>       Explicit initial or worst temporal objective policy.
+--z3-improvement-limit <Integer>        Maximum guided Pareto improvements per vector (default: 256).
+--z3-max-slots <Integer>                Maximum Z3 candidate slots (default: 10000).
+--z3-enumerate-all                     Explicitly request exhaustive Z3 enumeration.
 -u, --useuids                           Name the instances by the UIDs of their clafers and their
                                           numbers (e.g., Car__name$1), as claferIG's --useuids.
 -v                                      Run in validation mode; checks all assertions.
@@ -181,26 +265,103 @@ The CLI supports four modes of operation:
 
 The last mode is selected when no `-v` and `--repl` are given and the model does not contain optimization objectives.
 
-A `.cfr` file is compiled by the Java frontend (chocosolver 0.6.0), in the same JVM, without writing a `.js` file: it reads the model and its imports, resolves it and computes its scopes as the Clafer compiler does, so it gives the same instances as `model.js`, and the compiler's errors at their positions, e.g., `model.cfr:3:6: Name resolver: 'c' not found ...`. The REPL's `reload` compiles the `.cfr` file again.
-The Clafer compiler (`clafer -k -m choco model.cfr`, which writes `model.js`) compiles the model instead with `--haskell-frontend`, and when the Java frontend cannot take it, saying why:
-* the model imports a URL;
-* the model has imports and `--import-root`, `--public-imports` or `--import-base` restricts them;
-* the model has a `[choco| |]` escape, which is JavaScript;
-* the Java frontend rejects the model: if the compiler compiles it, chocosolver solves the compiler's output and prints the Java frontend's errors, to be reported; otherwise they are the model's errors.
+A `.cfr` file is compiled by the Java frontend, in the same JVM, without writing a `.js` file: it reads the model and its imports, resolves it and computes its scopes as the Clafer compiler does, so it gives the same instances as `model.js`, and the compiler's errors at their positions, e.g., `model.cfr:3:6: Name resolver: 'c' not found ...`. The REPL's `reload` compiles the `.cfr` file again.
+Choco escapes (`[choco| ... |]`) run in Rhino after the Java frontend constructs the model. All bodies are concatenated in import/source order, without added separators, and share one JavaScript context. Declarations are available as `$uid` (for example `$Car`); escapes can add constraints, declarations, scopes, objectives and assertions through the existing JavaScript API. Imported blocks follow the same import restrictions as the rest of the model. Script errors identify the source location and do not retry compilation with Haskell.
+
+Java diagnostics are final: invalid syntax, unresolved names, import errors and unsupported constructs return a nonzero status without retrying another compiler. `--haskell-frontend` is recognized only to return a migration error. Existing `.js` models still run directly with `clafersg --file model.js`.
 
 Choco does not solve temporal models: `clafersg` solves them with Alloy 6.2.0, in the same JVM, as claferIG does (the module `alloy/`). It prints the traces, up to `-n`, and `clafersg --repl` on a temporal model is claferIG's REPL, with its traces, unsat cores, near-misses and `check`, `fork`, `config` and `tl`. On a static model, the REPL also has claferIG's `d`, `e`, `f`, `dot`, `scope` and `check`, which checks each assertion on its own within the scopes and shows a counterexample of each one that fails. `--diff` starts the REPL in the diff view, and a temporal model takes `--scope`, `--maxint` and `--minint` as a static one does.
 
-clafersg takes claferIG's `--useuids`, `--json`, `--all`, `--savedir` and `--dot`, for static and temporal models, with claferIG's names of the instances (`Car$1`, by the UID with `--useuids`: `Car__name$1`), its JSON (`ident`, `uid`, `super`, `reference`, `cardMin`, `cardMax`, `value` and `elements`; a trace's `states` and `loop`) and its files (`model.cfr.1.data`, ...). A trace is claferIG's, byte for byte, since Alloy finds it for both; the instances of a static model are Choco's, so their order and the order of the children may differ from claferIG's, which finds them with Alloy.
-clafersg does not solve `real` and `double`; the Java frontend reports each at its position.
+clafersg takes claferIG's `--useuids`, `--json`, `--all`, `--savedir` and `--dot`, for static and temporal models, with claferIG's names of the instances (`Car$1`, by the UID with `--useuids`: `Car__name$1`), its JSON (`ident`, `uid`, `super`, `reference`, `cardMin`, `cardMax`, `value` and `elements`; a trace's `states` and `loop`) and its files (`model.cfr.1.data`, ...). A trace is claferIG's, byte for byte, since Alloy finds it for both; static instances use Choco by default. Select `--backend alloy` to use Alloy for static instances too; enumeration order is solver-dependent.
+Select `--backend z3` to solve static or temporal models containing `real` and `double`.
+The default `--backend auto` selects Z3 for static models whose only Choco capability
+errors concern `real` or `double`. Other static models use Choco, and temporal
+models use Alloy. `auto` prints which backend it chose; a backend chosen with
+`--backend` is not announced. If Choco cannot represent an addition
+within the requested integer bounds, `auto` retries Java-loaded `.cfr` input with
+Z3 and announces the switch on stderr. It preserves Choco's effective integer
+reference bounds, including the lower endpoint inferred from `--maxint`. The
+retry also supports objectives, assertions, saved instances, and REPL startup;
+an active REPL keeps its backend. Explicit `--backend choco`, JavaScript input,
+models with Choco escapes retain the range error. Choco-only `--search` options
+are rejected if a switch to Z3 is needed. Explicit `--backend choco` gives
+a Z3 hint when a static model fails only because Choco cannot solve these types.
+`--backend choco` explicitly selects static Choco solving; `--backend alloy`
+selects Alloy for static or temporal rich `.cfr` input, including assertions,
+`--all`, JSON/DOT output and the REPL. Alloy uses bounded integer arithmetic
+and does not optimize objectives or execute Choco escapes. Z3 supports
+bounded temporal traces with future and past operators, lifetime cancellation,
+and the shared trace views and exploration commands. `--tl N` overrides the
+trace bound for Z3 or Alloy temporal models, including automatic Alloy selection.
+For Alloy, `-b N` / `--bitwidth N` sets the initial integer bitwidth (default 4).
+Literals, scopes and `--minint` / `--maxint` may raise it; the resulting signed
+range is not an exact interval constraint. These flags do not switch a static
+model away from its default backend: select Alloy explicitly to use bitwidth.
+Temporal objectives require
+`--z3-temporal-objectives initial` or `--z3-temporal-objectives worst`.
 
-An explicit model is read directly, without the Clafer compiler (chocosolver 0.5.7), by the frontend module (`frontend/`, see [Clafer's rich and core explicit models](https://github.com/gsdlab/clafer/blob/master/doc/rich-and-core-explicit.md)): chocosolver solves the static explicit models, the rich one, `clafer -m clafer --meta-data model.cfr`, and the core, `clafer -m clafer --core --meta-data model.cfr`. It lowers the rich model to the core as the compiler does (`ToCore`).
-It is a Clafer model with nothing left implicit, as `clafer -m clafer --meta-data model.cfr` writes it to `model.des.cfr`, with every scope in `model.des.cfr-scope`: every name is a UID, every card and group card, `this`, `parent` and `dref` are written out, and nesting is in braces.
+```sh
+clafersg --backend z3 --file model.cfr --json -n 5
+clafersg --backend z3 --file model.cfr --moo --all --savedir solutions -n 5
+clafersg --backend z3 --file model.cfr --repl
+clafersg --backend z3 --file model.cfr -v
+```
+
+Integer bounds affect which solutions and Pareto points are feasible. Choco uses
+`-128..127` by default for integer references; explicit Z3 solving leaves omitted
+integer endpoints unbounded. Set both `--minint` and `--maxint` to the same values
+when comparing the backends. For example, `ClaferToolsDemo_Adding_Quality.cfr`
+has the same 10 Pareto points on both backends with `-128..127`, and the same 16
+with `-128..1000`: the six additional points have costs above 127. A report of
+all optima is relative to the effective bounds.
+
+With static Z3 models, objectives automatically select Pareto optimization. Only solutions with
+a proof that no feasible dominator exists are emitted. Open or unbounded real
+objectives, timeouts and incomplete searches can report **inconclusive**, which
+never means that no solution exists or an assertion holds. `--timeout` bounds
+each Z3 check in milliseconds; `--z3-improvement-limit` bounds guided improvements
+per Pareto vector. See the [Z3 guide](z3/README.md) for the batch API, scope precedence,
+limits, strict definedness and deliberate differences from Alloy arithmetic.
+
+Rich `.cfr` input also accepts the compiler switches used by claferIG:
+`-i` / `--flatten-inheritance`, `-l` / `--no-layout`, `-c` / `--check-duplicates`,
+`-f` / `--skip-resolver` and `--ss` / `--scope-strategy`. They apply to Choco,
+Alloy and Z3, including reloads and instance metadata. `-f` requires unique UID
+names without apostrophes; it does not disable semantic checking. Flattening
+uses the Java compiler's safe expansion, retaining observable or recursive types.
+
+`--ss=none` disables compiler scope inference; `--ss=simple` enables it and is
+the default. An explicit command-line strategy overrides `//# OPTIONS` values.
+Solver scope files and `--scope` still control solving separately. The legacy
+`full` strategy is unsupported and gives an error. These source options require
+rich Java input and cannot be combined with JavaScript, `--explicit` or
+`--haskell-frontend`.
+
+The [backend benchmark suite](solver/src/test/benchmark/backends/README.md) compares
+published models and generated size sweeps across Z3, Choco and Alloy, including
+complete Pareto fronts, temporal bounds, encoding limits and whole-process timeouts.
+The [full backend comparison](solver/src/test/benchmark/backends/performance-refresh.md)
+shows Z3 ahead on the 256-variable Boolean case and longer temporal cycles, and
+Choco ahead on dense integer constraints and complete Pareto fronts, with patched
+Alloy included in the comparison.
+The [review-fix follow-up](solver/src/test/benchmark/backends/review-fixes.md) adds
+published case-study counts and checks performance after the enumeration fixes.
+
+An explicit model is read directly, without the Clafer compiler (chocosolver 0.5.7), by the frontend module (`frontend/`, see [Clafer's rich and core explicit models](https://github.com/gsdlab/clafer/blob/master/doc/rich-and-core-explicit.md)): chocosolver solves the static explicit models, the rich one, `claferc -m clafer --meta-data model.cfr`, and the core, `claferc -m clafer --core --meta-data model.cfr`. It lowers the rich model to the core as the compiler does (`ToCore`).
+It is a Clafer model with nothing left implicit, as `claferc -m clafer --meta-data model.cfr` writes it to `model.des.cfr`, with every scope in `model.des.cfr-scope`: every name is a UID, every card and group card, `this`, `parent` and `dref` are written out, and nesting is in braces.
 Its first line, `//# OPTIONS --explicit`, marks it, for chocosolver and for the Clafer compiler (for which it means `-f -k -l --ss=none`), so the file can have any name; `--explicit` marks a model without that line.
 chocosolver gives the same instances for the explicit model and its scope file as for `model.cfr`, and reports the errors of an edited one with their positions, e.g., `model.des.cfr:3:5: ...`.
 A model can consist of several files (Clafer 0.5.4): the files that the model imports with `--import` in its `//# OPTIONS` directive are compiled with it, and `--import=FILE` on the command line adds a file (see [Models in several files](https://github.com/gsdlab/clafer#models-in-several-files)).
 The compiler's errors give the file in which they are (`Compile error at lib.cfr:3:11...`).
 
 The scopes come from the model: the compiler infers a scope for each clafer from the multiplicities.
+On Choco and Z3, `--scope N` supplies a default only for declarations without
+their own scope. It does not override compiler-inferred scopes. By default, rich `.cfr`
+models already have those, so changing `--scope` alone does not change their
+bounds. For example, `A 3` still has three instances with `--scope 2`. To change
+a declaration's bound, use its `lpqName` entry in a scope file or the REPL's
+`s UID N` command.
+
 A `.cfr-scope` file next to the model (`model.cfr-scope` for `model.cfr` or `model.js`), or the one given by `--scope-file`, sets the scopes of the clafers that it lists, e.g., smaller ones for a faster instance generation:
 
 ```
@@ -214,7 +375,7 @@ A name is a clafer's UID or a (partially) qualified name, which sets the scopes 
 Since Clafer 0.5.7, the UID of a clafer is its least-partially-qualified name, with `__` between the names: `Cfeatures` if no other clafer is named so, `Component__Cfeatures` for the one in `Component` otherwise, and `root__Cfeatures` for a top-level one that is the end of another clafer's path.
 So `Cfeatures` names all of them, `Component__Cfeatures` those in a `Component`, and `root__Component__Cfeatures` the one in a top-level `Component`.
 The older form with `::` is read too: `Component::Cfeatures` is `Component__Cfeatures`, and `::Component::Cfeatures` is `root__Component__Cfeatures`.
-This is the format that `clafer --meta-data`, claferIG's and the REPL's `saveScopes` write, and that claferIG reads.
+This is the format that `claferc --meta-data`, claferIG's and the REPL's `saveScopes` write, and that claferIG reads.
 The CLI prints `Using the scopes from model.cfr-scope` when it uses such a file; a name that is not of a clafer in the model is an error.
 A scope that is too small excludes instances, so the instances with a smaller scope should be checked against those with the inferred one.
 Certain features, such as transitive closure, are not yet supported by Clafer,
@@ -227,6 +388,21 @@ We recommend using the so called Choco escapes, as follows:
 <your code to be inserted verbatim at the end of the generated output>
 |]
 ```
+
+Saved Alloy solutions can be decoded without running a solver:
+
+```sh
+clafersg --file model.cfr --alloy-solution saved.xml
+clafersg --file model.cfr --alloysolution saved.xml --json --output saved.json
+clafersg --file model.cfr --alloysolution saved.xml --dot
+```
+
+Use the original rich `.cfr` source, including its imports and compiler options,
+so names and encoded string literals match the saved XML. Both legacy static
+instances and Java-generated instances/traces are supported. Import checks the
+XML structure and model names; it does not re-solve the model or certify that a
+saved witness satisfies subsequently changed constraints. Solver controls such
+as scopes, enumeration and `--repl` cannot be combined with import.
 
 ### CLI interactive mode
 
@@ -248,12 +424,12 @@ car
 --- Instance 1 End ---
 
 
-ClaferChocoIG> h
+Choco> h
 'h'elp                              Print the REPL commands.
 'n'ext                              Generate the next instance.
 <enter>                             Generate the next instance.
 'p'rettify                          Toggle prettify on/off.
-'r'eload                            Reload the model from the same <file-name.js> file.
+'r'eload                            Reload the model from its file: a .cfr file is compiled again.
 'u'nsatCore                         Compute the set of contradicting constraints if any.
 min'U'nsat                          Compute the minimal UnSAT core and a near-miss example.
 'S'etGlobalScope <value>            Set the global scope to the <value> .
@@ -261,17 +437,23 @@ min'U'nsat                          Compute the minimal UnSAT core and a near-mi
 'I'ncGlobalScope <value?>           Increase the global scope by <value> or 1 by default.
 'i'ncScope <claferUID> <value?>     Increase the scope of the given clafer by the <value>  or 1 by default.
 sa'v'eScopes                        Save the currect scopes to a .cfr-scope file.
+'scope'                             Print the global scope and the scope of each clafer.
 'm'axInt <value>                    Set the largest allowed integer to <value>.
 ma`x`imize <claferUID>              Find a solution where <claferUID>.dref is maximal.
-minimiz'e' <claferUID>              Find a solution where <claferUID>.dref is minimal.
+minimi'z'e <claferUID>              Find a solution where <claferUID>.dref is minimal.
 sta't's                             Display statistics about the current search.
 'O'ptions                           Display the current solver options.
 strate'g'y <smaller|larger|random>  Set search strategy to prefer smaller, prefer larger, or random.
 'o'ptimizations                     Toggle optimizations basic/full.
 symmetry'B'reaking                  Toggle symmetry breaking basic/full.
+'d'iff                              Show each next instance as its changes from the previous one, or in full.
+sav'e'                              Save the instances shown so far to <model file name>.<number>.data.
+'dot'                               Save the most recent instance as a Graphviz graph.
+'f'ind <name>                       Print the clafer with the given name of the most recent instance.
+'check' <line?>                     Check the assertions (on the line) within the scopes, and show a counterexample of each one that fails.
 'q'uit                              Exit the REPL sesssion.
 
-ClaferChocoIG>
+Choco>
 ```
 
 Each command can be invoked using a full name, e.g., `IncGlobalScope`, or using a shortcut, e.g., `I`, as indicated by `'I'`.
@@ -287,7 +469,7 @@ In general, the CLI classes are good examples of using the API:
 * [Validate.java](solver/src/main/java/org/clafer/cli/Validate.java) - checks assertions (run with `-v`).
 * [REPL.java](solver/src/main/java/org/clafer/cli/REPL.java) - read, eval, print loop (interactive interface, run with `--repl`).
 * [Normal.java](solver/src/main/java/org/clafer/cli/Normal.java) - runs batch instance generation or multi-objective optimization up to the given limit of instances (provided using `-n`) or unlimited (by default).
-* [Util.java](solver/src/main/java/org/clafer/cli/Util.java) - various shared utils.
+* [Utils.java](solver/src/main/java/org/clafer/cli/Utils.java) - various shared utils.
 
 Consider the following Clafer model.
 
@@ -444,6 +626,8 @@ public static void main(String[] args) {
 
 ## Configuring as a Web Tool Backend
 
+These examples pass the original `.cfr` model directly to `clafersg`; they do not require `-m choco` export. See the [consumer audit](frontend/CHOCO_EXPORT_AUDIT.md) for remaining compatibility users.
+
 The configuration is done in the `<host-tool-path>/Server/Backends/backends.json` file, where `<host-tool-path>` is a path to the web-based tool (`ClaferIDE`, etc.) you want to configure to use `clafersg` as a backend.
 
 * An example configuration for [ClaferIDE](https://github.com/gsdlab/ClaferIDE):
@@ -454,8 +638,8 @@ The configuration is done in the `<host-tool-path>/Server/Backends/backends.json
         {
             "id": "chocoIG",
             "label": "Choco-based (IG + MOO)",
-            "tooltip": "An instance generator and multi-objective optimizer based on Choco3 solver library",
-            "accepted_format": "choco",
+            "tooltip": "An instance generator and multi-objective optimizer based on Choco 6 solver library",
+            "accepted_format": "clafer_source",
             "tool": "java",
             "tool_args": ["-jar", "/home/<user>/bin/clafersg.jar", "--file=$filepath$", "--repl", "--prettify"],
             "tool_version_args": ["-jar", "/home/<user>/bin/clafersg.jar", "--version"],
@@ -473,7 +657,7 @@ The configuration is done in the `<host-tool-path>/Server/Backends/backends.json
                 {"id": "quit", "command": "q\n", "label" : "Quit", "tooltip": "Exit the IG safely"}
             ],
             "presentation_specifics": {
-                "prompt_title": "ChocoIG> "
+                "prompt_title": "Choco> "
             }
         },
     ]
@@ -489,8 +673,8 @@ The configuration is done in the `<host-tool-path>/Server/Backends/backends.json
         {
             "id": "choco_moo",
             "label": "Choco-based (MOO with magnifier)",
-            "tooltip": "A multi-objective optimizer based on Choco3 solver library",
-            "accepted_format": "choco",
+            "tooltip": "A multi-objective optimizer based on Choco 6 solver library",
+            "accepted_format": "clafer_source",
             "tool": "java",
             "tool_args": ["-jar", "/home/<user>/bin/clafersg.jar", "--file=$filepath$", "--moo"],
             "tool_version_args": ["-jar", "/home/<user>/bin/clafersg.jar", "--version"],
@@ -511,8 +695,8 @@ The configuration is done in the `<host-tool-path>/Server/Backends/backends.json
         {
             "id": "chocoIG",
             "label": "Choco-based (IG + MOO)",
-            "tooltip": "An instance generator based on Choco3 solver library",
-            "accepted_format": "choco",
+            "tooltip": "An instance generator based on Choco 6 solver library",
+            "accepted_format": "clafer_source",
             "tool": "java",
             "tool_args": ["-jar", "/home/<user>/bin/clafersg.jar", "--file=$filepath$", "--repl"],
             "tool_version_args": ["-jar", "/home/<user>/bin/clafersg.jar", "--version"],
@@ -544,10 +728,37 @@ The configuration is done in the `<host-tool-path>/Server/Backends/backends.json
 If the tool does not start, the reason may be either a syntax error in the `backends.json` file, or the paths specified in it are not correct or lead to an inaccessible `jar` file.
 Also, check the `eXecute` permission on the `jar` file.
 
+## Strings
+
+Comments, string literals and backend escape blocks accept Unicode. Names keep
+the existing ASCII and Latin-1 letter rules. In the full-language frontend, source
+columns count Unicode code points, with tabs expanded to stops every eight
+columns; editor ranges use UTF-16. Constraint labels and unsat-core text use the
+same code-point columns, including text after emoji and tabs.
+
+The Java frontend decodes string literals before solving: `"a" + "x"` has the
+value `ax`, `""` is empty, and `\"`, `\\`, `\n` and `\t` denote characters.
+Quoted text inside a value is preserved and escaped when written as a model or
+JSON. Java and JavaScript callers pass the string value directly to `constant`.
+
+Choco's length and character bounds still apply. Its default alphabet is printable
+ASCII; a scope-file entry such as `{"chars": [1, 255]}` admits Latin-1 characters,
+including newline and tab. When a decoded literal contains characters outside
+that range, the Choco CLI warns on stderr, naming the escaped literal and the
+effective `chars` bounds after scope-file overrides. Repeated occurrences of the
+same value produce one warning per model load. The warning does not change the
+alphabet or reject the model: a constant-only comparison or an unused branch may
+still be satisfiable. Adjust `chars` if the literal must be stored in a string
+reference. Z3 strings are not restricted to Choco's alphabet and do not produce
+this warning. Choco counts string length and alphabet bounds in UTF-16 code
+units: an emoji uses two units, and both must fit the configured alphabet.
+Alloy maps string literals to integer IDs and preserves their Unicode spelling
+when displaying solutions; these literals are not constrained by Choco's alphabet.
+
 ## Decimals
 
 A `decimal` has a fixed number of fractional digits, the decimal scale of the model, and is solved as an integer: with 2 digits, `19.99` is `1999`.
-`real` (the mathematical reals) and `double` (IEEE 754 floating point) stay unsupported.
+`real` (the mathematical reals) and `double` (IEEE 754 floating point) are unsupported on Choco; use Z3 (`--backend z3`, or `auto` for a static model).
 Clafer 0.5.5 compiles decimals to the Javascript format ([clafer#102](https://github.com/gsdlab/clafer/pull/102)), so a `.cfr` model with decimals works with `--file`:
 
 ```
@@ -583,6 +794,53 @@ Constraint(implies(some(global($price)), equal(joinRef(global($price)), decimal(
 
 `src/test/resources/optimization/decimal_bike.js` is an attributed feature model with decimal costs, a rounded tax and an average weight, as compiled by clafer; the model is in its first lines.
 
+
+Z3 preserves unbounded primitive arithmetic. When primitive domains may be very large
+or infinite, batch enumeration without `-n` stops after at most 100 instances and
+prints a notice. Use `-n N` to choose an output limit, or `--z3-enumerate-all` to
+explicitly request exhaustive enumeration, which may never finish. This also applies
+to saved instances and ties at Pareto points; the interactive REPL remains incremental.
+`--z3-max-slots N` raises the allocation limit without changing model scopes.
+
+## Let value capture
+
+All Java source entry points retain `let` bindings, including the language server
+and automatic backend selection. `let old = v.dref in X (old = 1)` captures the
+current target value; `let head = v in X (head.dref = 2)` captures the object
+identity and reads its reference in the next state. Empty sets and lexical
+shadowing follow the same rule. See the [capture decision](https://github.com/gsdlab/clafer/issues/132)
+and [formal capture contract](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-formulas.md#let-capture-and-substitution).
+
+The `sum` or `product` of a bound name is that of the bound expression, in the state of
+the `let`: equal values of different references count each time, although the captured
+set has them once. An explicit model writes it `sum old`, without the `.dref` that
+`sum v.dref` has.
+
+Explicit models use the same `let name = value in body` spelling. Parenthesize
+a compound value, as in `let n = (x + y) in n > 0`. The earlier explicit
+`let(name, value, body)` spelling remains accepted with the same semantics.
+
+Z3 and Alloy support temporal capture; Choco supports static capture. An unused
+binding still requires a defined RHS: `[ let bad = 1 / 0 in 1 = 1 ]` has no
+instance on any backend. Ordinary negation, disjunction and implication cannot
+remove that requirement. An absent optional declaration does not require its
+initializer to be defined.
+
+Alloy freezes sets using atom variables bounded by the selected scopes, including
+empty sets. Changing scopes in the REPL or loading a scope file rebuilds that
+encoding. Large captures can therefore make Alloy formulas larger. Integer
+bitwidth, supported primitive operations and assertion reporting remain backend
+specific; Choco and Alloy report a failed assertion where Z3 can distinguish an
+undefined witness from a false one. Choco retains its existing scalar string
+rules; use Z3 when strict singleton extraction from string collections matters.
+
+The historical `ToIr.LetMode.SUBSTITUTE` remains available only as an explicit
+Java compatibility option. It is not selected by a source CLI or the language
+server and can change temporal meaning or erase unused undefined operands.
+`clafersg` never retries a rejected model with Haskell, and `--haskell-frontend`
+now returns a migration error. The compiler fallback inventory is empty; packaged
+retirement checks also exercise the rejected commands and preserved JavaScript input.
+
 ## Semantic Differences with the Alloy backend
 
 Consider the following constraint.
@@ -596,15 +854,37 @@ For the Alloy backend, the constraint can be satisfied, depending on the set bit
 Why? In the default bitwidth of 4, the number succeeding 7 is -8. Hence 5 + 5 is translated to 5 -> 6 -> 7 -> -8 -> -7 -> -6, hence the constraint is true.
 For any other bitwidth, the constraint is false.
 Overflow can be a problem for low bitwidths when dealing with arithmetic (in the new Alloy there's an option which prevents overflows).
-This backend can also suffer from overflow.
-It essentially, in regards to overflow, has a fixed bitwidth of 32.
+Choco uses bounded 32-bit integers. Addition now reports an explicit range error
+if its inferred bounds or constant offset cannot be represented, instead of
+wrapping them around. These bounds are computed from the initial integer scope,
+so a large `--maxint` can trigger this error even when other constraints eventually
+restrict the references to small values. The default `auto` mode retries with Z3
+as described above. With explicit Choco selection, use tighter
+`--minint`/`--maxint` bounds or select `--backend z3`. This check applies to
+addition; it does not provide
+a general overflow guarantee for every arithmetic operation.
 
 ## Possible Future Work?
 
 * API for choosing branching strategy. Two reasons. The advantage of constraint programming is the ability to tune the solver to the specific problem. Choosing the right branching strategy can make a world of difference. Secondly, it allows the user to control the order of instances generated. For example, the user would like to see instances where Feature A is present and Feature B is absent before any other instances. This can be done by choosing the branching strategy.
-* Reals
 
 # Need help?
 
 * Visit [language's website](http://clafer.org).
 * Report issues to [issue tracker](https://github.com/gsdlab/chocosolver/issues)
+
+### Frozen compiler reference
+
+The normal build uses the [bundled reference suite](reference/README.md), captured from the pinned Haskell compiler. It needs neither a Haskell compiler nor a neighboring Clafer checkout. Parser, scopes, CLI artifacts and solver comparisons run against these independent fixtures; intentional bug fixes have explicit semantic checks.
+
+### Native compatibility options
+
+`claferc -e --tooldir=DIR model.ecore` invokes `DIR/ecore2clafer.jar` with Java and preserves nonzero converter exit statuses. A reported Java stack trace or empty model output also returns failure, even when the converter exits successfully. The converter is still a separate tool; its bundled EMF libraries are loaded directly for compatibility with Java 21. Paths containing spaces are passed as single arguments. Missing input or converter files are native errors.
+
+Formatted help runs without Haskell: `--help=html`, `--help=text`, `--help=all`, `--help=one`, `--help=def`, or a wrap width such as `--help=80`. Selectors can be combined with commas. The content describes the Java compiler; HTML is an escaped preformatted block, and wrapping keeps whole words.
+
+`--nl` / `--new-layout` follows the [experimental Haskell resolver](https://github.com/gsdlab/clafer/blob/160d8512936e6fa20afc4f85b53a4f17b891f344/src/Language/Clafer/Front/LayoutResolver.hs): only spaces count for indentation, empty lines are removed and exact `//# FRAGMENT` lines become a space before layout, and brackets inside comments, strings and escape bodies still affect its bracket counter. It is deliberately distinct from normal layout. `--no-layout` takes precedence. Native diagnostics retain the original source positions, including blank lines and imports; malformed trailing indentation reports an error where the legacy resolver could crash.
+
+### Java-only installation checks
+
+CI exercises the [installed compiler, solvers and language server](ci/installation/README.md) with isolated compiler lookup, and the strict retirement gate requires an empty compiler fallback inventory. The projects that use the tools (the web tools, the wiki and the editors) test them in their own CI, and together in the integration CI of the `clafer-tools` repository.

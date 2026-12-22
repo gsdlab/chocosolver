@@ -95,18 +95,14 @@ public class ClaferParserTest {
     }
 
     /**
-     * The compiler's characters are those of Latin-1: a name may have
-     * {@code é}, and a character after {@code U+00FF} is an error, in a
-     * string or a comment too, once in each.
+     * Names retain Latin-1 letters; strings and comments accept Unicode.
      */
     @Test
     public void testLatin1() {
         assertEquals(List.of(), diagnostics("café -> string = \"naïve\" // déjà\n"));
         assertEquals(List.of(
                 "1:2: Unexpected character U+00D7",
-                "1:3: clafer b must start on a new line",
-                "2:18: Unexpected character U+017C: only Latin-1 characters are allowed",
-                "3:5: Unexpected character U+0105: only Latin-1 characters are allowed"),
+                "1:3: clafer b must start on a new line"),
                 diagnostics("a×b\nc -> string = \"zażółć\"\n// Bąk ł\n"));
     }
 

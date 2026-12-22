@@ -1,0 +1,257 @@
+package org.clafer.cli;
+
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.*;
+import joptsimple.OptionSet;
+import org.clafer.ast.ToAst;
+import org.clafer.frontend.*;
+import org.clafer.ig.*;
+import org.clafer.scope.Scope;
+import org.clafer.scope.ScopeFile;
+import org.clafer.z3.*;
+
+/** CLI adapter for the independent frontend-based Z3 backend. */
+final class Z3Cli {
+    private Z3Cli() {}
+
+    private static ModelFiles files(File file, OptionSet options) throws Exception {
+        if (!file.getName().endsWith(".cfr") || options.has("haskell-frontend"))
+            throw new IllegalArgumentException("--backend z3 requires a .cfr model and the Java frontend");
+        return CompilerOptions.read(file, options);
+    }
+
+    static ToIr.Result read(File file, OptionSet options) throws Exception {
+        return read(file, options, files(file, options));
+    }
+
+    static ToIr.Result readFallback(File file, OptionSet options) throws Exception {
+        return read(file, options, files(file, options), true);
+    }
+
+    private static ToIr.Result read(File file, OptionSet options, ModelFiles files) throws Exception {
+        return read(file, options, files, false);
+    }
+
+    private static ToIr.Result read(File file, OptionSet options, ModelFiles files, boolean chocoRange) throws Exception {
+        return read(file, options, files, chocoRange, new ReplScopes());
+    }
+
+    /**
+     * The scopes and the integer bound that the commands of a REPL session set ({@code S}, {@code I},
+     * {@code s}, {@code i}, {@code maxint}), as the Choco and Alloy REPLs have them: the model is
+     * read again with them, over the options and the .cfr-scope file.
+     */
+    static final class ReplScopes {
+        Integer global;
+        Integer maxInt;
+        final Map<String, Integer> clafers = new LinkedHashMap<>();
+    }
+
+    private static ToIr.Result read(File file, OptionSet options, ModelFiles files, boolean chocoRange,
+            ReplScopes overrides) throws Exception {
+        if (!files.errors().isEmpty()) throw new IllegalArgumentException(String.join("\n", files.errors()));
+        ToIr.Result input;
+        if (Utils.isExplicitModel(file, options)) {
+            var parsed = ExplicitParser.parse(files.text());
+            long digits = files.options().decimalDigits().orElse(decimalDigits(parsed.model()));
+            input = new ToIr.Result(parsed.model(), parsed.diagnostics(), List.of(),
+                    Optional.of(new Scopes(Map.of(), -128, 127, 16, digits)), files, Names.None);
+        } else input = ToIr.toIr(files, ToIr.LetMode.CAPTURE);
+        if (!input.messages().isEmpty()) throw new IllegalArgumentException(String.join("\n", input.messages()));
+
+        File scopePath = Utils.scopeFile(file, options);
+        ScopeFile scopeFile = scopePath == null ? null : ScopeFile.parse(Files.readString(scopePath.toPath()), scopePath.getPath());
+        Scopes initial = input.scopes().orElseThrow();
+        Map<String, Long> scopes = new LinkedHashMap<>(initial.clafers());
+        Integer global = overrides.global != null ? overrides.global
+                : options.has("scope") ? (Integer) options.valueOf("scope")
+                : scopeFile != null ? scopeFile.defaultScope()
+                : options.has("all") ? (Integer) options.valueOf("all") : null;
+        if (global != null) {
+            if (global < 0) throw new IllegalArgumentException("Scope must be nonnegative");
+        }
+        // Compiler-inferred and scope-file entries are per-declaration bounds.
+        // A global default must not replace them (e.g. A 3 with --scope 2).
+        long defaultScope = global == null ? 1 : global.longValue();
+        paths(input.model(), List.of(), new LinkedHashMap<>()).keySet()
+                .forEach(uid -> scopes.putIfAbsent(uid, defaultScope));
+        if (scopeFile != null || !overrides.clafers.isEmpty()) {
+            Map<String, List<String>> paths = new LinkedHashMap<>();
+            for (var c : input.names().clafers()) {
+                List<String> path = new ArrayList<>();
+                for (var at = c; at != null; at = at.parent().orElse(null)) path.addFirst(at.uid());
+                paths.put(c.uid(), path);
+            }
+            if (paths.isEmpty()) paths(input.model(), List.of(), paths);
+            if (scopeFile != null) for (var entry : scopeFile.claferScopes()) {
+                String name = entry.getKey();
+                // the root, which the Alloy REPL saves as root and the Choco REPL with an empty name, has scope 1
+                if (name.isEmpty() || name.equals("root")) continue;
+                List<String> matched = ScopeFile.claferNamed(paths, name);
+                if (matched.isEmpty()) throw new IllegalArgumentException(scopePath + ": the model has no clafer " + name);
+                matched.forEach(uid -> scopes.put(uid, entry.getValue().longValue()));
+            }
+            for (var entry : overrides.clafers.entrySet()) {
+                List<String> matched = ScopeFile.claferNamed(paths, entry.getKey());
+                matched.forEach(uid -> scopes.put(uid, entry.getValue().longValue()));
+            }
+        }
+        long digits = options.has("decimal-digits") ? (Integer) options.valueOf("decimal-digits")
+                : scopeFile != null && scopeFile.decimalDigits() != null ? scopeFile.decimalDigits() : initial.decimalDigits();
+        if (digits < 0) throw new IllegalArgumentException("Decimal digits must be nonnegative");
+        var source = files.options();
+        int[] range = scopeFile == null ? null : scopeFile.intRange();
+        OptionalLong min = options.has("minint") ? OptionalLong.of((Integer) options.valueOf("minint"))
+                : range != null ? OptionalLong.of(range[0]) : source.minInt();
+        OptionalLong max = options.has("maxint") ? OptionalLong.of((Integer) options.valueOf("maxint"))
+                : range != null ? OptionalLong.of(range[1]) : source.maxInt();
+        if (chocoRange) {
+            // Keep Choco's effective reference domain, including its inferred lower
+            // endpoint for --maxint. Recompute on reload instead of freezing old scopes.
+            Scope original = Scope.builder().intLow(Math.toIntExact(range == null ? initial.intLow() : range[0]))
+                    .intHigh(Math.toIntExact(range == null ? initial.intHigh() : range[1])).toScope();
+            Scope effective = Utils.resolveScopes(original, !Utils.isExplicitModel(file, options) || range != null, options);
+            min = OptionalLong.of(effective.getIntLow());
+            max = OptionalLong.of(effective.getIntHigh());
+        }
+        if (overrides.maxInt != null) {
+            // as the Choco REPL's maxint: the integers from -(maxint + 1) to maxint
+            min = OptionalLong.of(-(overrides.maxInt + 1L));
+            max = OptionalLong.of(overrides.maxInt);
+        }
+        if (min.isPresent() && max.isPresent() && min.getAsLong() > max.getAsLong())
+            throw new IllegalArgumentException("The integer lower bound exceeds the upper bound");
+        var resolved = new ModelOptions(source.core(), source.traceLength(), min, max, source.decimalDigits(),
+                source.simpleScopes(), source.imports(), source.others());
+        return new ToIr.Result(input.model(), input.diagnostics(), input.errors(),
+                Optional.of(new Scopes(scopes, initial.intLow(), initial.intHigh(), initial.stringLength(), digits)),
+                new ModelFiles(files.files(), resolved, files.errors()), input.names(), input.warnings());
+    }
+
+    private static Map<String, List<String>> paths(Ir.Node node, List<String> parent, Map<String, List<String>> paths) {
+        if (node instanceof Ir.ClaferDecl d) {
+            parent = new ArrayList<>(parent);
+            parent.add(d.name().text());
+            paths.put(d.name().text(), parent);
+        }
+        for (Ir.Node child : Core.children(node)) paths(child, parent, paths);
+        return paths;
+    }
+
+    private static int decimalDigits(Ir.Node node) {
+        int digits = node instanceof Ir.DecimalLit d ? Math.max(0, new java.math.BigDecimal(d.text()).scale()) : 0;
+        for (Ir.Node child : Core.children(node)) digits = Math.max(digits, decimalDigits(child));
+        return digits;
+    }
+
+    static boolean numericHint(File file, OptionSet options) {
+        try {
+            ModelFiles files = files(file, options);
+            if (ChocoEscapes.hasEscapes(files)) return false;
+            // Most static models have neither type. Avoid another full frontend/AST
+            // pass just to keep their existing Choco selection. Imports are included.
+            if (!java.util.regex.Pattern.compile("\\b(?:real|double)\\b|[0-9][eE][+-]?[0-9]").matcher(files.text()).find()) return false;
+            ToIr.Result input = read(file, options, files);
+            if (input.model().options().traceLength().isPresent()) return false;
+            var diagnostics = ToAst.toAst(input.model()).diagnostics();
+            return !diagnostics.isEmpty() && diagnostics.stream().allMatch(d ->
+                    d.message().contains("does not solve real") || d.message().contains("does not solve double"));
+        } catch (Exception ignored) { return false; }
+    }
+
+    static void run(File file, OptionSet options, PrintStream out) throws Exception {
+        run(file, options, out, false);
+    }
+
+    static void runFallback(File file, OptionSet options, PrintStream out) throws Exception {
+        run(file, options, out, true);
+    }
+
+    private static void run(File file, OptionSet options, PrintStream out, boolean chocoRange) throws Exception {
+        if (options.has("search")) throw new IllegalArgumentException("--search configures Choco; it is not supported by Z3");
+        if (options.has("tl") && (Integer) options.valueOf("tl") < 1)
+            throw new IllegalArgumentException("Trace length must be positive");
+        int timeout = options.has("timeout") ? (Integer) options.valueOf("timeout") : 0;
+        int improvements = options.has("z3-improvement-limit") ? (Integer) options.valueOf("z3-improvement-limit")
+                : Z3Options.DEFAULT.maxImprovementSteps();
+        int maxSlots = options.has("z3-max-slots") ? (Integer) options.valueOf("z3-max-slots") : Z3Options.DEFAULT.maxSlots();
+        if (maxSlots < 1) throw new IllegalArgumentException("--z3-max-slots must be positive");
+        if (options.has("n") && (Integer) options.valueOf("n") < 0)
+            throw new IllegalArgumentException("-n must be nonnegative; use --z3-enumerate-all for exhaustive enumeration");
+        var policy = options.has("z3-temporal-objectives") ? switch (options.valueOf("z3-temporal-objectives").toString()) {
+            case "initial" -> Z3Options.TemporalObjectivePolicy.INITIAL;
+            case "worst" -> Z3Options.TemporalObjectivePolicy.WORST;
+            default -> throw new IllegalArgumentException("Temporal objective policy must be initial or worst");
+        } : Z3Options.TemporalObjectivePolicy.REJECT;
+        var limits = new Z3Options(Map.of(), null, null, timeout, 0, maxSlots,
+                options.has("json") || options.has("useuids"), options.has("addtypes"), improvements,
+                options.has("tl") ? (Integer) options.valueOf("tl") : 0, policy,
+                options.has("z3-encoding-timeout") ? (Integer) options.valueOf("z3-encoding-timeout") : 0,
+                // Choco's text for --moo, which the web tools (ClaferMooVisualizer) parse; --useuids,
+                // --addtypes and --json keep claferIG's names
+                options.has("moo") && !options.has("useuids") && !options.has("addtypes") && !options.has("json"));
+        ReplScopes overrides = new ReplScopes();
+        try (var backend = new Z3Backend(() -> {
+            ToIr.Result input = read(file, options, files(file, options), chocoRange, overrides);
+            Frontend.reportWarnings(input, System.err);
+            return input;
+        }, file.getName(), limits)) {
+            Integer limit = enumerationLimit(backend, options);
+            Repl.Io io = new Repl.Io(new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)), out, System.err);
+            if (options.has("v")) {
+                backend.check(io, null, shown -> display(backend, shown.solution(), options, out, 1));
+            } else if (options.has("all")) {
+                // An absolute input path must still save under --savedir.
+                File saveName = options.has("savedir") ? new File(file.getName()) : file;
+                All.Saver saver = new All.Saver(saveName, options, backend::jsonInfo, limit);
+                boolean found = false;
+                while (saver.more()) {
+                    Solution instance = backend.nextSolution();
+                    if (instance == null) break;
+                    found = true;
+                    saver.save(instance);
+                }
+                if (!found && (limit == null || limit != 0)) backend.definednessDiagnostics().forEach(System.err::println);
+            } else if (options.has("repl")) {
+                new Repl(new ScopedRepl(backend, overrides, file,
+                        options.has("scope") ? (Integer) options.valueOf("scope") : 1), io, options.has("diff"),
+                        REPL.view(options)).run();
+            } else normal(backend, options, out, limit);
+        }
+    }
+
+    private static Integer enumerationLimit(Z3Backend backend, OptionSet options) {
+        if (options.has("n")) return (Integer) options.valueOf("n");
+        if (options.has("v") || options.has("repl") || options.has("z3-enumerate-all") || !backend.needsEnumerationLimit()) return null;
+        System.err.println("Z3 enumeration may be very large or infinite; limiting output to 100 instances. Use -n N to choose a limit"
+                + " or --z3-enumerate-all to explicitly request exhaustive enumeration. Arithmetic domains are unchanged.");
+        return 100;
+    }
+
+    private static void normal(Z3Backend backend, OptionSet options, PrintStream out, Integer limit) throws Exception {
+        System.out.println(backend.hasObjectives() ? "Optimizing with Z3..." : "Instantiating with Z3...");
+        int n = limit == null ? -1 : limit;
+        int count = 0;
+        long start = System.nanoTime();
+        try (PrintStream data = options.has("dataFile") ? new PrintStream((File) options.valueOf("dataFile")) : null) {
+            while (n < 0 || count < n) {
+                Solution instance = backend.nextSolution();
+                if (instance == null) break;
+                count++;
+                if (data != null) data.println((System.nanoTime() - start) / 1e9 + ", " + count);
+                display(backend, instance, options, out, count);
+            }
+        }
+        if (count == 0 && n != 0) backend.definednessDiagnostics().forEach(System.err::println);
+        System.out.println("Generated " + count + (backend.hasObjectives() ? " Pareto-optimal" : "")
+                + (backend.isDynamic() ? " trace(s) within the scopes and maximum trace length" : " instance(s) within the scopes") + (options.has("time") ? " in " + (System.nanoTime() - start) / 1e9 + " seconds" : ""));
+    }
+
+    private static void display(Z3Backend backend, Solution solution, OptionSet options, PrintStream out, int number) {
+        if (options.has("json")) out.println(JsonGenerator.solutionJSON(solution, backend::jsonInfo));
+        else if (!options.has("noprint")) out.println(options.has("dot")
+                ? SolutionView.solutionDot(solution) : SolutionView.showSolution(number, solution));
+    }
+}

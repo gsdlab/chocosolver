@@ -34,8 +34,7 @@ import org.junit.runners.Parameterized.Parameters;
  * compiler gives no Choco output for it;</li>
  * <li>each negative model is rejected.</li>
  * </ul>
- * The {@code [choco| |]} escapes are JavaScript, so chocosolver gives a model
- * with one to the Haskell compiler; it is read here without them.
+ * The {@code [choco| |]} escapes run against the Java model after construction.
  */
 @RunWith(Parameterized.class)
 public class CfrConformanceTest {
@@ -86,6 +85,7 @@ public class CfrConformanceTest {
             fail(name + " is a negative model, which the Java frontend accepts");
         }
         assumeTrue(jsFile().isFile());
+        // Read the generated JavaScript unchanged, as ordinary CLI input is read.
         JavascriptFile js = Javascript.readModel(jsFile());
         // the scope that chocosolver solves the Choco output with: without intRange, -128..127
         Scope jsScope = js.hasIntRange() ? js.getScope()

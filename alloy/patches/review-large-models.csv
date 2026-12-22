@@ -1,0 +1,5 @@
+case,version,status,cnf_variables,cnf_clauses,wall_ms,encoding_ms,search_ms,total_ms,peak_observed_kib
+linux-archived-nonempty,before,SAT,83738,125095,14433.988,9534.008,4705.475,14278.972,1672036
+linux-archived-nonempty,review,SAT,83738,125095,14580.953,9549.953,4857.326,14407.455,1721956
+eshop-static-file,before,SAT,2100,2916,907.066,339.137,464.296,803.64,572392
+eshop-static-file,review,SAT,2100,2916,907.422,348.341,464.181,809.279,578164

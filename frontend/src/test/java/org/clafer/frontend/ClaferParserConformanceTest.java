@@ -12,7 +12,6 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-import static org.junit.Assume.assumeTrue;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
@@ -77,7 +76,7 @@ public class ClaferParserConformanceTest {
 
     @Test
     public void testParseTree() throws IOException {
-        assumeTrue("No compiler parse tree: run test/print-parse-trees.sh in clafer", tree.isFile());
+        assertTrue("Missing frozen compiler parse tree: " + tree, tree.isFile());
         String source = Files.readString(model.toPath(), StandardCharsets.UTF_8);
         String expected = Files.readString(tree.toPath(), StandardCharsets.UTF_8);
         ClaferParser.Result result = ClaferParser.parse(source);

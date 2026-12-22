@@ -1,0 +1,7 @@
+enum State = off | on
+initial Machine
+  final value -> integer := each 1
+  sensors -> integer 2 := together (1, 2)
+  mode -> State
+  [ G some mode ]
+  assert [ let old = value in X (old = value) ]

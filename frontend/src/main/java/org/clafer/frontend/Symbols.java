@@ -370,7 +370,11 @@ public final class Symbols {
      * @return its symbols
      */
     public static Result analyze(Model model) {
-        return new Analysis().run(model);
+        return analyze(model, Map.of());
+    }
+
+    static Result analyze(Model model, Map<Node, String> uids) {
+        return new Analysis().run(model, uids);
     }
 
     private static final class Analysis {
@@ -381,11 +385,12 @@ public final class Symbols {
         private final List<Diagnostic> diagnostics = new ArrayList<>();
         private final Set<ClaferSymbol> resolving = Collections.newSetFromMap(new IdentityHashMap<>());
 
-        Result run(Model model) {
+        Result run(Model model, Map<Node, String> uids) {
             for (Declaration d : model.declarations()) {
                 declare(d);
             }
             assignUids();
+            for (ClaferSymbol c : all) c.uid = uids.getOrDefault(c.declaration(), c.uid);
             for (ClaferSymbol c : all) {
                 resolveSuper(c);
             }
@@ -1071,7 +1076,8 @@ public final class Symbols {
         /**
          * The type of a set expression, as the compiler's
          * {@code setExpType}: the primitive of its values, with integers
-         * among decimals as decimals, or the nearest common super of its
+         * among decimals as decimals and among doubles as doubles, other
+         * numbers together as reals, or the nearest common super of its
          * clafers.
          */
         private Optional<Type> setExpType(List<Type> leaves) {
@@ -1085,6 +1091,13 @@ public final class Symbols {
                 }
                 if (types.equals(Set.of("decimal", "integer"))) {
                     return Optional.of(Type.of("decimal"));
+                }
+                if (types.equals(Set.of("double", "integer"))) {
+                    return Optional.of(Type.of("double"));
+                }
+                // with a real, or decimals with doubles: only real has them all
+                if (Set.of("integer", "decimal", "double", "real").containsAll(types)) {
+                    return Optional.of(Type.of("real"));
                 }
                 return Optional.empty();
             }

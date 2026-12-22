@@ -1,0 +1,7 @@
+a {
+  b ? {
+    c ? 
+  }
+  [c]
+}
+assert [never a . b && not a . b . c]

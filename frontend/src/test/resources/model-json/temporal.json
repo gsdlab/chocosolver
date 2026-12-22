@@ -1,0 +1,820 @@
+{
+  "iModule": {
+    "_mDecls": [
+      {
+        "_iClafer": {
+          "_card": [
+            0,
+            -1
+          ],
+          "_elements": [],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            0,
+            -1
+          ],
+          "_ident": "State",
+          "_modifiers": {
+            "_abstract": true,
+            "_enum": true,
+            "_final": true,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "clafer",
+          "_reference": null,
+          "_super": null,
+          "_uid": "State"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_iClafer": {
+          "_card": [
+            1,
+            1
+          ],
+          "_elements": [],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            1,
+            1
+          ],
+          "_ident": "off",
+          "_modifiers": {
+            "_abstract": false,
+            "_enum": true,
+            "_final": true,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "root",
+          "_reference": null,
+          "_super": {
+            "_exp": {
+              "_binding": {
+                "contents": "State",
+                "tag": "GlobalBind"
+              },
+              "_isTop": true,
+              "_modName": "",
+              "_sident": "State",
+              "tag": "IClaferId"
+            },
+            "_iType": {
+              "_hi": [
+                "State"
+              ],
+              "tag": "TClafer"
+            }
+          },
+          "_uid": "off"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_iClafer": {
+          "_card": [
+            1,
+            1
+          ],
+          "_elements": [],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            1,
+            1
+          ],
+          "_ident": "on",
+          "_modifiers": {
+            "_abstract": false,
+            "_enum": true,
+            "_final": true,
+            "_finalReferences": [],
+            "_initial": false
+          },
+          "_parentUID": "root",
+          "_reference": null,
+          "_super": {
+            "_exp": {
+              "_binding": {
+                "contents": "State",
+                "tag": "GlobalBind"
+              },
+              "_isTop": true,
+              "_modName": "",
+              "_sident": "State",
+              "tag": "IClaferId"
+            },
+            "_iType": {
+              "_hi": [
+                "State"
+              ],
+              "tag": "TClafer"
+            }
+          },
+          "_uid": "on"
+        },
+        "tag": "IEClafer"
+      },
+      {
+        "_iClafer": {
+          "_card": [
+            1,
+            1
+          ],
+          "_elements": [
+            {
+              "_iClafer": {
+                "_card": [
+                  1,
+                  1
+                ],
+                "_elements": [
+                  {
+                    "_cpexp": {
+                      "_exp": {
+                        "_exps": [
+                          {
+                            "_exp": {
+                              "_exps": [
+                                {
+                                  "_exp": {
+                                    "_exps": [
+                                      {
+                                        "_exp": {
+                                          "_binding": {
+                                            "contents": "Machine",
+                                            "tag": "GlobalBind"
+                                          },
+                                          "_isTop": true,
+                                          "_modName": "",
+                                          "_sident": "this",
+                                          "tag": "IClaferId"
+                                        },
+                                        "_iType": {
+                                          "_hi": [
+                                            "Machine"
+                                          ],
+                                          "tag": "TClafer"
+                                        }
+                                      },
+                                      {
+                                        "_exp": {
+                                          "_binding": {
+                                            "contents": "value",
+                                            "tag": "GlobalBind"
+                                          },
+                                          "_isTop": false,
+                                          "_modName": "",
+                                          "_sident": "value",
+                                          "tag": "IClaferId"
+                                        },
+                                        "_iType": {
+                                          "_hi": [
+                                            "value"
+                                          ],
+                                          "tag": "TClafer"
+                                        }
+                                      }
+                                    ],
+                                    "_op": ".",
+                                    "tag": "IFunExp"
+                                  },
+                                  "_iType": {
+                                    "_hi": [
+                                      "value"
+                                    ],
+                                    "tag": "TClafer"
+                                  }
+                                },
+                                {
+                                  "_exp": {
+                                    "_binding": {
+                                      "tag": "NoBind"
+                                    },
+                                    "_isTop": true,
+                                    "_modName": "",
+                                    "_sident": "dref",
+                                    "tag": "IClaferId"
+                                  },
+                                  "_iType": {
+                                    "_so": {
+                                      "_hi": [
+                                        "value"
+                                      ],
+                                      "tag": "TClafer"
+                                    },
+                                    "_ta": {
+                                      "tag": "TInteger"
+                                    },
+                                    "tag": "TMap"
+                                  }
+                                }
+                              ],
+                              "_op": ".",
+                              "tag": "IFunExp"
+                            },
+                            "_iType": {
+                              "_so": {
+                                "_hi": [
+                                  "value"
+                                ],
+                                "tag": "TClafer"
+                              },
+                              "_ta": {
+                                "tag": "TInteger"
+                              },
+                              "tag": "TMap"
+                            }
+                          },
+                          {
+                            "_exp": {
+                              "_iint": 1,
+                              "tag": "IInt"
+                            },
+                            "_iType": {
+                              "tag": "TInteger"
+                            }
+                          }
+                        ],
+                        "_op": "=",
+                        "tag": "IFunExp"
+                      },
+                      "_iType": {
+                        "tag": "TBoolean"
+                      }
+                    },
+                    "_isConstant": false,
+                    "_isExplicitClock": true,
+                    "_isSetInit": false,
+                    "tag": "IEInitializer"
+                  }
+                ],
+                "_gcard": {
+                  "_interval": [
+                    0,
+                    -1
+                  ],
+                  "_isKeyword": false
+                },
+                "_glCard": [
+                  1,
+                  1
+                ],
+                "_ident": "value",
+                "_modifiers": {
+                  "_abstract": false,
+                  "_enum": false,
+                  "_final": true,
+                  "_finalReferences": [],
+                  "_initial": false
+                },
+                "_parentUID": "Machine",
+                "_reference": {
+                  "_isSet": true,
+                  "_ref": {
+                    "_exp": {
+                      "_binding": {
+                        "contents": "integer",
+                        "tag": "GlobalBind"
+                      },
+                      "_isTop": true,
+                      "_modName": "",
+                      "_sident": "integer",
+                      "tag": "IClaferId"
+                    },
+                    "_iType": {
+                      "tag": "TInteger"
+                    }
+                  },
+                  "_refModifiers": [
+                    "FinalRefTarget"
+                  ]
+                },
+                "_super": null,
+                "_uid": "value"
+              },
+              "tag": "IEClafer"
+            },
+            {
+              "_iClafer": {
+                "_card": [
+                  2,
+                  2
+                ],
+                "_elements": [
+                  {
+                    "_cpexp": {
+                      "_exp": {
+                        "_exps": [
+                          {
+                            "_exp": {
+                              "_exps": [
+                                {
+                                  "_exp": {
+                                    "_exps": [
+                                      {
+                                        "_exp": {
+                                          "_binding": {
+                                            "contents": "Machine",
+                                            "tag": "GlobalBind"
+                                          },
+                                          "_isTop": true,
+                                          "_modName": "",
+                                          "_sident": "this",
+                                          "tag": "IClaferId"
+                                        },
+                                        "_iType": {
+                                          "_hi": [
+                                            "Machine"
+                                          ],
+                                          "tag": "TClafer"
+                                        }
+                                      },
+                                      {
+                                        "_exp": {
+                                          "_binding": {
+                                            "contents": "sensors",
+                                            "tag": "GlobalBind"
+                                          },
+                                          "_isTop": false,
+                                          "_modName": "",
+                                          "_sident": "sensors",
+                                          "tag": "IClaferId"
+                                        },
+                                        "_iType": {
+                                          "_hi": [
+                                            "sensors"
+                                          ],
+                                          "tag": "TClafer"
+                                        }
+                                      }
+                                    ],
+                                    "_op": ".",
+                                    "tag": "IFunExp"
+                                  },
+                                  "_iType": {
+                                    "_hi": [
+                                      "sensors"
+                                    ],
+                                    "tag": "TClafer"
+                                  }
+                                },
+                                {
+                                  "_exp": {
+                                    "_binding": {
+                                      "tag": "NoBind"
+                                    },
+                                    "_isTop": true,
+                                    "_modName": "",
+                                    "_sident": "dref",
+                                    "tag": "IClaferId"
+                                  },
+                                  "_iType": {
+                                    "_so": {
+                                      "_hi": [
+                                        "sensors"
+                                      ],
+                                      "tag": "TClafer"
+                                    },
+                                    "_ta": {
+                                      "tag": "TInteger"
+                                    },
+                                    "tag": "TMap"
+                                  }
+                                }
+                              ],
+                              "_op": ".",
+                              "tag": "IFunExp"
+                            },
+                            "_iType": {
+                              "_so": {
+                                "_hi": [
+                                  "sensors"
+                                ],
+                                "tag": "TClafer"
+                              },
+                              "_ta": {
+                                "tag": "TInteger"
+                              },
+                              "tag": "TMap"
+                            }
+                          },
+                          {
+                            "_exp": {
+                              "_exps": [
+                                {
+                                  "_exp": {
+                                    "_iint": 1,
+                                    "tag": "IInt"
+                                  },
+                                  "_iType": {
+                                    "tag": "TInteger"
+                                  }
+                                },
+                                {
+                                  "_exp": {
+                                    "_iint": 2,
+                                    "tag": "IInt"
+                                  },
+                                  "_iType": {
+                                    "tag": "TInteger"
+                                  }
+                                }
+                              ],
+                              "_op": "++",
+                              "tag": "IFunExp"
+                            },
+                            "_iType": {
+                              "tag": "TInteger"
+                            }
+                          }
+                        ],
+                        "_op": "=",
+                        "tag": "IFunExp"
+                      },
+                      "_iType": {
+                        "tag": "TBoolean"
+                      }
+                    },
+                    "_isConstant": false,
+                    "_isExplicitClock": true,
+                    "_isSetInit": true,
+                    "tag": "IEInitializer"
+                  }
+                ],
+                "_gcard": {
+                  "_interval": [
+                    0,
+                    -1
+                  ],
+                  "_isKeyword": false
+                },
+                "_glCard": [
+                  2,
+                  2
+                ],
+                "_ident": "sensors",
+                "_modifiers": {
+                  "_abstract": false,
+                  "_enum": false,
+                  "_final": false,
+                  "_finalReferences": [],
+                  "_initial": false
+                },
+                "_parentUID": "Machine",
+                "_reference": {
+                  "_isSet": true,
+                  "_ref": {
+                    "_exp": {
+                      "_binding": {
+                        "contents": "integer",
+                        "tag": "GlobalBind"
+                      },
+                      "_isTop": true,
+                      "_modName": "",
+                      "_sident": "integer",
+                      "tag": "IClaferId"
+                    },
+                    "_iType": {
+                      "tag": "TInteger"
+                    }
+                  },
+                  "_refModifiers": []
+                },
+                "_super": null,
+                "_uid": "sensors"
+              },
+              "tag": "IEClafer"
+            },
+            {
+              "_iClafer": {
+                "_card": [
+                  1,
+                  1
+                ],
+                "_elements": [],
+                "_gcard": {
+                  "_interval": [
+                    0,
+                    -1
+                  ],
+                  "_isKeyword": false
+                },
+                "_glCard": [
+                  1,
+                  1
+                ],
+                "_ident": "mode",
+                "_modifiers": {
+                  "_abstract": false,
+                  "_enum": false,
+                  "_final": false,
+                  "_finalReferences": [],
+                  "_initial": false
+                },
+                "_parentUID": "Machine",
+                "_reference": {
+                  "_isSet": true,
+                  "_ref": {
+                    "_exp": {
+                      "_binding": {
+                        "contents": "State",
+                        "tag": "GlobalBind"
+                      },
+                      "_isTop": true,
+                      "_modName": "",
+                      "_sident": "State",
+                      "tag": "IClaferId"
+                    },
+                    "_iType": {
+                      "_hi": [
+                        "State"
+                      ],
+                      "tag": "TClafer"
+                    }
+                  },
+                  "_refModifiers": []
+                },
+                "_super": null,
+                "_uid": "mode"
+              },
+              "tag": "IEClafer"
+            },
+            {
+              "_cpexp": {
+                "_exp": {
+                  "_exps": [
+                    {
+                      "_exp": {
+                        "_bpexp": {
+                          "_exp": {
+                            "_exps": [
+                              {
+                                "_exp": {
+                                  "_binding": {
+                                    "contents": "Machine",
+                                    "tag": "GlobalBind"
+                                  },
+                                  "_isTop": true,
+                                  "_modName": "",
+                                  "_sident": "this",
+                                  "tag": "IClaferId"
+                                },
+                                "_iType": {
+                                  "_hi": [
+                                    "Machine"
+                                  ],
+                                  "tag": "TClafer"
+                                }
+                              },
+                              {
+                                "_exp": {
+                                  "_binding": {
+                                    "contents": "mode",
+                                    "tag": "GlobalBind"
+                                  },
+                                  "_isTop": false,
+                                  "_modName": "",
+                                  "_sident": "mode",
+                                  "tag": "IClaferId"
+                                },
+                                "_iType": {
+                                  "_hi": [
+                                    "mode"
+                                  ],
+                                  "tag": "TClafer"
+                                }
+                              }
+                            ],
+                            "_op": ".",
+                            "tag": "IFunExp"
+                          },
+                          "_iType": {
+                            "_hi": [
+                              "mode"
+                            ],
+                            "tag": "TClafer"
+                          }
+                        },
+                        "_oDecls": [],
+                        "_quant": "ISome",
+                        "tag": "IDeclPExp"
+                      },
+                      "_iType": {
+                        "tag": "TBoolean"
+                      }
+                    }
+                  ],
+                  "_op": "G",
+                  "tag": "IFunExp"
+                },
+                "_iType": {
+                  "tag": "TBoolean"
+                }
+              },
+              "_isHard": true,
+              "tag": "IEConstraint"
+            },
+            {
+              "_cpexp": {
+                "_exp": {
+                  "_letBody": {
+                    "_exp": {
+                      "_exps": [
+                        {
+                          "_exp": {
+                            "_exps": [
+                              {
+                                "_exp": {
+                                  "_binding": {
+                                    "contents": "old",
+                                    "tag": "CapturedBind"
+                                  },
+                                  "_isTop": true,
+                                  "_modName": "",
+                                  "_sident": "old",
+                                  "tag": "IClaferId"
+                                },
+                                "_iType": {
+                                  "_hi": [
+                                    "value"
+                                  ],
+                                  "tag": "TClafer"
+                                }
+                              },
+                              {
+                                "_exp": {
+                                  "_exps": [
+                                    {
+                                      "_exp": {
+                                        "_binding": {
+                                          "contents": "Machine",
+                                          "tag": "GlobalBind"
+                                        },
+                                        "_isTop": true,
+                                        "_modName": "",
+                                        "_sident": "this",
+                                        "tag": "IClaferId"
+                                      },
+                                      "_iType": {
+                                        "_hi": [
+                                          "Machine"
+                                        ],
+                                        "tag": "TClafer"
+                                      }
+                                    },
+                                    {
+                                      "_exp": {
+                                        "_binding": {
+                                          "contents": "value",
+                                          "tag": "GlobalBind"
+                                        },
+                                        "_isTop": false,
+                                        "_modName": "",
+                                        "_sident": "value",
+                                        "tag": "IClaferId"
+                                      },
+                                      "_iType": {
+                                        "_hi": [
+                                          "value"
+                                        ],
+                                        "tag": "TClafer"
+                                      }
+                                    }
+                                  ],
+                                  "_op": ".",
+                                  "tag": "IFunExp"
+                                },
+                                "_iType": {
+                                  "_hi": [
+                                    "value"
+                                  ],
+                                  "tag": "TClafer"
+                                }
+                              }
+                            ],
+                            "_op": "=",
+                            "tag": "IFunExp"
+                          },
+                          "_iType": {
+                            "tag": "TBoolean"
+                          }
+                        }
+                      ],
+                      "_op": "X",
+                      "tag": "IFunExp"
+                    },
+                    "_iType": {
+                      "tag": "TBoolean"
+                    }
+                  },
+                  "_letName": "old",
+                  "_letValue": {
+                    "_exp": {
+                      "_exps": [
+                        {
+                          "_exp": {
+                            "_binding": {
+                              "contents": "Machine",
+                              "tag": "GlobalBind"
+                            },
+                            "_isTop": true,
+                            "_modName": "",
+                            "_sident": "this",
+                            "tag": "IClaferId"
+                          },
+                          "_iType": {
+                            "_hi": [
+                              "Machine"
+                            ],
+                            "tag": "TClafer"
+                          }
+                        },
+                        {
+                          "_exp": {
+                            "_binding": {
+                              "contents": "value",
+                              "tag": "GlobalBind"
+                            },
+                            "_isTop": false,
+                            "_modName": "",
+                            "_sident": "value",
+                            "tag": "IClaferId"
+                          },
+                          "_iType": {
+                            "_hi": [
+                              "value"
+                            ],
+                            "tag": "TClafer"
+                          }
+                        }
+                      ],
+                      "_op": ".",
+                      "tag": "IFunExp"
+                    },
+                    "_iType": {
+                      "_hi": [
+                        "value"
+                      ],
+                      "tag": "TClafer"
+                    }
+                  },
+                  "tag": "ILet"
+                },
+                "_iType": {
+                  "tag": "TBoolean"
+                }
+              },
+              "_isHard": false,
+              "tag": "IEConstraint"
+            }
+          ],
+          "_gcard": {
+            "_interval": [
+              0,
+              -1
+            ],
+            "_isKeyword": false
+          },
+          "_glCard": [
+            1,
+            1
+          ],
+          "_ident": "Machine",
+          "_modifiers": {
+            "_abstract": false,
+            "_enum": false,
+            "_final": false,
+            "_finalReferences": [],
+            "_initial": true
+          },
+          "_parentUID": "root",
+          "_reference": null,
+          "_super": null,
+          "_uid": "Machine"
+        },
+        "tag": "IEClafer"
+      }
+    ],
+    "_mName": ""
+  }
+}

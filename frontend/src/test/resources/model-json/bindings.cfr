@@ -1,0 +1,6 @@
+A 2
+  n -> integer
+[ let old = A in all a : old | a in old ]
+[ let old = A in let old = noclafer in no old ]
+[ let ok = (1 = 1) in ok ]
+assert [ all a : A | let n = a.n in n = a.n ]

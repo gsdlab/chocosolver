@@ -2,14 +2,20 @@
 # clafersg: the Clafer generator, instance generation and optimization with Choco, and the traces of a
 # temporal model with Alloy (clafersg.jar, next to this script, which works through symlinks).
 dir="$(dirname "$(readlink -f "$0")")"
-# the MiniSat prover built with optimization, if it is installed next to clafersg, as for claferIG;
-# otherwise Alloy uses its own build, which is much slower
-case "$(uname -s)" in
-    Darwin) prover="$dir/lib/libminisatprover.dylib" ;;
-    *) prover="$dir/lib/libminisatprover.so" ;;
+# Alloy's MiniSat prover and MiniSat built with optimization for this OS and CPU, each if it is
+# installed next to clafersg in lib/<os>-<arch>/; otherwise Alloy uses its own builds, which are much
+# slower. MiniSat solves first, if it is available; the prover gives the unsat cores.
+case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64 | Linux-amd64) lib="$dir/lib/linux-x86_64/lib" ext=so ;;
+    Linux-aarch64 | Linux-arm64) lib="$dir/lib/linux-aarch64/lib" ext=so ;;
+    Darwin-arm64) lib="$dir/lib/macos-arm64/lib" ext=dylib ;;
+    Darwin-x86_64) lib="$dir/lib/macos-x86_64/lib" ext=dylib ;;
+    *) lib="" ext="" ;;
 esac
-if [ -f "$prover" ]; then
-    exec java --enable-native-access=ALL-UNNAMED "-Dalloy.native.lib.minisatprover=$prover" \
-        -jar "$dir/clafersg.jar" "$@"
-fi
-exec java --enable-native-access=ALL-UNNAMED -jar "$dir/clafersg.jar" "$@"
+set -- "-jar" "$dir/clafersg.jar" "$@"
+for solver in minisat minisatprover; do
+    if [ -n "$lib" ] && [ -f "$lib$solver.$ext" ]; then
+        set -- "-Dalloy.native.lib.$solver=$lib$solver.$ext" "$@"
+    fi
+done
+exec java --enable-native-access=ALL-UNNAMED "$@"

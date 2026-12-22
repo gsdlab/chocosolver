@@ -2,7 +2,6 @@ package org.clafer.cli;
 
 import java.io.File;
 import java.math.BigDecimal;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -15,7 +14,6 @@ import org.clafer.ast.AstConcreteClafer;
 import org.clafer.ast.AstModel;
 import org.clafer.ast.AstRef;
 import org.clafer.ast.Card;
-import org.clafer.frontend.ModelFiles;
 import org.clafer.frontend.ToIr;
 import org.clafer.ig.ClaferModel;
 import org.clafer.ig.JsonGenerator;
@@ -55,9 +53,8 @@ final class IgNames {
      * model has them.
      */
     static IgNames of(File file, JavascriptFile javascriptFile, OptionSet options) {
-        Map<String, JsonGenerator.Info> infos = ir(file, options)
-                .map(ir -> JsonGenerator.infos(ir.names().clafers()))
-                .orElseGet(() -> fromAst(javascriptFile.getModel()));
+        Map<String, JsonGenerator.Info> infos = fromAst(javascriptFile.getModel());
+        ir(file, options).ifPresent(ir -> infos.putAll(JsonGenerator.infos(ir.names().clafers())));
         Map<String, Sugarer.ClaferInfo> clafers = new HashMap<>();
         infos.forEach((uid, i) -> clafers.put(uid, new Sugarer.ClaferInfo(i.ident(), i.superUid(),
                 i.reference())));
@@ -75,15 +72,10 @@ final class IgNames {
             return Optional.empty();
         }
         try {
-            if (Utils.isExplicitModel(file, options) || Files.readString(file.toPath()).contains("[choco|")) {
+            if (Utils.isExplicitModel(file, options)) {
                 return Optional.empty();
             }
-            List<String> imports = new ArrayList<>();
-            for (Object i : options.valuesOf("import")) {
-                imports.add(i.toString());
-            }
-            ToIr.Result ir = ToIr.toIr(ModelFiles.read(file.getPath(), imports, p -> Optional.empty(),
-                    Frontend.restrictions(options)));
+            ToIr.Result ir = ToIr.toIr(CompilerOptions.read(file, options));
             return ir.messages().isEmpty() ? Optional.of(ir) : Optional.empty();
         } catch (Exception e) {
             return Optional.empty();

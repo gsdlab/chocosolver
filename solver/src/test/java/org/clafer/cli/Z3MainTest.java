@@ -1,0 +1,444 @@
+package org.clafer.cli;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import static org.junit.Assert.*;
+
+/** Launch the public CLI, including its failure status and interactive input. */
+public class Z3MainTest {
+    @Test public void explicitTemporalPoliciesAndFloatingAggregatesReachTheCli() throws Exception {
+        Path file = model("x -> integer\n[ initially x = 1 ]\n[ X G x = 2 ]\n<< minimize x >>\n");
+        for (String policy : List.of("initial", "worst"))
+            z3(file, "--tl", "2", "--z3-temporal-objectives", policy, "--json", "-n", "1")
+                    .success().contains("Generated 1 Pareto-optimal trace(s)").contains("\"states\"");
+        Run invalid = z3(file, "--z3-temporal-objectives", "average");
+        assertNotEquals(0, invalid.status()); invalid.contains("initial or worst");
+        file = model("a -> double = -1.0e16\nb -> double = 1.0e16\nc -> double = 1.0e0\n[ sum (a ++ b ++ c) = 0.0e0 ]\n");
+        z3(file, "--z3-encoding-timeout", "10000", "-n", "1").success().contains("Generated 1 instance(s)");
+        Run timeout = z3(file, "--z3-encoding-timeout", "1", "-n", "1");
+        assertNotEquals(0, timeout.status()); timeout.contains("inconclusive").contains("encoding timeout");
+    }
+    @Test public void alloyAndAutoCaptureTemporalValues() throws Exception {
+        Path file = model("v -> integer\n[ initially (v = 1 && X (v = 2)) ]\n"
+                + "[ initially (let old = v.dref in X (old = 1)) ]\n");
+        z3(file, "--tl", "2", "-n", "1").success().contains("Generated 1 trace(s)");
+        for (String backend : List.of("alloy", "auto"))
+            run("", "--backend", backend, "--file", file.toString(), "-n", "1")
+                    .success().contains("Generated 1 trace(s)");
+        file = model("A\n[ let old = 1 in X (old = 1) ]\n");
+        run("", "--backend", "alloy", "--file", file.toString(), "-n", "1").success();
+    }
+
+    @Rule public TemporaryFolder temporary = new TemporaryFolder();
+    private record Run(int status, String output) {
+        Run success() { assertEquals(output, 0, status); return this; }
+        Run contains(String text) { assertTrue(output, output.contains(text)); return this; }
+    }
+    private Path model(String source) throws Exception {
+        return Files.writeString(temporary.getRoot().toPath().resolve("model.cfr"), source);
+    }
+    private Run run(String input, String... args) throws Exception {
+        List<String> command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "--enable-native-access=ALL-UNNAMED", "-cp", System.getProperty("java.class.path"), Main.class.getName()));
+        command.addAll(List.of(args));
+        Path output = temporary.newFile().toPath();
+        Process process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(output.toFile()).start();
+        try {
+            try (var stdin = process.getOutputStream()) { stdin.write(input.getBytes(StandardCharsets.UTF_8)); }
+            assertTrue("CLI did not finish", process.waitFor(45, TimeUnit.SECONDS));
+            return new Run(process.exitValue(), Files.readString(output));
+        } finally { process.destroyForcibly(); }
+    }
+    private Run z3(Path model, String... args) throws Exception {
+        List<String> all = new ArrayList<>(List.of("--backend", "z3", "--file", model.toString()));
+        all.addAll(List.of(args));
+        return run("", all.toArray(String[]::new));
+    }
+
+    @Test public void normalJsonPreservesExactPrimitiveValuesAndOutputFile() throws Exception {
+        Path file = model("i -> integer = 4294967296\nd -> decimal = 0.15\nr -> real\n[ r * 3 = 1 ]\n"
+                + "f -> double = 0.5e0\ns -> string = \"hello\"\n");
+        Path output = temporary.getRoot().toPath().resolve("instances.json");
+        z3(file, "--json", "-n", "1", "--output", output.toString()).success().contains("Generated 1 instance(s)");
+        String json = Files.readString(output);
+        assertTrue(json, json.contains("\"value\":4294967296"));
+        assertTrue(json, json.contains("\"value\":0.15"));
+        assertTrue(json, json.contains("\"type\":\"real\",\"exact\":\"1/3\""));
+        assertTrue(json, json.contains("\"value\":0.5"));
+        assertEquals(1, json.lines().count());
+        z3(file, "--dot", "-n", "1").success().contains("digraph");
+    }
+
+    @Test public void mooNormalAndAllEnumerateFrontAndTies() throws Exception {
+        Path file = model("x -> integer\ny -> integer\nA ?\n[ x >= 0 && x <= 1 && y >= 0 && y <= x ]\n"
+                + "<< minimize x >>\n<< maximize y >>\n");
+        z3(file, "--moo", "--noprint").success().contains("Generated 4 Pareto-optimal instance(s)");
+        Path saved = temporary.getRoot().toPath().resolve("saved");
+        z3(file, "--all", "--json", "--savedir", saved.toString()).success();
+        try (var files = Files.list(saved)) { assertEquals(4, files.count()); }
+        for (int i = 1; i <= 4; i++) {
+            String json = Files.readString(saved.resolve("model.cfr." + i + ".data"));
+            assertTrue(json, json.startsWith("{\"elements\":"));
+            assertTrue(json, json.contains("\"uid\":\"x$1\""));
+        }
+        Path dots = temporary.getRoot().toPath().resolve("dots");
+        z3(file, "--all", "--dot", "--savedir", dots.toString(), "-n", "1").success();
+        assertTrue(Files.readString(dots.resolve("model.cfr.1.dot")).contains("digraph"));
+    }
+
+    // The Pareto instances as the web tools (ClaferMooVisualizer) read them: their text without the
+    // $n numbers of the instances, which tell apart the instances of a clafer in either order
+    private static List<String> mooInstances(String output) {
+        var matcher = java.util.regex.Pattern.compile("=== Instance \\d+ Begin ===\n(.*?)--- Instance", java.util.regex.Pattern.DOTALL).matcher(output);
+        List<String> out = new ArrayList<>();
+        while (matcher.find()) out.add(matcher.group(1).replaceAll("\\$\\d+", "").strip());
+        Collections.sort(out);
+        return out;
+    }
+
+    @Test public void mooPrintsInstancesAsChocoDoesForTheWebTools() throws Exception {
+        String bike = """
+                abstract Feature
+                    cost -> decimal
+                    weight -> decimal
+                abstract Bike
+                    Light : Feature ?
+                        [ cost = 19.99 ]
+                        [ weight = 0.25 ]
+                    Rack : Feature ?
+                        [ cost = 34.5 ]
+                        [ weight = 1.2 ]
+                    Frame : Feature
+                        [ cost = 250 ]
+                        [ weight = 9.8 ]
+                    total -> decimal = sum Feature.cost
+                    weight -> decimal = sum Feature.weight
+                aBike : Bike
+                << max aBike.total >>
+                << min aBike.weight >>
+                """;
+        Path file = model(bike);
+        List<String> choco = mooInstances(run("", "--backend", "choco", "--file", file.toString(), "--moo").success().output());
+        Run z3 = z3(file, "--moo").success().contains("Bike__weight -> decimal = 10.05 ");
+        assertEquals(4, choco.size());
+        assertEquals(choco, mooInstances(z3.output()));
+        // auto chooses Z3 for reals; their values are decimal expansions, or exact fractions
+        file = model(bike.replace("decimal", "real").replace("sum Feature.cost", "Frame.cost / 3")
+                .replace("sum Feature.weight", "Frame.weight + (if some Light then Light.weight else 0)"
+                        + " + (if some Rack then Rack.weight else 0)"));
+        Run auto = run("", "--file", file.toString(), "--moo").success().contains("Solving with Z3")
+                .contains("aBike : Bike \n  Frame : Feature \n    cost -> real = 250.0 \n    Feature__weight -> real = 9.8 \n"
+                        + "  total -> real = 250/3 \n  Bike__weight -> real = 9.8 \n");
+        assertEquals(1, mooInstances(auto.output()).size());
+        // claferIG's names when they are asked for
+        run("", "--file", file.toString(), "--moo", "--useuids").success().contains("aBike$1\n").contains("total$1 -> 250/3\n");
+    }
+
+    // as the other backends show them: reals as decimals when they can be, and Alloy's last messages
+    @Test public void replShowsValuesAndLastMessagesAsTheOtherBackends() throws Exception {
+        Path file = model("x -> real\n[ x * 5 = 49 ]\ny -> real\n[ y * 3 = 1 ]\n");
+        z3(file, "-n", "1").success().contains("x -> 9.8\n").contains("y -> 1/3\n");
+        run("n\nn\nq\n", "--backend", "z3", "--file", file.toString(), "--repl")
+                .success().contains("No more instances found. Try increasing the scopes to get more instances (type 'h' for help).");
+        run("n\nn\nq\n", "--backend", "z3", "--file", model("A ?\n[ G no A ]\n").toString(), "--repl", "--tl", "1")
+                .success().contains("No more traces found. Try increasing the scopes or the maximum trace length ('tl')");
+    }
+
+    @Test public void validationIsIndependentOfObjectiveAndReportsUndefined() throws Exception {
+        Path file = model("x -> integer\n[ x >= 0 && x <= 1 ]\n<< maximize x >>\n"
+                + "assert [ x = 1 ]\nassert [ x >= 0 ]\nassert [ 1 / x = 1 ]\n");
+        z3(file, "-v", "--json").success().contains("counterexample").contains("Assertion holds")
+                .contains("Assertion is undefined").contains("\"value\":0");
+    }
+
+    @Test public void replScopesReloadChecksAndViewsUseZ3() throws Exception {
+        Path file = model("A *\nassert [ no A ]\n<< maximize #A >>\n");
+        run("scope A 2\nn\ncheck\nr\nn\nq\n", "--backend", "z3", "--file", file.toString(),
+                "--repl", "--json", "--diff").success().contains("Z3>")
+                .contains("\"uid\":\"A$2\"").contains("counterexample").contains("Reloaded.");
+        file = model("A\n[ no A ]\n");
+        run("unsatCore\nq\n", "--backend", "z3", "--file", file.toString(), "--repl")
+                .success().contains("constraint");
+    }
+
+    @Test public void replAcceptsTheScopeCommandsOfChocoAndAlloy() throws Exception {
+        // the web tools send them whichever backend --backend auto chooses
+        Path file = model("A *\n  r -> real\n[ #A >= 1 && A.r > 0.5 ]\nx -> integer\n");
+        Run run = run("s A 3\ni A\nS 2\nI\nmaxint 7\nsaveScopes\nscope\ns B 1\nS -1\nh\nq\n",
+                "--file", file.toString(), "--repl", "--scope=1");
+        run.success().contains("Z3>").contains("A scope = 3").contains("A scope = 4")
+                .contains("Global scope = 2").contains("Global scope = 3").contains("Max Integer: 7")
+                .contains("A = 4").contains("The model has no clafer B")
+                .contains("The format of the command is: 'S <integer>'").contains("SetGlobalScope");
+        String saved = Files.readString(file.resolveSibling("model.cfr-scope"));
+        assertTrue(saved, saved.contains("{\"lpqName\": \"\", \"scope\": 3}"));
+        assertTrue(saved, saved.contains("{\"lpqName\": \"A\", \"scope\": 4}"));
+    }
+
+    @Test public void realsSumAndMixWithDecimalsAndDoubles() throws Exception {
+        Path file = model("abstract Part\n  c -> real\na : Part\n  [ c = 1.5 ]\nb : Part\n  [ c = 2 ]\n"
+                + "t -> real = sum Part.c\np -> real = product Part.c\n"
+                + "y -> decimal = 1.25\nz -> double = 1.5e0\n[ y < z ]\nm -> real = y + z\n"
+                + "s -> 1, 2.5e0\n  [ this != 1 ]\n");
+        z3(file, "-n", "1").success().contains("t -> 3.5").contains("p -> 3").contains("m -> 2.75")
+                .contains("s -> 2.5").contains("Generated 1 instance(s)");
+    }
+
+    @Test public void scopesImportsAndIndividualIntegerEndpointsAreHonored() throws Exception {
+        Path dir = temporary.getRoot().toPath();
+        Files.writeString(dir.resolve("part.cfr"), "abstract T\n  r -> integer\n");
+        Path file = model("//# OPTIONS --import=part.cfr --minint=0\nA : T *\n[ #A = 2 && A.r = 7 ]\n");
+        Path scope = Files.writeString(dir.resolve("custom.cfr-scope"),
+                "[{\"defaultScope\":2},{\"lpqName\":\"T::r\",\"scope\":2},{\"int\":[0,6]}]");
+        z3(file, "--scope-file", scope.toString(), "-n", "1").success().contains("Generated 0 instance(s)");
+        z3(file, "--scope-file", scope.toString(), "--maxint", "7", "-n", "1").success().contains("Generated 1 instance(s)");
+        // the scopes that the Alloy REPL saved, with the root
+        Path alloyScopes = Files.writeString(dir.resolve("alloy.cfr-scope"),
+                "[{\"lpqName\": \"\", \"scope\": 2},{\"lpqName\": \"root\", \"scope\": 1},{\"lpqName\": \"root__A\", \"scope\": 2}]");
+        z3(file, "--scope-file", alloyScopes.toString(), "--maxint", "7", "-n", "1").success().contains("Generated 1 instance(s)");
+        file = model("x -> integer = -1000\n");
+        z3(file, "--maxint", "0", "-n", "1").success().contains("Generated 1 instance(s)");
+        file = model("x -> integer = 4294967296\n");
+        z3(file, "--minint", "0", "-n", "1").success().contains("4294967296");
+        z3(file, "--minint", "2", "--maxint", "1").contains("lower bound exceeds");
+    }
+
+    @Test public void globalScopeKeepsCompilerInferredBoundsLikeChoco() throws Exception {
+        String[] sources = {"A 3\n", "A 2..3\n", "A 3\nB *\n",
+                "P 2\n  child 3\n", "abstract T\n  child 2\nA : T 3\n"};
+        int[] counts = {1, 2, 2, 1, 1};
+        for (int i = 0; i < sources.length; i++) {
+            Path file = model(sources[i]);
+            for (String global : List.of("1", "2")) {
+                for (String backend : List.of("choco", "z3")) {
+                    run("", "--backend", backend, "--file", file.toString(), "--scope", global, "--noprint")
+                            .success().contains("Generated " + counts[i] + " instance(s)");
+                }
+            }
+        }
+    }
+
+    @Test public void allAndScopeFileDefaultsKeepInferredCardinalities() throws Exception {
+        Path file = model("A 3\nB *\n");
+        Path saved = temporary.getRoot().toPath().resolve("cardinality-saved");
+        z3(file, "--all=2", "--json", "--savedir", saved.toString()).success();
+        try (var files = Files.list(saved)) { assertEquals(2, files.count()); }
+        for (int i = 1; i <= 2; i++) {
+            String json = Files.readString(saved.resolve("model.cfr." + i + ".data"));
+            assertTrue(json, json.contains("\"uid\":\"A$3\""));
+        }
+        Path scope = temporary.getRoot().toPath().resolve("custom.cfr-scope");
+        Files.writeString(scope, "[{\"defaultScope\":1}]");
+        z3(file, "--scope-file", scope.toString(), "--noprint").success().contains("Generated 2 instance(s)");
+        // Named bounds still intentionally restrict the search.
+        Files.writeString(scope, "[{\"defaultScope\":5},{\"lpqName\":\"A\",\"scope\":2}]");
+        z3(file, "--scope-file", scope.toString(), "--scope", "6", "--noprint")
+                .success().contains("Generated 0 instance(s)");
+    }
+
+    @Test public void explicitDeclarationsUseDefaultsUntilGivenTheirOwnScope() throws Exception {
+        Path file = model("//# OPTIONS --explicit\n0..* A 0..* {}\n");
+        z3(file, "--scope", "2", "--noprint").success().contains("Generated 3 instance(s)");
+        z3(file, "--scope", "0", "--noprint").success().contains("Generated 1 instance(s)");
+        Path scope = temporary.getRoot().toPath().resolve("custom.cfr-scope");
+        Files.writeString(scope, "[{\"defaultScope\":3}]");
+        z3(file, "--scope-file", scope.toString(), "--noprint").success().contains("Generated 4 instance(s)");
+        z3(file, "--scope-file", scope.toString(), "--scope", "1", "--noprint")
+                .success().contains("Generated 2 instance(s)");
+        Files.writeString(scope, "[{\"defaultScope\":3},{\"lpqName\":\"A\",\"scope\":1}]");
+        z3(file, "--scope-file", scope.toString(), "--scope", "4", "--noprint")
+                .success().contains("Generated 2 instance(s)");
+    }
+
+    @Test public void temporalScopesKeepInferredCardinalities() throws Exception {
+        Path file = model("A 3\n[ G some A ]\n");
+        z3(file, "--scope", "1", "--tl", "2", "--json", "-n", "1")
+                .success().contains("Generated 1 trace(s)").contains("\"uid\":\"A$3\"");
+    }
+
+    @Test public void explicitInputAndDecimalScaleUseSharedParser() throws Exception {
+        Path file = model("//# OPTIONS --explicit\n0..* x -> decimal 1..1 {}\n[x.dref = 0.15]\n<< min x.dref >>\n");
+        z3(file, "--json").success().contains("\"value\":0.15").contains("Pareto-optimal");
+        Run rejected = z3(file, "--decimal-digits", "1");
+        assertNotEquals(rejected.output(), 0, rejected.status());
+        z3(file, "--decimal-digits", "3", "-n", "1").success().contains("0.15");
+        file = model("//# OPTIONS --explicit\n0..* P 1..1 { 0..* P__x 0..* {} }\n[(#(P.P__x)) = 2]\n");
+        Files.writeString(temporary.getRoot().toPath().resolve("model.cfr-scope"),
+                "[{\"lpqName\":\"::P::x\",\"scope\":2}]");
+        z3(file, "-n", "1").success().contains("Generated 1 instance(s)");
+    }
+
+    @Test public void defaultsMatchExplicitAutoAndChocoAndTemporalUsesAlloy() throws Exception {
+        Path file = model("A\n");
+        String original = run("", "--file", file.toString(), "-n", "1").success().output();
+        assertEquals(original, run("", "--file", file.toString(), "-n", "1", "--backend", "auto").success().output());
+        // auto says which backend it chose; otherwise Choco's output is the same
+        assertEquals(original, "Solving with Choco (the static model has no real or double values)..."
+                + System.lineSeparator()
+                + run("", "--file", file.toString(), "-n", "1", "--backend", "choco").success().output());
+        run("", "--file", file.toString(), "-n", "1", "--backend", "alloy").success().contains("Generated 1 instance(s)");
+        file = model("//# OPTIONS --tl=3\nA ?\n[always some A]\n");
+        original = run("", "--file", file.toString(), "-n", "1").success().output();
+        assertEquals(original, run("", "--file", file.toString(), "-n", "1", "--backend", "auto").success().output());
+        run("", "--file", file.toString(), "-n", "1", "--backend", "alloy").success().contains("Generated 1 trace(s)");
+        z3(file, "-n", "1").success().contains("Generated 1 trace(s)");
+        run("", "--file", file.toString(), "--backend", "choco").contains("Choco does not solve temporal");
+    }
+
+    @Test public void numericAutoSelectionAndUnknownIsNotExhaustion() throws Exception {
+        Path file = model("x -> real\n[ x * x = 2 ]\n");
+        run("", "--file", file.toString(), "-n", "1").success().contains("Solving with Z3")
+                .contains("Generated 1 instance(s)");
+        Run hint = run("", "--backend", "choco", "--file", file.toString(), "-n", "1");
+        assertNotEquals(hint.output(), 0, hint.status());
+        hint.contains("use --backend z3");
+        file = model("x -> real\n[ x > 0 ]\n<< minimize x >>\n");
+        Run inconclusive = z3(file, "--timeout", "100", "--z3-improvement-limit", "2");
+        assertNotEquals(inconclusive.output(), 0, inconclusive.status());
+        inconclusive.contains("inconclusive");
+        assertFalse(inconclusive.output(), inconclusive.output().contains("Generated"));
+        z3(file, "-n", "0").success().contains("Generated 0 Pareto-optimal instance(s)");
+        run("", "--file", file.toString(), "--backend", "other").contains("unknown backend");
+    }
+
+    @Test public void unboundedEnumerationHasAnExplicitOutputBudget() throws Exception {
+        Path file = model("x -> integer\n[ x > 0 ]\n");
+        z3(file, "--noprint").success().contains("limiting output to 100").contains("Generated 100 instance(s)");
+        z3(file, "-n", "3", "--noprint").success().contains("Generated 3 instance(s)");
+        Path saved = temporary.getRoot().toPath().resolve("bounded-output");
+        z3(file, "--all", "--savedir", saved.toString()).success().contains("limiting output to 100");
+        try (var files = Files.list(saved)) { assertEquals(100, files.count()); }
+        file = model("x -> integer\n[ x >= 0 && x <= 2 ]\n");
+        Run explicit = z3(file, "--z3-enumerate-all").success().contains("Generated 3 instance(s)");
+        assertFalse(explicit.output(), explicit.output().contains("limiting output"));
+        z3(file, "--minint", "0", "--maxint", "2").success().contains("Generated 3 instance(s)");
+        z3(file, "-n", "-1").contains("must be nonnegative");
+        file = model("x -> real\n[ x > 0 && x < 1 ]\n");
+        z3(file, "--noprint").success().contains("Generated 100 instance(s)");
+        file = model("s -> string\n");
+        z3(file, "--noprint").success().contains("Generated 100 instance(s)");
+    }
+
+    @Test public void autoNumericRoutingIncludesImportedDeclarations() throws Exception {
+        Path imported = Files.writeString(temporary.getRoot().toPath().resolve("numbers.cfr"), "r -> real = 0.5\n");
+        Path file = model("A\n");
+        run("", "--file", file.toString(), "--import", imported.toString(), "-n", "1")
+                .success().contains("Solving with Z3").contains("Generated 1 instance(s)");
+    }
+
+    @Test public void autoNumericRoutingCoversDoubleObjectivesAndMixedNumbers() throws Exception {
+        for (String source : List.of("A\n[ 0.5e0 > 0.0e0 ]\n", "d -> double = 0.5e0\n", "r -> real\n[ r * 3 = 1 ]\n<< minimize r >>\n",
+                "d -> decimal = 0.15\nr -> real\n[ r = d ]\n")) {
+            Path file = model(source);
+            run("", "--file", file.toString(), "-n", "1", "--json").success().contains("Solving with Z3");
+            run("", "--file", file.toString(), "-n", "1", "--search", "PreferSmallerInstances")
+                    .contains("--search configures Choco");
+            run("", "--file", file.toString(), "-n", "1", "--timeout", "1000", "--z3-max-slots", "100")
+                    .success().contains("Solving with Z3");
+        }
+        Path file = model("r -> real = 1\nassert [ r = 1 ]\n");
+        run("", "--file", file.toString(), "-v").success().contains("Assertion holds");
+        run("q\n", "--file", file.toString(), "--repl").success().contains("Z3>");
+    }
+
+    @Test public void allocationErrorsExplainTheDeclarationAndUserLimit() throws Exception {
+        Path file = model("A 2\n  B\n");
+        Run small = z3(file, "--z3-max-slots", "2", "-n", "1");
+        assertNotEquals(0, small.status());
+        small.contains("Z3 allocation needs").contains("Largest contributors").contains("maxSlots=2").contains("--z3-max-slots");
+        assertFalse(small.output(), small.output().contains("milestone"));
+        z3(file, "--z3-max-slots", "4", "-n", "1").success().contains("Generated 1 instance(s)");
+        z3(file, "--z3-max-slots", "0").contains("must be positive");
+    }
+
+    @Test public void strictDefinednessExplainsOptionalDoubleAndStringExtraction() throws Exception {
+        for (String attribute : List.of("d -> double", "s -> string")) {
+            String expression = attribute.startsWith("d") ? "A.d > 0.5e0" : "A.s + \"x\" = \"yx\"";
+            Path file = model("A ?\n  " + attribute + "\n[ some A => " + expression + " ]\n[ no A ]\n");
+            z3(file, "-n", "1").success().contains("Generated 0 instance(s)")
+                    .contains("definedness of constraint").contains("extraction at")
+                    .contains("requires exactly one distinct value").contains("attach the constraint inside");
+        }
+        Path file = model("A ?\n  d -> double\n  [ d > 0.5e0 ]\n[ no A ]\n");
+        z3(file, "-n", "1").success().contains("Generated 1 instance(s)");
+        file = model("A ?\n  n -> integer\n[ some A => A.n > 3 ]\n[ no A ]\n");
+        z3(file, "-n", "1").success().contains("Generated 1 instance(s)");
+    }
+    @Test public void temporalBatchValidationAndReplUseTraceViews() throws Exception {
+        Path file = model("final A ?\nB ?\n[ G F B ]\nassert [ G B ]\n");
+        z3(file, "--tl", "2", "--json", "-n", "1").success().contains("Generated 1 trace(s)")
+                .contains("\"states\":").contains("\"loop\":");
+        z3(file, "--tl", "2", "-v", "--json").success().contains("counterexample").contains("\"states\":");
+        Path saved = temporary.getRoot().toPath().resolve("traces");
+        z3(file, "--tl", "2", "--all", "--json", "--savedir", saved.toString(), "-n", "1").success();
+        assertTrue(Files.readString(saved.resolve("model.cfr.1.data")).contains("\"states\":"));
+        z3(file, "--tl", "2", "--dot", "-n", "1").success().contains("label=\"loop\"");
+        run("n\nfork 1\nconfig\ntl 1\nn\ncheck\nscope B 2\nr\nn\nq\n", "--backend", "z3", "--file", file.toString(),
+                "--tl", "2", "--repl", "--diff").success().contains("Z3 temporal backend")
+                .contains("Maximum trace length = 1").contains("Assertion holds within the scopes and maximum trace length")
+                .contains("Loop back to state").contains("Reloaded.");
+        Run invalid = z3(file, "--tl", "0");
+        assertNotEquals(invalid.output(), 0, invalid.status()); invalid.contains("Trace length must be positive");
+        file = model("x -> integer\n[ G x >= 0 ]\n<< minimize x >>\n");
+        Run objective = z3(file, "-n", "1");
+        assertNotEquals(objective.output(), 0, objective.status()); objective.contains("temporal objectives");
+    }
+
+    @Test public void allBackendsCaptureLetsAndKeepStrictBindingDefinedness() throws Exception {
+        Path file = model("//# OPTIONS --tl=2\nv -> integer\n[ initially (v = 1 && X (v = 2)) ]\n"
+                + "[ initially (let old = v.dref in X (old = 1)) ]\n");
+        z3(file, "-n", "1").success().contains("Generated 1 trace(s)");
+        for (String backend : List.of("auto", "alloy")) {
+            run("", "--backend", backend, "--file", file.toString(), "-n", "1")
+                    .success().contains("Generated 1 trace(s)");
+        }
+        run("n\nr\nn\nq\n", "--backend", "z3", "--file", file.toString(), "--repl")
+                .success().contains("Loop back to state").contains("Reloaded.");
+        file = model("[ let bad = 1 / 0 in 1 = 1 ]\n");
+        z3(file, "-n", "1").success().contains("Generated 0 instance(s)");
+        run("", "--file", file.toString(), "-n", "1").success().contains("Generated 0 instance(s)");
+    }
+
+    @Test public void explicitLetWorksInZ3AndChoco() throws Exception {
+        Path file = model("//# OPTIONS --explicit\n[let(old, 2, old = 2)]\n");
+        z3(file, "-n", "1").success().contains("Generated 1 instance(s)");
+        run("", "--backend", "choco", "--file", file.toString(), "-n", "1")
+                .success().contains("Generated 1 instance(s)");
+    }
+
+
+    @Test public void temporalSavingAndReplDoNotRepeatEquivalentLassos() throws Exception {
+        Path file = model("A\n[ G some A ]\n");
+        z3(file, "--tl", "5", "-n", "2").success().contains("Generated 1 trace(s)");
+        Path saved = temporary.getRoot().toPath().resolve("distinct-traces");
+        z3(file, "--tl", "3", "--all", "--savedir", saved.toString()).success();
+        try (var files = Files.list(saved)) { assertEquals(1, files.count()); }
+        Run repl = run("n\nn\nq\n", "--backend", "z3", "--file", file.toString(), "--tl", "3", "--repl").success();
+        assertEquals(repl.output(), 1, repl.output().split("Loop back to state", -1).length - 1);
+        repl.contains("No more traces");
+    }
+    @Test public void automaticValidationAndSavingKeepCapture() throws Exception {
+        Path file = model("//# OPTIONS --tl=2\nv -> integer\n"
+                + "[ initially (v = 1 && X v = 2) ]\n"
+                + "[ initially (let old = v.dref in X old = 1) ]\n"
+                + "assert [ initially (let old = v.dref in X old = 1) ]\n");
+        Run checked = run("", "--backend", "auto", "--file", file.toString(), "-v").success();
+        assertFalse(checked.output(), checked.output().contains("Haskell"));
+        checked.contains("0 with a counterexample");
+        run("", "--backend", "auto", "--file", file.toString(), "--all", "-n", "1").success();
+        assertTrue(Files.exists(Path.of(file + ".1.data")));
+    }
+
+    @Test public void unusedInvalidBindingCannotDisappearThroughFallback() throws Exception {
+        Path file = model("[ let unused = missing in 1 = 1 ]\n");
+        Run rejected = run("", "--backend", "choco", "--file", file.toString(), "-n", "1");
+        assertNotEquals(rejected.output(), 0, rejected.status());
+        rejected.contains("Name resolver: 'missing' not found");
+    }
+
+}

@@ -122,11 +122,17 @@ public abstract class IrRewriter<T>
     }
 
     public IrBoolExpr[] rewrite(IrBoolExpr[] exprs, T t) {
-        IrBoolExpr[] rewritten = new IrBoolExpr[exprs.length];
-        for (int i = 0; i < rewritten.length; i++) {
-            rewritten[i] = rewrite(exprs[i], t);
+        IrBoolExpr[] rewritten = null;
+        for (int i = 0; i < exprs.length; i++) {
+            IrBoolExpr r = rewrite(exprs[i], t);
+            if (rewritten != null) {
+                rewritten[i] = r;
+            } else if (changed(exprs[i], r)) {
+                rewritten = exprs.clone();
+                rewritten[i] = r;
+            }
         }
-        return rewritten;
+        return rewritten == null ? exprs : rewritten;
     }
 
     public IrIntExpr rewrite(IrIntExpr expr, T t) {
@@ -134,11 +140,17 @@ public abstract class IrRewriter<T>
     }
 
     public IrIntExpr[] rewrite(IrIntExpr[] exprs, T t) {
-        IrIntExpr[] rewritten = new IrIntExpr[exprs.length];
-        for (int i = 0; i < rewritten.length; i++) {
-            rewritten[i] = rewrite(exprs[i], t);
+        IrIntExpr[] rewritten = null;
+        for (int i = 0; i < exprs.length; i++) {
+            IrIntExpr r = rewrite(exprs[i], t);
+            if (rewritten != null) {
+                rewritten[i] = r;
+            } else if (changed(exprs[i], r)) {
+                rewritten = exprs.clone();
+                rewritten[i] = r;
+            }
         }
-        return rewritten;
+        return rewritten == null ? exprs : rewritten;
     }
 
     public IrIntExpr[][] rewrite(IrIntExpr[][] exprs, T t) {
@@ -154,11 +166,17 @@ public abstract class IrRewriter<T>
     }
 
     public IrSetExpr[] rewrite(IrSetExpr[] exprs, T t) {
-        IrSetExpr[] rewritten = new IrSetExpr[exprs.length];
-        for (int i = 0; i < rewritten.length; i++) {
-            rewritten[i] = rewrite(exprs[i], t);
+        IrSetExpr[] rewritten = null;
+        for (int i = 0; i < exprs.length; i++) {
+            IrSetExpr r = rewrite(exprs[i], t);
+            if (rewritten != null) {
+                rewritten[i] = r;
+            } else if (changed(exprs[i], r)) {
+                rewritten = exprs.clone();
+                rewritten[i] = r;
+            }
         }
-        return rewritten;
+        return rewritten == null ? exprs : rewritten;
     }
 
     public IrSetExpr[][] rewrite(IrSetExpr[][] exprs, T t) {

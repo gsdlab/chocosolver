@@ -1,0 +1,1 @@
+Target 2 abstract Ref -> Target r : Ref 2 a : Ref c : Ref [a . dref = c . dref]abstract BagRef ->> Target b : BagRef 2 [one b . dref]assert [# r . dref = 2]

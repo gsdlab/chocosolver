@@ -114,6 +114,12 @@ public final class ScopeFile {
         return ranges.containsKey("int");
     }
 
+    /** Parsed declarations for backends that consume the shared frontend IR. */
+    public List<Map.Entry<String, Integer>> claferScopes() { return List.copyOf(claferScopes); }
+    public Integer defaultScope() { return (Integer) ranges.get("defaultScope"); }
+    public Integer decimalDigits() { return (Integer) ranges.get("decimalDigits"); }
+    public int[] intRange() { return hasIntRange() ? ((int[]) ranges.get("int")).clone() : null; }
+
     /**
      * Applies the file to a scope.
      *
@@ -204,15 +210,27 @@ public final class ScopeFile {
         return result;
     }
 
+    /** The same name resolution for frontend UIDs and their containment paths of UIDs. */
+    public static List<String> claferNamed(Map<String, List<String>> paths, String qName) {
+        if (paths.containsKey(qName)) return List.of(qName);
+        String name = (qName.startsWith("::") ? "root__" + qName.substring(2) : qName)
+                .replace("::", "__").replace("'", "_prime");
+        List<String> names = List.of(name.split("__", -1));
+        boolean fromRoot = names.size() > 1 && names.getFirst().equals("root");
+        return paths.entrySet().stream().filter(e -> !e.getValue().isEmpty()
+                && endsWith(e.getValue(), e.getValue().size() - 1, names, fromRoot))
+                .map(Map.Entry::getKey).toList();
+    }
+
     /**
      * Whether the path of names of a clafer ends with the given names, or is
      * them, from the root.
      */
     private static boolean endsWith(AstClafer clafer, List<String> names, boolean fromRoot) {
         // the clafer and its ancestors, from the top level
-        List<AstClafer> chain = new ArrayList<>();
+        List<String> chain = new ArrayList<>();
         for (AstClafer c = clafer; c != null; c = parentOf(c)) {
-            chain.add(0, c);
+            chain.add(0, c.getName());
         }
         return endsWith(chain, chain.size() - 1, names, fromRoot);
     }
@@ -223,8 +241,8 @@ public final class ScopeFile {
      * Device__Cfeatures, or root__size for a top-level size: it covers that
      * many places, the root's at -1.
      */
-    private static boolean endsWith(List<AstClafer> chain, int i, List<String> names, boolean fromRoot) {
-        String uid = chain.get(i).getName();
+    private static boolean endsWith(List<String> chain, int i, List<String> names, boolean fromRoot) {
+        String uid = chain.get(i);
         // the names end within the UID, e.g., size in x__size
         if (!fromRoot && uid.endsWith("__" + String.join("__", names))) {
             return true;

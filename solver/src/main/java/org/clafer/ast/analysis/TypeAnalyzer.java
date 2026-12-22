@@ -4,6 +4,7 @@ import java.math.RoundingMode;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.function.Supplier;
@@ -44,6 +45,7 @@ import org.clafer.ast.AstMembership;
 import org.clafer.ast.AstMin;
 import org.clafer.ast.AstMinus;
 import org.clafer.ast.AstMod;
+import org.clafer.ast.AstModel;
 import org.clafer.ast.AstNot;
 import org.clafer.ast.AstParentRelation;
 import org.clafer.ast.AstPrefix;
@@ -78,6 +80,7 @@ import static org.clafer.ast.Asts.decl;
 import static org.clafer.ast.Asts.diff;
 import static org.clafer.ast.Asts.domainRestriction;
 import static org.clafer.ast.Asts.downcast;
+import static org.clafer.ast.Asts.equal;
 import static org.clafer.ast.Asts.ifThenElse;
 import static org.clafer.ast.Asts.inter;
 import static org.clafer.ast.Asts.inverse;
@@ -153,10 +156,17 @@ public class TypeAnalyzer implements Analyzer {
     public Analysis analyze(Analysis analysis) {
         Map<AstExpr, Type> typeMap = new IdentityHashMap<>();
         Scope scope = analysis.getScope();
+        Set<AstClafer> instantiable = instantiableClafers(analysis.getModel());
         Map<AstConstraint, AstBoolExpr> typedConstraints = new HashMap<>();
         for (AstConstraint constraint : analysis.getConstraints()) {
             AstClafer clafer = constraint.getContext();
             TypeVisitor visitor = new TypeVisitor(Type.basicType(clafer), typeMap, scope);
+            if (!instantiable.contains(clafer)) {
+                // Constraints on abstract clafers with no concrete specializations
+                // (or their nested children) are vacuous and compile to zero instances.
+                typedConstraints.put(constraint, visitor.typeCheck(equal(constant(0), constant(0))).getExpr());
+                continue;
+            }
             TypedExpr<AstBoolExpr> typedConstraint = at(constraint.getSpan(),
                     () -> visitor.typeCheck(analysis.getExpr(constraint)));
             typedConstraints.put(constraint, typedConstraint.getExpr());
@@ -188,6 +198,31 @@ public class TypeAnalyzer implements Analyzer {
                 .setConstraintExprs(typedConstraints)
                 .setObjectiveExprs(typedObjectives)
                 .setAssertionExprs(typedAssertions);
+    }
+
+    private static Set<AstClafer> instantiableClafers(AstModel model) {
+        Set<AstClafer> instantiable = new HashSet<>();
+        instantiable.add(model.getRoot());
+        instantiable.add(model.getAbstractRoot());
+        instantiable.add(model.getTypeRoot());
+        List<AstConcreteClafer> concretes = AstUtil.getConcreteClafers(model);
+        List<AstAbstractClafer> abstracts = AstUtil.getAbstractClafers(model);
+        boolean changed;
+        do {
+            changed = false;
+            for (AstConcreteClafer concrete : concretes) {
+                if (AstUtil.isTop(concrete) || instantiable.contains(concrete.getParent())) {
+                    changed |= instantiable.add(concrete);
+                }
+            }
+            for (AstAbstractClafer abstractClafer : abstracts) {
+                if ((AstUtil.isTop(abstractClafer) || instantiable.contains(abstractClafer.getParent()))
+                        && abstractClafer.getSubs().stream().anyMatch(instantiable::contains)) {
+                    changed |= instantiable.add(abstractClafer);
+                }
+            }
+        } while (changed);
+        return instantiable;
     }
 
     private static String at(SourceSpan span, String message) {
@@ -549,7 +584,7 @@ public class TypeAnalyzer implements Analyzer {
 
         private TypedExpr<AstSetExpr> visit(AstCard ast) {
             TypedExpr<AstSetExpr> set = typeCheck(ast.set());
-            if (set.getType().isPrimitive()) {
+            if (set.getType().isPrimitive() && !set.getType().isInt() && !set.getType().isDecimal()) {
                 throw new TypeException("Cannot |" + set.getType() + "|");
             }
             return put(IntType, card(set.getExpr()));

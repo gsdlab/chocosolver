@@ -1,3 +1,63 @@
+# chocosolver version 0.6.1, Dec 22, 2026
+
+Minor release with Clafer 0.6.1. `clafersg` has a third backend, Z3; `claferc` and `clafersg` no longer need the Haskell compiler for any request; and `clafersg` solves static models with Alloy too.
+
+## The Z3 backend
+
+* **`clafersg --backend z3`** solves static and temporal models with Z3 (the module `z3/`, the artifact `org.clafer:clafer-z3`; the native libraries come with its Maven dependency). It has unbounded integers unless the model or the command line bounds them, exact decimals and reals (`x * x = 2` has an exact, algebraic solution), binary64 doubles with IEEE 754 arithmetic, and native strings. It supports enumeration, assertion checking (`-v`), unsat cores with source positions, `--all`, `--json`, `--dot` and the REPL. An expression must be defined to hold; see the [Z3 guide](https://github.com/gsdlab/chocosolver/blob/master/z3/README.md) for this and other differences from Alloy.
+* Pareto optimization over integer, decimal and real objectives. A solution is printed only after a proof that no other dominates it; an open or unbounded optimum, or a search out of time, is reported as inconclusive, not as optimal or unsatisfiable. `--z3-improvement-limit` bounds the search for each Pareto point.
+* Temporal models: traces with future and past operators, `fork`, `config` and `tl`, and optimization of traces with an explicit policy, `--z3-temporal-objectives initial` or `worst`. Each infinite behavior is enumerated once, whatever the loop state its trace could start from ([#63](https://github.com/gsdlab/chocosolver/issues/63)).
+* `--backend auto`, the default, chooses Z3 for a static model with `real` or `double` ([#62](https://github.com/gsdlab/chocosolver/issues/62)), and retries with Z3 when Choco cannot represent the bounds of an addition, keeping Choco's integer range ([#81](https://github.com/gsdlab/chocosolver/issues/81)).
+* Enumeration gives instances that differ in more than the names of identical clafers ([#59](https://github.com/gsdlab/chocosolver/issues/59)), also when they have strings ([#65](https://github.com/gsdlab/chocosolver/issues/65)). Without `-n`, a batch run stops after 100 instances when the values may be unbounded; `--z3-enumerate-all` asks for all of them ([#60](https://github.com/gsdlab/chocosolver/issues/60)).
+* `--z3-max-slots` raises the limit of candidate instances; the error names the declarations that need the most ([#61](https://github.com/gsdlab/chocosolver/issues/61)). Fewer candidates, compact uniqueness constraints and faster optimization let `AADL_Complete` finish with the default time limit of each check ([#66](https://github.com/gsdlab/chocosolver/issues/66)). `--timeout` and `--z3-encoding-timeout` limit the time.
+* The diagnostic of a constraint on an attribute of an optional clafer explains strict definedness, and how to put the constraint in the clafer ([#58](https://github.com/gsdlab/chocosolver/issues/58)).
+* `--scope`, `--all=N` and a scope file's default apply only to declarations without a bound of their own, so `A 3` has an instance with `--scope 1`, as with Choco; a scope file's named scopes still override inferred bounds ([#99](https://github.com/gsdlab/chocosolver/issues/99)).
+* The output is as the other backends': a real with a finite decimal expansion prints as a decimal, any other as an exact fraction or an algebraic number (`--json` stays exact); `--moo` prints instances as Choco does, so ClaferMooVisualizer plots them; and the REPL has the scope commands of the Choco and Alloy REPLs.
+* `sum` and `product` of reals type-check, and a set of numbers of two kinds has their common kind: `1, 2.5e0` is a set of doubles, and `1, 2.5, 1.5e0` of reals.
+
+## Static models with Alloy
+
+* `clafersg --backend alloy` solves static models too, with assertions, enumeration, JSON and DOT output, saved instances and the REPL. `auto` still chooses Choco for them. An objective or a Choco escape is an error, instead of being ignored.
+* Models with large abstract hierarchies are solved faster. With an unsat-core prover configured and MiniSat available, MiniSat solves first, and the prover solves an unsatisfiable model again only for its unsat core. Without MiniSat, the configured solver solves first, and `check`, `fork` and `config` use SAT4J.
+* `clafersg` and `clafersg.cmd` give Alloy the optimized builds of MiniSat and of its prover for the current OS and CPU, each if it is in `lib/<os>-<arch>/` next to the launcher, e.g., `lib/linux-x86_64/libminisat.so` and `libminisatprover.so`; otherwise Alloy uses its own build, where it has one.
+* An unsatisfiable model is told apart from one whose unsat core is not available, e.g., with SAT4J, and a failure of the prover is reported.
+* `-b`/`--bitwidth` sets Alloy's integer bit width, and `--tl` the trace length of temporal models with Alloy as with Z3. `--alloysolution`/`--alloy-solution` prints a saved Alloy XML solution, a static instance or a trace, as text, JSON or DOT, without solving.
+
+## The compiler, `claferc`
+
+* Every output is written in Java, and several in one run: Alloy, with its metadata (`--meta-data`) and source maps (`-a`: `.map.json` maps the Alloy text to the model and its imports), HTML, the diagrams `-m graph` and `-m cvlgraph`, model JSON (`-m json`, also with `--core`), and the explicit model. Nothing is written if one of them fails.
+* `claferc --wiki` renders the pages of ClaferWiki: HTML fragments, diagrams, statistics and errors ([the interface](https://github.com/gsdlab/chocosolver/blob/master/frontend/PRESENTATION.md)). HTML and wiki pages show `[alloy| ... |]` and `[choco| ... |]` escapes as written (gsdlab/claferwiki#15).
+* Also in Java: `-i`/`--flatten-inheritance`, for the clafers that it can expand without changing the model, `--nl`, `--no-layout`, `--check-duplicates`, `--skip-resolver`, `--validate`, `--numeric-version`, formatted `--help`, and Ecore conversion (`-e`), which runs `ecore2clafer.jar`. `clafersg` takes `-i`, `-l`, `-c`, `-f` and `--ss` too, with every backend.
+* **Retired:** `-m choco`, `-m AlloyLtl` and `clafersg --haskell-frontend` give an error that names the replacement. Existing `.js` models still run. See the [migration guide](https://github.com/gsdlab/chocosolver/blob/master/MIGRATING_TO_JAVA.md).
+* `[alloy| ... |]` blocks are compiled and solved, and `[choco| ... |]` blocks run on the Java model, with their errors at their positions.
+* Comments, strings and escapes may have Unicode characters; identifiers may not.
+* The spans of `.map.json` have balanced parentheses ([#114](https://github.com/gsdlab/chocosolver/issues/114)).
+
+## The language and Choco
+
+* `let` captures the value of its expression where it is bound, with every backend ([#67](https://github.com/gsdlab/chocosolver/issues/67), gsdlab/clafer#132): in `let old = v.dref in X (old = 1)`, `old` is still the value of `v` in the state before `X`. The expression must be defined even if it is not used. `sum` and `product` of a bound name count equal values each time, as those of the expression do: with `v ->> integer 2` and `[ v = 1 ]`, `let old = v.dref in sum old` is 2, also in a later state. Explicit models print `let old = e in body`, and `sum old` for the values of a bound name; `let(old, e, body)` is still read.
+* A warning when a union is an operand of arithmetic or concatenation without parentheses, since `,` and `++` bind tighter: `1 + 1, 3` is `1 + (1, 3)` ([#72](https://github.com/gsdlab/chocosolver/issues/72)).
+* Choco no longer:
+  * crashes on a union of concatenated strings ([#73](https://github.com/gsdlab/chocosolver/issues/73)), or keeps the quotes of string literals in their values;
+  * reports no instances when the bounds of a sum are large ([#81](https://github.com/gsdlab/chocosolver/issues/81)), or for `all`, `no` or `lone` over `disj` variables with too few clafers to choose from;
+  * repeats a target in a set of references whose clafers have different children ([#82](https://github.com/gsdlab/chocosolver/issues/82));
+  * prints a Java stack trace for an error in the model.
+* Choco warns about a string literal with characters outside its alphabet (`chars` in the scope file).
+* Large feature models load and solve faster, with Choco and Z3; regressions found on the way are fixed ([#69](https://github.com/gsdlab/chocosolver/issues/69), [#70](https://github.com/gsdlab/chocosolver/issues/70)). [Benchmarks of the backends](https://github.com/gsdlab/chocosolver/blob/master/solver/src/test/benchmark/backends/README.md).
+
+## `clafersg` in general
+
+* `--backend auto` says which backend it chose, e.g., `Solving with Alloy (the model is temporal)...`. The REPL's prompt names it: `Choco> `, `Alloy> ` or `Z3> `, instead of `ClaferChocoIG> ` or `claferIG> `.
+* The advice for an unsupported model names the backends that solve it.
+* A `.cfr-scope` file does not list the root, whose scope is always 1; one in an older file is ignored.
+
+## Release and tests
+
+* The Java tools come in one archive for every OS and CPU, `clafer-tools-java-<version>.tar.gz` or `.zip`, with a `.sha256` each, the launchers for Unix and Windows, the Alloy validator and the Ecore converter. `release/package.py --add DEST=SOURCE` bundles other files, e.g., native libraries. There is also a Dockerfile of a Java runtime image with Graphviz.
+* A [migration guide](https://github.com/gsdlab/chocosolver/blob/master/MIGRATING_TO_JAVA.md) with [examples](https://github.com/gsdlab/chocosolver/blob/master/examples/migration/README.md), and a read-only check of an installation's settings ([deployment/](https://github.com/gsdlab/chocosolver/blob/master/deployment/README.md)).
+* The tests compare with a frozen reference of the Haskell compiler's output, including `--nl`, and need neither the compiler nor its sources; comparisons with a live compiler need `-Dclafer.live=true`. nuXmv checks the behavioral patterns and past-time operators independently. Compiler comparisons no longer share output folders ([#100](https://github.com/gsdlab/chocosolver/issues/100)).
+* CI runs on pull requests and by hand, on Linux, Windows and Apple Silicon macOS, and tests only the tools; the projects that use them are tested together in the integration CI of the `clafer-tools` repository.
+
 # chocosolver version 0.6.0, Nov 29, 2026
 
 * Major release with Clafer 0.6.0.
