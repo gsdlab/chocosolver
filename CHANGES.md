@@ -1,3 +1,7 @@
+# chocosolver version 0.6.2, Unreleased
+
+* Reference targets accept negative numeric literals and closed integer arithmetic inside set expressions, with positioned diagnostics for unsupported arithmetic. Alloy field declarations preserve negative literals directly. Adapted from Frank Zeyda’s Sigil-Logic declaration fixes, with frontend and Alloy solver regressions ([#159](https://github.com/gsdlab/chocosolver/pull/159)).
+
 # chocosolver version 0.6.1, Dec 22, 2026
 
 Minor release with Clafer 0.6.1. `clafersg` has a third backend, Z3; `claferc` and `clafersg` no longer need the Haskell compiler for any request; and `clafersg` solves static models with Alloy too.
