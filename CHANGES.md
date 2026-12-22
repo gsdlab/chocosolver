@@ -5,6 +5,7 @@
 * Complete instance-set comparisons ignore enumeration and sibling order while preserving structure, identities and values, and reject missing or incomplete captures. CI checks an exhaustively enumerated finite model and discovers the packaged solver independently of its version. Adapted from Frank Zeyda’s [Sigil-Logic comparison tools](https://github.com/Sigil-Logic/chocosolver/commit/f66654fb5806aa7420d497c24d010d45f593dbdf) ([#160](https://github.com/gsdlab/chocosolver/pull/160)).
 * Set unions discard invalid implicit-presence alternatives before combining operands, preventing exponential memory growth on long unions. Explicitly Boolean union operands receive a type diagnostic ([#161](https://github.com/gsdlab/chocosolver/pull/161)).
 * Choco compiles string-valued conditionals, including reference branches, unequal or empty strings, and conditionals composed with concatenation ([#162](https://github.com/gsdlab/chocosolver/pull/162)).
+* Quantifiers over unions and navigation directly from unions resolve members using the operands’ common type, including inherited members and nested paths ([#163](https://github.com/gsdlab/chocosolver/pull/163)).
 
 # chocosolver version 0.6.1, Dec 22, 2026
 
