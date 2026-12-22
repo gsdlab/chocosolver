@@ -41,19 +41,26 @@ public class ExperimentalLayoutConformanceTest {
         assertTrue("Missing frozen experimental-layout result: " + fixture, Files.isRegularFile(fixture));
         Properties expected = FrozenCommandConformanceTest.read(fixture);
         Path work = temporary.newFolder().toPath();
-        // Keep imported models and companion scopes available without writing into the reference.
-        try (var files = Files.list(model.getParent())) {
-            for (Path input : files.filter(p -> p.toString().endsWith(".cfr")
-                    || p.toString().endsWith(".cfr-scope")).toList()) {
-                Files.copy(input, work.resolve(input.getFileName()));
+        String name = model.getFileName().toString();
+        // Copy only the target model unless it imports others, matching FrozenCommandConformanceTest.
+        if (ModelOptions.of(Files.readString(model, StandardCharsets.UTF_8)).imports().isEmpty()) {
+            Files.copy(model, work.resolve(name));
+            Path scopeFile = model.getParent().resolve(name.substring(0, name.length() - 4) + ".cfr-scope");
+            if (Files.exists(scopeFile)) Files.copy(scopeFile, work.resolve(scopeFile.getFileName()));
+        } else {
+            try (var files = Files.list(model.getParent())) {
+                for (Path input : files.filter(p -> p.toString().endsWith(".cfr")
+                        || p.toString().endsWith(".cfr-scope")).toList()) {
+                    Files.copy(input, work.resolve(input.getFileName()));
+                }
             }
         }
         var bytes = new ByteArrayOutputStream();
         int actualStatus = new ClaferCommand(new ByteArrayInputStream(new byte[0]),
                 new PrintStream(bytes, true, StandardCharsets.UTF_8),
                 work.resolve("unavailable-legacy-compiler").toString()).run(List.of(
-                        "--nl", "-m", "clafer", "-so", work.resolve(model.getFileName()).toString()));
-        String actual = bytes.toString(StandardCharsets.UTF_8).replace("\r\n", "\n");
+                        "--nl", "-m", "clafer", "-so", work.resolve(name).toString()));
+        String actual = FrozenCommandConformanceTest.normalize(bytes.toString(StandardCharsets.UTF_8), work);
         if (Integer.parseInt(expected.getProperty("exit")) == 0) {
             assertEquals(actual, 0, actualStatus);
             assertEquals(expected.getProperty("stdout"), actual);
@@ -62,6 +69,16 @@ public class ExperimentalLayoutConformanceTest {
             // positions; the legacy resolver reports rewritten positions or crashes, so its
             // diagnostic text is an observation, not the required error-reporting contract.
             assertNotEquals("Accepted a malformed experimental layout: " + model, 0, actualStatus);
+            assertTrue("Expected parse or compile diagnostic for " + model + ", got:\n" + actual,
+                    actual.contains("Parse failed") || actual.contains("Compile error"));
+        }
+        String base = name.substring(0, name.length() - 4);
+        for (String suffix : FrozenCommandConformanceTest.Outputs) {
+            Path file = work.resolve(base + suffix);
+            String written = Files.exists(file)
+                    ? FrozenCommandConformanceTest.normalize(Files.readString(file, StandardCharsets.UTF_8), work)
+                    : null;
+            assertEquals(suffix, expected.getProperty("artifact" + suffix), written);
         }
     }
 }
