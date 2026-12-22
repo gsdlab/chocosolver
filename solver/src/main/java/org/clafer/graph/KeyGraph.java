@@ -16,7 +16,6 @@ import java.util.Map;
  * graph.getVertex('a').addNeighbour(graph.getVertex('b'));
  * graph.getVertex('b').addNeighbour(graph.getVertex('a'));
  * </pre>
- * </p>
  *
  * @param <V> the type of the data
  * @author jimmy

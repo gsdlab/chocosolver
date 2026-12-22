@@ -429,7 +429,7 @@ public class Domain {
      *
      * @param low
      * @param high
-     * @return {@code this.intersection({low, low + 1, ..., high})
+     * @return {@code this.intersection({low, low + 1, ..., high})}
      */
     public Domain boundBetween(int low, int high) {
         return boundLow(low).boundHigh(high);

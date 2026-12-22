@@ -1,6 +1,6 @@
 /**
  * This package provides the language for building Clafer AST.
- * <center><b>AST</b> -> IR -> Choco</center>
+ * <p><b>AST</b> &rarr; IR &rarr; Choco</p>
  * <p>
  * The AST is the input of the API for solving models. The AST is compiled to IR
  * before finally compiled to Choco.

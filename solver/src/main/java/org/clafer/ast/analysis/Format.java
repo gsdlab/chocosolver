@@ -10,7 +10,6 @@ package org.clafer.ast.analysis;
  * parent *
  *    child 3
  * </pre>
- * </p>
  * <p>
  * Suppose parent = {0,2,3}.
  * </p>

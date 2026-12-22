@@ -6,8 +6,9 @@ all:
 	mvn install $(BUILD_DATE)
 
 javadoc:
-	mvn javadoc:javadoc -Dlinksource=true
-	@echo "Developer reminder: Copy the contents of target/site/apidocs to the gh-pages branch to update the online Javadocs."
+	mvn package javadoc:aggregate -DskipTests -Dlinksource=true \
+		-DexcludePackageNames=org.alloytools.*:org.chocosolver.*
+	@echo "Developer reminder: Copy the contents of target/reports/apidocs to the gh-pages branch to update the online Javadocs."
 
 jacoco:
 	mvn org.jacoco:jacoco-maven-plugin:prepare-agent test org.jacoco:jacoco-maven-plugin:report

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><title>org.clafer</title></head>
+<body>
+<p>The Java API of the Java tools of <a href="http://clafer.org">Clafer</a> 0.6.1:
+<a href="https://github.com/gsdlab/chocosolver">clafersg</a>, the Clafer solution generator (formerly chocosolver),
+<code>claferc</code>, the Clafer compiler in Java, and <code>clafer-ls</code>, the Clafer language server.</p>
+
+<p><strong>What changes in 0.6.1</strong></p>
+<ul>
+<li>The Java tools never run the Haskell <code>clafer</code>. <code>claferc</code> handles
+<code>-i</code>/<code>--flatten-inheritance</code>, <code>--nl</code>, <code>--ecore2clafer</code>, <code>--validate</code>,
+<code>--meta-data</code>, <code>-a</code>, <code>-m json --core</code> and <code>[alloy| |]</code> escapes natively, and
+<code>clafersg</code> runs <code>[choco| |]</code> escapes against the Java model.</li>
+<li><code>-m choco</code>, <code>-m AlloyLtl</code> and <code>clafersg --haskell-frontend</code> are retired with migration
+errors. <code>clafersg</code> still reads existing <code>.js</code> models.</li>
+<li>A Z3 backend, <code>clafersg --backend z3</code>, for static and temporal models, with unbounded integers, exact
+reals, binary64 doubles and native strings, and Pareto optimization over integer, decimal and real objectives.</li>
+<li><code>clafersg --backend alloy</code> also solves static models; <code>--alloy-solution</code> imports saved Alloy
+instances and traces.</li>
+</ul>
+<p>The Haskell <code>clafer</code> and <code>claferIG</code> 0.6.1 are still released, and <code>clafer</code> keeps
+<code>-m choco</code>. See the
+<a href="https://github.com/gsdlab/chocosolver/blob/master/MIGRATING_TO_JAVA.md">migration guide</a>.</p>
+
+<p><strong>Maven</strong></p>
+<p>The parent project is <code>org.clafer:org.clafer</code>, with five modules:</p>
+<table class="striped">
+<caption>Maven modules</caption>
+<tr><th>Artifact</th><th>Module</th><th>Contents</th></tr>
+<tr><td><code>org.clafer:clafersg</code></td><td><code>solver/</code></td>
+<td>the solver: the AST, the IR, the Choco compiler and the CLI</td></tr>
+<tr><td><code>org.clafer:clafer-frontend</code></td><td><code>frontend/</code></td>
+<td>the Java frontend: the parser of <code>.cfr</code> models, the explicit IR, and <code>claferc</code></td></tr>
+<tr><td><code>org.clafer:clafer-alloy</code></td><td><code>alloy/</code></td>
+<td>the Alloy 6 backend for static and temporal models</td></tr>
+<tr><td><code>org.clafer:clafer-z3</code></td><td><code>z3/</code></td>
+<td>the Z3 backend, with Z3's native libraries</td></tr>
+<tr><td><code>org.clafer:clafer-language-server</code></td><td><code>lsp/</code></td>
+<td><code>clafer-ls</code>, on Eclipse LSP4J</td></tr>
+</table>
+<pre>
+&lt;dependency&gt;
+    &lt;groupId&gt;org.clafer&lt;/groupId&gt;
+    &lt;artifactId&gt;clafersg&lt;/artifactId&gt;
+    &lt;version&gt;0.6.1&lt;/version&gt;
+&lt;/dependency&gt;
+</pre>
+
+<p><strong>Clafer Tools 0.6.1</strong></p>
+<p>The binaries are on <a href="https://wiselab.uwaterloo.ca/clafer-tools-binary-distributions">Clafer Tools - Binary
+Distributions</a>. See the <a href="https://github.com/gsdlab/chocosolver/blob/master/README.md">README</a> and the
+<a href="https://github.com/gsdlab/chocosolver/blob/master/CHANGES.md">change log</a>.</p>
+</body>
+</html>

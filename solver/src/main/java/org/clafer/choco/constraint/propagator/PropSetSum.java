@@ -14,7 +14,7 @@ import org.clafer.collection.Triple;
 import org.clafer.common.Util;
 
 /**
- * Sums a set and |set| &le n. This implementation <b>assumes</b> that the
+ * Sums a set and |set| &le; n. This implementation <b>assumes</b> that the
  * envelope and kernel are sorted, undefined behaviour otherwise.
  *
  * @author jimmy
