@@ -17,7 +17,7 @@ The API documentation (javadoc) of all the Java tools of Clafer 0.6.1, `org.claf
 
 The CLI is used by
 [ClaferIDE](https://github.com/gsdlab/ClaferIDE),
-[ClaferMooVisualizer](https://github.com/gsdlab/ClaferMooVisalizer), and [ClaferConfigurator](https://github.com/gsdlab/ClaferConfigurator).
+[ClaferMooVisualizer](https://github.com/gsdlab/ClaferMooVisualizer), and [ClaferConfigurator](https://github.com/gsdlab/ClaferConfigurator).
 
 Note: the name "choco-solver" refers to the [Java library for Constraint Programming](http://choco-solver.org/), whereas "chocosolver" (without the "-") is the name of this project. We might change the name in the future to avoid confusion.
 
@@ -36,12 +36,12 @@ solving, native compilation, editor/server settings and remaining legacy workflo
 
 ### Installation from binaries
 
-Binary distributions of the release 0.5.4 of Clafer Tools can be downloaded from [Clafer Tools - Binary Distributions](http://wiselab.uwaterloo.ca/clafer-tools-binary-distributions).
+Binary distributions of Clafer Tools can be downloaded from [Clafer Tools - Binary Distributions](http://wiselab.uwaterloo.ca/clafer-tools-binary-distributions).
 
 1. download the binaries and unpack `<target directory>` of your choice
 2. add the `<target directory>` to your system path so that the executables can be found
 
-### Java-only release candidates
+### Java-only release archives
 
 The Java tools can be packaged as ZIP/TAR archives with Unix and Windows launchers,
 the Alloy validator and Ecore converter, or as a Java runtime image with Graphviz.
@@ -160,7 +160,7 @@ neighboring checkout is needed. Optional live comparisons require
 
 The [temporal-semantics suite](frontend/TEMPORAL_SEMANTICS.md) independently checks Java pattern expansions and past-time Alloy formulas with nuXmv, with Haskell fallback blocked.
 
-Pushes and pull requests run the Java 21 backend checks on Linux, Windows and
+Pull requests run the Java 21 backend checks on Linux, Windows and
 Apple Silicon macOS 15 (`macos-15`). To check Intel macOS, open **Actions →
 Java 21 backends → Run workflow**, select the branch, and enable **Run only Intel
 macOS compatibility checks**. That manual run checks only Intel macOS and does not cancel normal CI.
@@ -175,6 +175,8 @@ java -jar clafersg.jar --help
 
 Option                                  Description
 ------                                  -----------
+--alloysolution, --alloy-solution       Import a saved Alloy XML solution using --file model.cfr,
+  <File: Alloy XML file>                  without solving.
 --all [Integer: global scope]           Save the instances, or the traces of a temporal model,
                                           to <model>.1.data, <model>.2.data, ... (at most -n of
                                           them), as claferIG's --all: with the scopes of the
@@ -182,9 +184,12 @@ Option                                  Description
                                           given global scope (default: 1).
 --addtypes                              Add the super clafer of each clafer to the prettified
                                           output (the default output always has them).
---backend <auto|choco|alloy|z3>          Solver selection (default: auto).
--b, --bitwidth <integer>               Alloy bitwidth (4..30, default 4).
+--backend <auto|choco|alloy|z3>         Solver: auto (Choco for static, Z3 for static real/double,
+                                          Alloy for temporal), choco, alloy, or z3 (default: auto).
+-b, --bitwidth <Integer>                Alloy integer bitwidth (4..30, default 4); raised when
+                                          literals or scopes require it.
 -c, --check-duplicates                  Require unique declaration names, including imports.
+--dataFile <File: text file>            Text file to store time (in seconds) to find each instance.
 --decimal-digits <Integer>              Specify the number of fractional digits of decimals
                                           (overrides the model's).
 --diff                                  In the REPL, show each next instance, or state of a trace,
@@ -220,6 +225,7 @@ Option                                  Description
 --minint <Integer>                      Specify minimum integer value.
 --moo                                   Run in multi-objective optimization mode.
 -n <Integer>                            Specify the maximum number of instances.
+--noprint                               Don't print the instances to the console or a file.
 --output <File: text file>              Output instances to the given file.
 --public-imports                        Allow only URL imports from public addresses, as
                                           clafer's --public-imports.
@@ -234,12 +240,15 @@ Option                                  Description
 --search <ClaferSearchStrategy>         PreferSmallerInstances/PreferLargerInstances/Random.
 --ss, --scope-strategy <none|simple>    Compiler scope analysis: none or simple; overrides file
                                           options.
---tl <Integer>                         Z3 maximum trace length (default: source value or 10).
---timeout <Integer>                    Z3 timeout per check in milliseconds.
+--time                                  Time how long it takes to find all instances.
+--timeout <Integer>                     Z3 timeout per solver check, in milliseconds (optimization
+                                          defaults to 10000).
+--tl <Integer>                          Maximum trace length for Alloy temporal models or
+                                          --backend z3 (default: source value or 10).
 --z3-encoding-timeout <Integer>         Cooperative Z3 construction deadline in milliseconds.
 --z3-temporal-objectives <policy>       Explicit initial or worst temporal objective policy.
---z3-improvement-limit <Integer>       Maximum guided Pareto improvements per vector (default: 256).
---z3-max-slots <Integer>               Maximum Z3 candidate slots (default: 10000).
+--z3-improvement-limit <Integer>        Maximum guided Pareto improvements per vector (default: 256).
+--z3-max-slots <Integer>                Maximum Z3 candidate slots (default: 10000).
 --z3-enumerate-all                     Explicitly request exhaustive Z3 enumeration.
 -u, --useuids                           Name the instances by the UIDs of their clafers and their
                                           numbers (e.g., Car__name$1), as claferIG's --useuids.
@@ -256,7 +265,7 @@ The CLI supports four modes of operation:
 
 The last mode is selected when no `-v` and `--repl` are given and the model does not contain optimization objectives.
 
-A `.cfr` file is compiled by the Java frontend (chocosolver 0.6.0), in the same JVM, without writing a `.js` file: it reads the model and its imports, resolves it and computes its scopes as the Clafer compiler does, so it gives the same instances as `model.js`, and the compiler's errors at their positions, e.g., `model.cfr:3:6: Name resolver: 'c' not found ...`. The REPL's `reload` compiles the `.cfr` file again.
+A `.cfr` file is compiled by the Java frontend, in the same JVM, without writing a `.js` file: it reads the model and its imports, resolves it and computes its scopes as the Clafer compiler does, so it gives the same instances as `model.js`, and the compiler's errors at their positions, e.g., `model.cfr:3:6: Name resolver: 'c' not found ...`. The REPL's `reload` compiles the `.cfr` file again.
 Choco escapes (`[choco| ... |]`) run in Rhino after the Java frontend constructs the model. All bodies are concatenated in import/source order, without added separators, and share one JavaScript context. Declarations are available as `$uid` (for example `$Car`); escapes can add constraints, declarations, scopes, objectives and assertions through the existing JavaScript API. Imported blocks follow the same import restrictions as the rest of the model. Script errors identify the source location and do not retry compilation with Haskell.
 
 Java diagnostics are final: invalid syntax, unresolved names, import errors and unsupported constructs return a nonzero status without retrying another compiler. `--haskell-frontend` is recognized only to return a migration error. Existing `.js` models still run directly with `clafersg --file model.js`.
@@ -266,8 +275,9 @@ Choco does not solve temporal models: `clafersg` solves them with Alloy 6.2.0, i
 clafersg takes claferIG's `--useuids`, `--json`, `--all`, `--savedir` and `--dot`, for static and temporal models, with claferIG's names of the instances (`Car$1`, by the UID with `--useuids`: `Car__name$1`), its JSON (`ident`, `uid`, `super`, `reference`, `cardMin`, `cardMax`, `value` and `elements`; a trace's `states` and `loop`) and its files (`model.cfr.1.data`, ...). A trace is claferIG's, byte for byte, since Alloy finds it for both; static instances use Choco by default. Select `--backend alloy` to use Alloy for static instances too; enumeration order is solver-dependent.
 Select `--backend z3` to solve static or temporal models containing `real` and `double`.
 The default `--backend auto` selects Z3 for static models whose only Choco capability
-errors concern `real` or `double`, and announces that choice. Other static models use
-Choco, and temporal models use Alloy. If Choco cannot represent an addition
+errors concern `real` or `double`. Other static models use Choco, and temporal
+models use Alloy. `auto` prints which backend it chose; a backend chosen with
+`--backend` is not announced. If Choco cannot represent an addition
 within the requested integer bounds, `auto` retries Java-loaded `.cfr` input with
 Z3 and announces the switch on stderr. It preserves Choco's effective integer
 reference bounds, including the lower endpoint inferred from `--maxint`. The
@@ -419,7 +429,7 @@ Choco> h
 'n'ext                              Generate the next instance.
 <enter>                             Generate the next instance.
 'p'rettify                          Toggle prettify on/off.
-'r'eload                            Reload the model from the same <file-name.js> file.
+'r'eload                            Reload the model from its file: a .cfr file is compiled again.
 'u'nsatCore                         Compute the set of contradicting constraints if any.
 min'U'nsat                          Compute the minimal UnSAT core and a near-miss example.
 'S'etGlobalScope <value>            Set the global scope to the <value> .
@@ -427,14 +437,20 @@ min'U'nsat                          Compute the minimal UnSAT core and a near-mi
 'I'ncGlobalScope <value?>           Increase the global scope by <value> or 1 by default.
 'i'ncScope <claferUID> <value?>     Increase the scope of the given clafer by the <value>  or 1 by default.
 sa'v'eScopes                        Save the currect scopes to a .cfr-scope file.
+'scope'                             Print the global scope and the scope of each clafer.
 'm'axInt <value>                    Set the largest allowed integer to <value>.
 ma`x`imize <claferUID>              Find a solution where <claferUID>.dref is maximal.
-minimiz'e' <claferUID>              Find a solution where <claferUID>.dref is minimal.
+minimi'z'e <claferUID>              Find a solution where <claferUID>.dref is minimal.
 sta't's                             Display statistics about the current search.
 'O'ptions                           Display the current solver options.
 strate'g'y <smaller|larger|random>  Set search strategy to prefer smaller, prefer larger, or random.
 'o'ptimizations                     Toggle optimizations basic/full.
 symmetry'B'reaking                  Toggle symmetry breaking basic/full.
+'d'iff                              Show each next instance as its changes from the previous one, or in full.
+sav'e'                              Save the instances shown so far to <model file name>.<number>.data.
+'dot'                               Save the most recent instance as a Graphviz graph.
+'f'ind <name>                       Print the clafer with the given name of the most recent instance.
+'check' <line?>                     Check the assertions (on the line) within the scopes, and show a counterexample of each one that fails.
 'q'uit                              Exit the REPL sesssion.
 
 Choco>
@@ -453,7 +469,7 @@ In general, the CLI classes are good examples of using the API:
 * [Validate.java](solver/src/main/java/org/clafer/cli/Validate.java) - checks assertions (run with `-v`).
 * [REPL.java](solver/src/main/java/org/clafer/cli/REPL.java) - read, eval, print loop (interactive interface, run with `--repl`).
 * [Normal.java](solver/src/main/java/org/clafer/cli/Normal.java) - runs batch instance generation or multi-objective optimization up to the given limit of instances (provided using `-n`) or unlimited (by default).
-* [Util.java](solver/src/main/java/org/clafer/cli/Util.java) - various shared utils.
+* [Utils.java](solver/src/main/java/org/clafer/cli/Utils.java) - various shared utils.
 
 Consider the following Clafer model.
 
@@ -742,7 +758,7 @@ when displaying solutions; these literals are not constrained by Choco's alphabe
 ## Decimals
 
 A `decimal` has a fixed number of fractional digits, the decimal scale of the model, and is solved as an integer: with 2 digits, `19.99` is `1999`.
-`real` (the mathematical reals) and `double` (IEEE 754 floating point) stay unsupported.
+`real` (the mathematical reals) and `double` (IEEE 754 floating point) are unsupported on Choco; use Z3 (`--backend z3`, or `auto` for a static model).
 Clafer 0.5.5 compiles decimals to the Javascript format ([clafer#102](https://github.com/gsdlab/clafer/pull/102)), so a `.cfr` model with decimals works with `--file`:
 
 ```
@@ -846,7 +862,6 @@ a general overflow guarantee for every arithmetic operation.
 ## Possible Future Work?
 
 * API for choosing branching strategy. Two reasons. The advantage of constraint programming is the ability to tune the solver to the specific problem. Choosing the right branching strategy can make a world of difference. Secondly, it allows the user to control the order of instances generated. For example, the user would like to see instances where Feature A is present and Feature B is absent before any other instances. This can be done by choosing the branching strategy.
-* Reals
 
 # Need help?
 

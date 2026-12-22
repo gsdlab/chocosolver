@@ -6,8 +6,8 @@ TurnKey supplies the native libraries; no system Z3 installation is required.
 
 Select it with `clafersg --backend z3 --file model.cfr`. Static instances, temporal
 traces, Pareto optimization, `--all`, `--repl`, and assertion validation
-(`-v`) use Z3. The default CLI routing remains Choco for static models and Alloy
-for temporal models. Temporal objectives require an explicit policy:
+(`-v`) use Z3. The default, `--backend auto`, selects Z3 for static models with `real`
+or `double`, Choco for other static models and Alloy for temporal models. Temporal objectives require an explicit policy:
 `--z3-temporal-objectives initial` or `--z3-temporal-objectives worst`.
 Existing calls without a policy continue rejecting temporal objectives.
 
@@ -264,9 +264,9 @@ predicates; domain demands obey the same history bound. Finite quantification
 combines these valuations without changing the bound. This argument and the
 independent recurrence tests are not a Lean proof of this Java compiler.
 
-`next` blocks every physical state's observable assignment and the loop choice.
-It can enumerate different encodings of the same infinite word and isomorphic
-identity assignments. `fork STATE` uses zero-based indices, fixes the preceding
+`next` returns a different infinite behavior: equivalent lassos and renamed
+instances of an earlier trace are skipped (see
+[Distinct temporal behaviors](#distinct-temporal-behaviors)). `fork STATE` uses zero-based indices, fixes the preceding
 states, and requires the chosen state to differ. `config` excludes the current
 globally final assignment, including live final reference values. Without any
 such declarations there is only one configuration. `tl N`, scope changes and

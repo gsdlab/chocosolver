@@ -1,8 +1,8 @@
 @echo off
 setlocal
 rem Alloy's MiniSat prover and MiniSat built with optimization for this CPU, each if it is installed
-rem next to clafersg in lib\windows-<arch>\; otherwise Alloy uses its own solvers. The prover gives the
-rem first solve and the unsat cores; MiniSat check, next, fork and config.
+rem next to clafersg in lib\windows-<arch>\; otherwise Alloy uses its own solvers. MiniSat solves
+rem first, if it is available; the prover gives the unsat cores.
 set "CLAFERSG_LIB="
 if /i "%PROCESSOR_ARCHITECTURE%"=="AMD64" set "CLAFERSG_LIB=%~dp0lib\windows-x86_64"
 if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" set "CLAFERSG_LIB=%~dp0lib\windows-arm64"

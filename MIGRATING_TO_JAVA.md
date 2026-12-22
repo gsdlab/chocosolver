@@ -4,23 +4,22 @@ Use `claferc` to compile a model or generate artifacts, `clafersg` to find
 instances and optimize, and `clafer-ls` for editor language services. `clafersg`
 reads `.cfr` directly: generating a JavaScript model is not a prerequisite.
 
-This guide targets the Java 0.6.1 candidate tools. The integration links below
-identify the editor/server migrations needed to use the settings shown here.
-A version bump alone does not imply those migrations have shipped. The
-[retirement tracker](https://github.com/gsdlab/chocosolver/issues/117) records the
-remaining work; Java-only compilation and retiring claferIG are separate steps.
+This guide is for Clafer Tools 0.6.1. The 0.6.1 releases of the editors, the web
+tools and the wiki use the Java tools by default, with the settings shown here.
+The [parity tracker](https://github.com/gsdlab/chocosolver/issues/117) records what
+remains. The Haskell `clafer` and `claferIG` are still released, but nothing below
+needs them.
 
 ## Install the tools
 
 Use a 64-bit Java 21 runtime on `PATH` and a matching Java tools bundle containing
-`claferc.jar`, `clafersg.jar`, and `clafer-ls.jar`. The
-[Java release packaging PR](https://github.com/gsdlab/chocosolver/pull/127) adds
-candidate archives and a runtime image, plus the Alloy validator and Ecore
-converter. Follow its release guide for assembly and platform requirements;
-the historical binary distribution is not necessarily a Java-only bundle.
+`claferc.jar`, `clafersg.jar`, and `clafer-ls.jar`. The Java release archives,
+`clafer-tools-java-0.6.1.tar.gz` and `.zip`, also contain the Alloy validator and
+the Ecore converter. See the [release guide](release/README.md) for platform
+requirements, assembly and the runtime image.
 
 Keep the bundle together and put its directory on `PATH`. Unix launchers and the
-candidate bundle's Windows `.cmd` launchers provide the same commands. You can
+bundle's Windows `.cmd` launchers provide the same commands. You can
 also invoke a tool with `java -jar /path/to/claferc.jar` and its normal arguments.
 
 ```sh
@@ -58,9 +57,10 @@ They include expected outcomes and work without generating JavaScript.
 ## Select a backend deliberately
 
 `--backend choco` selects static Choco solving. `--backend z3` supports static
-and temporal models, including unbounded integers and exact reals. Alloy is the
-default temporal backend; `--backend alloy` explicitly selects it. Use a temporal
-model for that command: static Alloy/claferIG parity is still tracked separately.
+and temporal models, including unbounded integers and exact reals.
+`--backend alloy` supports static and temporal models, without optimization, and
+replaces claferIG for both. The default, `auto`, selects Choco for a static model,
+Z3 for a static model with `real` or `double`, and Alloy for a temporal model.
 
 These backends need not enumerate the same solutions in the same order, and
 their arithmetic domains differ. Preserve the model's scopes and explicit
@@ -83,15 +83,14 @@ Ecore conversion likewise needs its separate converter:
 claferc -e --tooldir="/path/to/java-tools" model.ecore
 ```
 
-Ecore conversion requires the [native Ecore support](https://github.com/gsdlab/chocosolver/pull/122)
-and its converter JAR. It prints a conversion banner followed by the translated
+Ecore conversion requires `ecore2clafer.jar`, which the release archives include. It prints a conversion banner followed by the translated
 model, so do not save the whole console output as an unmodified `.cfr` file.
 
 Check the process result before consuming generated files. An invalid model may
 produce an HTML diagnostic page while leaving earlier successful artifacts on
 disk. Do not treat an existing `.als` or JSON file as proof that the latest build
 succeeded. Java semantic diagnostics use `file:line:column: message`; some parse
-errors retain the legacy multiline form. The Sublime migration handles both.
+errors retain the legacy multiline form. The Sublime package handles both.
 In VS Code, enable the Java language server for live diagnostics and check the
 compiler output panel when a build fails.
 
@@ -100,7 +99,7 @@ compiler output panel when a build fails.
 User settings override new defaults. Remove `"-m", "choco"` from custom compiler
 arguments when migrating to Java; do not delete existing `.js` input models.
 
-For [VS Code's Java compiler migration](https://github.com/gsdlab/clafer-vscode/pull/9):
+For [VS Code](https://github.com/gsdlab/clafer-vscode):
 
 ```json
 {
@@ -111,7 +110,7 @@ For [VS Code's Java compiler migration](https://github.com/gsdlab/clafer-vscode/
 }
 ```
 
-For [Sublime's Java compiler migration](https://github.com/gsdlab/ClaferToolsST/pull/11),
+For [Sublime Text](https://github.com/gsdlab/ClaferToolsST),
 in the **Clafer Tools** user settings:
 
 ```json
@@ -124,28 +123,28 @@ in the **Clafer Tools** user settings:
 
 On Windows use a JSON path such as `"C:/Clafer Tools"`. Both integrations prefer
 `claferc.jar` in a selected tools folder and invoke Java directly. Their Validate
-commands supply `--validate` and `--tooldir`. Sublime still uses Terminus for
-instance commands; its Alloy command still launches `claferIG` and needs that
-separate installation. Selecting Java compilation does not replace it.
+commands supply `--validate` and `--tooldir`, and their Alloy instance commands run
+`clafersg --backend alloy`, for static and temporal models. Sublime uses Terminus
+for instance commands.
 
 ## Update web applications and the wiki
 
-Use the matching migrations for the
-[shared web platform](https://github.com/gsdlab/ClaferToolsUICommonPlatform/pull/17),
-[ClaferIDE](https://github.com/gsdlab/ClaferIDE/pull/28),
-[ClaferConfigurator](https://github.com/gsdlab/ClaferConfigurator/pull/20), and
-[ClaferMooVisualizer](https://github.com/gsdlab/ClaferMooVisualizer/pull/37).
-Set `"compiler": "claferc"` in each application's `Server/config.json` and make
-Java and the bundle visible on the **server process's** `PATH`. The migrated
-shared platform also accepts a compiler setting pointing to `claferc.jar`.
-Update the pinned shared-platform submodule with its application migration and
-restart the server after changing configuration.
+Use the 0.6.1 releases of [ClaferIDE](https://github.com/gsdlab/ClaferIDE),
+[ClaferConfigurator](https://github.com/gsdlab/ClaferConfigurator) and
+[ClaferMooVisualizer](https://github.com/gsdlab/ClaferMooVisualizer), each with the
+[shared web platform](https://github.com/gsdlab/ClaferToolsUICommonPlatform) that
+its submodule names. They use `claferc` by default; set `"compiler": "claferc"` in
+`Server/config.json` if an older configuration selects `clafer`. Make Java and the
+bundle visible on the **server process's** `PATH`. The compiler setting may also
+point to `claferc.jar`. Restart the server after changing configuration.
 
 Their Choco backend consumes `clafer_source` (`.cfr`), not exported JavaScript.
-Do not switch `alloyIG` backend commands to `clafersg` blindly: those commands
-also serve static models, whose Alloy migration remains separate.
+ClaferIDE's and ClaferConfigurator's `alloyIG` backends run `clafersg --backend alloy`,
+for static models too. In a customized `Server/Backends/backends.json`, replace
+`claferIG` commands with the ones of the release rather than only the tool's name:
+the arguments differ.
 
-With the [Java wiki adapter](https://github.com/gsdlab/claferwiki/pull/30), place
+With [claferwiki](https://github.com/gsdlab/claferwiki) 0.6.1, place
 `claferc` on the wiki process's `PATH` or set `CLAFERC` to its executable path.
 `CLAFERC` is a path, not a shell command or JAR path. The adapter calls
 `claferc --wiki`; Graphviz renders diagrams. The Gitit host still needs GHC even
@@ -174,7 +173,7 @@ release directly. For old solver behavior use that release's matching solver;
 installing Haskell beside the current Java bundle does not re-enable forwarding.
 Keep those tools in a separate directory. The Java bundle does not install a
 `clafer` alias or overwrite a legacy installation. Editor legacy compiler settings
-and optional claferIG backends remain separate compatibility choices.
+and claferIG backends remain separate compatibility choices.
 
 Before removing Haskell from a deployment, use the combined reviewed versions
 and run [strict retirement checks](frontend/RETIREMENT.md) and the

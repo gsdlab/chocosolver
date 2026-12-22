@@ -61,8 +61,11 @@ clafersg --backend z3 --file temporal.cfr --json -n 1
 ```
 
 Both return a trace satisfying `G F active`, with the source's trace-length bound.
-The exact states and loop can differ. This illustrates temporal Alloy solving;
-it is not a replacement for claferIG's static Alloy workflows.
+The exact states and loop can differ. `--backend alloy` solves static models too:
+
+```sh
+clafersg --backend alloy --file model.cfr --json -n 1
+```
 
 ## Check errors and existing JavaScript input
 

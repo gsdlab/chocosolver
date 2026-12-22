@@ -1,7 +1,7 @@
 # Clafer Java tools
 
 This bundle contains `claferc` (compiler), `clafersg` (solution generator with
-Choco, Z3 and temporal Alloy), and `clafer-ls` (language server). It also includes
+Choco, Alloy and Z3, the last two for static and temporal models), and `clafer-ls` (language server). It also includes
 the Alloy 6.2 validator and Ecore-to-Clafer converter. It contains no Haskell
 compiler or toolchain, and does not install a command named `clafer`.
 
@@ -51,11 +51,13 @@ CI checks archives on Linux, Windows and Apple Silicon macOS. Intel macOS is a
 manual compatibility job. Native solver support follows the bundled Alloy and
 Z3 libraries; other CPU/OS combinations have not been certified by this job.
 
-`clafersg` (`clafersg.cmd` on Windows) uses an optimized build of Alloy's MiniSat
-prover for the current OS and CPU if the bundle has one in `lib/<os>-<arch>/`
-(`linux-x86_64`, `linux-aarch64`, `macos-arm64`, `macos-x86_64`, `windows-x86_64`
-or `windows-arm64`), and Alloy's own build otherwise. This archive has none; the
-clafer-tools release adds them with `--add` (below).
+`clafersg` (`clafersg.cmd` on Windows) uses optimized builds of MiniSat and of
+Alloy's MiniSat prover for the current OS and CPU, each if the bundle has it in
+`lib/<os>-<arch>/` (`linux-x86_64`, `linux-aarch64`, `macos-arm64`, `macos-x86_64`,
+`windows-x86_64` or `windows-arm64`), and Alloy's own build, where it has one,
+otherwise. MiniSat solves first, and the prover finds the unsat cores. The archive
+that chocosolver builds has none; the clafer-tools release adds them with `--add`
+(below).
 
 ## Build and check a release candidate
 
