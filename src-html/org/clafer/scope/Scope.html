@@ -38,489 +38,485 @@
 <span class="source-line-no">025</span><span id="line-25"> * &lt;p&gt;</span>
 <span class="source-line-no">026</span><span id="line-26"> * Example 1:</span>
 <span class="source-line-no">027</span><span id="line-27"> * &lt;pre&gt;</span>
-<span class="source-line-no">028</span><span id="line-28"> * Map&amp;lt;AstClafer, Integer&amp;gt; map = new HashMap&amp;lt;&amp;gt();</span>
+<span class="source-line-no">028</span><span id="line-28"> * Map&amp;lt;AstClafer, Integer&amp;gt; map = new HashMap&amp;lt;&amp;gt;();</span>
 <span class="source-line-no">029</span><span id="line-29"> * map.put(claferA, 3);</span>
 <span class="source-line-no">030</span><span id="line-30"> * map.put(claferB, 2);</span>
 <span class="source-line-no">031</span><span id="line-31"> * Scope scope = new Scope(map, 3, -16, 16, null, null, 10, (char) 0x20, (char) 0x7e);</span>
 <span class="source-line-no">032</span><span id="line-32"> * &lt;/pre&gt;</span>
-<span class="source-line-no">033</span><span id="line-33"> * &lt;/p&gt;</span>
-<span class="source-line-no">034</span><span id="line-34"> * &lt;p&gt;</span>
-<span class="source-line-no">035</span><span id="line-35"> * Example 2:</span>
-<span class="source-line-no">036</span><span id="line-36"> * &lt;pre&gt;</span>
-<span class="source-line-no">037</span><span id="line-37"> * Scope scope = Scope.setScope(claferA, 3).setScope(claferB, 2).defaultScope(3).intLow(-16).intHigh(16).toScope();</span>
-<span class="source-line-no">038</span><span id="line-38"> * &lt;/pre&gt;</span>
-<span class="source-line-no">039</span><span id="line-39"> * &lt;/p&gt;</span>
-<span class="source-line-no">040</span><span id="line-40"> * &lt;p&gt;</span>
-<span class="source-line-no">041</span><span id="line-41"> * Both examples construct the same scope.</span>
-<span class="source-line-no">042</span><span id="line-42"> * &lt;/p&gt;</span>
-<span class="source-line-no">043</span><span id="line-43"> *</span>
-<span class="source-line-no">044</span><span id="line-44"> * &lt;p&gt;</span>
-<span class="source-line-no">045</span><span id="line-45"> * What is scope? Because of the expressiveness of Clafer, reasoning is too</span>
-<span class="source-line-no">046</span><span id="line-46"> * difficult in general. The scope is a limitation of the solver so that</span>
-<span class="source-line-no">047</span><span id="line-47"> * reasoning is feasible.</span>
-<span class="source-line-no">048</span><span id="line-48"> * &lt;p&gt;</span>
-<span class="source-line-no">049</span><span id="line-49"> * Example 1:</span>
-<span class="source-line-no">050</span><span id="line-50"> * &lt;pre&gt;</span>
-<span class="source-line-no">051</span><span id="line-51"> * A : int</span>
-<span class="source-line-no">052</span><span id="line-52"> * B : int</span>
-<span class="source-line-no">053</span><span id="line-53"> * C : int</span>
-<span class="source-line-no">054</span><span id="line-54"> * [A * A * A + B * B * B = C * C * C]</span>
-<span class="source-line-no">055</span><span id="line-55"> * &lt;/pre&gt;</span>
-<span class="source-line-no">056</span><span id="line-56"> * &lt;/p&gt;</span>
-<span class="source-line-no">057</span><span id="line-57"> * &lt;p&gt;</span>
-<span class="source-line-no">058</span><span id="line-58"> * Example 2:</span>
-<span class="source-line-no">059</span><span id="line-59"> * &lt;pre&gt;</span>
-<span class="source-line-no">060</span><span id="line-60"> * A 2..*</span>
-<span class="source-line-no">061</span><span id="line-61"> * B 2..*</span>
-<span class="source-line-no">062</span><span id="line-62"> * C 2..*</span>
-<span class="source-line-no">063</span><span id="line-63"> * [#A * #A * #A + #B * #B * #B = #C * #C * #C]</span>
-<span class="source-line-no">064</span><span id="line-64"> * &lt;/pre&gt;</span>
-<span class="source-line-no">065</span><span id="line-65"> * &lt;/p&gt;</span>
-<span class="source-line-no">066</span><span id="line-66"> * Both examples are attempting to prove/disprove Fermat's last theorem for k=3,</span>
-<span class="source-line-no">067</span><span id="line-67"> * although this easily generalizes for any k. Unfortunately this is too</span>
-<span class="source-line-no">068</span><span id="line-68"> * difficult, so the solver only attempts to prove/disprove upto a certain</span>
-<span class="source-line-no">069</span><span id="line-69"> * scope. In example 1, a scope of {@code Scope.intLow(2).intHigh(16).toScope()}</span>
-<span class="source-line-no">070</span><span id="line-70"> * would only attempt the proof for integers between 2 and 16. In example 2, a</span>
-<span class="source-line-no">071</span><span id="line-71"> * scope of {@code Scope.defaultScope(16).toScope()} would also only attempt the</span>
-<span class="source-line-no">072</span><span id="line-72"> * proof for integers between 2 and 16 (the example uses encodes integers using</span>
-<span class="source-line-no">073</span><span id="line-73"> * cardinality).</span>
-<span class="source-line-no">074</span><span id="line-74"> *</span>
-<span class="source-line-no">075</span><span id="line-75"> * @author jimmy</span>
-<span class="source-line-no">076</span><span id="line-76"> * @see ScopeBuilder</span>
-<span class="source-line-no">077</span><span id="line-77"> */</span>
-<span class="source-line-no">078</span><span id="line-78">public class Scope implements Scopable {</span>
-<span class="source-line-no">079</span><span id="line-79"></span>
+<span class="source-line-no">033</span><span id="line-33"> * &lt;p&gt;</span>
+<span class="source-line-no">034</span><span id="line-34"> * Example 2:</span>
+<span class="source-line-no">035</span><span id="line-35"> * &lt;pre&gt;</span>
+<span class="source-line-no">036</span><span id="line-36"> * Scope scope = Scope.setScope(claferA, 3).setScope(claferB, 2).defaultScope(3).intLow(-16).intHigh(16).toScope();</span>
+<span class="source-line-no">037</span><span id="line-37"> * &lt;/pre&gt;</span>
+<span class="source-line-no">038</span><span id="line-38"> * &lt;p&gt;</span>
+<span class="source-line-no">039</span><span id="line-39"> * Both examples construct the same scope.</span>
+<span class="source-line-no">040</span><span id="line-40"> * &lt;/p&gt;</span>
+<span class="source-line-no">041</span><span id="line-41"> *</span>
+<span class="source-line-no">042</span><span id="line-42"> * &lt;p&gt;</span>
+<span class="source-line-no">043</span><span id="line-43"> * What is scope? Because of the expressiveness of Clafer, reasoning is too</span>
+<span class="source-line-no">044</span><span id="line-44"> * difficult in general. The scope is a limitation of the solver so that</span>
+<span class="source-line-no">045</span><span id="line-45"> * reasoning is feasible.</span>
+<span class="source-line-no">046</span><span id="line-46"> * &lt;p&gt;</span>
+<span class="source-line-no">047</span><span id="line-47"> * Example 1:</span>
+<span class="source-line-no">048</span><span id="line-48"> * &lt;pre&gt;</span>
+<span class="source-line-no">049</span><span id="line-49"> * A : int</span>
+<span class="source-line-no">050</span><span id="line-50"> * B : int</span>
+<span class="source-line-no">051</span><span id="line-51"> * C : int</span>
+<span class="source-line-no">052</span><span id="line-52"> * [A * A * A + B * B * B = C * C * C]</span>
+<span class="source-line-no">053</span><span id="line-53"> * &lt;/pre&gt;</span>
+<span class="source-line-no">054</span><span id="line-54"> * &lt;p&gt;</span>
+<span class="source-line-no">055</span><span id="line-55"> * Example 2:</span>
+<span class="source-line-no">056</span><span id="line-56"> * &lt;pre&gt;</span>
+<span class="source-line-no">057</span><span id="line-57"> * A 2..*</span>
+<span class="source-line-no">058</span><span id="line-58"> * B 2..*</span>
+<span class="source-line-no">059</span><span id="line-59"> * C 2..*</span>
+<span class="source-line-no">060</span><span id="line-60"> * [#A * #A * #A + #B * #B * #B = #C * #C * #C]</span>
+<span class="source-line-no">061</span><span id="line-61"> * &lt;/pre&gt;</span>
+<span class="source-line-no">062</span><span id="line-62"> * Both examples are attempting to prove/disprove Fermat's last theorem for k=3,</span>
+<span class="source-line-no">063</span><span id="line-63"> * although this easily generalizes for any k. Unfortunately this is too</span>
+<span class="source-line-no">064</span><span id="line-64"> * difficult, so the solver only attempts to prove/disprove upto a certain</span>
+<span class="source-line-no">065</span><span id="line-65"> * scope. In example 1, a scope of {@code Scope.intLow(2).intHigh(16).toScope()}</span>
+<span class="source-line-no">066</span><span id="line-66"> * would only attempt the proof for integers between 2 and 16. In example 2, a</span>
+<span class="source-line-no">067</span><span id="line-67"> * scope of {@code Scope.defaultScope(16).toScope()} would also only attempt the</span>
+<span class="source-line-no">068</span><span id="line-68"> * proof for integers between 2 and 16 (the example uses encodes integers using</span>
+<span class="source-line-no">069</span><span id="line-69"> * cardinality).</span>
+<span class="source-line-no">070</span><span id="line-70"> *</span>
+<span class="source-line-no">071</span><span id="line-71"> * @author jimmy</span>
+<span class="source-line-no">072</span><span id="line-72"> * @see ScopeBuilder</span>
+<span class="source-line-no">073</span><span id="line-73"> */</span>
+<span class="source-line-no">074</span><span id="line-74">public class Scope implements Scopable {</span>
+<span class="source-line-no">075</span><span id="line-75"></span>
+<span class="source-line-no">076</span><span id="line-76">    /**</span>
+<span class="source-line-no">077</span><span id="line-77">     * The largest decimal scale (number of fractional digits).</span>
+<span class="source-line-no">078</span><span id="line-78">     */</span>
+<span class="source-line-no">079</span><span id="line-79">    public static final int MaxDecimalScale = 9;</span>
 <span class="source-line-no">080</span><span id="line-80">    /**</span>
-<span class="source-line-no">081</span><span id="line-81">     * The largest decimal scale (number of fractional digits).</span>
-<span class="source-line-no">082</span><span id="line-82">     */</span>
-<span class="source-line-no">083</span><span id="line-83">    public static final int MaxDecimalScale = 9;</span>
-<span class="source-line-no">084</span><span id="line-84">    /**</span>
-<span class="source-line-no">085</span><span id="line-85">     * The largest magnitude of a scaled decimal: one below Choco's bound for</span>
-<span class="source-line-no">086</span><span id="line-86">     * integer variables ({@code IntVar.MAX_INT_BOUND = Integer.MAX_VALUE / 100}),</span>
-<span class="source-line-no">087</span><span id="line-87">     * which leaves a value for the uninitialized reference.</span>
-<span class="source-line-no">088</span><span id="line-88">     */</span>
-<span class="source-line-no">089</span><span id="line-89">    public static final int MaxScaledDecimal = Integer.MAX_VALUE / 100 - 1;</span>
-<span class="source-line-no">090</span><span id="line-90"></span>
-<span class="source-line-no">091</span><span id="line-91">    private final Map&lt;AstClafer, Integer&gt; scopes;</span>
-<span class="source-line-no">092</span><span id="line-92">    private final int defaultScope;</span>
-<span class="source-line-no">093</span><span id="line-93">    private final int intLow, intHigh;</span>
-<span class="source-line-no">094</span><span id="line-94">    private final Integer mulLow, mulHigh;</span>
-<span class="source-line-no">095</span><span id="line-95">    private final int stringLength;</span>
-<span class="source-line-no">096</span><span id="line-96">    private final char charLow, charHigh;</span>
-<span class="source-line-no">097</span><span id="line-97">    private final int decimalScale;</span>
-<span class="source-line-no">098</span><span id="line-98">    private final int decimalLow, decimalHigh;</span>
-<span class="source-line-no">099</span><span id="line-99">    // The decimal range as given, null for the largest that fits.</span>
-<span class="source-line-no">100</span><span id="line-100">    private final BigDecimal decimalLowBound, decimalHighBound;</span>
-<span class="source-line-no">101</span><span id="line-101"></span>
-<span class="source-line-no">102</span><span id="line-102">    /**</span>
-<span class="source-line-no">103</span><span id="line-103">     * Construct a new scope without decimals. Altering the map has no affect</span>
-<span class="source-line-no">104</span><span id="line-104">     * once the scope is constructed.</span>
-<span class="source-line-no">105</span><span id="line-105">     *</span>
-<span class="source-line-no">106</span><span id="line-106">     * @param scopes a map of Clafers to their scopes</span>
-<span class="source-line-no">107</span><span id="line-107">     * @param defaultScope the scope for unspecified Clafers</span>
-<span class="source-line-no">108</span><span id="line-108">     * @param intLow the lowest (inclusive) integer used for solving</span>
-<span class="source-line-no">109</span><span id="line-109">     * @param intHigh the highest (inclusive) integer used for solving</span>
-<span class="source-line-no">110</span><span id="line-110">     * @param mulLow the lowest (inclusive) integer used for solving</span>
-<span class="source-line-no">111</span><span id="line-111">     * multiplication or null to use {@code intLow}</span>
-<span class="source-line-no">112</span><span id="line-112">     * @param mulHigh the highest (inclusive) integer used for solving</span>
-<span class="source-line-no">113</span><span id="line-113">     * multiplication or null to use {@code intHigh}</span>
-<span class="source-line-no">114</span><span id="line-114">     * @param stringLength the longest (inclusive) string used for solving</span>
-<span class="source-line-no">115</span><span id="line-115">     * @param charLow the lowest (inclusive) character used for solving</span>
-<span class="source-line-no">116</span><span id="line-116">     * @param charHigh the highest (inclusive) character used for solving</span>
-<span class="source-line-no">117</span><span id="line-117">     */</span>
-<span class="source-line-no">118</span><span id="line-118">    public Scope(Map&lt;AstClafer, Integer&gt; scopes, int defaultScope, int intLow, int intHigh,</span>
-<span class="source-line-no">119</span><span id="line-119">            Integer mulLow, Integer mulHigh, int stringLength, char charLow, char charHigh) {</span>
-<span class="source-line-no">120</span><span id="line-120">        this(scopes, defaultScope, intLow, intHigh, mulLow, mulHigh, stringLength, charLow, charHigh,</span>
-<span class="source-line-no">121</span><span id="line-121">                0, null, null);</span>
-<span class="source-line-no">122</span><span id="line-122">    }</span>
-<span class="source-line-no">123</span><span id="line-123"></span>
-<span class="source-line-no">124</span><span id="line-124">    /**</span>
-<span class="source-line-no">125</span><span id="line-125">     * Construct a new scope. Altering the map has no affect once the scope is</span>
-<span class="source-line-no">126</span><span id="line-126">     * constructed.</span>
-<span class="source-line-no">127</span><span id="line-127">     *</span>
-<span class="source-line-no">128</span><span id="line-128">     * @param scopes a map of Clafers to their scopes</span>
-<span class="source-line-no">129</span><span id="line-129">     * @param defaultScope the scope for unspecified Clafers</span>
-<span class="source-line-no">130</span><span id="line-130">     * @param intLow the lowest (inclusive) integer used for solving</span>
-<span class="source-line-no">131</span><span id="line-131">     * @param intHigh the highest (inclusive) integer used for solving</span>
-<span class="source-line-no">132</span><span id="line-132">     * @param mulLow the lowest (inclusive) integer used for solving</span>
-<span class="source-line-no">133</span><span id="line-133">     * multiplication or null to use {@code intLow}</span>
-<span class="source-line-no">134</span><span id="line-134">     * @param mulHigh the highest (inclusive) integer used for solving</span>
-<span class="source-line-no">135</span><span id="line-135">     * multiplication or null to use {@code intHigh}</span>
-<span class="source-line-no">136</span><span id="line-136">     * @param stringLength the longest (inclusive) string used for solving</span>
-<span class="source-line-no">137</span><span id="line-137">     * @param charLow the lowest (inclusive) character used for solving</span>
-<span class="source-line-no">138</span><span id="line-138">     * @param charHigh the highest (inclusive) character used for solving</span>
-<span class="source-line-no">139</span><span id="line-139">     * @param decimalScale the number of fractional digits of decimals</span>
-<span class="source-line-no">140</span><span id="line-140">     * @param decimalLow the lowest (inclusive) decimal used for solving, or</span>
-<span class="source-line-no">141</span><span id="line-141">     * null for the lowest that fits</span>
-<span class="source-line-no">142</span><span id="line-142">     * @param decimalHigh the highest (inclusive) decimal used for solving, or</span>
-<span class="source-line-no">143</span><span id="line-143">     * null for the highest that fits</span>
-<span class="source-line-no">144</span><span id="line-144">     */</span>
-<span class="source-line-no">145</span><span id="line-145">    public Scope(Map&lt;AstClafer, Integer&gt; scopes, int defaultScope, int intLow, int intHigh,</span>
-<span class="source-line-no">146</span><span id="line-146">            Integer mulLow, Integer mulHigh, int stringLength, char charLow, char charHigh,</span>
-<span class="source-line-no">147</span><span id="line-147">            int decimalScale, BigDecimal decimalLow, BigDecimal decimalHigh) {</span>
-<span class="source-line-no">148</span><span id="line-148">        if (defaultScope &lt;= 0) {</span>
-<span class="source-line-no">149</span><span id="line-149">            throw new IllegalArgumentException("Default scope must be positive");</span>
-<span class="source-line-no">150</span><span id="line-150">        }</span>
-<span class="source-line-no">151</span><span id="line-151">        for (Entry&lt;AstClafer, Integer&gt; entry : scopes.entrySet()) {</span>
-<span class="source-line-no">152</span><span id="line-152">            if (entry.getValue() &lt; 0) {</span>
-<span class="source-line-no">153</span><span id="line-153">                throw new IllegalArgumentException(entry.getKey().getName() + " scope set to " + entry.getValue() + ". Scope must be non-negative.");</span>
-<span class="source-line-no">154</span><span id="line-154">            }</span>
-<span class="source-line-no">155</span><span id="line-155">        }</span>
-<span class="source-line-no">156</span><span id="line-156">        if (intLow &gt; intHigh) {</span>
-<span class="source-line-no">157</span><span id="line-157">            throw new IllegalArgumentException("intLow(" + intLow + ") &gt; intHigh(" + intHigh + ")");</span>
+<span class="source-line-no">081</span><span id="line-81">     * The largest magnitude of a scaled decimal: one below Choco's bound for</span>
+<span class="source-line-no">082</span><span id="line-82">     * integer variables ({@code IntVar.MAX_INT_BOUND = Integer.MAX_VALUE / 100}),</span>
+<span class="source-line-no">083</span><span id="line-83">     * which leaves a value for the uninitialized reference.</span>
+<span class="source-line-no">084</span><span id="line-84">     */</span>
+<span class="source-line-no">085</span><span id="line-85">    public static final int MaxScaledDecimal = Integer.MAX_VALUE / 100 - 1;</span>
+<span class="source-line-no">086</span><span id="line-86"></span>
+<span class="source-line-no">087</span><span id="line-87">    private final Map&lt;AstClafer, Integer&gt; scopes;</span>
+<span class="source-line-no">088</span><span id="line-88">    private final int defaultScope;</span>
+<span class="source-line-no">089</span><span id="line-89">    private final int intLow, intHigh;</span>
+<span class="source-line-no">090</span><span id="line-90">    private final Integer mulLow, mulHigh;</span>
+<span class="source-line-no">091</span><span id="line-91">    private final int stringLength;</span>
+<span class="source-line-no">092</span><span id="line-92">    private final char charLow, charHigh;</span>
+<span class="source-line-no">093</span><span id="line-93">    private final int decimalScale;</span>
+<span class="source-line-no">094</span><span id="line-94">    private final int decimalLow, decimalHigh;</span>
+<span class="source-line-no">095</span><span id="line-95">    // The decimal range as given, null for the largest that fits.</span>
+<span class="source-line-no">096</span><span id="line-96">    private final BigDecimal decimalLowBound, decimalHighBound;</span>
+<span class="source-line-no">097</span><span id="line-97"></span>
+<span class="source-line-no">098</span><span id="line-98">    /**</span>
+<span class="source-line-no">099</span><span id="line-99">     * Construct a new scope without decimals. Altering the map has no affect</span>
+<span class="source-line-no">100</span><span id="line-100">     * once the scope is constructed.</span>
+<span class="source-line-no">101</span><span id="line-101">     *</span>
+<span class="source-line-no">102</span><span id="line-102">     * @param scopes a map of Clafers to their scopes</span>
+<span class="source-line-no">103</span><span id="line-103">     * @param defaultScope the scope for unspecified Clafers</span>
+<span class="source-line-no">104</span><span id="line-104">     * @param intLow the lowest (inclusive) integer used for solving</span>
+<span class="source-line-no">105</span><span id="line-105">     * @param intHigh the highest (inclusive) integer used for solving</span>
+<span class="source-line-no">106</span><span id="line-106">     * @param mulLow the lowest (inclusive) integer used for solving</span>
+<span class="source-line-no">107</span><span id="line-107">     * multiplication or null to use {@code intLow}</span>
+<span class="source-line-no">108</span><span id="line-108">     * @param mulHigh the highest (inclusive) integer used for solving</span>
+<span class="source-line-no">109</span><span id="line-109">     * multiplication or null to use {@code intHigh}</span>
+<span class="source-line-no">110</span><span id="line-110">     * @param stringLength the longest (inclusive) string used for solving</span>
+<span class="source-line-no">111</span><span id="line-111">     * @param charLow the lowest (inclusive) character used for solving</span>
+<span class="source-line-no">112</span><span id="line-112">     * @param charHigh the highest (inclusive) character used for solving</span>
+<span class="source-line-no">113</span><span id="line-113">     */</span>
+<span class="source-line-no">114</span><span id="line-114">    public Scope(Map&lt;AstClafer, Integer&gt; scopes, int defaultScope, int intLow, int intHigh,</span>
+<span class="source-line-no">115</span><span id="line-115">            Integer mulLow, Integer mulHigh, int stringLength, char charLow, char charHigh) {</span>
+<span class="source-line-no">116</span><span id="line-116">        this(scopes, defaultScope, intLow, intHigh, mulLow, mulHigh, stringLength, charLow, charHigh,</span>
+<span class="source-line-no">117</span><span id="line-117">                0, null, null);</span>
+<span class="source-line-no">118</span><span id="line-118">    }</span>
+<span class="source-line-no">119</span><span id="line-119"></span>
+<span class="source-line-no">120</span><span id="line-120">    /**</span>
+<span class="source-line-no">121</span><span id="line-121">     * Construct a new scope. Altering the map has no affect once the scope is</span>
+<span class="source-line-no">122</span><span id="line-122">     * constructed.</span>
+<span class="source-line-no">123</span><span id="line-123">     *</span>
+<span class="source-line-no">124</span><span id="line-124">     * @param scopes a map of Clafers to their scopes</span>
+<span class="source-line-no">125</span><span id="line-125">     * @param defaultScope the scope for unspecified Clafers</span>
+<span class="source-line-no">126</span><span id="line-126">     * @param intLow the lowest (inclusive) integer used for solving</span>
+<span class="source-line-no">127</span><span id="line-127">     * @param intHigh the highest (inclusive) integer used for solving</span>
+<span class="source-line-no">128</span><span id="line-128">     * @param mulLow the lowest (inclusive) integer used for solving</span>
+<span class="source-line-no">129</span><span id="line-129">     * multiplication or null to use {@code intLow}</span>
+<span class="source-line-no">130</span><span id="line-130">     * @param mulHigh the highest (inclusive) integer used for solving</span>
+<span class="source-line-no">131</span><span id="line-131">     * multiplication or null to use {@code intHigh}</span>
+<span class="source-line-no">132</span><span id="line-132">     * @param stringLength the longest (inclusive) string used for solving</span>
+<span class="source-line-no">133</span><span id="line-133">     * @param charLow the lowest (inclusive) character used for solving</span>
+<span class="source-line-no">134</span><span id="line-134">     * @param charHigh the highest (inclusive) character used for solving</span>
+<span class="source-line-no">135</span><span id="line-135">     * @param decimalScale the number of fractional digits of decimals</span>
+<span class="source-line-no">136</span><span id="line-136">     * @param decimalLow the lowest (inclusive) decimal used for solving, or</span>
+<span class="source-line-no">137</span><span id="line-137">     * null for the lowest that fits</span>
+<span class="source-line-no">138</span><span id="line-138">     * @param decimalHigh the highest (inclusive) decimal used for solving, or</span>
+<span class="source-line-no">139</span><span id="line-139">     * null for the highest that fits</span>
+<span class="source-line-no">140</span><span id="line-140">     */</span>
+<span class="source-line-no">141</span><span id="line-141">    public Scope(Map&lt;AstClafer, Integer&gt; scopes, int defaultScope, int intLow, int intHigh,</span>
+<span class="source-line-no">142</span><span id="line-142">            Integer mulLow, Integer mulHigh, int stringLength, char charLow, char charHigh,</span>
+<span class="source-line-no">143</span><span id="line-143">            int decimalScale, BigDecimal decimalLow, BigDecimal decimalHigh) {</span>
+<span class="source-line-no">144</span><span id="line-144">        if (defaultScope &lt;= 0) {</span>
+<span class="source-line-no">145</span><span id="line-145">            throw new IllegalArgumentException("Default scope must be positive");</span>
+<span class="source-line-no">146</span><span id="line-146">        }</span>
+<span class="source-line-no">147</span><span id="line-147">        for (Entry&lt;AstClafer, Integer&gt; entry : scopes.entrySet()) {</span>
+<span class="source-line-no">148</span><span id="line-148">            if (entry.getValue() &lt; 0) {</span>
+<span class="source-line-no">149</span><span id="line-149">                throw new IllegalArgumentException(entry.getKey().getName() + " scope set to " + entry.getValue() + ". Scope must be non-negative.");</span>
+<span class="source-line-no">150</span><span id="line-150">            }</span>
+<span class="source-line-no">151</span><span id="line-151">        }</span>
+<span class="source-line-no">152</span><span id="line-152">        if (intLow &gt; intHigh) {</span>
+<span class="source-line-no">153</span><span id="line-153">            throw new IllegalArgumentException("intLow(" + intLow + ") &gt; intHigh(" + intHigh + ")");</span>
+<span class="source-line-no">154</span><span id="line-154">        }</span>
+<span class="source-line-no">155</span><span id="line-155">        if ((mulLow == null ? intLow : mulLow) &gt; (mulHigh == null ? intHigh : mulHigh)) {</span>
+<span class="source-line-no">156</span><span id="line-156">            throw new IllegalArgumentException(</span>
+<span class="source-line-no">157</span><span id="line-157">                    "mulLow(" + (mulLow == null ? intLow : mulLow) + ") &gt; mulHigh(" + (mulHigh == null ? intHigh : mulHigh) + ")");</span>
 <span class="source-line-no">158</span><span id="line-158">        }</span>
-<span class="source-line-no">159</span><span id="line-159">        if ((mulLow == null ? intLow : mulLow) &gt; (mulHigh == null ? intHigh : mulHigh)) {</span>
-<span class="source-line-no">160</span><span id="line-160">            throw new IllegalArgumentException(</span>
-<span class="source-line-no">161</span><span id="line-161">                    "mulLow(" + (mulLow == null ? intLow : mulLow) + ") &gt; mulHigh(" + (mulHigh == null ? intHigh : mulHigh) + ")");</span>
-<span class="source-line-no">162</span><span id="line-162">        }</span>
-<span class="source-line-no">163</span><span id="line-163">        if (stringLength &lt; 0) {</span>
-<span class="source-line-no">164</span><span id="line-164">            throw new IllegalArgumentException("stringLength cannot be negative");</span>
-<span class="source-line-no">165</span><span id="line-165">        }</span>
-<span class="source-line-no">166</span><span id="line-166">        if (charLow &gt; charHigh) {</span>
-<span class="source-line-no">167</span><span id="line-167">            throw new IllegalArgumentException("charLow(" + charLow + ") &gt; charHigh(" + charHigh + ")");</span>
-<span class="source-line-no">168</span><span id="line-168">        }</span>
-<span class="source-line-no">169</span><span id="line-169">        if (decimalScale &lt; 0 || decimalScale &gt; MaxDecimalScale) {</span>
-<span class="source-line-no">170</span><span id="line-170">            throw new IllegalArgumentException("decimalScale(" + decimalScale + ") must be between 0 and " + MaxDecimalScale);</span>
-<span class="source-line-no">171</span><span id="line-171">        }</span>
-<span class="source-line-no">172</span><span id="line-172">        this.decimalScale = decimalScale;</span>
-<span class="source-line-no">173</span><span id="line-173">        this.decimalLowBound = decimalLow;</span>
-<span class="source-line-no">174</span><span id="line-174">        this.decimalHighBound = decimalHigh;</span>
-<span class="source-line-no">175</span><span id="line-175">        this.decimalLow =decimalLow == null ? -MaxScaledDecimal : scaleDecimal(decimalLow, RoundingMode.CEILING);</span>
-<span class="source-line-no">176</span><span id="line-176">        this.decimalHigh = decimalHigh == null ? MaxScaledDecimal : scaleDecimal(decimalHigh, RoundingMode.FLOOR);</span>
-<span class="source-line-no">177</span><span id="line-177">        if (this.decimalLow &gt; this.decimalHigh) {</span>
-<span class="source-line-no">178</span><span id="line-178">            throw new IllegalArgumentException("decimalLow(" + decimalLow + ") &gt; decimalHigh(" + decimalHigh + ")");</span>
-<span class="source-line-no">179</span><span id="line-179">        }</span>
-<span class="source-line-no">180</span><span id="line-180">        this.scopes = new HashMap&lt;&gt;(scopes);</span>
-<span class="source-line-no">181</span><span id="line-181">        this.defaultScope = defaultScope;</span>
-<span class="source-line-no">182</span><span id="line-182">        this.intLow = intLow;</span>
-<span class="source-line-no">183</span><span id="line-183">        this.intHigh = intHigh;</span>
-<span class="source-line-no">184</span><span id="line-184">        this.mulLow = mulLow;</span>
-<span class="source-line-no">185</span><span id="line-185">        this.mulHigh = mulHigh;</span>
-<span class="source-line-no">186</span><span id="line-186">        this.stringLength = stringLength;</span>
-<span class="source-line-no">187</span><span id="line-187">        this.charLow = charLow;</span>
-<span class="source-line-no">188</span><span id="line-188">        this.charHigh = charHigh;</span>
-<span class="source-line-no">189</span><span id="line-189">    }</span>
-<span class="source-line-no">190</span><span id="line-190"></span>
-<span class="source-line-no">191</span><span id="line-191">    /**</span>
-<span class="source-line-no">192</span><span id="line-192">     * Returns the set of Clafers that have an explicit scope.</span>
-<span class="source-line-no">193</span><span id="line-193">     *</span>
-<span class="source-line-no">194</span><span id="line-194">     * @return the scoped Clafers</span>
-<span class="source-line-no">195</span><span id="line-195">     */</span>
-<span class="source-line-no">196</span><span id="line-196">    public Set&lt;AstClafer&gt; getScoped() {</span>
-<span class="source-line-no">197</span><span id="line-197">        return Collections.unmodifiableSet(scopes.keySet());</span>
-<span class="source-line-no">198</span><span id="line-198">    }</span>
-<span class="source-line-no">199</span><span id="line-199"></span>
-<span class="source-line-no">200</span><span id="line-200">    /**</span>
-<span class="source-line-no">201</span><span id="line-201">     * Returns the scope of the Clafer. If the Clafer is not specified a</span>
-<span class="source-line-no">202</span><span id="line-202">     * specific scope during the construction of this object, then the default</span>
-<span class="source-line-no">203</span><span id="line-203">     * scope is returned.</span>
-<span class="source-line-no">204</span><span id="line-204">     *</span>
-<span class="source-line-no">205</span><span id="line-205">     * @param clafer the Clafer</span>
-<span class="source-line-no">206</span><span id="line-206">     * @return the scope of the Clafer</span>
-<span class="source-line-no">207</span><span id="line-207">     */</span>
-<span class="source-line-no">208</span><span id="line-208">    public int getScope(AstClafer clafer) {</span>
-<span class="source-line-no">209</span><span id="line-209">        Integer scope = scopes.get(Check.notNull(clafer));</span>
-<span class="source-line-no">210</span><span id="line-210">        return scope == null ? defaultScope : scope;</span>
-<span class="source-line-no">211</span><span id="line-211">    }</span>
-<span class="source-line-no">212</span><span id="line-212"></span>
-<span class="source-line-no">213</span><span id="line-213">    /**</span>
-<span class="source-line-no">214</span><span id="line-214">     * The scope for unspecified Clafers.</span>
-<span class="source-line-no">215</span><span id="line-215">     *</span>
-<span class="source-line-no">216</span><span id="line-216">     * @return the default scope</span>
-<span class="source-line-no">217</span><span id="line-217">     */</span>
-<span class="source-line-no">218</span><span id="line-218">    public int getDefaultScope() {</span>
-<span class="source-line-no">219</span><span id="line-219">        return defaultScope;</span>
-<span class="source-line-no">220</span><span id="line-220">    }</span>
-<span class="source-line-no">221</span><span id="line-221"></span>
-<span class="source-line-no">222</span><span id="line-222">    /**</span>
-<span class="source-line-no">223</span><span id="line-223">     * Returns the lowest (inclusive) integer used for solving.</span>
-<span class="source-line-no">224</span><span id="line-224">     *</span>
-<span class="source-line-no">225</span><span id="line-225">     * @return the lowest integer</span>
-<span class="source-line-no">226</span><span id="line-226">     */</span>
-<span class="source-line-no">227</span><span id="line-227">    public int getIntLow() {</span>
-<span class="source-line-no">228</span><span id="line-228">        return intLow;</span>
-<span class="source-line-no">229</span><span id="line-229">    }</span>
-<span class="source-line-no">230</span><span id="line-230"></span>
-<span class="source-line-no">231</span><span id="line-231">    /**</span>
-<span class="source-line-no">232</span><span id="line-232">     * Returns the highest (inclusive) integer used for solving.</span>
-<span class="source-line-no">233</span><span id="line-233">     *</span>
-<span class="source-line-no">234</span><span id="line-234">     * @return the highest integer</span>
-<span class="source-line-no">235</span><span id="line-235">     */</span>
-<span class="source-line-no">236</span><span id="line-236">    public int getIntHigh() {</span>
-<span class="source-line-no">237</span><span id="line-237">        return intHigh;</span>
-<span class="source-line-no">238</span><span id="line-238">    }</span>
-<span class="source-line-no">239</span><span id="line-239"></span>
-<span class="source-line-no">240</span><span id="line-240">    /**</span>
-<span class="source-line-no">241</span><span id="line-241">     * Returns the lowest (inclusive) integer used for solving multiplication.</span>
-<span class="source-line-no">242</span><span id="line-242">     *</span>
-<span class="source-line-no">243</span><span id="line-243">     * @return the lowest integer</span>
-<span class="source-line-no">244</span><span id="line-244">     */</span>
-<span class="source-line-no">245</span><span id="line-245">    public int getMulLow() {</span>
-<span class="source-line-no">246</span><span id="line-246">        return mulLow == null ? intLow : mulLow;</span>
-<span class="source-line-no">247</span><span id="line-247">    }</span>
-<span class="source-line-no">248</span><span id="line-248"></span>
-<span class="source-line-no">249</span><span id="line-249">    /**</span>
-<span class="source-line-no">250</span><span id="line-250">     * Returns the highest (inclusive) integer used for solving multiplication.</span>
-<span class="source-line-no">251</span><span id="line-251">     *</span>
-<span class="source-line-no">252</span><span id="line-252">     * @return the highest integer</span>
-<span class="source-line-no">253</span><span id="line-253">     */</span>
-<span class="source-line-no">254</span><span id="line-254">    public int getMulHigh() {</span>
-<span class="source-line-no">255</span><span id="line-255">        return mulHigh == null ? intHigh : mulHigh;</span>
-<span class="source-line-no">256</span><span id="line-256">    }</span>
-<span class="source-line-no">257</span><span id="line-257"></span>
-<span class="source-line-no">258</span><span id="line-258">    /**</span>
-<span class="source-line-no">259</span><span id="line-259">     * Returns the longest (inclusive) string used for solving.</span>
-<span class="source-line-no">260</span><span id="line-260">     *</span>
-<span class="source-line-no">261</span><span id="line-261">     * @return the longest string</span>
-<span class="source-line-no">262</span><span id="line-262">     */</span>
-<span class="source-line-no">263</span><span id="line-263">    public int getStringLength() {</span>
-<span class="source-line-no">264</span><span id="line-264">        return stringLength;</span>
-<span class="source-line-no">265</span><span id="line-265">    }</span>
-<span class="source-line-no">266</span><span id="line-266"></span>
-<span class="source-line-no">267</span><span id="line-267">    /**</span>
-<span class="source-line-no">268</span><span id="line-268">     * Returns the lowest (inclusive) character used for solving.</span>
-<span class="source-line-no">269</span><span id="line-269">     *</span>
-<span class="source-line-no">270</span><span id="line-270">     * @return the lowest character</span>
-<span class="source-line-no">271</span><span id="line-271">     */</span>
-<span class="source-line-no">272</span><span id="line-272">    public char getCharLow() {</span>
-<span class="source-line-no">273</span><span id="line-273">        return charLow;</span>
-<span class="source-line-no">274</span><span id="line-274">    }</span>
-<span class="source-line-no">275</span><span id="line-275"></span>
-<span class="source-line-no">276</span><span id="line-276">    /**</span>
-<span class="source-line-no">277</span><span id="line-277">     * Returns the highest (inclusive) character used for solving.</span>
-<span class="source-line-no">278</span><span id="line-278">     *</span>
-<span class="source-line-no">279</span><span id="line-279">     * @return the highest character</span>
-<span class="source-line-no">280</span><span id="line-280">     */</span>
-<span class="source-line-no">281</span><span id="line-281">    public char getCharHigh() {</span>
-<span class="source-line-no">282</span><span id="line-282">        return charHigh;</span>
-<span class="source-line-no">283</span><span id="line-283">    }</span>
-<span class="source-line-no">284</span><span id="line-284"></span>
-<span class="source-line-no">285</span><span id="line-285">    /**</span>
-<span class="source-line-no">286</span><span id="line-286">     * Returns the number of fractional digits of decimals.</span>
-<span class="source-line-no">287</span><span id="line-287">     *</span>
-<span class="source-line-no">288</span><span id="line-288">     * @return the decimal scale</span>
-<span class="source-line-no">289</span><span id="line-289">     */</span>
-<span class="source-line-no">290</span><span id="line-290">    public int getDecimalScale() {</span>
-<span class="source-line-no">291</span><span id="line-291">        return decimalScale;</span>
-<span class="source-line-no">292</span><span id="line-292">    }</span>
-<span class="source-line-no">293</span><span id="line-293"></span>
-<span class="source-line-no">294</span><span id="line-294">    /**</span>
-<span class="source-line-no">295</span><span id="line-295">     * Returns {@code 10^decimalScale}, the integer that represents the decimal</span>
-<span class="source-line-no">296</span><span id="line-296">     * 1.</span>
-<span class="source-line-no">297</span><span id="line-297">     *</span>
-<span class="source-line-no">298</span><span id="line-298">     * @return the decimal one</span>
-<span class="source-line-no">299</span><span id="line-299">     */</span>
-<span class="source-line-no">300</span><span id="line-300">    public int getDecimalOne() {</span>
-<span class="source-line-no">301</span><span id="line-301">        int one = 1;</span>
-<span class="source-line-no">302</span><span id="line-302">        for (int i = 0; i &lt; decimalScale; i++) {</span>
-<span class="source-line-no">303</span><span id="line-303">            one *= 10;</span>
-<span class="source-line-no">304</span><span id="line-304">        }</span>
-<span class="source-line-no">305</span><span id="line-305">        return one;</span>
-<span class="source-line-no">306</span><span id="line-306">    }</span>
-<span class="source-line-no">307</span><span id="line-307"></span>
-<span class="source-line-no">308</span><span id="line-308">    /**</span>
-<span class="source-line-no">309</span><span id="line-309">     * Returns the lowest (inclusive) decimal used for solving, scaled by</span>
-<span class="source-line-no">310</span><span id="line-310">     * {@link #getDecimalOne()}.</span>
-<span class="source-line-no">311</span><span id="line-311">     *</span>
-<span class="source-line-no">312</span><span id="line-312">     * @return the lowest scaled decimal</span>
-<span class="source-line-no">313</span><span id="line-313">     */</span>
-<span class="source-line-no">314</span><span id="line-314">    public int getDecimalLow() {</span>
-<span class="source-line-no">315</span><span id="line-315">        return decimalLow;</span>
-<span class="source-line-no">316</span><span id="line-316">    }</span>
-<span class="source-line-no">317</span><span id="line-317"></span>
-<span class="source-line-no">318</span><span id="line-318">    /**</span>
-<span class="source-line-no">319</span><span id="line-319">     * Returns the highest (inclusive) decimal used for solving, scaled by</span>
-<span class="source-line-no">320</span><span id="line-320">     * {@link #getDecimalOne()}.</span>
-<span class="source-line-no">321</span><span id="line-321">     *</span>
-<span class="source-line-no">322</span><span id="line-322">     * @return the highest scaled decimal</span>
-<span class="source-line-no">323</span><span id="line-323">     */</span>
-<span class="source-line-no">324</span><span id="line-324">    public int getDecimalHigh() {</span>
-<span class="source-line-no">325</span><span id="line-325">        return decimalHigh;</span>
-<span class="source-line-no">326</span><span id="line-326">    }</span>
-<span class="source-line-no">327</span><span id="line-327"></span>
-<span class="source-line-no">328</span><span id="line-328">    /**</span>
-<span class="source-line-no">329</span><span id="line-329">     * Scale a decimal to an integer at the decimal scale.</span>
-<span class="source-line-no">330</span><span id="line-330">     *</span>
-<span class="source-line-no">331</span><span id="line-331">     * @param value the decimal</span>
-<span class="source-line-no">332</span><span id="line-332">     * @param rounding how to round digits beyond the decimal scale</span>
-<span class="source-line-no">333</span><span id="line-333">     * @return the scaled decimal</span>
-<span class="source-line-no">334</span><span id="line-334">     * @throws IllegalArgumentException if the scaled decimal is out of the</span>
-<span class="source-line-no">335</span><span id="line-335">     * range Choco supports</span>
-<span class="source-line-no">336</span><span id="line-336">     * @throws ArithmeticException if rounding is</span>
-<span class="source-line-no">337</span><span id="line-337">     * {@link RoundingMode#UNNECESSARY} and the decimal has more fractional</span>
-<span class="source-line-no">338</span><span id="line-338">     * digits than the decimal scale</span>
-<span class="source-line-no">339</span><span id="line-339">     */</span>
-<span class="source-line-no">340</span><span id="line-340">    public int scaleDecimal(BigDecimal value, RoundingMode rounding) {</span>
-<span class="source-line-no">341</span><span id="line-341">        BigDecimal scaled = value.setScale(decimalScale, rounding);</span>
-<span class="source-line-no">342</span><span id="line-342">        if (scaled.unscaledValue().abs().compareTo(BigInteger.valueOf(MaxScaledDecimal)) &gt; 0) {</span>
-<span class="source-line-no">343</span><span id="line-343">            throw new IllegalArgumentException(value.toPlainString() + " is out of the range of decimals with "</span>
-<span class="source-line-no">344</span><span id="line-344">                    + decimalScale + " fractional digits, "</span>
-<span class="source-line-no">345</span><span id="line-345">                    + unscaleDecimal(-MaxScaledDecimal).toPlainString() + ".."</span>
-<span class="source-line-no">346</span><span id="line-346">                    + unscaleDecimal(MaxScaledDecimal).toPlainString());</span>
-<span class="source-line-no">347</span><span id="line-347">        }</span>
-<span class="source-line-no">348</span><span id="line-348">        return scaled.unscaledValue().intValue();</span>
-<span class="source-line-no">349</span><span id="line-349">    }</span>
-<span class="source-line-no">350</span><span id="line-350"></span>
-<span class="source-line-no">351</span><span id="line-351">    /**</span>
-<span class="source-line-no">352</span><span id="line-352">     * The decimal an integer at the decimal scale represents.</span>
-<span class="source-line-no">353</span><span id="line-353">     *</span>
-<span class="source-line-no">354</span><span id="line-354">     * @param scaled the scaled decimal</span>
-<span class="source-line-no">355</span><span id="line-355">     * @return the decimal</span>
-<span class="source-line-no">356</span><span id="line-356">     */</span>
-<span class="source-line-no">357</span><span id="line-357">    public BigDecimal unscaleDecimal(int scaled) {</span>
-<span class="source-line-no">358</span><span id="line-358">        return BigDecimal.valueOf(scaled, decimalScale);</span>
-<span class="source-line-no">359</span><span id="line-359">    }</span>
-<span class="source-line-no">360</span><span id="line-360"></span>
-<span class="source-line-no">361</span><span id="line-361">    /**</span>
-<span class="source-line-no">362</span><span id="line-362">     * Construct the scope using the builder pattern.</span>
-<span class="source-line-no">363</span><span id="line-363">     *</span>
-<span class="source-line-no">364</span><span id="line-364">     * @see ScopeBuilder</span>
-<span class="source-line-no">365</span><span id="line-365">     * @return a new builder</span>
-<span class="source-line-no">366</span><span id="line-366">     */</span>
-<span class="source-line-no">367</span><span id="line-367">    public static ScopeBuilder builder() {</span>
-<span class="source-line-no">368</span><span id="line-368">        return new ScopeBuilder();</span>
-<span class="source-line-no">369</span><span id="line-369">    }</span>
-<span class="source-line-no">370</span><span id="line-370"></span>
-<span class="source-line-no">371</span><span id="line-371">    /**</span>
-<span class="source-line-no">372</span><span id="line-372">     * Equivalent to {@code builder().setScope(clafer, scope)}.</span>
-<span class="source-line-no">373</span><span id="line-373">     *</span>
-<span class="source-line-no">374</span><span id="line-374">     * @param clafer the Clafer</span>
-<span class="source-line-no">375</span><span id="line-375">     * @param scope the scope of the clafer</span>
-<span class="source-line-no">376</span><span id="line-376">     * @return a new builder</span>
-<span class="source-line-no">377</span><span id="line-377">     */</span>
-<span class="source-line-no">378</span><span id="line-378">    public static ScopeBuilder setScope(AstClafer clafer, int scope) {</span>
-<span class="source-line-no">379</span><span id="line-379">        return builder().setScope(clafer, scope);</span>
-<span class="source-line-no">380</span><span id="line-380">    }</span>
-<span class="source-line-no">381</span><span id="line-381"></span>
-<span class="source-line-no">382</span><span id="line-382">    /**</span>
-<span class="source-line-no">383</span><span id="line-383">     * Equivalent to {@code builder().defaultScope(defaultScope)}.</span>
-<span class="source-line-no">384</span><span id="line-384">     *</span>
-<span class="source-line-no">385</span><span id="line-385">     * @param defaultScope the default scope</span>
-<span class="source-line-no">386</span><span id="line-386">     * @return a new builder</span>
-<span class="source-line-no">387</span><span id="line-387">     */</span>
-<span class="source-line-no">388</span><span id="line-388">    public static ScopeBuilder defaultScope(int defaultScope) {</span>
-<span class="source-line-no">389</span><span id="line-389">        return builder().defaultScope(defaultScope);</span>
-<span class="source-line-no">390</span><span id="line-390">    }</span>
-<span class="source-line-no">391</span><span id="line-391"></span>
-<span class="source-line-no">392</span><span id="line-392">    /**</span>
-<span class="source-line-no">393</span><span id="line-393">     * Equivalent to {@code builder().intLow(intLow)}.</span>
-<span class="source-line-no">394</span><span id="line-394">     *</span>
-<span class="source-line-no">395</span><span id="line-395">     * @param intLow the lowest integer</span>
-<span class="source-line-no">396</span><span id="line-396">     * @return a new builder</span>
-<span class="source-line-no">397</span><span id="line-397">     */</span>
-<span class="source-line-no">398</span><span id="line-398">    public static ScopeBuilder intLow(int intLow) {</span>
-<span class="source-line-no">399</span><span id="line-399">        return builder().intLow(intLow);</span>
-<span class="source-line-no">400</span><span id="line-400">    }</span>
-<span class="source-line-no">401</span><span id="line-401"></span>
-<span class="source-line-no">402</span><span id="line-402">    /**</span>
-<span class="source-line-no">403</span><span id="line-403">     * Equivalent to {@code builder().intHigh(intHigh)}.</span>
-<span class="source-line-no">404</span><span id="line-404">     *</span>
-<span class="source-line-no">405</span><span id="line-405">     * @param intHigh the highest integer</span>
-<span class="source-line-no">406</span><span id="line-406">     * @return a new builder</span>
-<span class="source-line-no">407</span><span id="line-407">     */</span>
-<span class="source-line-no">408</span><span id="line-408">    public static ScopeBuilder intHigh(int intHigh) {</span>
-<span class="source-line-no">409</span><span id="line-409">        return builder().intHigh(intHigh);</span>
-<span class="source-line-no">410</span><span id="line-410">    }</span>
-<span class="source-line-no">411</span><span id="line-411"></span>
-<span class="source-line-no">412</span><span id="line-412">    /**</span>
-<span class="source-line-no">413</span><span id="line-413">     * Equivalent to {@code builder().mulLow(mulLow)}.</span>
-<span class="source-line-no">414</span><span id="line-414">     *</span>
-<span class="source-line-no">415</span><span id="line-415">     * @param mulLow the lowest integer for multiplication</span>
-<span class="source-line-no">416</span><span id="line-416">     * @return a new builder</span>
-<span class="source-line-no">417</span><span id="line-417">     */</span>
-<span class="source-line-no">418</span><span id="line-418">    public static ScopeBuilder mulLow(int mulLow) {</span>
-<span class="source-line-no">419</span><span id="line-419">        return builder().mulLow(mulLow);</span>
-<span class="source-line-no">420</span><span id="line-420">    }</span>
-<span class="source-line-no">421</span><span id="line-421"></span>
-<span class="source-line-no">422</span><span id="line-422">    /**</span>
-<span class="source-line-no">423</span><span id="line-423">     * Equivalent to {@code builder().mulHigh(mulHigh)}.</span>
-<span class="source-line-no">424</span><span id="line-424">     *</span>
-<span class="source-line-no">425</span><span id="line-425">     * @param mulHigh the highest integer for multiplication</span>
-<span class="source-line-no">426</span><span id="line-426">     * @return a new builder</span>
-<span class="source-line-no">427</span><span id="line-427">     */</span>
-<span class="source-line-no">428</span><span id="line-428">    public static ScopeBuilder mulHigh(int mulHigh) {</span>
-<span class="source-line-no">429</span><span id="line-429">        return builder().mulHigh(mulHigh);</span>
-<span class="source-line-no">430</span><span id="line-430">    }</span>
-<span class="source-line-no">431</span><span id="line-431"></span>
-<span class="source-line-no">432</span><span id="line-432">    /**</span>
-<span class="source-line-no">433</span><span id="line-433">     * Equivalent to {@code builder().stringLength(stringLength)}.</span>
-<span class="source-line-no">434</span><span id="line-434">     *</span>
-<span class="source-line-no">435</span><span id="line-435">     * @param stringLength the longest string</span>
-<span class="source-line-no">436</span><span id="line-436">     * @return a new builder</span>
-<span class="source-line-no">437</span><span id="line-437">     */</span>
-<span class="source-line-no">438</span><span id="line-438">    public static ScopeBuilder stringLength(int stringLength) {</span>
-<span class="source-line-no">439</span><span id="line-439">        return builder().stringLength(stringLength);</span>
-<span class="source-line-no">440</span><span id="line-440">    }</span>
-<span class="source-line-no">441</span><span id="line-441"></span>
-<span class="source-line-no">442</span><span id="line-442">    /**</span>
-<span class="source-line-no">443</span><span id="line-443">     * Equivalent to {@code builder().charLow(charLow)}.</span>
-<span class="source-line-no">444</span><span id="line-444">     *</span>
-<span class="source-line-no">445</span><span id="line-445">     * @param charLow the lowest character</span>
-<span class="source-line-no">446</span><span id="line-446">     * @return a new builder</span>
-<span class="source-line-no">447</span><span id="line-447">     */</span>
-<span class="source-line-no">448</span><span id="line-448">    public static ScopeBuilder charLow(char charLow) {</span>
-<span class="source-line-no">449</span><span id="line-449">        return builder().charLow(charLow);</span>
-<span class="source-line-no">450</span><span id="line-450">    }</span>
-<span class="source-line-no">451</span><span id="line-451"></span>
-<span class="source-line-no">452</span><span id="line-452">    /**</span>
-<span class="source-line-no">453</span><span id="line-453">     * Equivalent to {@code builder().charHigh(charHigh)}.</span>
-<span class="source-line-no">454</span><span id="line-454">     *</span>
-<span class="source-line-no">455</span><span id="line-455">     * @param charHigh the highest character</span>
-<span class="source-line-no">456</span><span id="line-456">     * @return a new builder</span>
-<span class="source-line-no">457</span><span id="line-457">     */</span>
-<span class="source-line-no">458</span><span id="line-458">    public static ScopeBuilder charHigh(char charHigh) {</span>
-<span class="source-line-no">459</span><span id="line-459">        return builder().charHigh(charHigh);</span>
-<span class="source-line-no">460</span><span id="line-460">    }</span>
-<span class="source-line-no">461</span><span id="line-461"></span>
-<span class="source-line-no">462</span><span id="line-462">    /**</span>
-<span class="source-line-no">463</span><span id="line-463">     * Equivalent to {@code builder().decimalScale(decimalScale)}.</span>
-<span class="source-line-no">464</span><span id="line-464">     *</span>
-<span class="source-line-no">465</span><span id="line-465">     * @param decimalScale the number of fractional digits of decimals</span>
-<span class="source-line-no">466</span><span id="line-466">     * @return a new builder</span>
-<span class="source-line-no">467</span><span id="line-467">     */</span>
-<span class="source-line-no">468</span><span id="line-468">    public static ScopeBuilder decimalScale(int decimalScale) {</span>
-<span class="source-line-no">469</span><span id="line-469">        return builder().decimalScale(decimalScale);</span>
-<span class="source-line-no">470</span><span id="line-470">    }</span>
-<span class="source-line-no">471</span><span id="line-471"></span>
-<span class="source-line-no">472</span><span id="line-472">    @Override</span>
-<span class="source-line-no">473</span><span id="line-473">    public Scope toScope() {</span>
-<span class="source-line-no">474</span><span id="line-474">        return this;</span>
-<span class="source-line-no">475</span><span id="line-475">    }</span>
-<span class="source-line-no">476</span><span id="line-476"></span>
-<span class="source-line-no">477</span><span id="line-477">    /**</span>
-<span class="source-line-no">478</span><span id="line-478">     * Construct the scope using the builder pattern. Use the current settings</span>
-<span class="source-line-no">479</span><span id="line-479">     * in this Scope as the defaults in the builder.</span>
-<span class="source-line-no">480</span><span id="line-480">     *</span>
-<span class="source-line-no">481</span><span id="line-481">     * @return a new builder</span>
-<span class="source-line-no">482</span><span id="line-482">     */</span>
-<span class="source-line-no">483</span><span id="line-483">    public ScopeBuilder toBuilder() {</span>
-<span class="source-line-no">484</span><span id="line-484">        return new ScopeBuilder(scopes, defaultScope, intLow, intHigh,</span>
-<span class="source-line-no">485</span><span id="line-485">                mulLow, mulHigh, stringLength, charLow, charHigh,</span>
-<span class="source-line-no">486</span><span id="line-486">                decimalScale, decimalLowBound, decimalHighBound);</span>
-<span class="source-line-no">487</span><span id="line-487">    }</span>
-<span class="source-line-no">488</span><span id="line-488"></span>
-<span class="source-line-no">489</span><span id="line-489">    /**</span>
-<span class="source-line-no">490</span><span id="line-490">     * A scope with the same settings but other Clafer scopes.</span>
-<span class="source-line-no">491</span><span id="line-491">     *</span>
-<span class="source-line-no">492</span><span id="line-492">     * @param scopes a map of Clafers to their scopes</span>
-<span class="source-line-no">493</span><span id="line-493">     * @return the new scope</span>
-<span class="source-line-no">494</span><span id="line-494">     */</span>
-<span class="source-line-no">495</span><span id="line-495">    public Scope withScopes(Map&lt;AstClafer, Integer&gt; scopes) {</span>
-<span class="source-line-no">496</span><span id="line-496">        return new Scope(scopes, defaultScope, intLow, intHigh,</span>
-<span class="source-line-no">497</span><span id="line-497">                mulLow, mulHigh, stringLength, charLow, charHigh,</span>
-<span class="source-line-no">498</span><span id="line-498">                decimalScale, decimalLowBound, decimalHighBound);</span>
-<span class="source-line-no">499</span><span id="line-499">    }</span>
-<span class="source-line-no">500</span><span id="line-500"></span>
-<span class="source-line-no">501</span><span id="line-501">    @Override</span>
-<span class="source-line-no">502</span><span id="line-502">    public String toString() {</span>
-<span class="source-line-no">503</span><span id="line-503">        StringBuilder result = new StringBuilder().append('{');</span>
-<span class="source-line-no">504</span><span id="line-504">        result.append("default:").append(defaultScope);</span>
-<span class="source-line-no">505</span><span id="line-505">        for (Entry&lt;AstClafer, Integer&gt; entry : scopes.entrySet()) {</span>
-<span class="source-line-no">506</span><span id="line-506">            result.append(", ").append(entry.getKey()).append(':').append(entry.getValue());</span>
-<span class="source-line-no">507</span><span id="line-507">        }</span>
-<span class="source-line-no">508</span><span id="line-508">        return result.append('}').toString();</span>
-<span class="source-line-no">509</span><span id="line-509">    }</span>
-<span class="source-line-no">510</span><span id="line-510">}</span>
+<span class="source-line-no">159</span><span id="line-159">        if (stringLength &lt; 0) {</span>
+<span class="source-line-no">160</span><span id="line-160">            throw new IllegalArgumentException("stringLength cannot be negative");</span>
+<span class="source-line-no">161</span><span id="line-161">        }</span>
+<span class="source-line-no">162</span><span id="line-162">        if (charLow &gt; charHigh) {</span>
+<span class="source-line-no">163</span><span id="line-163">            throw new IllegalArgumentException("charLow(" + charLow + ") &gt; charHigh(" + charHigh + ")");</span>
+<span class="source-line-no">164</span><span id="line-164">        }</span>
+<span class="source-line-no">165</span><span id="line-165">        if (decimalScale &lt; 0 || decimalScale &gt; MaxDecimalScale) {</span>
+<span class="source-line-no">166</span><span id="line-166">            throw new IllegalArgumentException("decimalScale(" + decimalScale + ") must be between 0 and " + MaxDecimalScale);</span>
+<span class="source-line-no">167</span><span id="line-167">        }</span>
+<span class="source-line-no">168</span><span id="line-168">        this.decimalScale = decimalScale;</span>
+<span class="source-line-no">169</span><span id="line-169">        this.decimalLowBound = decimalLow;</span>
+<span class="source-line-no">170</span><span id="line-170">        this.decimalHighBound = decimalHigh;</span>
+<span class="source-line-no">171</span><span id="line-171">        this.decimalLow =decimalLow == null ? -MaxScaledDecimal : scaleDecimal(decimalLow, RoundingMode.CEILING);</span>
+<span class="source-line-no">172</span><span id="line-172">        this.decimalHigh = decimalHigh == null ? MaxScaledDecimal : scaleDecimal(decimalHigh, RoundingMode.FLOOR);</span>
+<span class="source-line-no">173</span><span id="line-173">        if (this.decimalLow &gt; this.decimalHigh) {</span>
+<span class="source-line-no">174</span><span id="line-174">            throw new IllegalArgumentException("decimalLow(" + decimalLow + ") &gt; decimalHigh(" + decimalHigh + ")");</span>
+<span class="source-line-no">175</span><span id="line-175">        }</span>
+<span class="source-line-no">176</span><span id="line-176">        this.scopes = new HashMap&lt;&gt;(scopes);</span>
+<span class="source-line-no">177</span><span id="line-177">        this.defaultScope = defaultScope;</span>
+<span class="source-line-no">178</span><span id="line-178">        this.intLow = intLow;</span>
+<span class="source-line-no">179</span><span id="line-179">        this.intHigh = intHigh;</span>
+<span class="source-line-no">180</span><span id="line-180">        this.mulLow = mulLow;</span>
+<span class="source-line-no">181</span><span id="line-181">        this.mulHigh = mulHigh;</span>
+<span class="source-line-no">182</span><span id="line-182">        this.stringLength = stringLength;</span>
+<span class="source-line-no">183</span><span id="line-183">        this.charLow = charLow;</span>
+<span class="source-line-no">184</span><span id="line-184">        this.charHigh = charHigh;</span>
+<span class="source-line-no">185</span><span id="line-185">    }</span>
+<span class="source-line-no">186</span><span id="line-186"></span>
+<span class="source-line-no">187</span><span id="line-187">    /**</span>
+<span class="source-line-no">188</span><span id="line-188">     * Returns the set of Clafers that have an explicit scope.</span>
+<span class="source-line-no">189</span><span id="line-189">     *</span>
+<span class="source-line-no">190</span><span id="line-190">     * @return the scoped Clafers</span>
+<span class="source-line-no">191</span><span id="line-191">     */</span>
+<span class="source-line-no">192</span><span id="line-192">    public Set&lt;AstClafer&gt; getScoped() {</span>
+<span class="source-line-no">193</span><span id="line-193">        return Collections.unmodifiableSet(scopes.keySet());</span>
+<span class="source-line-no">194</span><span id="line-194">    }</span>
+<span class="source-line-no">195</span><span id="line-195"></span>
+<span class="source-line-no">196</span><span id="line-196">    /**</span>
+<span class="source-line-no">197</span><span id="line-197">     * Returns the scope of the Clafer. If the Clafer is not specified a</span>
+<span class="source-line-no">198</span><span id="line-198">     * specific scope during the construction of this object, then the default</span>
+<span class="source-line-no">199</span><span id="line-199">     * scope is returned.</span>
+<span class="source-line-no">200</span><span id="line-200">     *</span>
+<span class="source-line-no">201</span><span id="line-201">     * @param clafer the Clafer</span>
+<span class="source-line-no">202</span><span id="line-202">     * @return the scope of the Clafer</span>
+<span class="source-line-no">203</span><span id="line-203">     */</span>
+<span class="source-line-no">204</span><span id="line-204">    public int getScope(AstClafer clafer) {</span>
+<span class="source-line-no">205</span><span id="line-205">        Integer scope = scopes.get(Check.notNull(clafer));</span>
+<span class="source-line-no">206</span><span id="line-206">        return scope == null ? defaultScope : scope;</span>
+<span class="source-line-no">207</span><span id="line-207">    }</span>
+<span class="source-line-no">208</span><span id="line-208"></span>
+<span class="source-line-no">209</span><span id="line-209">    /**</span>
+<span class="source-line-no">210</span><span id="line-210">     * The scope for unspecified Clafers.</span>
+<span class="source-line-no">211</span><span id="line-211">     *</span>
+<span class="source-line-no">212</span><span id="line-212">     * @return the default scope</span>
+<span class="source-line-no">213</span><span id="line-213">     */</span>
+<span class="source-line-no">214</span><span id="line-214">    public int getDefaultScope() {</span>
+<span class="source-line-no">215</span><span id="line-215">        return defaultScope;</span>
+<span class="source-line-no">216</span><span id="line-216">    }</span>
+<span class="source-line-no">217</span><span id="line-217"></span>
+<span class="source-line-no">218</span><span id="line-218">    /**</span>
+<span class="source-line-no">219</span><span id="line-219">     * Returns the lowest (inclusive) integer used for solving.</span>
+<span class="source-line-no">220</span><span id="line-220">     *</span>
+<span class="source-line-no">221</span><span id="line-221">     * @return the lowest integer</span>
+<span class="source-line-no">222</span><span id="line-222">     */</span>
+<span class="source-line-no">223</span><span id="line-223">    public int getIntLow() {</span>
+<span class="source-line-no">224</span><span id="line-224">        return intLow;</span>
+<span class="source-line-no">225</span><span id="line-225">    }</span>
+<span class="source-line-no">226</span><span id="line-226"></span>
+<span class="source-line-no">227</span><span id="line-227">    /**</span>
+<span class="source-line-no">228</span><span id="line-228">     * Returns the highest (inclusive) integer used for solving.</span>
+<span class="source-line-no">229</span><span id="line-229">     *</span>
+<span class="source-line-no">230</span><span id="line-230">     * @return the highest integer</span>
+<span class="source-line-no">231</span><span id="line-231">     */</span>
+<span class="source-line-no">232</span><span id="line-232">    public int getIntHigh() {</span>
+<span class="source-line-no">233</span><span id="line-233">        return intHigh;</span>
+<span class="source-line-no">234</span><span id="line-234">    }</span>
+<span class="source-line-no">235</span><span id="line-235"></span>
+<span class="source-line-no">236</span><span id="line-236">    /**</span>
+<span class="source-line-no">237</span><span id="line-237">     * Returns the lowest (inclusive) integer used for solving multiplication.</span>
+<span class="source-line-no">238</span><span id="line-238">     *</span>
+<span class="source-line-no">239</span><span id="line-239">     * @return the lowest integer</span>
+<span class="source-line-no">240</span><span id="line-240">     */</span>
+<span class="source-line-no">241</span><span id="line-241">    public int getMulLow() {</span>
+<span class="source-line-no">242</span><span id="line-242">        return mulLow == null ? intLow : mulLow;</span>
+<span class="source-line-no">243</span><span id="line-243">    }</span>
+<span class="source-line-no">244</span><span id="line-244"></span>
+<span class="source-line-no">245</span><span id="line-245">    /**</span>
+<span class="source-line-no">246</span><span id="line-246">     * Returns the highest (inclusive) integer used for solving multiplication.</span>
+<span class="source-line-no">247</span><span id="line-247">     *</span>
+<span class="source-line-no">248</span><span id="line-248">     * @return the highest integer</span>
+<span class="source-line-no">249</span><span id="line-249">     */</span>
+<span class="source-line-no">250</span><span id="line-250">    public int getMulHigh() {</span>
+<span class="source-line-no">251</span><span id="line-251">        return mulHigh == null ? intHigh : mulHigh;</span>
+<span class="source-line-no">252</span><span id="line-252">    }</span>
+<span class="source-line-no">253</span><span id="line-253"></span>
+<span class="source-line-no">254</span><span id="line-254">    /**</span>
+<span class="source-line-no">255</span><span id="line-255">     * Returns the longest (inclusive) string used for solving.</span>
+<span class="source-line-no">256</span><span id="line-256">     *</span>
+<span class="source-line-no">257</span><span id="line-257">     * @return the longest string</span>
+<span class="source-line-no">258</span><span id="line-258">     */</span>
+<span class="source-line-no">259</span><span id="line-259">    public int getStringLength() {</span>
+<span class="source-line-no">260</span><span id="line-260">        return stringLength;</span>
+<span class="source-line-no">261</span><span id="line-261">    }</span>
+<span class="source-line-no">262</span><span id="line-262"></span>
+<span class="source-line-no">263</span><span id="line-263">    /**</span>
+<span class="source-line-no">264</span><span id="line-264">     * Returns the lowest (inclusive) character used for solving.</span>
+<span class="source-line-no">265</span><span id="line-265">     *</span>
+<span class="source-line-no">266</span><span id="line-266">     * @return the lowest character</span>
+<span class="source-line-no">267</span><span id="line-267">     */</span>
+<span class="source-line-no">268</span><span id="line-268">    public char getCharLow() {</span>
+<span class="source-line-no">269</span><span id="line-269">        return charLow;</span>
+<span class="source-line-no">270</span><span id="line-270">    }</span>
+<span class="source-line-no">271</span><span id="line-271"></span>
+<span class="source-line-no">272</span><span id="line-272">    /**</span>
+<span class="source-line-no">273</span><span id="line-273">     * Returns the highest (inclusive) character used for solving.</span>
+<span class="source-line-no">274</span><span id="line-274">     *</span>
+<span class="source-line-no">275</span><span id="line-275">     * @return the highest character</span>
+<span class="source-line-no">276</span><span id="line-276">     */</span>
+<span class="source-line-no">277</span><span id="line-277">    public char getCharHigh() {</span>
+<span class="source-line-no">278</span><span id="line-278">        return charHigh;</span>
+<span class="source-line-no">279</span><span id="line-279">    }</span>
+<span class="source-line-no">280</span><span id="line-280"></span>
+<span class="source-line-no">281</span><span id="line-281">    /**</span>
+<span class="source-line-no">282</span><span id="line-282">     * Returns the number of fractional digits of decimals.</span>
+<span class="source-line-no">283</span><span id="line-283">     *</span>
+<span class="source-line-no">284</span><span id="line-284">     * @return the decimal scale</span>
+<span class="source-line-no">285</span><span id="line-285">     */</span>
+<span class="source-line-no">286</span><span id="line-286">    public int getDecimalScale() {</span>
+<span class="source-line-no">287</span><span id="line-287">        return decimalScale;</span>
+<span class="source-line-no">288</span><span id="line-288">    }</span>
+<span class="source-line-no">289</span><span id="line-289"></span>
+<span class="source-line-no">290</span><span id="line-290">    /**</span>
+<span class="source-line-no">291</span><span id="line-291">     * Returns {@code 10^decimalScale}, the integer that represents the decimal</span>
+<span class="source-line-no">292</span><span id="line-292">     * 1.</span>
+<span class="source-line-no">293</span><span id="line-293">     *</span>
+<span class="source-line-no">294</span><span id="line-294">     * @return the decimal one</span>
+<span class="source-line-no">295</span><span id="line-295">     */</span>
+<span class="source-line-no">296</span><span id="line-296">    public int getDecimalOne() {</span>
+<span class="source-line-no">297</span><span id="line-297">        int one = 1;</span>
+<span class="source-line-no">298</span><span id="line-298">        for (int i = 0; i &lt; decimalScale; i++) {</span>
+<span class="source-line-no">299</span><span id="line-299">            one *= 10;</span>
+<span class="source-line-no">300</span><span id="line-300">        }</span>
+<span class="source-line-no">301</span><span id="line-301">        return one;</span>
+<span class="source-line-no">302</span><span id="line-302">    }</span>
+<span class="source-line-no">303</span><span id="line-303"></span>
+<span class="source-line-no">304</span><span id="line-304">    /**</span>
+<span class="source-line-no">305</span><span id="line-305">     * Returns the lowest (inclusive) decimal used for solving, scaled by</span>
+<span class="source-line-no">306</span><span id="line-306">     * {@link #getDecimalOne()}.</span>
+<span class="source-line-no">307</span><span id="line-307">     *</span>
+<span class="source-line-no">308</span><span id="line-308">     * @return the lowest scaled decimal</span>
+<span class="source-line-no">309</span><span id="line-309">     */</span>
+<span class="source-line-no">310</span><span id="line-310">    public int getDecimalLow() {</span>
+<span class="source-line-no">311</span><span id="line-311">        return decimalLow;</span>
+<span class="source-line-no">312</span><span id="line-312">    }</span>
+<span class="source-line-no">313</span><span id="line-313"></span>
+<span class="source-line-no">314</span><span id="line-314">    /**</span>
+<span class="source-line-no">315</span><span id="line-315">     * Returns the highest (inclusive) decimal used for solving, scaled by</span>
+<span class="source-line-no">316</span><span id="line-316">     * {@link #getDecimalOne()}.</span>
+<span class="source-line-no">317</span><span id="line-317">     *</span>
+<span class="source-line-no">318</span><span id="line-318">     * @return the highest scaled decimal</span>
+<span class="source-line-no">319</span><span id="line-319">     */</span>
+<span class="source-line-no">320</span><span id="line-320">    public int getDecimalHigh() {</span>
+<span class="source-line-no">321</span><span id="line-321">        return decimalHigh;</span>
+<span class="source-line-no">322</span><span id="line-322">    }</span>
+<span class="source-line-no">323</span><span id="line-323"></span>
+<span class="source-line-no">324</span><span id="line-324">    /**</span>
+<span class="source-line-no">325</span><span id="line-325">     * Scale a decimal to an integer at the decimal scale.</span>
+<span class="source-line-no">326</span><span id="line-326">     *</span>
+<span class="source-line-no">327</span><span id="line-327">     * @param value the decimal</span>
+<span class="source-line-no">328</span><span id="line-328">     * @param rounding how to round digits beyond the decimal scale</span>
+<span class="source-line-no">329</span><span id="line-329">     * @return the scaled decimal</span>
+<span class="source-line-no">330</span><span id="line-330">     * @throws IllegalArgumentException if the scaled decimal is out of the</span>
+<span class="source-line-no">331</span><span id="line-331">     * range Choco supports</span>
+<span class="source-line-no">332</span><span id="line-332">     * @throws ArithmeticException if rounding is</span>
+<span class="source-line-no">333</span><span id="line-333">     * {@link RoundingMode#UNNECESSARY} and the decimal has more fractional</span>
+<span class="source-line-no">334</span><span id="line-334">     * digits than the decimal scale</span>
+<span class="source-line-no">335</span><span id="line-335">     */</span>
+<span class="source-line-no">336</span><span id="line-336">    public int scaleDecimal(BigDecimal value, RoundingMode rounding) {</span>
+<span class="source-line-no">337</span><span id="line-337">        BigDecimal scaled = value.setScale(decimalScale, rounding);</span>
+<span class="source-line-no">338</span><span id="line-338">        if (scaled.unscaledValue().abs().compareTo(BigInteger.valueOf(MaxScaledDecimal)) &gt; 0) {</span>
+<span class="source-line-no">339</span><span id="line-339">            throw new IllegalArgumentException(value.toPlainString() + " is out of the range of decimals with "</span>
+<span class="source-line-no">340</span><span id="line-340">                    + decimalScale + " fractional digits, "</span>
+<span class="source-line-no">341</span><span id="line-341">                    + unscaleDecimal(-MaxScaledDecimal).toPlainString() + ".."</span>
+<span class="source-line-no">342</span><span id="line-342">                    + unscaleDecimal(MaxScaledDecimal).toPlainString());</span>
+<span class="source-line-no">343</span><span id="line-343">        }</span>
+<span class="source-line-no">344</span><span id="line-344">        return scaled.unscaledValue().intValue();</span>
+<span class="source-line-no">345</span><span id="line-345">    }</span>
+<span class="source-line-no">346</span><span id="line-346"></span>
+<span class="source-line-no">347</span><span id="line-347">    /**</span>
+<span class="source-line-no">348</span><span id="line-348">     * The decimal an integer at the decimal scale represents.</span>
+<span class="source-line-no">349</span><span id="line-349">     *</span>
+<span class="source-line-no">350</span><span id="line-350">     * @param scaled the scaled decimal</span>
+<span class="source-line-no">351</span><span id="line-351">     * @return the decimal</span>
+<span class="source-line-no">352</span><span id="line-352">     */</span>
+<span class="source-line-no">353</span><span id="line-353">    public BigDecimal unscaleDecimal(int scaled) {</span>
+<span class="source-line-no">354</span><span id="line-354">        return BigDecimal.valueOf(scaled, decimalScale);</span>
+<span class="source-line-no">355</span><span id="line-355">    }</span>
+<span class="source-line-no">356</span><span id="line-356"></span>
+<span class="source-line-no">357</span><span id="line-357">    /**</span>
+<span class="source-line-no">358</span><span id="line-358">     * Construct the scope using the builder pattern.</span>
+<span class="source-line-no">359</span><span id="line-359">     *</span>
+<span class="source-line-no">360</span><span id="line-360">     * @see ScopeBuilder</span>
+<span class="source-line-no">361</span><span id="line-361">     * @return a new builder</span>
+<span class="source-line-no">362</span><span id="line-362">     */</span>
+<span class="source-line-no">363</span><span id="line-363">    public static ScopeBuilder builder() {</span>
+<span class="source-line-no">364</span><span id="line-364">        return new ScopeBuilder();</span>
+<span class="source-line-no">365</span><span id="line-365">    }</span>
+<span class="source-line-no">366</span><span id="line-366"></span>
+<span class="source-line-no">367</span><span id="line-367">    /**</span>
+<span class="source-line-no">368</span><span id="line-368">     * Equivalent to {@code builder().setScope(clafer, scope)}.</span>
+<span class="source-line-no">369</span><span id="line-369">     *</span>
+<span class="source-line-no">370</span><span id="line-370">     * @param clafer the Clafer</span>
+<span class="source-line-no">371</span><span id="line-371">     * @param scope the scope of the clafer</span>
+<span class="source-line-no">372</span><span id="line-372">     * @return a new builder</span>
+<span class="source-line-no">373</span><span id="line-373">     */</span>
+<span class="source-line-no">374</span><span id="line-374">    public static ScopeBuilder setScope(AstClafer clafer, int scope) {</span>
+<span class="source-line-no">375</span><span id="line-375">        return builder().setScope(clafer, scope);</span>
+<span class="source-line-no">376</span><span id="line-376">    }</span>
+<span class="source-line-no">377</span><span id="line-377"></span>
+<span class="source-line-no">378</span><span id="line-378">    /**</span>
+<span class="source-line-no">379</span><span id="line-379">     * Equivalent to {@code builder().defaultScope(defaultScope)}.</span>
+<span class="source-line-no">380</span><span id="line-380">     *</span>
+<span class="source-line-no">381</span><span id="line-381">     * @param defaultScope the default scope</span>
+<span class="source-line-no">382</span><span id="line-382">     * @return a new builder</span>
+<span class="source-line-no">383</span><span id="line-383">     */</span>
+<span class="source-line-no">384</span><span id="line-384">    public static ScopeBuilder defaultScope(int defaultScope) {</span>
+<span class="source-line-no">385</span><span id="line-385">        return builder().defaultScope(defaultScope);</span>
+<span class="source-line-no">386</span><span id="line-386">    }</span>
+<span class="source-line-no">387</span><span id="line-387"></span>
+<span class="source-line-no">388</span><span id="line-388">    /**</span>
+<span class="source-line-no">389</span><span id="line-389">     * Equivalent to {@code builder().intLow(intLow)}.</span>
+<span class="source-line-no">390</span><span id="line-390">     *</span>
+<span class="source-line-no">391</span><span id="line-391">     * @param intLow the lowest integer</span>
+<span class="source-line-no">392</span><span id="line-392">     * @return a new builder</span>
+<span class="source-line-no">393</span><span id="line-393">     */</span>
+<span class="source-line-no">394</span><span id="line-394">    public static ScopeBuilder intLow(int intLow) {</span>
+<span class="source-line-no">395</span><span id="line-395">        return builder().intLow(intLow);</span>
+<span class="source-line-no">396</span><span id="line-396">    }</span>
+<span class="source-line-no">397</span><span id="line-397"></span>
+<span class="source-line-no">398</span><span id="line-398">    /**</span>
+<span class="source-line-no">399</span><span id="line-399">     * Equivalent to {@code builder().intHigh(intHigh)}.</span>
+<span class="source-line-no">400</span><span id="line-400">     *</span>
+<span class="source-line-no">401</span><span id="line-401">     * @param intHigh the highest integer</span>
+<span class="source-line-no">402</span><span id="line-402">     * @return a new builder</span>
+<span class="source-line-no">403</span><span id="line-403">     */</span>
+<span class="source-line-no">404</span><span id="line-404">    public static ScopeBuilder intHigh(int intHigh) {</span>
+<span class="source-line-no">405</span><span id="line-405">        return builder().intHigh(intHigh);</span>
+<span class="source-line-no">406</span><span id="line-406">    }</span>
+<span class="source-line-no">407</span><span id="line-407"></span>
+<span class="source-line-no">408</span><span id="line-408">    /**</span>
+<span class="source-line-no">409</span><span id="line-409">     * Equivalent to {@code builder().mulLow(mulLow)}.</span>
+<span class="source-line-no">410</span><span id="line-410">     *</span>
+<span class="source-line-no">411</span><span id="line-411">     * @param mulLow the lowest integer for multiplication</span>
+<span class="source-line-no">412</span><span id="line-412">     * @return a new builder</span>
+<span class="source-line-no">413</span><span id="line-413">     */</span>
+<span class="source-line-no">414</span><span id="line-414">    public static ScopeBuilder mulLow(int mulLow) {</span>
+<span class="source-line-no">415</span><span id="line-415">        return builder().mulLow(mulLow);</span>
+<span class="source-line-no">416</span><span id="line-416">    }</span>
+<span class="source-line-no">417</span><span id="line-417"></span>
+<span class="source-line-no">418</span><span id="line-418">    /**</span>
+<span class="source-line-no">419</span><span id="line-419">     * Equivalent to {@code builder().mulHigh(mulHigh)}.</span>
+<span class="source-line-no">420</span><span id="line-420">     *</span>
+<span class="source-line-no">421</span><span id="line-421">     * @param mulHigh the highest integer for multiplication</span>
+<span class="source-line-no">422</span><span id="line-422">     * @return a new builder</span>
+<span class="source-line-no">423</span><span id="line-423">     */</span>
+<span class="source-line-no">424</span><span id="line-424">    public static ScopeBuilder mulHigh(int mulHigh) {</span>
+<span class="source-line-no">425</span><span id="line-425">        return builder().mulHigh(mulHigh);</span>
+<span class="source-line-no">426</span><span id="line-426">    }</span>
+<span class="source-line-no">427</span><span id="line-427"></span>
+<span class="source-line-no">428</span><span id="line-428">    /**</span>
+<span class="source-line-no">429</span><span id="line-429">     * Equivalent to {@code builder().stringLength(stringLength)}.</span>
+<span class="source-line-no">430</span><span id="line-430">     *</span>
+<span class="source-line-no">431</span><span id="line-431">     * @param stringLength the longest string</span>
+<span class="source-line-no">432</span><span id="line-432">     * @return a new builder</span>
+<span class="source-line-no">433</span><span id="line-433">     */</span>
+<span class="source-line-no">434</span><span id="line-434">    public static ScopeBuilder stringLength(int stringLength) {</span>
+<span class="source-line-no">435</span><span id="line-435">        return builder().stringLength(stringLength);</span>
+<span class="source-line-no">436</span><span id="line-436">    }</span>
+<span class="source-line-no">437</span><span id="line-437"></span>
+<span class="source-line-no">438</span><span id="line-438">    /**</span>
+<span class="source-line-no">439</span><span id="line-439">     * Equivalent to {@code builder().charLow(charLow)}.</span>
+<span class="source-line-no">440</span><span id="line-440">     *</span>
+<span class="source-line-no">441</span><span id="line-441">     * @param charLow the lowest character</span>
+<span class="source-line-no">442</span><span id="line-442">     * @return a new builder</span>
+<span class="source-line-no">443</span><span id="line-443">     */</span>
+<span class="source-line-no">444</span><span id="line-444">    public static ScopeBuilder charLow(char charLow) {</span>
+<span class="source-line-no">445</span><span id="line-445">        return builder().charLow(charLow);</span>
+<span class="source-line-no">446</span><span id="line-446">    }</span>
+<span class="source-line-no">447</span><span id="line-447"></span>
+<span class="source-line-no">448</span><span id="line-448">    /**</span>
+<span class="source-line-no">449</span><span id="line-449">     * Equivalent to {@code builder().charHigh(charHigh)}.</span>
+<span class="source-line-no">450</span><span id="line-450">     *</span>
+<span class="source-line-no">451</span><span id="line-451">     * @param charHigh the highest character</span>
+<span class="source-line-no">452</span><span id="line-452">     * @return a new builder</span>
+<span class="source-line-no">453</span><span id="line-453">     */</span>
+<span class="source-line-no">454</span><span id="line-454">    public static ScopeBuilder charHigh(char charHigh) {</span>
+<span class="source-line-no">455</span><span id="line-455">        return builder().charHigh(charHigh);</span>
+<span class="source-line-no">456</span><span id="line-456">    }</span>
+<span class="source-line-no">457</span><span id="line-457"></span>
+<span class="source-line-no">458</span><span id="line-458">    /**</span>
+<span class="source-line-no">459</span><span id="line-459">     * Equivalent to {@code builder().decimalScale(decimalScale)}.</span>
+<span class="source-line-no">460</span><span id="line-460">     *</span>
+<span class="source-line-no">461</span><span id="line-461">     * @param decimalScale the number of fractional digits of decimals</span>
+<span class="source-line-no">462</span><span id="line-462">     * @return a new builder</span>
+<span class="source-line-no">463</span><span id="line-463">     */</span>
+<span class="source-line-no">464</span><span id="line-464">    public static ScopeBuilder decimalScale(int decimalScale) {</span>
+<span class="source-line-no">465</span><span id="line-465">        return builder().decimalScale(decimalScale);</span>
+<span class="source-line-no">466</span><span id="line-466">    }</span>
+<span class="source-line-no">467</span><span id="line-467"></span>
+<span class="source-line-no">468</span><span id="line-468">    @Override</span>
+<span class="source-line-no">469</span><span id="line-469">    public Scope toScope() {</span>
+<span class="source-line-no">470</span><span id="line-470">        return this;</span>
+<span class="source-line-no">471</span><span id="line-471">    }</span>
+<span class="source-line-no">472</span><span id="line-472"></span>
+<span class="source-line-no">473</span><span id="line-473">    /**</span>
+<span class="source-line-no">474</span><span id="line-474">     * Construct the scope using the builder pattern. Use the current settings</span>
+<span class="source-line-no">475</span><span id="line-475">     * in this Scope as the defaults in the builder.</span>
+<span class="source-line-no">476</span><span id="line-476">     *</span>
+<span class="source-line-no">477</span><span id="line-477">     * @return a new builder</span>
+<span class="source-line-no">478</span><span id="line-478">     */</span>
+<span class="source-line-no">479</span><span id="line-479">    public ScopeBuilder toBuilder() {</span>
+<span class="source-line-no">480</span><span id="line-480">        return new ScopeBuilder(scopes, defaultScope, intLow, intHigh,</span>
+<span class="source-line-no">481</span><span id="line-481">                mulLow, mulHigh, stringLength, charLow, charHigh,</span>
+<span class="source-line-no">482</span><span id="line-482">                decimalScale, decimalLowBound, decimalHighBound);</span>
+<span class="source-line-no">483</span><span id="line-483">    }</span>
+<span class="source-line-no">484</span><span id="line-484"></span>
+<span class="source-line-no">485</span><span id="line-485">    /**</span>
+<span class="source-line-no">486</span><span id="line-486">     * A scope with the same settings but other Clafer scopes.</span>
+<span class="source-line-no">487</span><span id="line-487">     *</span>
+<span class="source-line-no">488</span><span id="line-488">     * @param scopes a map of Clafers to their scopes</span>
+<span class="source-line-no">489</span><span id="line-489">     * @return the new scope</span>
+<span class="source-line-no">490</span><span id="line-490">     */</span>
+<span class="source-line-no">491</span><span id="line-491">    public Scope withScopes(Map&lt;AstClafer, Integer&gt; scopes) {</span>
+<span class="source-line-no">492</span><span id="line-492">        return new Scope(scopes, defaultScope, intLow, intHigh,</span>
+<span class="source-line-no">493</span><span id="line-493">                mulLow, mulHigh, stringLength, charLow, charHigh,</span>
+<span class="source-line-no">494</span><span id="line-494">                decimalScale, decimalLowBound, decimalHighBound);</span>
+<span class="source-line-no">495</span><span id="line-495">    }</span>
+<span class="source-line-no">496</span><span id="line-496"></span>
+<span class="source-line-no">497</span><span id="line-497">    @Override</span>
+<span class="source-line-no">498</span><span id="line-498">    public String toString() {</span>
+<span class="source-line-no">499</span><span id="line-499">        StringBuilder result = new StringBuilder().append('{');</span>
+<span class="source-line-no">500</span><span id="line-500">        result.append("default:").append(defaultScope);</span>
+<span class="source-line-no">501</span><span id="line-501">        for (Entry&lt;AstClafer, Integer&gt; entry : scopes.entrySet()) {</span>
+<span class="source-line-no">502</span><span id="line-502">            result.append(", ").append(entry.getKey()).append(':').append(entry.getValue());</span>
+<span class="source-line-no">503</span><span id="line-503">        }</span>
+<span class="source-line-no">504</span><span id="line-504">        return result.append('}').toString();</span>
+<span class="source-line-no">505</span><span id="line-505">    }</span>
+<span class="source-line-no">506</span><span id="line-506">}</span>
 
 
 

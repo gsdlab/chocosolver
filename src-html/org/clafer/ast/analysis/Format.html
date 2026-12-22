@@ -23,31 +23,30 @@
 <span class="source-line-no">010</span><span id="line-10"> * parent *</span>
 <span class="source-line-no">011</span><span id="line-11"> *    child 3</span>
 <span class="source-line-no">012</span><span id="line-12"> * &lt;/pre&gt;</span>
-<span class="source-line-no">013</span><span id="line-13"> * &lt;/p&gt;</span>
-<span class="source-line-no">014</span><span id="line-14"> * &lt;p&gt;</span>
-<span class="source-line-no">015</span><span id="line-15"> * Suppose parent = {0,2,3}.</span>
-<span class="source-line-no">016</span><span id="line-16"> * &lt;/p&gt;</span>
-<span class="source-line-no">017</span><span id="line-17"> * &lt;p&gt;</span>
-<span class="source-line-no">018</span><span id="line-18"> * If child is in LowGroup, then it must choose the lowest 9 elements in its</span>
-<span class="source-line-no">019</span><span id="line-19"> * set. So child = {0,1,2,3,4,5,6,7,8}. This is good for many optimizations like</span>
-<span class="source-line-no">020</span><span id="line-20"> * skipCard and works for any case but it makes constant operations navigating</span>
-<span class="source-line-no">021</span><span id="line-21"> * down the tree more difficult because we don't know where the children lie</span>
-<span class="source-line-no">022</span><span id="line-22"> * during compile time. Abstract Clafers cannot have LowGroup.</span>
-<span class="source-line-no">023</span><span id="line-23"> * &lt;/p&gt;</span>
-<span class="source-line-no">024</span><span id="line-24"> * &lt;p&gt;</span>
-<span class="source-line-no">025</span><span id="line-25"> * If child is in ParentGroup, then each childSet is grouped together but there</span>
-<span class="source-line-no">026</span><span id="line-26"> * may be gaps between the childSets. A Clafer has ParentGroup ONLY IF it has</span>
-<span class="source-line-no">027</span><span id="line-27"> * exact cardinality, or it is Abstract, otherwise it isn't worthwhile. One</span>
-<span class="source-line-no">028</span><span id="line-28"> * reason why is that ParentGroup does not work with our symmetry breaking</span>
-<span class="source-line-no">029</span><span id="line-29"> * rules, but exact cardinalities do not need to be broken. Following the</span>
-<span class="source-line-no">030</span><span id="line-30"> * example, child = {0,1,2,6,7,8,9,10,11}.</span>
-<span class="source-line-no">031</span><span id="line-31"> * &lt;/p&gt;</span>
-<span class="source-line-no">032</span><span id="line-32"> */</span>
-<span class="source-line-no">033</span><span id="line-33">public enum Format {</span>
-<span class="source-line-no">034</span><span id="line-34"></span>
-<span class="source-line-no">035</span><span id="line-35">    LowGroup,</span>
-<span class="source-line-no">036</span><span id="line-36">    ParentGroup;</span>
-<span class="source-line-no">037</span><span id="line-37">}</span>
+<span class="source-line-no">013</span><span id="line-13"> * &lt;p&gt;</span>
+<span class="source-line-no">014</span><span id="line-14"> * Suppose parent = {0,2,3}.</span>
+<span class="source-line-no">015</span><span id="line-15"> * &lt;/p&gt;</span>
+<span class="source-line-no">016</span><span id="line-16"> * &lt;p&gt;</span>
+<span class="source-line-no">017</span><span id="line-17"> * If child is in LowGroup, then it must choose the lowest 9 elements in its</span>
+<span class="source-line-no">018</span><span id="line-18"> * set. So child = {0,1,2,3,4,5,6,7,8}. This is good for many optimizations like</span>
+<span class="source-line-no">019</span><span id="line-19"> * skipCard and works for any case but it makes constant operations navigating</span>
+<span class="source-line-no">020</span><span id="line-20"> * down the tree more difficult because we don't know where the children lie</span>
+<span class="source-line-no">021</span><span id="line-21"> * during compile time. Abstract Clafers cannot have LowGroup.</span>
+<span class="source-line-no">022</span><span id="line-22"> * &lt;/p&gt;</span>
+<span class="source-line-no">023</span><span id="line-23"> * &lt;p&gt;</span>
+<span class="source-line-no">024</span><span id="line-24"> * If child is in ParentGroup, then each childSet is grouped together but there</span>
+<span class="source-line-no">025</span><span id="line-25"> * may be gaps between the childSets. A Clafer has ParentGroup ONLY IF it has</span>
+<span class="source-line-no">026</span><span id="line-26"> * exact cardinality, or it is Abstract, otherwise it isn't worthwhile. One</span>
+<span class="source-line-no">027</span><span id="line-27"> * reason why is that ParentGroup does not work with our symmetry breaking</span>
+<span class="source-line-no">028</span><span id="line-28"> * rules, but exact cardinalities do not need to be broken. Following the</span>
+<span class="source-line-no">029</span><span id="line-29"> * example, child = {0,1,2,6,7,8,9,10,11}.</span>
+<span class="source-line-no">030</span><span id="line-30"> * &lt;/p&gt;</span>
+<span class="source-line-no">031</span><span id="line-31"> */</span>
+<span class="source-line-no">032</span><span id="line-32">public enum Format {</span>
+<span class="source-line-no">033</span><span id="line-33"></span>
+<span class="source-line-no">034</span><span id="line-34">    LowGroup,</span>
+<span class="source-line-no">035</span><span id="line-35">    ParentGroup;</span>
+<span class="source-line-no">036</span><span id="line-36">}</span>
 
 
 

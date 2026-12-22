@@ -24,636 +24,866 @@
 <span class="source-line-no">011</span><span id="line-11">import edu.mit.csail.sdg.ast.Decl;</span>
 <span class="source-line-no">012</span><span id="line-12">import edu.mit.csail.sdg.ast.Expr;</span>
 <span class="source-line-no">013</span><span id="line-13">import edu.mit.csail.sdg.ast.ExprConstant;</span>
-<span class="source-line-no">014</span><span id="line-14">import edu.mit.csail.sdg.ast.ExprQt;</span>
-<span class="source-line-no">015</span><span id="line-15">import edu.mit.csail.sdg.ast.Func;</span>
-<span class="source-line-no">016</span><span id="line-16">import edu.mit.csail.sdg.ast.Sig;</span>
-<span class="source-line-no">017</span><span id="line-17">import edu.mit.csail.sdg.parser.CompModule;</span>
-<span class="source-line-no">018</span><span id="line-18">import edu.mit.csail.sdg.parser.CompUtil;</span>
-<span class="source-line-no">019</span><span id="line-19">import edu.mit.csail.sdg.translator.A4Options;</span>
-<span class="source-line-no">020</span><span id="line-20">import edu.mit.csail.sdg.translator.A4Solution;</span>
-<span class="source-line-no">021</span><span id="line-21">import edu.mit.csail.sdg.translator.A4Tuple;</span>
-<span class="source-line-no">022</span><span id="line-22">import edu.mit.csail.sdg.translator.A4TupleSet;</span>
-<span class="source-line-no">023</span><span id="line-23">import edu.mit.csail.sdg.translator.TranslateAlloyToKodkod;</span>
-<span class="source-line-no">024</span><span id="line-24">import java.io.PrintWriter;</span>
-<span class="source-line-no">025</span><span id="line-25">import java.io.StringWriter;</span>
-<span class="source-line-no">026</span><span id="line-26">import java.util.ArrayList;</span>
-<span class="source-line-no">027</span><span id="line-27">import java.util.Collections;</span>
-<span class="source-line-no">028</span><span id="line-28">import java.util.LinkedHashMap;</span>
-<span class="source-line-no">029</span><span id="line-29">import java.util.List;</span>
-<span class="source-line-no">030</span><span id="line-30">import java.util.Map;</span>
-<span class="source-line-no">031</span><span id="line-31">import java.util.Optional;</span>
-<span class="source-line-no">032</span><span id="line-32">import java.util.OptionalInt;</span>
-<span class="source-line-no">033</span><span id="line-33">import java.util.Set;</span>
-<span class="source-line-no">034</span><span id="line-34">import kodkod.engine.satlab.SATFactory;</span>
-<span class="source-line-no">035</span><span id="line-35">import org.alloytools.solvers.natv.minisatprover.FixedMiniSatProver;</span>
-<span class="source-line-no">036</span><span id="line-36"></span>
-<span class="source-line-no">037</span><span id="line-37">/**</span>
-<span class="source-line-no">038</span><span id="line-38"> * An Alloy model in this JVM and its solutions: claferIG's {@code AlloyIG.java},</span>
-<span class="source-line-no">039</span><span id="line-39"> * whose operations are the methods here rather than messages on a pipe. A</span>
-<span class="source-line-no">040</span><span id="line-40"> * solution is Alloy's XML of it, as {@code AlloyIG} sends it.</span>
-<span class="source-line-no">041</span><span id="line-41"> * &lt;p&gt;</span>
-<span class="source-line-no">042</span><span id="line-42"> * The model is parsed from its text, in memory. The solutions of a dynamic</span>
-<span class="source-line-no">043</span><span id="line-43"> * model, a trace each, are solved for one by one, without the traces given so</span>
-<span class="source-line-no">044</span><span id="line-44"> * far ({@link #next}); {@link #fork} and {@link #nextConfiguration} give</span>
-<span class="source-line-no">045</span><span id="line-45"> * other traces, and {@link #check} the counterexample of an assertion. The</span>
-<span class="source-line-no">046</span><span id="line-46"> * unsat core of the model comes from the minisat prover, claferIG's fixed</span>
-<span class="source-line-no">047</span><span id="line-47"> * one ({@link FixedMiniSatProver}).</span>
-<span class="source-line-no">048</span><span id="line-48"> */</span>
-<span class="source-line-no">049</span><span id="line-49">public final class AlloySession {</span>
-<span class="source-line-no">050</span><span id="line-50"></span>
-<span class="source-line-no">051</span><span id="line-51">    // The only way to detect unsatisfiability is to wait for the minimized callback to be called.</span>
-<span class="source-line-no">052</span><span id="line-52">    // If it is called, then unsatisfiable. Otherwise not. See alloy4whole/SimpleReporter.java.</span>
-<span class="source-line-no">053</span><span id="line-53">    private static final class Reporter extends A4Reporter {</span>
-<span class="source-line-no">054</span><span id="line-54"></span>
-<span class="source-line-no">055</span><span id="line-55">        private int minimizedBefore;</span>
-<span class="source-line-no">056</span><span id="line-56">        private int minimizedAfter;</span>
-<span class="source-line-no">057</span><span id="line-57"></span>
-<span class="source-line-no">058</span><span id="line-58">        @Override</span>
-<span class="source-line-no">059</span><span id="line-59">        public void warning(ErrorWarning msg) {</span>
-<span class="source-line-no">060</span><span id="line-60">            System.err.print("Relevance Warning:\n" + (msg.toString().trim()) + "\n\n");</span>
-<span class="source-line-no">061</span><span id="line-61">            System.err.flush();</span>
-<span class="source-line-no">062</span><span id="line-62">        }</span>
-<span class="source-line-no">063</span><span id="line-63"></span>
-<span class="source-line-no">064</span><span id="line-64">        @Override</span>
-<span class="source-line-no">065</span><span id="line-65">        public void minimized(Object command, int before, int after) {</span>
-<span class="source-line-no">066</span><span id="line-66">            minimizedBefore = before;</span>
-<span class="source-line-no">067</span><span id="line-67">            minimizedAfter = after;</span>
-<span class="source-line-no">068</span><span id="line-68">            super.minimized(command, before, after);</span>
-<span class="source-line-no">069</span><span id="line-69">        }</span>
-<span class="source-line-no">070</span><span id="line-70">    }</span>
-<span class="source-line-no">071</span><span id="line-71"></span>
-<span class="source-line-no">072</span><span id="line-72">    /**</span>
-<span class="source-line-no">073</span><span id="line-73">     * A sig of the model, as {@code load} sends it.</span>
-<span class="source-line-no">074</span><span id="line-74">     *</span>
-<span class="source-line-no">075</span><span id="line-75">     * @param label its label, e.g., {@code this/c0_A}</span>
-<span class="source-line-no">076</span><span id="line-76">     * @param multiplicity {@code One}, {@code Lone}, {@code Some} or</span>
-<span class="source-line-no">077</span><span id="line-77">     * {@code Any}</span>
-<span class="source-line-no">078</span><span id="line-78">     * @param subset the type of a subset sig, without its braces, or empty</span>
-<span class="source-line-no">079</span><span id="line-79">     * @param startingScope its scope in the command, if any</span>
-<span class="source-line-no">080</span><span id="line-80">     */</span>
-<span class="source-line-no">081</span><span id="line-81">    public record SigInfo(String label, String multiplicity, String subset, OptionalInt startingScope) {</span>
-<span class="source-line-no">082</span><span id="line-82">    }</span>
-<span class="source-line-no">083</span><span id="line-83"></span>
-<span class="source-line-no">084</span><span id="line-84">    /**</span>
-<span class="source-line-no">085</span><span id="line-85">     * The sigs of the model and the global scope of its command.</span>
-<span class="source-line-no">086</span><span id="line-86">     */</span>
-<span class="source-line-no">087</span><span id="line-87">    public record Loaded(List&lt;SigInfo&gt; sigs, int globalScope) {</span>
-<span class="source-line-no">088</span><span id="line-88">    }</span>
-<span class="source-line-no">089</span><span id="line-89"></span>
-<span class="source-line-no">090</span><span id="line-90">    static {</span>
-<span class="source-line-no">091</span><span id="line-91">        // Alloy logs its progress at the info level and warns whenever a native solver is garbage collected.</span>
-<span class="source-line-no">092</span><span id="line-92">        if (System.getProperty("org.slf4j.simpleLogger.defaultLogLevel") == null) {</span>
-<span class="source-line-no">093</span><span id="line-93">            System.setProperty("org.slf4j.simpleLogger.defaultLogLevel", "error");</span>
-<span class="source-line-no">094</span><span id="line-94">        }</span>
-<span class="source-line-no">095</span><span id="line-95">    }</span>
-<span class="source-line-no">096</span><span id="line-96"></span>
-<span class="source-line-no">097</span><span id="line-97">    private final Reporter rep = new Reporter();</span>
-<span class="source-line-no">098</span><span id="line-98">    private CompModule world;</span>
-<span class="source-line-no">099</span><span id="line-99">    private SafeList&lt;Sig&gt; sigs;</span>
-<span class="source-line-no">100</span><span id="line-100">    private Command command;</span>
-<span class="source-line-no">101</span><span id="line-101">    // Alloy parses the model from a temporary file; positions only match with its name.</span>
-<span class="source-line-no">102</span><span id="line-102">    private String modelFile = "";</span>
-<span class="source-line-no">103</span><span id="line-103">    private A4Solution ans;</span>
-<span class="source-line-no">104</span><span id="line-104">    // The solution of the model, as solved by the last resolve: if it is unsatisfiable, the</span>
-<span class="source-line-no">105</span><span id="line-105">    // model has no instances, and its unsat core explains why.</span>
-<span class="source-line-no">106</span><span id="line-106">    private A4Solution resolved;</span>
-<span class="source-line-no">107</span><span id="line-107">    private boolean dynamic;</span>
-<span class="source-line-no">108</span><span id="line-108">    // In a dynamic model, the traces given so far are excluded from the next solutions, and the</span>
-<span class="source-line-no">109</span><span id="line-109">    // configurations given so far from the next configuration. The next trace is solved for</span>
-<span class="source-line-no">110</span><span id="line-110">    // when it is asked for, after the trace shown last.</span>
-<span class="source-line-no">111</span><span id="line-111">    private Expr givenTraces = ExprConstant.TRUE;</span>
-<span class="source-line-no">112</span><span id="line-112">    private Expr givenConfigurations = ExprConstant.TRUE;</span>
-<span class="source-line-no">113</span><span id="line-113">    private A4Solution shown;</span>
-<span class="source-line-no">114</span><span id="line-114">    private boolean stale;</span>
-<span class="source-line-no">115</span><span id="line-115">    // the static model gave its last instance</span>
-<span class="source-line-no">116</span><span id="line-116">    private boolean exhausted;</span>
-<span class="source-line-no">117</span><span id="line-117">    private final A4Options options = new A4Options();</span>
-<span class="source-line-no">118</span><span id="line-118">    private Util.State&lt;StateExtra&gt; state;</span>
-<span class="source-line-no">119</span><span id="line-119"></span>
-<span class="source-line-no">120</span><span id="line-120">    public AlloySession() {</span>
-<span class="source-line-no">121</span><span id="line-121">        this(defaultSolver());</span>
-<span class="source-line-no">122</span><span id="line-122">    }</span>
-<span class="source-line-no">123</span><span id="line-123"></span>
-<span class="source-line-no">124</span><span id="line-124">    AlloySession(SATFactory solver) {</span>
-<span class="source-line-no">125</span><span id="line-125">        options.coreMinimization = 2; // fastest</span>
-<span class="source-line-no">126</span><span id="line-126">        options.solver = solver;</span>
-<span class="source-line-no">127</span><span id="line-127">    }</span>
-<span class="source-line-no">128</span><span id="line-128"></span>
-<span class="source-line-no">129</span><span id="line-129">    private static SATFactory defaultSolver() {</span>
-<span class="source-line-no">130</span><span id="line-130">        // The prover is not available on every platform (notably Windows).</span>
-<span class="source-line-no">131</span><span id="line-131">        SATFactory prover = new FixedMiniSatProver.Factory();</span>
-<span class="source-line-no">132</span><span id="line-132">        return prover.isPresent() ? prover : SATFactory.get("sat4j");</span>
-<span class="source-line-no">133</span><span id="line-133">    }</span>
-<span class="source-line-no">134</span><span id="line-134"></span>
-<span class="source-line-no">135</span><span id="line-135">    /** Whether the original model is UNSAT at the current scopes, independently of enumeration. */</span>
-<span class="source-line-no">136</span><span id="line-136">    public boolean isUnsatisfiable() {</span>
-<span class="source-line-no">137</span><span id="line-137">        return resolved != null &amp;&amp; !resolved.satisfiable();</span>
+<span class="source-line-no">014</span><span id="line-14">import edu.mit.csail.sdg.ast.ExprList;</span>
+<span class="source-line-no">015</span><span id="line-15">import edu.mit.csail.sdg.ast.ExprQt;</span>
+<span class="source-line-no">016</span><span id="line-16">import edu.mit.csail.sdg.ast.Func;</span>
+<span class="source-line-no">017</span><span id="line-17">import edu.mit.csail.sdg.ast.Sig;</span>
+<span class="source-line-no">018</span><span id="line-18">import edu.mit.csail.sdg.parser.CompModule;</span>
+<span class="source-line-no">019</span><span id="line-19">import edu.mit.csail.sdg.parser.CompUtil;</span>
+<span class="source-line-no">020</span><span id="line-20">import edu.mit.csail.sdg.translator.A4Options;</span>
+<span class="source-line-no">021</span><span id="line-21">import edu.mit.csail.sdg.translator.A4Solution;</span>
+<span class="source-line-no">022</span><span id="line-22">import edu.mit.csail.sdg.translator.A4Tuple;</span>
+<span class="source-line-no">023</span><span id="line-23">import edu.mit.csail.sdg.translator.A4TupleSet;</span>
+<span class="source-line-no">024</span><span id="line-24">import edu.mit.csail.sdg.translator.TranslateAlloyToKodkod;</span>
+<span class="source-line-no">025</span><span id="line-25">import java.io.PrintWriter;</span>
+<span class="source-line-no">026</span><span id="line-26">import java.io.StringWriter;</span>
+<span class="source-line-no">027</span><span id="line-27">import java.util.ArrayList;</span>
+<span class="source-line-no">028</span><span id="line-28">import java.util.Collections;</span>
+<span class="source-line-no">029</span><span id="line-29">import java.util.LinkedHashMap;</span>
+<span class="source-line-no">030</span><span id="line-30">import java.util.List;</span>
+<span class="source-line-no">031</span><span id="line-31">import java.util.Map;</span>
+<span class="source-line-no">032</span><span id="line-32">import java.util.Optional;</span>
+<span class="source-line-no">033</span><span id="line-33">import java.util.OptionalInt;</span>
+<span class="source-line-no">034</span><span id="line-34">import java.util.Set;</span>
+<span class="source-line-no">035</span><span id="line-35">import kodkod.engine.satlab.SATFactory;</span>
+<span class="source-line-no">036</span><span id="line-36">import org.alloytools.solvers.natv.minisatprover.FixedMiniSatProver;</span>
+<span class="source-line-no">037</span><span id="line-37"></span>
+<span class="source-line-no">038</span><span id="line-38">/**</span>
+<span class="source-line-no">039</span><span id="line-39"> * An Alloy model in this JVM and its solutions: claferIG's {@code AlloyIG.java},</span>
+<span class="source-line-no">040</span><span id="line-40"> * whose operations are the methods here rather than messages on a pipe. A</span>
+<span class="source-line-no">041</span><span id="line-41"> * solution is Alloy's XML of it, as {@code AlloyIG} sends it.</span>
+<span class="source-line-no">042</span><span id="line-42"> * &lt;p&gt;</span>
+<span class="source-line-no">043</span><span id="line-43"> * The model is parsed from its text, in memory. The solutions of a dynamic</span>
+<span class="source-line-no">044</span><span id="line-44"> * model, a trace each, are solved for one by one, without the traces given so</span>
+<span class="source-line-no">045</span><span id="line-45"> * far ({@link #next}); {@link #fork} and {@link #nextConfiguration} give</span>
+<span class="source-line-no">046</span><span id="line-46"> * other traces, and {@link #check} the counterexample of an assertion. The</span>
+<span class="source-line-no">047</span><span id="line-47"> * unsat core of the model comes from the minisat prover, claferIG's fixed</span>
+<span class="source-line-no">048</span><span id="line-48"> * one ({@link FixedMiniSatProver}).</span>
+<span class="source-line-no">049</span><span id="line-49"> */</span>
+<span class="source-line-no">050</span><span id="line-50">public final class AlloySession {</span>
+<span class="source-line-no">051</span><span id="line-51"></span>
+<span class="source-line-no">052</span><span id="line-52">    // The only way to detect unsatisfiability is to wait for the minimized callback to be called.</span>
+<span class="source-line-no">053</span><span id="line-53">    // If it is called, then unsatisfiable. Otherwise not. See alloy4whole/SimpleReporter.java.</span>
+<span class="source-line-no">054</span><span id="line-54">    private static final class Reporter extends A4Reporter {</span>
+<span class="source-line-no">055</span><span id="line-55"></span>
+<span class="source-line-no">056</span><span id="line-56">        private int minimizedBefore;</span>
+<span class="source-line-no">057</span><span id="line-57">        private int minimizedAfter;</span>
+<span class="source-line-no">058</span><span id="line-58"></span>
+<span class="source-line-no">059</span><span id="line-59">        @Override</span>
+<span class="source-line-no">060</span><span id="line-60">        public void warning(ErrorWarning msg) {</span>
+<span class="source-line-no">061</span><span id="line-61">            System.err.print("Relevance Warning:\n" + (msg.toString().trim()) + "\n\n");</span>
+<span class="source-line-no">062</span><span id="line-62">            System.err.flush();</span>
+<span class="source-line-no">063</span><span id="line-63">        }</span>
+<span class="source-line-no">064</span><span id="line-64"></span>
+<span class="source-line-no">065</span><span id="line-65">        @Override</span>
+<span class="source-line-no">066</span><span id="line-66">        public void minimized(Object command, int before, int after) {</span>
+<span class="source-line-no">067</span><span id="line-67">            minimizedBefore = before;</span>
+<span class="source-line-no">068</span><span id="line-68">            minimizedAfter = after;</span>
+<span class="source-line-no">069</span><span id="line-69">            super.minimized(command, before, after);</span>
+<span class="source-line-no">070</span><span id="line-70">        }</span>
+<span class="source-line-no">071</span><span id="line-71">    }</span>
+<span class="source-line-no">072</span><span id="line-72"></span>
+<span class="source-line-no">073</span><span id="line-73">    /**</span>
+<span class="source-line-no">074</span><span id="line-74">     * A sig of the model, as {@code load} sends it.</span>
+<span class="source-line-no">075</span><span id="line-75">     *</span>
+<span class="source-line-no">076</span><span id="line-76">     * @param label its label, e.g., {@code this/c0_A}</span>
+<span class="source-line-no">077</span><span id="line-77">     * @param multiplicity {@code One}, {@code Lone}, {@code Some} or</span>
+<span class="source-line-no">078</span><span id="line-78">     * {@code Any}</span>
+<span class="source-line-no">079</span><span id="line-79">     * @param subset the type of a subset sig, without its braces, or empty</span>
+<span class="source-line-no">080</span><span id="line-80">     * @param startingScope its scope in the command, if any</span>
+<span class="source-line-no">081</span><span id="line-81">     */</span>
+<span class="source-line-no">082</span><span id="line-82">    public record SigInfo(String label, String multiplicity, String subset, OptionalInt startingScope) {</span>
+<span class="source-line-no">083</span><span id="line-83">    }</span>
+<span class="source-line-no">084</span><span id="line-84"></span>
+<span class="source-line-no">085</span><span id="line-85">    /**</span>
+<span class="source-line-no">086</span><span id="line-86">     * The sigs of the model and the global scope of its command.</span>
+<span class="source-line-no">087</span><span id="line-87">     */</span>
+<span class="source-line-no">088</span><span id="line-88">    public record Loaded(List&lt;SigInfo&gt; sigs, int globalScope) {</span>
+<span class="source-line-no">089</span><span id="line-89">    }</span>
+<span class="source-line-no">090</span><span id="line-90"></span>
+<span class="source-line-no">091</span><span id="line-91">    static {</span>
+<span class="source-line-no">092</span><span id="line-92">        // Alloy logs its progress at the info level and warns whenever a native solver is garbage collected.</span>
+<span class="source-line-no">093</span><span id="line-93">        if (System.getProperty("org.slf4j.simpleLogger.defaultLogLevel") == null) {</span>
+<span class="source-line-no">094</span><span id="line-94">            System.setProperty("org.slf4j.simpleLogger.defaultLogLevel", "error");</span>
+<span class="source-line-no">095</span><span id="line-95">        }</span>
+<span class="source-line-no">096</span><span id="line-96">    }</span>
+<span class="source-line-no">097</span><span id="line-97"></span>
+<span class="source-line-no">098</span><span id="line-98">    private final Reporter rep = new Reporter();</span>
+<span class="source-line-no">099</span><span id="line-99">    private CompModule world;</span>
+<span class="source-line-no">100</span><span id="line-100">    private SafeList&lt;Sig&gt; sigs;</span>
+<span class="source-line-no">101</span><span id="line-101">    private Command command;</span>
+<span class="source-line-no">102</span><span id="line-102">    // Alloy parses the model from a temporary file; positions only match with its name.</span>
+<span class="source-line-no">103</span><span id="line-103">    private String modelFile = "";</span>
+<span class="source-line-no">104</span><span id="line-104">    private A4Solution ans;</span>
+<span class="source-line-no">105</span><span id="line-105">    // The solution of the model, as solved by the last resolve: if it is unsatisfiable, the</span>
+<span class="source-line-no">106</span><span id="line-106">    // model has no instances, and its unsat core explains why.</span>
+<span class="source-line-no">107</span><span id="line-107">    private A4Solution resolved;</span>
+<span class="source-line-no">108</span><span id="line-108">    // The command that produced `resolved`, and the lazily computed prover solution for its unsat core.</span>
+<span class="source-line-no">109</span><span id="line-109">    private Command resolvedCommand;</span>
+<span class="source-line-no">110</span><span id="line-110">    private A4Solution proverResolved;</span>
+<span class="source-line-no">111</span><span id="line-111">    private int proverCoreMinimization = -1;</span>
+<span class="source-line-no">112</span><span id="line-112">    private boolean dynamic;</span>
+<span class="source-line-no">113</span><span id="line-113">    // In a dynamic model, the traces given so far are excluded from the next solutions, and the</span>
+<span class="source-line-no">114</span><span id="line-114">    // configurations given so far from the next configuration. The next trace is solved for</span>
+<span class="source-line-no">115</span><span id="line-115">    // when it is asked for, after the trace shown last.</span>
+<span class="source-line-no">116</span><span id="line-116">    private Expr givenTraces = ExprConstant.TRUE;</span>
+<span class="source-line-no">117</span><span id="line-117">    private Expr givenConfigurations = ExprConstant.TRUE;</span>
+<span class="source-line-no">118</span><span id="line-118">    // Only the latest displayed solution is kept pending. Convert it to a formula</span>
+<span class="source-line-no">119</span><span id="line-119">    // before advancing, so a long `next` session does not retain every solver state.</span>
+<span class="source-line-no">120</span><span id="line-120">    private A4Solution pendingConfiguration;</span>
+<span class="source-line-no">121</span><span id="line-121">    private A4Solution shown;</span>
+<span class="source-line-no">122</span><span id="line-122">    private boolean stale;</span>
+<span class="source-line-no">123</span><span id="line-123">    // the static model gave its last instance</span>
+<span class="source-line-no">124</span><span id="line-124">    private boolean exhausted;</span>
+<span class="source-line-no">125</span><span id="line-125">    private final A4Options options = new A4Options();</span>
+<span class="source-line-no">126</span><span id="line-126">    private Util.State&lt;StateExtra&gt; state;</span>
+<span class="source-line-no">127</span><span id="line-127"></span>
+<span class="source-line-no">128</span><span id="line-128">    public AlloySession() {</span>
+<span class="source-line-no">129</span><span id="line-129">        this(defaultSolver());</span>
+<span class="source-line-no">130</span><span id="line-130">    }</span>
+<span class="source-line-no">131</span><span id="line-131"></span>
+<span class="source-line-no">132</span><span id="line-132">    AlloySession(SATFactory solver) {</span>
+<span class="source-line-no">133</span><span id="line-133">        options.coreMinimization = 2; // fastest</span>
+<span class="source-line-no">134</span><span id="line-134">        // Partial instance inference triggers quadratic PardinusBounds.resolve() overhead on</span>
+<span class="source-line-no">135</span><span id="line-135">        // Alloy 6.2.0 and slows static model translation even with Alloy PR #355.</span>
+<span class="source-line-no">136</span><span id="line-136">        options.inferPartialInstance = false;</span>
+<span class="source-line-no">137</span><span id="line-137">        options.solver = solver;</span>
 <span class="source-line-no">138</span><span id="line-138">    }</span>
 <span class="source-line-no">139</span><span id="line-139"></span>
-<span class="source-line-no">140</span><span id="line-140">    public boolean supportsUnsatCores() {</span>
-<span class="source-line-no">141</span><span id="line-141">        return options.solver.prover();</span>
-<span class="source-line-no">142</span><span id="line-142">    }</span>
-<span class="source-line-no">143</span><span id="line-143"></span>
-<span class="source-line-no">144</span><span id="line-144">    /**</span>
-<span class="source-line-no">145</span><span id="line-145">     * {@code load}: parses the model.</span>
-<span class="source-line-no">146</span><span id="line-146">     *</span>
-<span class="source-line-no">147</span><span id="line-147">     * @throws Err the errors of the model</span>
-<span class="source-line-no">148</span><span id="line-148">     */</span>
-<span class="source-line-no">149</span><span id="line-149">    public Loaded load(String model) throws Err {</span>
-<span class="source-line-no">150</span><span id="line-150">        world = CompUtil.parseEverything_fromString(rep, model);</span>
-<span class="source-line-no">151</span><span id="line-151">        sigs = world.getAllSigs();</span>
-<span class="source-line-no">152</span><span id="line-152">        Util.splitFacts(world.getAllReachableSigs());</span>
-<span class="source-line-no">153</span><span id="line-153">        dynamic = isDynamic(sigs);</span>
-<span class="source-line-no">154</span><span id="line-154">        command = world.getAllCommands().get(0);</span>
-<span class="source-line-no">155</span><span id="line-155">        modelFile = command.pos.filename;</span>
-<span class="source-line-no">156</span><span id="line-156">        List&lt;SigInfo&gt; infos = new ArrayList&lt;&gt;();</span>
-<span class="source-line-no">157</span><span id="line-157">        for (Sig sig : sigs) {</span>
-<span class="source-line-no">158</span><span id="line-158">            CommandScope scope = command.getScope(sig);</span>
-<span class="source-line-no">159</span><span id="line-159">            infos.add(new SigInfo(sig.label, multiplicity(sig),</span>
-<span class="source-line-no">160</span><span id="line-160">                    sig instanceof Sig.PrimSig ? "" : removeCurly(sig.type().toString()),</span>
-<span class="source-line-no">161</span><span id="line-161">                    scope == null ? OptionalInt.empty() : OptionalInt.of(scope.startingScope)));</span>
-<span class="source-line-no">162</span><span id="line-162">        }</span>
-<span class="source-line-no">163</span><span id="line-163">        return new Loaded(infos, command.overall);</span>
-<span class="source-line-no">164</span><span id="line-164">    }</span>
-<span class="source-line-no">165</span><span id="line-165"></span>
-<span class="source-line-no">166</span><span id="line-166">    /**</span>
-<span class="source-line-no">167</span><span id="line-167">     * @return whether the model has mutable sigs or fields: its solutions are</span>
-<span class="source-line-no">168</span><span id="line-168">     * traces</span>
-<span class="source-line-no">169</span><span id="line-169">     */</span>
-<span class="source-line-no">170</span><span id="line-170">    public boolean isDynamic() {</span>
-<span class="source-line-no">171</span><span id="line-171">        return dynamic;</span>
-<span class="source-line-no">172</span><span id="line-172">    }</span>
-<span class="source-line-no">173</span><span id="line-173"></span>
-<span class="source-line-no">174</span><span id="line-174">    /**</span>
-<span class="source-line-no">175</span><span id="line-175">     * {@code resolve}: solves the command again, from its first solution.</span>
-<span class="source-line-no">176</span><span id="line-176">     */</span>
-<span class="source-line-no">177</span><span id="line-177">    public void resolve() throws Err {</span>
-<span class="source-line-no">178</span><span id="line-178">        rep.minimizedBefore = 0;</span>
-<span class="source-line-no">179</span><span id="line-179">        rep.minimizedAfter = 0;</span>
-<span class="source-line-no">180</span><span id="line-180">        givenTraces = ExprConstant.TRUE;</span>
-<span class="source-line-no">181</span><span id="line-181">        givenConfigurations = ExprConstant.TRUE;</span>
-<span class="source-line-no">182</span><span id="line-182">        shown = null;</span>
-<span class="source-line-no">183</span><span id="line-183">        stale = false;</span>
-<span class="source-line-no">184</span><span id="line-184">        exhausted = false;</span>
-<span class="source-line-no">185</span><span id="line-185">        ans = TranslateAlloyToKodkod.execute_command(rep, world.getAllReachableSigs(), command,</span>
-<span class="source-line-no">186</span><span id="line-186">                dynamic ? options : withoutSkolems(options));</span>
-<span class="source-line-no">187</span><span id="line-187">        resolved = ans;</span>
-<span class="source-line-no">188</span><span id="line-188">    }</span>
-<span class="source-line-no">189</span><span id="line-189"></span>
-<span class="source-line-no">190</span><span id="line-190">    /**</span>
-<span class="source-line-no">191</span><span id="line-191">     * {@code next}: the next solution, if any.</span>
-<span class="source-line-no">192</span><span id="line-192">     */</span>
-<span class="source-line-no">193</span><span id="line-193">    public Optional&lt;String&gt; next() throws Err {</span>
-<span class="source-line-no">194</span><span id="line-194">        if (exhausted) {</span>
-<span class="source-line-no">195</span><span id="line-195">            return Optional.empty();</span>
-<span class="source-line-no">196</span><span id="line-196">        }</span>
-<span class="source-line-no">197</span><span id="line-197">        if (dynamic &amp;&amp; stale) {</span>
-<span class="source-line-no">198</span><span id="line-198">            // Alloy does not enumerate the traces of a temporal model: it gives few of them,</span>
-<span class="source-line-no">199</span><span id="line-199">            // of the length it found first, or none at all, depending on the model. Instead,</span>
-<span class="source-line-no">200</span><span id="line-200">            // the next trace is solved for, without the traces given so far. The reporter of</span>
-<span class="source-line-no">201</span><span id="line-201">            // the model stays as it is, since no more traces is not an unsat core of the model.</span>
-<span class="source-line-no">202</span><span id="line-202">            ans = TranslateAlloyToKodkod.execute_command(new Reporter(), world.getAllReachableSigs(),</span>
-<span class="source-line-no">203</span><span id="line-203">                    command.change(command.formula.and(givenTraces)), withoutCore(options));</span>
-<span class="source-line-no">204</span><span id="line-204">            stale = false;</span>
-<span class="source-line-no">205</span><span id="line-205">        }</span>
-<span class="source-line-no">206</span><span id="line-206">        if (!ans.satisfiable()) {</span>
-<span class="source-line-no">207</span><span id="line-207">            return Optional.empty();</span>
-<span class="source-line-no">208</span><span id="line-208">        }</span>
-<span class="source-line-no">209</span><span id="line-209">        String xml = toXml(ans);</span>
-<span class="source-line-no">210</span><span id="line-210">        if (dynamic) {</span>
-<span class="source-line-no">211</span><span id="line-211">            List&lt;Sig.Field&gt; fields = stateFields(world.getAllReachableSigs());</span>
-<span class="source-line-no">212</span><span id="line-212">            givenTraces = givenTraces.and(sameStates(ans, visible(fields, fields), ans.getTraceLength(), true).not());</span>
-<span class="source-line-no">213</span><span id="line-213">            givenConfigurations = givenConfigurations.and(</span>
-<span class="source-line-no">214</span><span id="line-214">                    sameStates(ans, visible(staticFields(fields), fields), 1, false).not());</span>
-<span class="source-line-no">215</span><span id="line-215">            shown = ans;</span>
-<span class="source-line-no">216</span><span id="line-216">            stale = true;</span>
-<span class="source-line-no">217</span><span id="line-217">        } else {</span>
-<span class="source-line-no">218</span><span id="line-218">            givenConfigurations = givenConfigurations.and(</span>
-<span class="source-line-no">219</span><span id="line-219">                    sameStates(ans, structure(world.getAllReachableSigs()), 1, false).not());</span>
-<span class="source-line-no">220</span><span id="line-220">            shown = ans;</span>
-<span class="source-line-no">221</span><span id="line-221">            A4Solution nextAns = ans.next();</span>
-<span class="source-line-no">222</span><span id="line-222">            // AlloyIG quits here: the static model has no more instances</span>
-<span class="source-line-no">223</span><span id="line-223">            if (nextAns == ans) {</span>
-<span class="source-line-no">224</span><span id="line-224">                exhausted = true;</span>
-<span class="source-line-no">225</span><span id="line-225">            }</span>
-<span class="source-line-no">226</span><span id="line-226">            ans = nextAns;</span>
-<span class="source-line-no">227</span><span id="line-227">        }</span>
-<span class="source-line-no">228</span><span id="line-228">        return Optional.of(xml);</span>
-<span class="source-line-no">229</span><span id="line-229">    }</span>
-<span class="source-line-no">230</span><span id="line-230"></span>
-<span class="source-line-no">231</span><span id="line-231">    /**</span>
-<span class="source-line-no">232</span><span id="line-232">     * {@code fork}: a trace with the same states as the trace shown last</span>
-<span class="source-line-no">233</span><span id="line-233">     * before the given state, which differs from the traces given so far.</span>
-<span class="source-line-no">234</span><span id="line-234">     */</span>
-<span class="source-line-no">235</span><span id="line-235">    public Optional&lt;String&gt; fork(int forkState) throws Err {</span>
-<span class="source-line-no">236</span><span id="line-236">        return other(true, forkState);</span>
-<span class="source-line-no">237</span><span id="line-237">    }</span>
-<span class="source-line-no">238</span><span id="line-238"></span>
-<span class="source-line-no">239</span><span id="line-239">    /**</span>
-<span class="source-line-no">240</span><span id="line-240">     * {@code nextConfiguration}: a trace whose relations that do not change</span>
-<span class="source-line-no">241</span><span id="line-241">     * over time differ from those of the traces given so far, or an instance</span>
-<span class="source-line-no">242</span><span id="line-242">     * of a static model whose structure differs from those of the instances</span>
-<span class="source-line-no">243</span><span id="line-243">     * given so far.</span>
-<span class="source-line-no">244</span><span id="line-244">     */</span>
-<span class="source-line-no">245</span><span id="line-245">    public Optional&lt;String&gt; nextConfiguration() throws Err {</span>
-<span class="source-line-no">246</span><span id="line-246">        return other(false, 0);</span>
-<span class="source-line-no">247</span><span id="line-247">    }</span>
-<span class="source-line-no">248</span><span id="line-248"></span>
-<span class="source-line-no">249</span><span id="line-249">    private Optional&lt;String&gt; other(boolean fork, int forkState) throws Err {</span>
-<span class="source-line-no">250</span><span id="line-250">        // Both differ from the traces given so far.</span>
-<span class="source-line-no">251</span><span id="line-251">        A4Solution other = null;</span>
-<span class="source-line-no">252</span><span id="line-252">        if ((dynamic || !fork) &amp;&amp; shown != null) {</span>
-<span class="source-line-no">253</span><span id="line-253">            List&lt;Sig.Field&gt; fields = stateFields(world.getAllReachableSigs());</span>
-<span class="source-line-no">254</span><span id="line-254">            Expr formula = fork</span>
-<span class="source-line-no">255</span><span id="line-255">                    ? sameStates(shown, visible(fields, fields), forkState, false)</span>
-<span class="source-line-no">256</span><span id="line-256">                    : givenConfigurations;</span>
-<span class="source-line-no">257</span><span id="line-257">            other = TranslateAlloyToKodkod.execute_command(new Reporter(), world.getAllReachableSigs(),</span>
-<span class="source-line-no">258</span><span id="line-258">                    command.change(command.formula.and(givenTraces).and(formula)),</span>
-<span class="source-line-no">259</span><span id="line-259">                    withoutCore(dynamic ? options : withoutSkolems(options)));</span>
-<span class="source-line-no">260</span><span id="line-260">        }</span>
-<span class="source-line-no">261</span><span id="line-261">        if (other == null || !other.satisfiable()) {</span>
-<span class="source-line-no">262</span><span id="line-262">            return Optional.empty();</span>
-<span class="source-line-no">263</span><span id="line-263">        }</span>
-<span class="source-line-no">264</span><span id="line-264">        String xml = toXml(other);</span>
-<span class="source-line-no">265</span><span id="line-265">        List&lt;Sig.Field&gt; fields = stateFields(world.getAllReachableSigs());</span>
-<span class="source-line-no">266</span><span id="line-266">        shown = other;</span>
-<span class="source-line-no">267</span><span id="line-267">        if (dynamic) {</span>
-<span class="source-line-no">268</span><span id="line-268">            givenTraces = givenTraces.and(sameStates(other, visible(fields, fields), other.getTraceLength(), true).not());</span>
-<span class="source-line-no">269</span><span id="line-269">            givenConfigurations = givenConfigurations.and(</span>
-<span class="source-line-no">270</span><span id="line-270">                    sameStates(other, visible(staticFields(fields), fields), 1, false).not());</span>
-<span class="source-line-no">271</span><span id="line-271">            ans = other;</span>
-<span class="source-line-no">272</span><span id="line-272">            stale = true;</span>
-<span class="source-line-no">273</span><span id="line-273">        } else {</span>
-<span class="source-line-no">274</span><span id="line-274">            // the next instances continue from this one, without the configurations so far</span>
-<span class="source-line-no">275</span><span id="line-275">            givenConfigurations = givenConfigurations.and(</span>
-<span class="source-line-no">276</span><span id="line-276">                    sameStates(other, structure(world.getAllReachableSigs()), 1, false).not());</span>
-<span class="source-line-no">277</span><span id="line-277">            ans = other.next();</span>
-<span class="source-line-no">278</span><span id="line-278">            exhausted = ans == other;</span>
-<span class="source-line-no">279</span><span id="line-279">        }</span>
-<span class="source-line-no">280</span><span id="line-280">        return Optional.of(xml);</span>
-<span class="source-line-no">281</span><span id="line-281">    }</span>
-<span class="source-line-no">282</span><span id="line-282"></span>
-<span class="source-line-no">283</span><span id="line-283">    /**</span>
-<span class="source-line-no">284</span><span id="line-284">     * {@code check}: the counterexample of the assertion with the given label,</span>
-<span class="source-line-no">285</span><span id="line-285">     * at the scopes and the trace length of the model, if any. It has no unsat</span>
-<span class="source-line-no">286</span><span id="line-286">     * core. The solutions of the model stay as they are.</span>
-<span class="source-line-no">287</span><span id="line-287">     */</span>
-<span class="source-line-no">288</span><span id="line-288">    public Optional&lt;String&gt; check(String assertion) throws Err {</span>
-<span class="source-line-no">289</span><span id="line-289">        A4Options checkOptions = withoutCore(options);</span>
-<span class="source-line-no">290</span><span id="line-290">        A4Solution counterexample = null;</span>
-<span class="source-line-no">291</span><span id="line-291">        for (Command a : world.getAllCommands()) {</span>
-<span class="source-line-no">292</span><span id="line-292">            if (a.check &amp;&amp; a.label.equals(assertion)) {</span>
-<span class="source-line-no">293</span><span id="line-293">                Command c = command;</span>
-<span class="source-line-no">294</span><span id="line-294">                counterexample = TranslateAlloyToKodkod.execute_command(new Reporter(), world.getAllReachableSigs(),</span>
-<span class="source-line-no">295</span><span id="line-295">                        new Command(a.pos, a.nameExpr, a.label, true, c.overall, c.bitwidth, c.maxseq, c.minprefix,</span>
-<span class="source-line-no">296</span><span id="line-296">                                c.maxprefix, a.expects, c.scope, c.additionalExactScopes, a.commandKeyword,</span>
-<span class="source-line-no">297</span><span id="line-297">                                a.formula, a.parent),</span>
-<span class="source-line-no">298</span><span id="line-298">                        checkOptions);</span>
-<span class="source-line-no">299</span><span id="line-299">            }</span>
-<span class="source-line-no">300</span><span id="line-300">        }</span>
-<span class="source-line-no">301</span><span id="line-301">        return counterexample != null &amp;&amp; counterexample.satisfiable()</span>
-<span class="source-line-no">302</span><span id="line-302">                ? Optional.of(toXml(counterexample)) : Optional.empty();</span>
-<span class="source-line-no">303</span><span id="line-303">    }</span>
-<span class="source-line-no">304</span><span id="line-304"></span>
-<span class="source-line-no">305</span><span id="line-305">    /**</span>
-<span class="source-line-no">306</span><span id="line-306">     * {@code setGlobalScope}.</span>
-<span class="source-line-no">307</span><span id="line-307">     */</span>
-<span class="source-line-no">308</span><span id="line-308">    public void setGlobalScope(int scopeSize) {</span>
-<span class="source-line-no">309</span><span id="line-309">        Command c = command;</span>
-<span class="source-line-no">310</span><span id="line-310">        command = new Command(c.pos, c.nameExpr, c.label, c.check, scopeSize, c.bitwidth, c.maxseq, c.minprefix,</span>
-<span class="source-line-no">311</span><span id="line-311">                c.maxprefix, c.expects, c.scope, c.additionalExactScopes, c.commandKeyword, c.formula, c.parent);</span>
-<span class="source-line-no">312</span><span id="line-312">    }</span>
-<span class="source-line-no">313</span><span id="line-313"></span>
-<span class="source-line-no">314</span><span id="line-314">    /**</span>
-<span class="source-line-no">315</span><span id="line-315">     * {@code setScope}: the scope of the sig with the given label.</span>
-<span class="source-line-no">316</span><span id="line-316">     */</span>
-<span class="source-line-no">317</span><span id="line-317">    public void setScope(String sigName, int scopeSize) throws ErrorSyntax {</span>
-<span class="source-line-no">318</span><span id="line-318">        Sig sig = Util.findSig(sigName, sigs);</span>
-<span class="source-line-no">319</span><span id="line-319">        List&lt;CommandScope&gt; scope = setScopeSize(sig, scopeSize, command.scope);</span>
-<span class="source-line-no">320</span><span id="line-320">        Command c = command;</span>
-<span class="source-line-no">321</span><span id="line-321">        command = new Command(c.pos, c.nameExpr, c.label, c.check, c.overall, c.bitwidth, c.maxseq, c.minprefix,</span>
-<span class="source-line-no">322</span><span id="line-322">                c.maxprefix, c.expects, scope, c.additionalExactScopes, c.commandKeyword, c.formula, c.parent);</span>
-<span class="source-line-no">323</span><span id="line-323">    }</span>
-<span class="source-line-no">324</span><span id="line-324"></span>
-<span class="source-line-no">325</span><span id="line-325">    /**</span>
-<span class="source-line-no">326</span><span id="line-326">     * {@code setBitwidth}.</span>
-<span class="source-line-no">327</span><span id="line-327">     */</span>
-<span class="source-line-no">328</span><span id="line-328">    public void setBitwidth(int bitwidth) {</span>
-<span class="source-line-no">329</span><span id="line-329">        if (bitwidth &lt; 1) {</span>
-<span class="source-line-no">330</span><span id="line-330">            throw new IllegalArgumentException(bitwidth + " is an invalid bitwidth.");</span>
-<span class="source-line-no">331</span><span id="line-331">        }</span>
-<span class="source-line-no">332</span><span id="line-332">        Command c = command;</span>
-<span class="source-line-no">333</span><span id="line-333">        command = new Command(c.pos, c.nameExpr, c.label, c.check, c.overall, bitwidth, c.maxseq, c.minprefix,</span>
-<span class="source-line-no">334</span><span id="line-334">                c.maxprefix, c.expects, c.scope, c.additionalExactScopes, c.commandKeyword, c.formula, c.parent);</span>
-<span class="source-line-no">335</span><span id="line-335">    }</span>
-<span class="source-line-no">336</span><span id="line-336"></span>
-<span class="source-line-no">337</span><span id="line-337">    /**</span>
-<span class="source-line-no">338</span><span id="line-338">     * {@code setMaxTraceLength}.</span>
-<span class="source-line-no">339</span><span id="line-339">     */</span>
-<span class="source-line-no">340</span><span id="line-340">    public void setMaxTraceLength(int maxTraceLength) {</span>
-<span class="source-line-no">341</span><span id="line-341">        if (maxTraceLength &lt; 1) {</span>
-<span class="source-line-no">342</span><span id="line-342">            throw new IllegalArgumentException(maxTraceLength + " is an invalid trace length.");</span>
-<span class="source-line-no">343</span><span id="line-343">        }</span>
-<span class="source-line-no">344</span><span id="line-344">        command = withTraceLength(command, Math.min(command.minprefix, maxTraceLength), maxTraceLength);</span>
-<span class="source-line-no">345</span><span id="line-345">    }</span>
-<span class="source-line-no">346</span><span id="line-346"></span>
-<span class="source-line-no">347</span><span id="line-347">    /**</span>
-<span class="source-line-no">348</span><span id="line-348">     * {@code unsatCoreMinimization}: 0 (best), 1 or 2 (fastest).</span>
-<span class="source-line-no">349</span><span id="line-349">     */</span>
-<span class="source-line-no">350</span><span id="line-350">    public void setUnsatCoreMinimization(int level) {</span>
-<span class="source-line-no">351</span><span id="line-351">        if (level &lt; 0 || level &gt; 2) {</span>
-<span class="source-line-no">352</span><span id="line-352">            throw new IllegalArgumentException(level + " is in invalid optimization level.");</span>
-<span class="source-line-no">353</span><span id="line-353">        }</span>
-<span class="source-line-no">354</span><span id="line-354">        options.coreMinimization = level;</span>
-<span class="source-line-no">355</span><span id="line-355">    }</span>
-<span class="source-line-no">356</span><span id="line-356"></span>
-<span class="source-line-no">357</span><span id="line-357">    /**</span>
-<span class="source-line-no">358</span><span id="line-358">     * {@code saveState}: to generate counterexamples, the model is mutated;</span>
-<span class="source-line-no">359</span><span id="line-359">     * its state is saved first and restored once completed.</span>
-<span class="source-line-no">360</span><span id="line-360">     */</span>
-<span class="source-line-no">361</span><span id="line-361">    public void saveState() {</span>
-<span class="source-line-no">362</span><span id="line-362">        state = Util.saveState(sigs, new StateExtra(rep.minimizedBefore, rep.minimizedAfter, ans, resolved, command,</span>
-<span class="source-line-no">363</span><span id="line-363">                givenTraces, givenConfigurations, shown, stale, exhausted));</span>
-<span class="source-line-no">364</span><span id="line-364">    }</span>
-<span class="source-line-no">365</span><span id="line-365"></span>
-<span class="source-line-no">366</span><span id="line-366">    /**</span>
-<span class="source-line-no">367</span><span id="line-367">     * {@code restoreState}.</span>
-<span class="source-line-no">368</span><span id="line-368">     */</span>
-<span class="source-line-no">369</span><span id="line-369">    public void restoreState() {</span>
-<span class="source-line-no">370</span><span id="line-370">        StateExtra extra = Util.restoreState(state, sigs);</span>
-<span class="source-line-no">371</span><span id="line-371">        rep.minimizedBefore = extra.minimizedBefore();</span>
-<span class="source-line-no">372</span><span id="line-372">        rep.minimizedAfter = extra.minimizedAfter();</span>
-<span class="source-line-no">373</span><span id="line-373">        ans = extra.answer();</span>
-<span class="source-line-no">374</span><span id="line-374">        resolved = extra.resolved();</span>
-<span class="source-line-no">375</span><span id="line-375">        command = extra.command();</span>
-<span class="source-line-no">376</span><span id="line-376">        givenTraces = extra.givenTraces();</span>
-<span class="source-line-no">377</span><span id="line-377">        givenConfigurations = extra.givenConfigurations();</span>
-<span class="source-line-no">378</span><span id="line-378">        shown = extra.shown();</span>
-<span class="source-line-no">379</span><span id="line-379">        stale = extra.stale();</span>
-<span class="source-line-no">380</span><span id="line-380">        exhausted = extra.exhausted();</span>
-<span class="source-line-no">381</span><span id="line-381">    }</span>
-<span class="source-line-no">382</span><span id="line-382"></span>
-<span class="source-line-no">383</span><span id="line-383">    /**</span>
-<span class="source-line-no">384</span><span id="line-384">     * {@code removeConstraint}: the constraint at the span, as the unsat core</span>
-<span class="source-line-no">385</span><span id="line-385">     * gives it (the second column one more than Alloy's).</span>
-<span class="source-line-no">386</span><span id="line-386">     *</span>
-<span class="source-line-no">387</span><span id="line-387">     * @throws IllegalStateException if there is no constraint at the span</span>
-<span class="source-line-no">388</span><span id="line-388">     */</span>
-<span class="source-line-no">389</span><span id="line-389">    public void removeConstraint(int y, int x, int y2, int x2) {</span>
-<span class="source-line-no">390</span><span id="line-390">        // The second column is one less than it should be. Not sure if Alloy bug or intended.</span>
-<span class="source-line-no">391</span><span id="line-391">        Pos constraint = new Pos(modelFile, x, y, x2 - 1, y2);</span>
-<span class="source-line-no">392</span><span id="line-392">        Command newCommand = Util.removeGlobalConstraint(constraint, command);</span>
-<span class="source-line-no">393</span><span id="line-393">        if (newCommand == null) {</span>
-<span class="source-line-no">394</span><span id="line-394">            if (!Util.removeLocalConstraint(constraint, sigs)) {</span>
-<span class="source-line-no">395</span><span id="line-395">                throw new IllegalStateException(String.format(</span>
-<span class="source-line-no">396</span><span id="line-396">                        "Cannot remove constraint (line=%d, column=%d)-(line=%d, column=%d)",</span>
-<span class="source-line-no">397</span><span id="line-397">                        constraint.y, constraint.x, constraint.y2, constraint.x2));</span>
-<span class="source-line-no">398</span><span id="line-398">            }</span>
-<span class="source-line-no">399</span><span id="line-399">        } else {</span>
-<span class="source-line-no">400</span><span id="line-400">            command = newCommand;</span>
-<span class="source-line-no">401</span><span id="line-401">        }</span>
-<span class="source-line-no">402</span><span id="line-402">    }</span>
-<span class="source-line-no">403</span><span id="line-403"></span>
-<span class="source-line-no">404</span><span id="line-404">    /**</span>
-<span class="source-line-no">405</span><span id="line-405">     * {@code unsatCore}: the spans of the constraints of the unsat core of the</span>
-<span class="source-line-no">406</span><span id="line-406">     * model, each as {line, column, line, column + 1}, or none. Only the model</span>
-<span class="source-line-no">407</span><span id="line-407">     * has an unsat core: not the next solution, when the solutions of the</span>
-<span class="source-line-no">408</span><span id="line-408">     * model run out. Alloy reports no minimized core when it finds the model</span>
-<span class="source-line-no">409</span><span id="line-409">     * unsatisfiable without solving, e.g., {@code [ some b ]} and</span>
-<span class="source-line-no">410</span><span id="line-410">     * {@code [ no b ]}, so the core is not checked by its size.</span>
-<span class="source-line-no">411</span><span id="line-411">     */</span>
-<span class="source-line-no">412</span><span id="line-412">    public List&lt;int[]&gt; unsatCore() {</span>
-<span class="source-line-no">413</span><span id="line-413">        List&lt;int[]&gt; core = new ArrayList&lt;&gt;();</span>
-<span class="source-line-no">414</span><span id="line-414">        if (isUnsatisfiable() &amp;&amp; supportsUnsatCores()) {</span>
-<span class="source-line-no">415</span><span id="line-415">            Set&lt;Pos&gt; unsatCore = resolved.highLevelCore().a;</span>
-<span class="source-line-no">416</span><span id="line-416">            for (Pos p : unsatCore) {</span>
-<span class="source-line-no">417</span><span id="line-417">                // The second column is one less than it should be.</span>
-<span class="source-line-no">418</span><span id="line-418">                core.add(new int[]{p.y, p.x, p.y2, p.x2 + 1});</span>
-<span class="source-line-no">419</span><span id="line-419">            }</span>
-<span class="source-line-no">420</span><span id="line-420">        }</span>
-<span class="source-line-no">421</span><span id="line-421">        return core;</span>
+<span class="source-line-no">140</span><span id="line-140">    private static SATFactory defaultSolver() {</span>
+<span class="source-line-no">141</span><span id="line-141">        // The prover is not available on every platform (notably Windows).</span>
+<span class="source-line-no">142</span><span id="line-142">        SATFactory prover = new FixedMiniSatProver.Factory();</span>
+<span class="source-line-no">143</span><span id="line-143">        return prover.isPresent() ? prover : SATFactory.get("sat4j");</span>
+<span class="source-line-no">144</span><span id="line-144">    }</span>
+<span class="source-line-no">145</span><span id="line-145"></span>
+<span class="source-line-no">146</span><span id="line-146">    /** Whether the original model is UNSAT at the current scopes, independently of enumeration. */</span>
+<span class="source-line-no">147</span><span id="line-147">    public boolean isUnsatisfiable() {</span>
+<span class="source-line-no">148</span><span id="line-148">        return resolved != null &amp;&amp; !resolved.satisfiable();</span>
+<span class="source-line-no">149</span><span id="line-149">    }</span>
+<span class="source-line-no">150</span><span id="line-150"></span>
+<span class="source-line-no">151</span><span id="line-151">    public boolean supportsUnsatCores() {</span>
+<span class="source-line-no">152</span><span id="line-152">        return options.solver.prover();</span>
+<span class="source-line-no">153</span><span id="line-153">    }</span>
+<span class="source-line-no">154</span><span id="line-154"></span>
+<span class="source-line-no">155</span><span id="line-155">    /**</span>
+<span class="source-line-no">156</span><span id="line-156">     * {@code load}: parses the model.</span>
+<span class="source-line-no">157</span><span id="line-157">     *</span>
+<span class="source-line-no">158</span><span id="line-158">     * @throws Err the errors of the model</span>
+<span class="source-line-no">159</span><span id="line-159">     */</span>
+<span class="source-line-no">160</span><span id="line-160">    public Loaded load(String model) throws Err {</span>
+<span class="source-line-no">161</span><span id="line-161">        world = CompUtil.parseEverything_fromString(rep, model);</span>
+<span class="source-line-no">162</span><span id="line-162">        sigs = world.getAllSigs();</span>
+<span class="source-line-no">163</span><span id="line-163">        Util.splitFacts(world.getAllReachableSigs());</span>
+<span class="source-line-no">164</span><span id="line-164">        dynamic = isDynamic(sigs);</span>
+<span class="source-line-no">165</span><span id="line-165">        command = world.getAllCommands().get(0);</span>
+<span class="source-line-no">166</span><span id="line-166">        modelFile = command.pos.filename;</span>
+<span class="source-line-no">167</span><span id="line-167">        List&lt;SigInfo&gt; infos = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">168</span><span id="line-168">        for (Sig sig : sigs) {</span>
+<span class="source-line-no">169</span><span id="line-169">            CommandScope scope = command.getScope(sig);</span>
+<span class="source-line-no">170</span><span id="line-170">            infos.add(new SigInfo(sig.label, multiplicity(sig),</span>
+<span class="source-line-no">171</span><span id="line-171">                    sig instanceof Sig.PrimSig ? "" : removeCurly(sig.type().toString()),</span>
+<span class="source-line-no">172</span><span id="line-172">                    scope == null ? OptionalInt.empty() : OptionalInt.of(scope.startingScope)));</span>
+<span class="source-line-no">173</span><span id="line-173">        }</span>
+<span class="source-line-no">174</span><span id="line-174">        return new Loaded(infos, command.overall);</span>
+<span class="source-line-no">175</span><span id="line-175">    }</span>
+<span class="source-line-no">176</span><span id="line-176"></span>
+<span class="source-line-no">177</span><span id="line-177">    /**</span>
+<span class="source-line-no">178</span><span id="line-178">     * @return whether the model has mutable sigs or fields: its solutions are</span>
+<span class="source-line-no">179</span><span id="line-179">     * traces</span>
+<span class="source-line-no">180</span><span id="line-180">     */</span>
+<span class="source-line-no">181</span><span id="line-181">    public boolean isDynamic() {</span>
+<span class="source-line-no">182</span><span id="line-182">        return dynamic;</span>
+<span class="source-line-no">183</span><span id="line-183">    }</span>
+<span class="source-line-no">184</span><span id="line-184"></span>
+<span class="source-line-no">185</span><span id="line-185">    /**</span>
+<span class="source-line-no">186</span><span id="line-186">     * {@code resolve}: solves the command again, from its first solution.</span>
+<span class="source-line-no">187</span><span id="line-187">     */</span>
+<span class="source-line-no">188</span><span id="line-188">    public void resolve() throws Err {</span>
+<span class="source-line-no">189</span><span id="line-189">        rep.minimizedBefore = 0;</span>
+<span class="source-line-no">190</span><span id="line-190">        rep.minimizedAfter = 0;</span>
+<span class="source-line-no">191</span><span id="line-191">        givenTraces = ExprConstant.TRUE;</span>
+<span class="source-line-no">192</span><span id="line-192">        givenConfigurations = ExprConstant.TRUE;</span>
+<span class="source-line-no">193</span><span id="line-193">        pendingConfiguration = null;</span>
+<span class="source-line-no">194</span><span id="line-194">        shown = null;</span>
+<span class="source-line-no">195</span><span id="line-195">        stale = false;</span>
+<span class="source-line-no">196</span><span id="line-196">        exhausted = false;</span>
+<span class="source-line-no">197</span><span id="line-197">        proverResolved = null;</span>
+<span class="source-line-no">198</span><span id="line-198">        proverCoreMinimization = -1;</span>
+<span class="source-line-no">199</span><span id="line-199">        resolvedCommand = command;</span>
+<span class="source-line-no">200</span><span id="line-200">        A4Options resolveOptions = dynamic ? options : withoutSkolems(options);</span>
+<span class="source-line-no">201</span><span id="line-201">        if (useFastInitialSolver()) {</span>
+<span class="source-line-no">202</span><span id="line-202">            resolveOptions = withoutCore(resolveOptions);</span>
+<span class="source-line-no">203</span><span id="line-203">        }</span>
+<span class="source-line-no">204</span><span id="line-204">        ans = TranslateAlloyToKodkod.execute_command(rep, world.getAllReachableSigs(),</span>
+<span class="source-line-no">205</span><span id="line-205">                prepareCommand(command), resolveOptions);</span>
+<span class="source-line-no">206</span><span id="line-206">        resolved = ans;</span>
+<span class="source-line-no">207</span><span id="line-207">    }</span>
+<span class="source-line-no">208</span><span id="line-208"></span>
+<span class="source-line-no">209</span><span id="line-209">    /**</span>
+<span class="source-line-no">210</span><span id="line-210">     * {@code next}: the next solution, if any.</span>
+<span class="source-line-no">211</span><span id="line-211">     */</span>
+<span class="source-line-no">212</span><span id="line-212">    public Optional&lt;String&gt; next() throws Err {</span>
+<span class="source-line-no">213</span><span id="line-213">        if (exhausted) {</span>
+<span class="source-line-no">214</span><span id="line-214">            return Optional.empty();</span>
+<span class="source-line-no">215</span><span id="line-215">        }</span>
+<span class="source-line-no">216</span><span id="line-216">        if (stale) {</span>
+<span class="source-line-no">217</span><span id="line-217">            flushPendingConfiguration(stateFields(world.getAllReachableSigs()));</span>
+<span class="source-line-no">218</span><span id="line-218">            if (dynamic) {</span>
+<span class="source-line-no">219</span><span id="line-219">                // Alloy does not enumerate the traces of a temporal model: it gives few of them,</span>
+<span class="source-line-no">220</span><span id="line-220">                // of the length it found first, or none at all, depending on the model. Instead,</span>
+<span class="source-line-no">221</span><span id="line-221">                // the next trace is solved for, without the traces given so far. The reporter of</span>
+<span class="source-line-no">222</span><span id="line-222">                // the model stays as it is, since no more traces is not an unsat core of the model.</span>
+<span class="source-line-no">223</span><span id="line-223">                ans = TranslateAlloyToKodkod.execute_command(new Reporter(), world.getAllReachableSigs(),</span>
+<span class="source-line-no">224</span><span id="line-224">                        prepareCommand(command.change(command.formula.and(givenTraces))), withoutCore(options));</span>
+<span class="source-line-no">225</span><span id="line-225">            } else {</span>
+<span class="source-line-no">226</span><span id="line-226">                A4Solution nextAns = ans.next();</span>
+<span class="source-line-no">227</span><span id="line-227">                // AlloyIG quits here: the static model has no more instances</span>
+<span class="source-line-no">228</span><span id="line-228">                if (nextAns == ans) {</span>
+<span class="source-line-no">229</span><span id="line-229">                    exhausted = true;</span>
+<span class="source-line-no">230</span><span id="line-230">                    stale = false;</span>
+<span class="source-line-no">231</span><span id="line-231">                    return Optional.empty();</span>
+<span class="source-line-no">232</span><span id="line-232">                }</span>
+<span class="source-line-no">233</span><span id="line-233">                ans = nextAns;</span>
+<span class="source-line-no">234</span><span id="line-234">            }</span>
+<span class="source-line-no">235</span><span id="line-235">            stale = false;</span>
+<span class="source-line-no">236</span><span id="line-236">        }</span>
+<span class="source-line-no">237</span><span id="line-237">        if (!ans.satisfiable()) {</span>
+<span class="source-line-no">238</span><span id="line-238">            return Optional.empty();</span>
+<span class="source-line-no">239</span><span id="line-239">        }</span>
+<span class="source-line-no">240</span><span id="line-240">        String xml = toXml(ans);</span>
+<span class="source-line-no">241</span><span id="line-241">        if (dynamic) {</span>
+<span class="source-line-no">242</span><span id="line-242">            List&lt;Sig.Field&gt; fields = stateFields(world.getAllReachableSigs());</span>
+<span class="source-line-no">243</span><span id="line-243">            givenTraces = givenTraces.and(sameStates(ans, visible(fields, fields), ans.getTraceLength(), true).not());</span>
+<span class="source-line-no">244</span><span id="line-244">        }</span>
+<span class="source-line-no">245</span><span id="line-245">        pendingConfiguration = ans;</span>
+<span class="source-line-no">246</span><span id="line-246">        shown = ans;</span>
+<span class="source-line-no">247</span><span id="line-247">        stale = true;</span>
+<span class="source-line-no">248</span><span id="line-248">        return Optional.of(xml);</span>
+<span class="source-line-no">249</span><span id="line-249">    }</span>
+<span class="source-line-no">250</span><span id="line-250"></span>
+<span class="source-line-no">251</span><span id="line-251">    /**</span>
+<span class="source-line-no">252</span><span id="line-252">     * {@code fork}: a trace with the same states as the trace shown last</span>
+<span class="source-line-no">253</span><span id="line-253">     * before the given state, which differs from the traces given so far.</span>
+<span class="source-line-no">254</span><span id="line-254">     */</span>
+<span class="source-line-no">255</span><span id="line-255">    public Optional&lt;String&gt; fork(int forkState) throws Err {</span>
+<span class="source-line-no">256</span><span id="line-256">        return other(true, forkState);</span>
+<span class="source-line-no">257</span><span id="line-257">    }</span>
+<span class="source-line-no">258</span><span id="line-258"></span>
+<span class="source-line-no">259</span><span id="line-259">    /**</span>
+<span class="source-line-no">260</span><span id="line-260">     * {@code nextConfiguration}: a trace whose relations that do not change</span>
+<span class="source-line-no">261</span><span id="line-261">     * over time differ from those of the traces given so far, or an instance</span>
+<span class="source-line-no">262</span><span id="line-262">     * of a static model whose structure differs from those of the instances</span>
+<span class="source-line-no">263</span><span id="line-263">     * given so far.</span>
+<span class="source-line-no">264</span><span id="line-264">     */</span>
+<span class="source-line-no">265</span><span id="line-265">    public Optional&lt;String&gt; nextConfiguration() throws Err {</span>
+<span class="source-line-no">266</span><span id="line-266">        return other(false, 0);</span>
+<span class="source-line-no">267</span><span id="line-267">    }</span>
+<span class="source-line-no">268</span><span id="line-268"></span>
+<span class="source-line-no">269</span><span id="line-269">    private Optional&lt;String&gt; other(boolean fork, int forkState) throws Err {</span>
+<span class="source-line-no">270</span><span id="line-270">        // Both differ from the traces given so far.</span>
+<span class="source-line-no">271</span><span id="line-271">        A4Solution other = null;</span>
+<span class="source-line-no">272</span><span id="line-272">        if ((dynamic || !fork) &amp;&amp; shown != null) {</span>
+<span class="source-line-no">273</span><span id="line-273">            List&lt;Sig.Field&gt; fields = stateFields(world.getAllReachableSigs());</span>
+<span class="source-line-no">274</span><span id="line-274">            flushPendingConfiguration(fields);</span>
+<span class="source-line-no">275</span><span id="line-275">            Expr formula = fork</span>
+<span class="source-line-no">276</span><span id="line-276">                    ? sameStates(shown, visible(fields, fields), forkState, false)</span>
+<span class="source-line-no">277</span><span id="line-277">                    : givenConfigurations;</span>
+<span class="source-line-no">278</span><span id="line-278">            other = TranslateAlloyToKodkod.execute_command(new Reporter(), world.getAllReachableSigs(),</span>
+<span class="source-line-no">279</span><span id="line-279">                    prepareCommand(command.change(command.formula.and(givenTraces).and(formula))),</span>
+<span class="source-line-no">280</span><span id="line-280">                    withoutCore(dynamic ? options : withoutSkolems(options)));</span>
+<span class="source-line-no">281</span><span id="line-281">        }</span>
+<span class="source-line-no">282</span><span id="line-282">        if (other == null || !other.satisfiable()) {</span>
+<span class="source-line-no">283</span><span id="line-283">            return Optional.empty();</span>
+<span class="source-line-no">284</span><span id="line-284">        }</span>
+<span class="source-line-no">285</span><span id="line-285">        String xml = toXml(other);</span>
+<span class="source-line-no">286</span><span id="line-286">        List&lt;Sig.Field&gt; fields = stateFields(world.getAllReachableSigs());</span>
+<span class="source-line-no">287</span><span id="line-287">        shown = other;</span>
+<span class="source-line-no">288</span><span id="line-288">        if (dynamic) {</span>
+<span class="source-line-no">289</span><span id="line-289">            givenTraces = givenTraces.and(sameStates(other, visible(fields, fields), other.getTraceLength(), true).not());</span>
+<span class="source-line-no">290</span><span id="line-290">        }</span>
+<span class="source-line-no">291</span><span id="line-291">        pendingConfiguration = other;</span>
+<span class="source-line-no">292</span><span id="line-292">        ans = other;</span>
+<span class="source-line-no">293</span><span id="line-293">        stale = true;</span>
+<span class="source-line-no">294</span><span id="line-294">        exhausted = false;</span>
+<span class="source-line-no">295</span><span id="line-295">        return Optional.of(xml);</span>
+<span class="source-line-no">296</span><span id="line-296">    }</span>
+<span class="source-line-no">297</span><span id="line-297"></span>
+<span class="source-line-no">298</span><span id="line-298">    /**</span>
+<span class="source-line-no">299</span><span id="line-299">     * {@code check}: the counterexample of the assertion with the given label,</span>
+<span class="source-line-no">300</span><span id="line-300">     * at the scopes and the trace length of the model, if any. It has no unsat</span>
+<span class="source-line-no">301</span><span id="line-301">     * core. The solutions of the model stay as they are.</span>
+<span class="source-line-no">302</span><span id="line-302">     */</span>
+<span class="source-line-no">303</span><span id="line-303">    public Optional&lt;String&gt; check(String assertion) throws Err {</span>
+<span class="source-line-no">304</span><span id="line-304">        A4Options checkOptions = withoutCore(options);</span>
+<span class="source-line-no">305</span><span id="line-305">        A4Solution counterexample = null;</span>
+<span class="source-line-no">306</span><span id="line-306">        for (Command a : world.getAllCommands()) {</span>
+<span class="source-line-no">307</span><span id="line-307">            if (a.check &amp;&amp; a.label.equals(assertion)) {</span>
+<span class="source-line-no">308</span><span id="line-308">                Command c = command;</span>
+<span class="source-line-no">309</span><span id="line-309">                counterexample = TranslateAlloyToKodkod.execute_command(new Reporter(), world.getAllReachableSigs(),</span>
+<span class="source-line-no">310</span><span id="line-310">                        prepareCommand(new Command(a.pos, a.nameExpr, a.label, true, c.overall, c.bitwidth, c.maxseq,</span>
+<span class="source-line-no">311</span><span id="line-311">                                c.minprefix, c.maxprefix, a.expects, c.scope, c.additionalExactScopes,</span>
+<span class="source-line-no">312</span><span id="line-312">                                a.commandKeyword, a.formula, a.parent)),</span>
+<span class="source-line-no">313</span><span id="line-313">                        checkOptions);</span>
+<span class="source-line-no">314</span><span id="line-314">            }</span>
+<span class="source-line-no">315</span><span id="line-315">        }</span>
+<span class="source-line-no">316</span><span id="line-316">        return counterexample != null &amp;&amp; counterexample.satisfiable()</span>
+<span class="source-line-no">317</span><span id="line-317">                ? Optional.of(toXml(counterexample)) : Optional.empty();</span>
+<span class="source-line-no">318</span><span id="line-318">    }</span>
+<span class="source-line-no">319</span><span id="line-319"></span>
+<span class="source-line-no">320</span><span id="line-320">    /**</span>
+<span class="source-line-no">321</span><span id="line-321">     * {@code setGlobalScope}.</span>
+<span class="source-line-no">322</span><span id="line-322">     */</span>
+<span class="source-line-no">323</span><span id="line-323">    public void setGlobalScope(int scopeSize) {</span>
+<span class="source-line-no">324</span><span id="line-324">        Command c = command;</span>
+<span class="source-line-no">325</span><span id="line-325">        command = new Command(c.pos, c.nameExpr, c.label, c.check, scopeSize, c.bitwidth, c.maxseq, c.minprefix,</span>
+<span class="source-line-no">326</span><span id="line-326">                c.maxprefix, c.expects, c.scope, c.additionalExactScopes, c.commandKeyword, c.formula, c.parent);</span>
+<span class="source-line-no">327</span><span id="line-327">    }</span>
+<span class="source-line-no">328</span><span id="line-328"></span>
+<span class="source-line-no">329</span><span id="line-329">    /**</span>
+<span class="source-line-no">330</span><span id="line-330">     * {@code setScope}: the scope of the sig with the given label.</span>
+<span class="source-line-no">331</span><span id="line-331">     */</span>
+<span class="source-line-no">332</span><span id="line-332">    public void setScope(String sigName, int scopeSize) throws ErrorSyntax {</span>
+<span class="source-line-no">333</span><span id="line-333">        Sig sig = Util.findSig(sigName, sigs);</span>
+<span class="source-line-no">334</span><span id="line-334">        List&lt;CommandScope&gt; scope = setScopeSize(sig, scopeSize, command.scope);</span>
+<span class="source-line-no">335</span><span id="line-335">        Command c = command;</span>
+<span class="source-line-no">336</span><span id="line-336">        command = new Command(c.pos, c.nameExpr, c.label, c.check, c.overall, c.bitwidth, c.maxseq, c.minprefix,</span>
+<span class="source-line-no">337</span><span id="line-337">                c.maxprefix, c.expects, scope, c.additionalExactScopes, c.commandKeyword, c.formula, c.parent);</span>
+<span class="source-line-no">338</span><span id="line-338">    }</span>
+<span class="source-line-no">339</span><span id="line-339"></span>
+<span class="source-line-no">340</span><span id="line-340">    /**</span>
+<span class="source-line-no">341</span><span id="line-341">     * {@code setBitwidth}.</span>
+<span class="source-line-no">342</span><span id="line-342">     */</span>
+<span class="source-line-no">343</span><span id="line-343">    public void setBitwidth(int bitwidth) {</span>
+<span class="source-line-no">344</span><span id="line-344">        if (bitwidth &lt; 1) {</span>
+<span class="source-line-no">345</span><span id="line-345">            throw new IllegalArgumentException(bitwidth + " is an invalid bitwidth.");</span>
+<span class="source-line-no">346</span><span id="line-346">        }</span>
+<span class="source-line-no">347</span><span id="line-347">        Command c = command;</span>
+<span class="source-line-no">348</span><span id="line-348">        command = new Command(c.pos, c.nameExpr, c.label, c.check, c.overall, bitwidth, c.maxseq, c.minprefix,</span>
+<span class="source-line-no">349</span><span id="line-349">                c.maxprefix, c.expects, c.scope, c.additionalExactScopes, c.commandKeyword, c.formula, c.parent);</span>
+<span class="source-line-no">350</span><span id="line-350">    }</span>
+<span class="source-line-no">351</span><span id="line-351"></span>
+<span class="source-line-no">352</span><span id="line-352">    /**</span>
+<span class="source-line-no">353</span><span id="line-353">     * {@code setMaxTraceLength}.</span>
+<span class="source-line-no">354</span><span id="line-354">     */</span>
+<span class="source-line-no">355</span><span id="line-355">    public void setMaxTraceLength(int maxTraceLength) {</span>
+<span class="source-line-no">356</span><span id="line-356">        if (maxTraceLength &lt; 1) {</span>
+<span class="source-line-no">357</span><span id="line-357">            throw new IllegalArgumentException(maxTraceLength + " is an invalid trace length.");</span>
+<span class="source-line-no">358</span><span id="line-358">        }</span>
+<span class="source-line-no">359</span><span id="line-359">        command = withTraceLength(command, Math.min(command.minprefix, maxTraceLength), maxTraceLength);</span>
+<span class="source-line-no">360</span><span id="line-360">    }</span>
+<span class="source-line-no">361</span><span id="line-361"></span>
+<span class="source-line-no">362</span><span id="line-362">    /**</span>
+<span class="source-line-no">363</span><span id="line-363">     * {@code unsatCoreMinimization}: 0 (best), 1 or 2 (fastest).</span>
+<span class="source-line-no">364</span><span id="line-364">     */</span>
+<span class="source-line-no">365</span><span id="line-365">    public void setUnsatCoreMinimization(int level) {</span>
+<span class="source-line-no">366</span><span id="line-366">        if (level &lt; 0 || level &gt; 2) {</span>
+<span class="source-line-no">367</span><span id="line-367">            throw new IllegalArgumentException(level + " is in invalid optimization level.");</span>
+<span class="source-line-no">368</span><span id="line-368">        }</span>
+<span class="source-line-no">369</span><span id="line-369">        options.coreMinimization = level;</span>
+<span class="source-line-no">370</span><span id="line-370">    }</span>
+<span class="source-line-no">371</span><span id="line-371"></span>
+<span class="source-line-no">372</span><span id="line-372">    /**</span>
+<span class="source-line-no">373</span><span id="line-373">     * {@code saveState}: to generate counterexamples, the model is mutated;</span>
+<span class="source-line-no">374</span><span id="line-374">     * its state is saved first and restored once completed.</span>
+<span class="source-line-no">375</span><span id="line-375">     */</span>
+<span class="source-line-no">376</span><span id="line-376">    public void saveState() {</span>
+<span class="source-line-no">377</span><span id="line-377">        state = Util.saveState(sigs, new StateExtra(rep.minimizedBefore, rep.minimizedAfter, ans, resolved,</span>
+<span class="source-line-no">378</span><span id="line-378">                resolvedCommand, proverResolved, proverCoreMinimization, command,</span>
+<span class="source-line-no">379</span><span id="line-379">                givenTraces, givenConfigurations, pendingConfiguration, shown, stale, exhausted));</span>
+<span class="source-line-no">380</span><span id="line-380">    }</span>
+<span class="source-line-no">381</span><span id="line-381"></span>
+<span class="source-line-no">382</span><span id="line-382">    /**</span>
+<span class="source-line-no">383</span><span id="line-383">     * {@code restoreState}.</span>
+<span class="source-line-no">384</span><span id="line-384">     */</span>
+<span class="source-line-no">385</span><span id="line-385">    public void restoreState() {</span>
+<span class="source-line-no">386</span><span id="line-386">        StateExtra extra = Util.restoreState(state, sigs);</span>
+<span class="source-line-no">387</span><span id="line-387">        rep.minimizedBefore = extra.minimizedBefore();</span>
+<span class="source-line-no">388</span><span id="line-388">        rep.minimizedAfter = extra.minimizedAfter();</span>
+<span class="source-line-no">389</span><span id="line-389">        ans = extra.answer();</span>
+<span class="source-line-no">390</span><span id="line-390">        resolved = extra.resolved();</span>
+<span class="source-line-no">391</span><span id="line-391">        resolvedCommand = extra.resolvedCommand();</span>
+<span class="source-line-no">392</span><span id="line-392">        proverResolved = extra.proverResolved();</span>
+<span class="source-line-no">393</span><span id="line-393">        proverCoreMinimization = extra.proverCoreMinimization();</span>
+<span class="source-line-no">394</span><span id="line-394">        command = extra.command();</span>
+<span class="source-line-no">395</span><span id="line-395">        givenTraces = extra.givenTraces();</span>
+<span class="source-line-no">396</span><span id="line-396">        givenConfigurations = extra.givenConfigurations();</span>
+<span class="source-line-no">397</span><span id="line-397">        pendingConfiguration = extra.pendingConfiguration();</span>
+<span class="source-line-no">398</span><span id="line-398">        shown = extra.shown();</span>
+<span class="source-line-no">399</span><span id="line-399">        stale = extra.stale();</span>
+<span class="source-line-no">400</span><span id="line-400">        exhausted = extra.exhausted();</span>
+<span class="source-line-no">401</span><span id="line-401">    }</span>
+<span class="source-line-no">402</span><span id="line-402"></span>
+<span class="source-line-no">403</span><span id="line-403">    /**</span>
+<span class="source-line-no">404</span><span id="line-404">     * {@code removeConstraint}: the constraint at the span, as the unsat core</span>
+<span class="source-line-no">405</span><span id="line-405">     * gives it (the second column one more than Alloy's).</span>
+<span class="source-line-no">406</span><span id="line-406">     *</span>
+<span class="source-line-no">407</span><span id="line-407">     * @throws IllegalStateException if there is no constraint at the span</span>
+<span class="source-line-no">408</span><span id="line-408">     */</span>
+<span class="source-line-no">409</span><span id="line-409">    public void removeConstraint(int y, int x, int y2, int x2) {</span>
+<span class="source-line-no">410</span><span id="line-410">        // The second column is one less than it should be. Not sure if Alloy bug or intended.</span>
+<span class="source-line-no">411</span><span id="line-411">        Pos constraint = new Pos(modelFile, x, y, x2 - 1, y2);</span>
+<span class="source-line-no">412</span><span id="line-412">        Command newCommand = Util.removeGlobalConstraint(constraint, command);</span>
+<span class="source-line-no">413</span><span id="line-413">        if (newCommand == null) {</span>
+<span class="source-line-no">414</span><span id="line-414">            if (!Util.removeLocalConstraint(constraint, sigs)) {</span>
+<span class="source-line-no">415</span><span id="line-415">                throw new IllegalStateException(String.format(</span>
+<span class="source-line-no">416</span><span id="line-416">                        "Cannot remove constraint (line=%d, column=%d)-(line=%d, column=%d)",</span>
+<span class="source-line-no">417</span><span id="line-417">                        constraint.y, constraint.x, constraint.y2, constraint.x2));</span>
+<span class="source-line-no">418</span><span id="line-418">            }</span>
+<span class="source-line-no">419</span><span id="line-419">        } else {</span>
+<span class="source-line-no">420</span><span id="line-420">            command = newCommand;</span>
+<span class="source-line-no">421</span><span id="line-421">        }</span>
 <span class="source-line-no">422</span><span id="line-422">    }</span>
 <span class="source-line-no">423</span><span id="line-423"></span>
-<span class="source-line-no">424</span><span id="line-424">    // ----------------------------------------------------------------------</span>
-<span class="source-line-no">425</span><span id="line-425">    // AlloyIG's helpers</span>
-<span class="source-line-no">426</span><span id="line-426">    // ----------------------------------------------------------------------</span>
-<span class="source-line-no">427</span><span id="line-427">    private record StateExtra(int minimizedBefore, int minimizedAfter, A4Solution answer, A4Solution resolved,</span>
-<span class="source-line-no">428</span><span id="line-428">            Command command, Expr givenTraces, Expr givenConfigurations, A4Solution shown, boolean stale, boolean exhausted) {</span>
-<span class="source-line-no">429</span><span id="line-429">    }</span>
-<span class="source-line-no">430</span><span id="line-430"></span>
-<span class="source-line-no">431</span><span id="line-431">    private static CommandScope setCommandScopeSize(int scopeSize, CommandScope cs) throws ErrorSyntax {</span>
-<span class="source-line-no">432</span><span id="line-432">        return new CommandScope(cs.pos, cs.sigPos, cs.sig, cs.isExact, scopeSize, scopeSize, cs.increment);</span>
-<span class="source-line-no">433</span><span id="line-433">    }</span>
-<span class="source-line-no">434</span><span id="line-434"></span>
-<span class="source-line-no">435</span><span id="line-435">    private static List&lt;CommandScope&gt; setScopeSize(Sig sig, int scopeSize, List&lt;CommandScope&gt; scope)</span>
-<span class="source-line-no">436</span><span id="line-436">            throws ErrorSyntax {</span>
-<span class="source-line-no">437</span><span id="line-437">        List&lt;CommandScope&gt; newScope = new ArrayList&lt;&gt;();</span>
-<span class="source-line-no">438</span><span id="line-438">        boolean found = false;</span>
-<span class="source-line-no">439</span><span id="line-439">        for (CommandScope cs : scope) {</span>
-<span class="source-line-no">440</span><span id="line-440">            if (sig.equals(cs.sig)) {</span>
-<span class="source-line-no">441</span><span id="line-441">                found = true;</span>
-<span class="source-line-no">442</span><span id="line-442">                newScope.add(setCommandScopeSize(scopeSize, cs));</span>
-<span class="source-line-no">443</span><span id="line-443">            } else {</span>
-<span class="source-line-no">444</span><span id="line-444">                newScope.add(cs);</span>
-<span class="source-line-no">445</span><span id="line-445">            }</span>
-<span class="source-line-no">446</span><span id="line-446">        }</span>
-<span class="source-line-no">447</span><span id="line-447">        if (!found) {</span>
-<span class="source-line-no">448</span><span id="line-448">            newScope.add(new CommandScope(sig, false, scopeSize));</span>
-<span class="source-line-no">449</span><span id="line-449">        }</span>
-<span class="source-line-no">450</span><span id="line-450">        return newScope;</span>
-<span class="source-line-no">451</span><span id="line-451">    }</span>
-<span class="source-line-no">452</span><span id="line-452"></span>
-<span class="source-line-no">453</span><span id="line-453">    private static String toXml(A4Solution ans) throws Err {</span>
-<span class="source-line-no">454</span><span id="line-454">        StringWriter xml = new StringWriter();</span>
-<span class="source-line-no">455</span><span id="line-455">        ans.writeXML(new PrintWriter(xml), Collections.&lt;Func&gt;emptyList(), null);</span>
-<span class="source-line-no">456</span><span id="line-456">        return xml.toString();</span>
+<span class="source-line-no">424</span><span id="line-424">    /**</span>
+<span class="source-line-no">425</span><span id="line-425">     * {@code unsatCore}: the spans of the constraints of the unsat core of the</span>
+<span class="source-line-no">426</span><span id="line-426">     * model, each as {line, column, line, column + 1}, or none. Only the model</span>
+<span class="source-line-no">427</span><span id="line-427">     * has an unsat core: not the next solution, when the solutions of the</span>
+<span class="source-line-no">428</span><span id="line-428">     * model run out. Alloy reports no minimized core when it finds the model</span>
+<span class="source-line-no">429</span><span id="line-429">     * unsatisfiable without solving, e.g., {@code [ some b ]} and</span>
+<span class="source-line-no">430</span><span id="line-430">     * {@code [ no b ]}, so the core is not checked by its size.</span>
+<span class="source-line-no">431</span><span id="line-431">     *</span>
+<span class="source-line-no">432</span><span id="line-432">     * @throws Err if the prover cannot compute the explanation</span>
+<span class="source-line-no">433</span><span id="line-433">     */</span>
+<span class="source-line-no">434</span><span id="line-434">    public List&lt;int[]&gt; unsatCore() throws Err {</span>
+<span class="source-line-no">435</span><span id="line-435">        List&lt;int[]&gt; core = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">436</span><span id="line-436">        if (isUnsatisfiable() &amp;&amp; supportsUnsatCores()) {</span>
+<span class="source-line-no">437</span><span id="line-437">            A4Solution coreSol = resolved;</span>
+<span class="source-line-no">438</span><span id="line-438">            if (proverResolved != null &amp;&amp; proverCoreMinimization == options.coreMinimization) {</span>
+<span class="source-line-no">439</span><span id="line-439">                coreSol = proverResolved;</span>
+<span class="source-line-no">440</span><span id="line-440">            } else if (useFastInitialSolver()) {</span>
+<span class="source-line-no">441</span><span id="line-441">                Reporter coreRep = new Reporter();</span>
+<span class="source-line-no">442</span><span id="line-442">                A4Options coreOptions = dynamic ? options : withoutSkolems(options);</span>
+<span class="source-line-no">443</span><span id="line-443">                coreSol = TranslateAlloyToKodkod.execute_command(coreRep, world.getAllReachableSigs(),</span>
+<span class="source-line-no">444</span><span id="line-444">                        prepareCommand(resolvedCommand != null ? resolvedCommand : command), coreOptions);</span>
+<span class="source-line-no">445</span><span id="line-445">                rep.minimizedBefore = coreRep.minimizedBefore;</span>
+<span class="source-line-no">446</span><span id="line-446">                rep.minimizedAfter = coreRep.minimizedAfter;</span>
+<span class="source-line-no">447</span><span id="line-447">                proverResolved = coreSol;</span>
+<span class="source-line-no">448</span><span id="line-448">                proverCoreMinimization = options.coreMinimization;</span>
+<span class="source-line-no">449</span><span id="line-449">            }</span>
+<span class="source-line-no">450</span><span id="line-450">            Set&lt;Pos&gt; unsatCore = coreSol.highLevelCore().a;</span>
+<span class="source-line-no">451</span><span id="line-451">            for (Pos p : unsatCore) {</span>
+<span class="source-line-no">452</span><span id="line-452">                // The second column is one less than it should be.</span>
+<span class="source-line-no">453</span><span id="line-453">                core.add(new int[]{p.y, p.x, p.y2, p.x2 + 1});</span>
+<span class="source-line-no">454</span><span id="line-454">            }</span>
+<span class="source-line-no">455</span><span id="line-455">        }</span>
+<span class="source-line-no">456</span><span id="line-456">        return core;</span>
 <span class="source-line-no">457</span><span id="line-457">    }</span>
 <span class="source-line-no">458</span><span id="line-458"></span>
-<span class="source-line-no">459</span><span id="line-459">    // A dynamic model has mutable sigs or fields; its solutions are traces.</span>
-<span class="source-line-no">460</span><span id="line-460">    private static boolean isDynamic(SafeList&lt;Sig&gt; sigs) {</span>
-<span class="source-line-no">461</span><span id="line-461">        for (Sig sig : sigs) {</span>
-<span class="source-line-no">462</span><span id="line-462">            if (sig.isVariable != null) {</span>
-<span class="source-line-no">463</span><span id="line-463">                return true;</span>
-<span class="source-line-no">464</span><span id="line-464">            }</span>
-<span class="source-line-no">465</span><span id="line-465">            for (Sig.Field field : sig.getFields()) {</span>
-<span class="source-line-no">466</span><span id="line-466">                if (field.isVariable != null) {</span>
-<span class="source-line-no">467</span><span id="line-467">                    return true;</span>
-<span class="source-line-no">468</span><span id="line-468">                }</span>
-<span class="source-line-no">469</span><span id="line-469">            }</span>
-<span class="source-line-no">470</span><span id="line-470">        }</span>
-<span class="source-line-no">471</span><span id="line-471">        return false;</span>
-<span class="source-line-no">472</span><span id="line-472">    }</span>
-<span class="source-line-no">473</span><span id="line-473"></span>
-<span class="source-line-no">474</span><span id="line-474">    // The relations of the instance in a state of a trace: the containment relations of the</span>
-<span class="source-line-no">475</span><span id="line-475">    // clafers (r_c0_name) and their references (c0_name_ref).</span>
-<span class="source-line-no">476</span><span id="line-476">    private static List&lt;Sig.Field&gt; stateFields(Iterable&lt;Sig&gt; sigs) {</span>
-<span class="source-line-no">477</span><span id="line-477">        List&lt;Sig.Field&gt; fields = new ArrayList&lt;&gt;();</span>
-<span class="source-line-no">478</span><span id="line-478">        for (Sig sig : sigs) {</span>
-<span class="source-line-no">479</span><span id="line-479">            for (Sig.Field field : sig.getFields()) {</span>
-<span class="source-line-no">480</span><span id="line-480">                if (field.label.startsWith("r_") || field.label.endsWith("_ref")) {</span>
-<span class="source-line-no">481</span><span id="line-481">                    fields.add(field);</span>
-<span class="source-line-no">482</span><span id="line-482">                }</span>
-<span class="source-line-no">483</span><span id="line-483">            }</span>
-<span class="source-line-no">484</span><span id="line-484">        }</span>
-<span class="source-line-no">485</span><span id="line-485">        return fields;</span>
-<span class="source-line-no">486</span><span id="line-486">    }</span>
-<span class="source-line-no">487</span><span id="line-487"></span>
-<span class="source-line-no">488</span><span id="line-488">    // The given relations as they are seen in a state: the references of the clafers in it. The</span>
-<span class="source-line-no">489</span><span id="line-489">    // model constrains a reference only while its clafer is alive, so a clafer that is not in the</span>
-<span class="source-line-no">490</span><span id="line-490">    // state has any value, and a trace that differs only in such values is the same trace. A</span>
-<span class="source-line-no">491</span><span id="line-491">    // clafer is alive when it is the child of a clafer, which is alive itself (the parent of</span>
-<span class="source-line-no">492</span><span id="line-492">    // each child is alive in the model).</span>
-<span class="source-line-no">493</span><span id="line-493">    private static List&lt;Expr&gt; visible(List&lt;Sig.Field&gt; fields, List&lt;Sig.Field&gt; all) {</span>
-<span class="source-line-no">494</span><span id="line-494">        Expr alive = null;</span>
-<span class="source-line-no">495</span><span id="line-495">        for (Sig.Field field : all) {</span>
-<span class="source-line-no">496</span><span id="line-496">            if (field.label.startsWith("r_")) {</span>
-<span class="source-line-no">497</span><span id="line-497">                Expr children = Sig.UNIV.join(field);</span>
-<span class="source-line-no">498</span><span id="line-498">                alive = alive == null ? children : alive.plus(children);</span>
+<span class="source-line-no">459</span><span id="line-459">    private boolean useFastInitialSolver() {</span>
+<span class="source-line-no">460</span><span id="line-460">        return options.solver.prover() &amp;&amp; SATFactory.find("minisat").filter(SATFactory::isPresent).isPresent();</span>
+<span class="source-line-no">461</span><span id="line-461">    }</span>
+<span class="source-line-no">462</span><span id="line-462"></span>
+<span class="source-line-no">463</span><span id="line-463">    // Alloy's BoundsComputer.size(sig, n, false) encodes a non-exact scope n &gt;= 2 on a</span>
+<span class="source-line-no">464</span><span id="line-464">    // non-top-level signature whose upper bound exceeds n as n nested existential quantifiers</span>
+<span class="source-line-no">465</span><span id="line-465">    // (O(upper^n) in FOL2BoolTranslator). Simply omitting the CommandScope is not enough because</span>
+<span class="source-line-no">466</span><span id="line-466">    // ScopeComputer.derive_abstract_scope() re-infers n as the sum of the children's scopes.</span>
+<span class="source-line-no">467</span><span id="line-467">    // For an intermediate abstract signature whose direct children already enforce a total upper</span>
+<span class="source-line-no">468</span><span id="line-468">    // bound &lt;= n (and are not all fixed-lower-bound), raising its non-exact scope to its top-level</span>
+<span class="source-line-no">469</span><span id="line-469">    // ancestor's scope prevents derive_abstract_scope() from re-inferring n and guarantees</span>
+<span class="source-line-no">470</span><span id="line-470">    // upper.size() &lt;= scope without allocating any extra atoms or relaxing any constraint.</span>
+<span class="source-line-no">471</span><span id="line-471">    private Command prepareCommand(Command c) throws Err {</span>
+<span class="source-line-no">472</span><span id="line-472">        if (sigs == null) {</span>
+<span class="source-line-no">473</span><span id="line-473">            return c;</span>
+<span class="source-line-no">474</span><span id="line-474">        }</span>
+<span class="source-line-no">475</span><span id="line-475">        Map&lt;Sig, CommandScope&gt; bySig = new java.util.IdentityHashMap&lt;&gt;();</span>
+<span class="source-line-no">476</span><span id="line-476">        for (CommandScope cs : c.scope) {</span>
+<span class="source-line-no">477</span><span id="line-477">            bySig.put(cs.sig, cs);</span>
+<span class="source-line-no">478</span><span id="line-478">        }</span>
+<span class="source-line-no">479</span><span id="line-479">        Map&lt;Sig.PrimSig, Long&gt; effectiveUpper = new java.util.IdentityHashMap&lt;&gt;();</span>
+<span class="source-line-no">480</span><span id="line-480">        Map&lt;Sig.PrimSig, Integer&gt; raised = new java.util.IdentityHashMap&lt;&gt;();</span>
+<span class="source-line-no">481</span><span id="line-481">        for (Sig s : sigs) {</span>
+<span class="source-line-no">482</span><span id="line-482">            if (!(s instanceof Sig.PrimSig ps) || ps.builtin || ps.isTopLevel() || ps.isAbstract == null) {</span>
+<span class="source-line-no">483</span><span id="line-483">                continue;</span>
+<span class="source-line-no">484</span><span id="line-484">            }</span>
+<span class="source-line-no">485</span><span id="line-485">            if (ps.children().isEmpty() || allExactDescendants(ps, bySig)) {</span>
+<span class="source-line-no">486</span><span id="line-486">                continue;</span>
+<span class="source-line-no">487</span><span id="line-487">            }</span>
+<span class="source-line-no">488</span><span id="line-488">            CommandScope cs = bySig.get(ps);</span>
+<span class="source-line-no">489</span><span id="line-489">            if (cs != null &amp;&amp; (cs.isExact || cs.startingScope != cs.endingScope || cs.startingScope &lt; 2)) {</span>
+<span class="source-line-no">490</span><span id="line-490">                continue;</span>
+<span class="source-line-no">491</span><span id="line-491">            }</span>
+<span class="source-line-no">492</span><span id="line-492">            int topScope = topLevelScope(ps, c, bySig);</span>
+<span class="source-line-no">493</span><span id="line-493">            if (topScope &lt; 2) {</span>
+<span class="source-line-no">494</span><span id="line-494">                continue;</span>
+<span class="source-line-no">495</span><span id="line-495">            }</span>
+<span class="source-line-no">496</span><span id="line-496">            long childSum = childrenUpperBound(ps, bySig, effectiveUpper);</span>
+<span class="source-line-no">497</span><span id="line-497">            if (childSum &lt; 2 || childSum &gt;= topScope) {</span>
+<span class="source-line-no">498</span><span id="line-498">                continue;</span>
 <span class="source-line-no">499</span><span id="line-499">            }</span>
-<span class="source-line-no">500</span><span id="line-500">        }</span>
-<span class="source-line-no">501</span><span id="line-501">        List&lt;Expr&gt; visible = new ArrayList&lt;&gt;();</span>
-<span class="source-line-no">502</span><span id="line-502">        for (Sig.Field field : fields) {</span>
-<span class="source-line-no">503</span><span id="line-503">            visible.add(alive != null &amp;&amp; field.label.endsWith("_ref") ? alive.domain(field) : field);</span>
-<span class="source-line-no">504</span><span id="line-504">        }</span>
-<span class="source-line-no">505</span><span id="line-505">        return visible;</span>
-<span class="source-line-no">506</span><span id="line-506">    }</span>
-<span class="source-line-no">507</span><span id="line-507"></span>
-<span class="source-line-no">508</span><span id="line-508">    // The expression applied n times.</span>
-<span class="source-line-no">509</span><span id="line-509">    private static Expr repeat(Expr e, int n, boolean prime) {</span>
-<span class="source-line-no">510</span><span id="line-510">        for (int i = 0; i &lt; n; i++) {</span>
-<span class="source-line-no">511</span><span id="line-511">            e = prime ? e.prime() : e.after();</span>
-<span class="source-line-no">512</span><span id="line-512">        }</span>
-<span class="source-line-no">513</span><span id="line-513">        return e;</span>
-<span class="source-line-no">514</span><span id="line-514">    }</span>
-<span class="source-line-no">515</span><span id="line-515"></span>
-<span class="source-line-no">516</span><span id="line-516">    // The expression of an atom: the sig of a one sig, a number, or a variable for the atom.</span>
-<span class="source-line-no">517</span><span id="line-517">    private static Expr atom(String label, Sig.PrimSig sig, Map&lt;String, Decl&gt; vars) throws Err {</span>
-<span class="source-line-no">518</span><span id="line-518">        if (sig.isOne != null) {</span>
-<span class="source-line-no">519</span><span id="line-519">            return sig;</span>
-<span class="source-line-no">520</span><span id="line-520">        }</span>
-<span class="source-line-no">521</span><span id="line-521">        if (sig.builtin) {</span>
-<span class="source-line-no">522</span><span id="line-522">            return ExprConstant.makeNUMBER(Integer.parseInt(label));</span>
-<span class="source-line-no">523</span><span id="line-523">        }</span>
-<span class="source-line-no">524</span><span id="line-524">        Decl decl = vars.get(label);</span>
-<span class="source-line-no">525</span><span id="line-525">        if (decl == null) {</span>
-<span class="source-line-no">526</span><span id="line-526">            decl = sig.oneOf("atom" + vars.size());</span>
-<span class="source-line-no">527</span><span id="line-527">            vars.put(label, decl);</span>
+<span class="source-line-no">500</span><span id="line-500">            if (cs == null || (cs.startingScope &lt; topScope &amp;&amp; childSum &lt;= cs.startingScope)) {</span>
+<span class="source-line-no">501</span><span id="line-501">                raised.put(ps, topScope);</span>
+<span class="source-line-no">502</span><span id="line-502">            }</span>
+<span class="source-line-no">503</span><span id="line-503">        }</span>
+<span class="source-line-no">504</span><span id="line-504">        if (raised.isEmpty()) {</span>
+<span class="source-line-no">505</span><span id="line-505">            return c;</span>
+<span class="source-line-no">506</span><span id="line-506">        }</span>
+<span class="source-line-no">507</span><span id="line-507">        List&lt;CommandScope&gt; updated = new ArrayList&lt;&gt;(c.scope.size() + raised.size());</span>
+<span class="source-line-no">508</span><span id="line-508">        for (CommandScope cs : c.scope) {</span>
+<span class="source-line-no">509</span><span id="line-509">            Integer target = cs.sig instanceof Sig.PrimSig ps ? raised.remove(ps) : null;</span>
+<span class="source-line-no">510</span><span id="line-510">            updated.add(target != null ? setCommandScopeSize(target, cs) : cs);</span>
+<span class="source-line-no">511</span><span id="line-511">        }</span>
+<span class="source-line-no">512</span><span id="line-512">        for (var entry : raised.entrySet()) {</span>
+<span class="source-line-no">513</span><span id="line-513">            updated.add(new CommandScope(entry.getKey(), false, entry.getValue()));</span>
+<span class="source-line-no">514</span><span id="line-514">        }</span>
+<span class="source-line-no">515</span><span id="line-515">        return new Command(c.pos, c.nameExpr, c.label, c.check, c.overall, c.bitwidth, c.maxseq,</span>
+<span class="source-line-no">516</span><span id="line-516">                c.minprefix, c.maxprefix, c.expects, updated, c.additionalExactScopes,</span>
+<span class="source-line-no">517</span><span id="line-517">                c.commandKeyword, c.formula, c.parent);</span>
+<span class="source-line-no">518</span><span id="line-518">    }</span>
+<span class="source-line-no">519</span><span id="line-519"></span>
+<span class="source-line-no">520</span><span id="line-520">    private static int topLevelScope(Sig.PrimSig sig, Command c, Map&lt;Sig, CommandScope&gt; bySig) {</span>
+<span class="source-line-no">521</span><span id="line-521">        Sig.PrimSig top = sig;</span>
+<span class="source-line-no">522</span><span id="line-522">        while (!top.isTopLevel()) {</span>
+<span class="source-line-no">523</span><span id="line-523">            top = top.parent;</span>
+<span class="source-line-no">524</span><span id="line-524">        }</span>
+<span class="source-line-no">525</span><span id="line-525">        CommandScope cs = bySig.get(top);</span>
+<span class="source-line-no">526</span><span id="line-526">        if (cs != null) {</span>
+<span class="source-line-no">527</span><span id="line-527">            return cs.startingScope == cs.endingScope ? cs.startingScope : -1;</span>
 <span class="source-line-no">528</span><span id="line-528">        }</span>
-<span class="source-line-no">529</span><span id="line-529">        return decl.get();</span>
-<span class="source-line-no">530</span><span id="line-530">    }</span>
-<span class="source-line-no">531</span><span id="line-531"></span>
-<span class="source-line-no">532</span><span id="line-532">    // The relations of a configuration of a dynamic model, which do not change over time.</span>
-<span class="source-line-no">533</span><span id="line-533">    private static List&lt;Sig.Field&gt; staticFields(List&lt;Sig.Field&gt; fields) {</span>
-<span class="source-line-no">534</span><span id="line-534">        List&lt;Sig.Field&gt; statics = new ArrayList&lt;&gt;();</span>
-<span class="source-line-no">535</span><span id="line-535">        for (Sig.Field field : fields) {</span>
-<span class="source-line-no">536</span><span id="line-536">            if (field.isVariable == null) {</span>
-<span class="source-line-no">537</span><span id="line-537">                statics.add(field);</span>
-<span class="source-line-no">538</span><span id="line-538">            }</span>
+<span class="source-line-no">529</span><span id="line-529">        if (top.isOne != null || top.isLone != null) {</span>
+<span class="source-line-no">530</span><span id="line-530">            return 1;</span>
+<span class="source-line-no">531</span><span id="line-531">        }</span>
+<span class="source-line-no">532</span><span id="line-532">        return c.overall &gt;= 0 ? c.overall : (c.scope.isEmpty() ? 3 : -1);</span>
+<span class="source-line-no">533</span><span id="line-533">    }</span>
+<span class="source-line-no">534</span><span id="line-534"></span>
+<span class="source-line-no">535</span><span id="line-535">    private static boolean allExactDescendants(Sig.PrimSig sig, Map&lt;Sig, CommandScope&gt; bySig) {</span>
+<span class="source-line-no">536</span><span id="line-536">        CommandScope cs = bySig.get(sig);</span>
+<span class="source-line-no">537</span><span id="line-537">        if ((sig.isOne != null &amp;&amp; sig.isVariable == null) || (cs != null &amp;&amp; cs.isExact)) {</span>
+<span class="source-line-no">538</span><span id="line-538">            return true;</span>
 <span class="source-line-no">539</span><span id="line-539">        }</span>
-<span class="source-line-no">540</span><span id="line-540">        return statics;</span>
-<span class="source-line-no">541</span><span id="line-541">    }</span>
-<span class="source-line-no">542</span><span id="line-542"></span>
-<span class="source-line-no">543</span><span id="line-543">    // The relations of a configuration of a static model: its structure, which clafers there</span>
-<span class="source-line-no">544</span><span id="line-544">    // are, without the values of its references. A top-level clafer has no parent relation,</span>
-<span class="source-line-no">545</span><span id="line-545">    // so the sigs say which clafers there are.</span>
-<span class="source-line-no">546</span><span id="line-546">    private static List&lt;Expr&gt; structure(Iterable&lt;Sig&gt; sigs) {</span>
-<span class="source-line-no">547</span><span id="line-547">        List&lt;Expr&gt; structure = new ArrayList&lt;&gt;();</span>
-<span class="source-line-no">548</span><span id="line-548">        for (Sig sig : sigs) {</span>
-<span class="source-line-no">549</span><span id="line-549">            if (!sig.builtin &amp;&amp; sig.isAbstract == null) {</span>
-<span class="source-line-no">550</span><span id="line-550">                structure.add(sig);</span>
-<span class="source-line-no">551</span><span id="line-551">            }</span>
-<span class="source-line-no">552</span><span id="line-552">            for (Sig.Field field : sig.getFields()) {</span>
-<span class="source-line-no">553</span><span id="line-553">                if (field.label.startsWith("r_")) {</span>
-<span class="source-line-no">554</span><span id="line-554">                    structure.add(field);</span>
-<span class="source-line-no">555</span><span id="line-555">                }</span>
-<span class="source-line-no">556</span><span id="line-556">            }</span>
-<span class="source-line-no">557</span><span id="line-557">        }</span>
-<span class="source-line-no">558</span><span id="line-558">        return structure;</span>
-<span class="source-line-no">559</span><span id="line-559">    }</span>
-<span class="source-line-no">560</span><span id="line-560"></span>
-<span class="source-line-no">561</span><span id="line-561">    // Some distinct atoms make the given relations in the first states of the trace equal to those</span>
-<span class="source-line-no">562</span><span id="line-562">    // of the given trace, up to a renaming of its atoms; with the loop, from the loop state, the</span>
-<span class="source-line-no">563</span><span id="line-563">    // trace repeats the loop, so that it is the given trace.</span>
-<span class="source-line-no">564</span><span id="line-564">    private static Expr sameStates(A4Solution ans, List&lt;? extends Expr&gt; fields, int count, boolean withLoop)</span>
-<span class="source-line-no">565</span><span id="line-565">            throws Err {</span>
-<span class="source-line-no">566</span><span id="line-566">        Map&lt;String, Decl&gt; vars = new LinkedHashMap&lt;&gt;();</span>
-<span class="source-line-no">567</span><span id="line-567">        // an instance of a static model has no trace, but it is one state</span>
-<span class="source-line-no">568</span><span id="line-568">        int length = Math.max(ans.getTraceLength(), 1);</span>
-<span class="source-line-no">569</span><span id="line-569">        int loop = ans.getLoopState();</span>
-<span class="source-line-no">570</span><span id="line-570">        Expr trace = ExprConstant.TRUE;</span>
-<span class="source-line-no">571</span><span id="line-571">        for (int s = Math.min(count, length) - 1; s &gt;= 0; s--) {</span>
-<span class="source-line-no">572</span><span id="line-572">            Expr st = ExprConstant.TRUE;</span>
-<span class="source-line-no">573</span><span id="line-573">            for (Expr field : fields) {</span>
-<span class="source-line-no">574</span><span id="line-574">                Expr value = null;</span>
-<span class="source-line-no">575</span><span id="line-575">                for (A4Tuple tuple : (A4TupleSet) ans.eval(field, s)) {</span>
-<span class="source-line-no">576</span><span id="line-576">                    Expr t = null;</span>
-<span class="source-line-no">577</span><span id="line-577">                    for (int i = 0; i &lt; tuple.arity(); i++) {</span>
-<span class="source-line-no">578</span><span id="line-578">                        Expr a = atom(tuple.atom(i), tuple.sig(i), vars);</span>
-<span class="source-line-no">579</span><span id="line-579">                        t = t == null ? a : t.product(a);</span>
-<span class="source-line-no">580</span><span id="line-580">                    }</span>
-<span class="source-line-no">581</span><span id="line-581">                    value = value == null ? t : value.plus(t);</span>
-<span class="source-line-no">582</span><span id="line-582">                }</span>
-<span class="source-line-no">583</span><span id="line-583">                st = st.and(value == null ? field.no() : field.equal(value));</span>
-<span class="source-line-no">584</span><span id="line-584">            }</span>
-<span class="source-line-no">585</span><span id="line-585">            trace = s == Math.min(count, length) - 1 ? st : st.and(trace.after());</span>
-<span class="source-line-no">586</span><span id="line-586">        }</span>
-<span class="source-line-no">587</span><span id="line-587">        if (withLoop) {</span>
-<span class="source-line-no">588</span><span id="line-588">            Expr periodic = ExprConstant.TRUE;</span>
-<span class="source-line-no">589</span><span id="line-589">            for (Expr field : fields) {</span>
-<span class="source-line-no">590</span><span id="line-590">                periodic = periodic.and(field.equal(repeat(field, length - loop, true)));</span>
-<span class="source-line-no">591</span><span id="line-591">            }</span>
-<span class="source-line-no">592</span><span id="line-592">            trace = trace.and(repeat(periodic.always(), loop, false));</span>
-<span class="source-line-no">593</span><span id="line-593">        }</span>
-<span class="source-line-no">594</span><span id="line-594">        List&lt;Decl&gt; decls = new ArrayList&lt;&gt;(vars.values());</span>
-<span class="source-line-no">595</span><span id="line-595">        for (int i = 0; i &lt; decls.size(); i++) {</span>
-<span class="source-line-no">596</span><span id="line-596">            for (int j = i + 1; j &lt; decls.size(); j++) {</span>
-<span class="source-line-no">597</span><span id="line-597">                trace = decls.get(i).get().equal(decls.get(j).get()).not().and(trace);</span>
-<span class="source-line-no">598</span><span id="line-598">            }</span>
-<span class="source-line-no">599</span><span id="line-599">        }</span>
-<span class="source-line-no">600</span><span id="line-600">        return decls.isEmpty() ? trace : ExprQt.Op.SOME.make(Pos.UNKNOWN, Pos.UNKNOWN, decls, trace);</span>
-<span class="source-line-no">601</span><span id="line-601">    }</span>
-<span class="source-line-no">602</span><span id="line-602"></span>
-<span class="source-line-no">603</span><span id="line-603">    // The command with the given bounds of the trace length.</span>
-<span class="source-line-no">604</span><span id="line-604">    private static Command withTraceLength(Command c, int minTraceLength, int maxTraceLength) {</span>
-<span class="source-line-no">605</span><span id="line-605">        return new Command(c.pos, c.nameExpr, c.label, c.check, c.overall, c.bitwidth, c.maxseq, minTraceLength,</span>
-<span class="source-line-no">606</span><span id="line-606">                maxTraceLength, c.expects, c.scope, c.additionalExactScopes, c.commandKeyword, c.formula, c.parent);</span>
-<span class="source-line-no">607</span><span id="line-607">    }</span>
-<span class="source-line-no">608</span><span id="line-608"></span>
-<span class="source-line-no">609</span><span id="line-609">    private static String multiplicity(Sig sig) {</span>
-<span class="source-line-no">610</span><span id="line-610">        if (sig.isOne != null) {</span>
-<span class="source-line-no">611</span><span id="line-611">            return "One";</span>
-<span class="source-line-no">612</span><span id="line-612">        } else if (sig.isLone != null) {</span>
-<span class="source-line-no">613</span><span id="line-613">            return "Lone";</span>
-<span class="source-line-no">614</span><span id="line-614">        } else if (sig.isSome != null) {</span>
-<span class="source-line-no">615</span><span id="line-615">            return "Some";</span>
-<span class="source-line-no">616</span><span id="line-616">        }</span>
-<span class="source-line-no">617</span><span id="line-617">        return "Any";</span>
-<span class="source-line-no">618</span><span id="line-618">    }</span>
-<span class="source-line-no">619</span><span id="line-619"></span>
-<span class="source-line-no">620</span><span id="line-620">    // The options for a solve whose unsatisfiability is not shown as an unsat core: a check, and the next</span>
-<span class="source-line-no">621</span><span id="line-621">    // trace, fork or configuration. The solver is not the prover, which logs the translation to a file for</span>
-<span class="source-line-no">622</span><span id="line-622">    // an unsat core; that log of a large model can take gigabytes, more than a temporary folder holds.</span>
-<span class="source-line-no">623</span><span id="line-623">    private static A4Options withoutSkolems(A4Options options) {</span>
-<span class="source-line-no">624</span><span id="line-624">        A4Options without = options.dup();</span>
-<span class="source-line-no">625</span><span id="line-625">        without.skolemDepth = -1;</span>
-<span class="source-line-no">626</span><span id="line-626">        return without;</span>
+<span class="source-line-no">540</span><span id="line-540">        if (sig.isAbstract == null || sig.children().isEmpty()) {</span>
+<span class="source-line-no">541</span><span id="line-541">            return false;</span>
+<span class="source-line-no">542</span><span id="line-542">        }</span>
+<span class="source-line-no">543</span><span id="line-543">        for (Sig.PrimSig child : sig.children()) {</span>
+<span class="source-line-no">544</span><span id="line-544">            if (!allExactDescendants(child, bySig)) {</span>
+<span class="source-line-no">545</span><span id="line-545">                return false;</span>
+<span class="source-line-no">546</span><span id="line-546">            }</span>
+<span class="source-line-no">547</span><span id="line-547">        }</span>
+<span class="source-line-no">548</span><span id="line-548">        return true;</span>
+<span class="source-line-no">549</span><span id="line-549">    }</span>
+<span class="source-line-no">550</span><span id="line-550"></span>
+<span class="source-line-no">551</span><span id="line-551">    private static long childrenUpperBound(Sig.PrimSig sig, Map&lt;Sig, CommandScope&gt; bySig,</span>
+<span class="source-line-no">552</span><span id="line-552">            Map&lt;Sig.PrimSig, Long&gt; memo) {</span>
+<span class="source-line-no">553</span><span id="line-553">        SafeList&lt;Sig.PrimSig&gt; children = sig.children();</span>
+<span class="source-line-no">554</span><span id="line-554">        if (children.isEmpty()) {</span>
+<span class="source-line-no">555</span><span id="line-555">            return -1;</span>
+<span class="source-line-no">556</span><span id="line-556">        }</span>
+<span class="source-line-no">557</span><span id="line-557">        long childSum = 0;</span>
+<span class="source-line-no">558</span><span id="line-558">        for (Sig.PrimSig child : children) {</span>
+<span class="source-line-no">559</span><span id="line-559">            long bound = effectiveUpperBound(child, bySig, memo);</span>
+<span class="source-line-no">560</span><span id="line-560">            if (bound &lt; 0) {</span>
+<span class="source-line-no">561</span><span id="line-561">                return -1;</span>
+<span class="source-line-no">562</span><span id="line-562">            }</span>
+<span class="source-line-no">563</span><span id="line-563">            childSum += bound;</span>
+<span class="source-line-no">564</span><span id="line-564">        }</span>
+<span class="source-line-no">565</span><span id="line-565">        return childSum;</span>
+<span class="source-line-no">566</span><span id="line-566">    }</span>
+<span class="source-line-no">567</span><span id="line-567"></span>
+<span class="source-line-no">568</span><span id="line-568">    private static long effectiveUpperBound(Sig.PrimSig sig, Map&lt;Sig, CommandScope&gt; bySig,</span>
+<span class="source-line-no">569</span><span id="line-569">            Map&lt;Sig.PrimSig, Long&gt; memo) {</span>
+<span class="source-line-no">570</span><span id="line-570">        Long cached = memo.get(sig);</span>
+<span class="source-line-no">571</span><span id="line-571">        if (cached != null) {</span>
+<span class="source-line-no">572</span><span id="line-572">            return cached;</span>
+<span class="source-line-no">573</span><span id="line-573">        }</span>
+<span class="source-line-no">574</span><span id="line-574">        long result = -1;</span>
+<span class="source-line-no">575</span><span id="line-575">        if (sig.isOne != null || sig.isLone != null) {</span>
+<span class="source-line-no">576</span><span id="line-576">            result = 1;</span>
+<span class="source-line-no">577</span><span id="line-577">        } else if (sig.isAbstract != null) {</span>
+<span class="source-line-no">578</span><span id="line-578">            SafeList&lt;Sig.PrimSig&gt; children = sig.children();</span>
+<span class="source-line-no">579</span><span id="line-579">            if (!children.isEmpty()) {</span>
+<span class="source-line-no">580</span><span id="line-580">                long sum = 0;</span>
+<span class="source-line-no">581</span><span id="line-581">                boolean allBounded = true;</span>
+<span class="source-line-no">582</span><span id="line-582">                for (Sig.PrimSig child : children) {</span>
+<span class="source-line-no">583</span><span id="line-583">                    long b = effectiveUpperBound(child, bySig, memo);</span>
+<span class="source-line-no">584</span><span id="line-584">                    if (b &lt; 0) {</span>
+<span class="source-line-no">585</span><span id="line-585">                        allBounded = false;</span>
+<span class="source-line-no">586</span><span id="line-586">                        break;</span>
+<span class="source-line-no">587</span><span id="line-587">                    }</span>
+<span class="source-line-no">588</span><span id="line-588">                    sum += b;</span>
+<span class="source-line-no">589</span><span id="line-589">                }</span>
+<span class="source-line-no">590</span><span id="line-590">                if (allBounded) {</span>
+<span class="source-line-no">591</span><span id="line-591">                    result = sum;</span>
+<span class="source-line-no">592</span><span id="line-592">                }</span>
+<span class="source-line-no">593</span><span id="line-593">            }</span>
+<span class="source-line-no">594</span><span id="line-594">        }</span>
+<span class="source-line-no">595</span><span id="line-595">        CommandScope cs = bySig.get(sig);</span>
+<span class="source-line-no">596</span><span id="line-596">        if (cs != null &amp;&amp; cs.startingScope == cs.endingScope</span>
+<span class="source-line-no">597</span><span id="line-597">                &amp;&amp; (cs.isExact || cs.startingScope &lt;= 1 || sig.isTopLevel() || sig.isAbstract == null)) {</span>
+<span class="source-line-no">598</span><span id="line-598">            long csBound = cs.startingScope;</span>
+<span class="source-line-no">599</span><span id="line-599">            result = result &lt; 0 ? csBound : Math.min(result, csBound);</span>
+<span class="source-line-no">600</span><span id="line-600">        }</span>
+<span class="source-line-no">601</span><span id="line-601">        memo.put(sig, result);</span>
+<span class="source-line-no">602</span><span id="line-602">        return result;</span>
+<span class="source-line-no">603</span><span id="line-603">    }</span>
+<span class="source-line-no">604</span><span id="line-604"></span>
+<span class="source-line-no">605</span><span id="line-605">    // ----------------------------------------------------------------------</span>
+<span class="source-line-no">606</span><span id="line-606">    // AlloyIG's helpers</span>
+<span class="source-line-no">607</span><span id="line-607">    // ----------------------------------------------------------------------</span>
+<span class="source-line-no">608</span><span id="line-608">    private record StateExtra(int minimizedBefore, int minimizedAfter, A4Solution answer, A4Solution resolved,</span>
+<span class="source-line-no">609</span><span id="line-609">            Command resolvedCommand, A4Solution proverResolved, int proverCoreMinimization,</span>
+<span class="source-line-no">610</span><span id="line-610">            Command command, Expr givenTraces, Expr givenConfigurations, A4Solution pendingConfiguration,</span>
+<span class="source-line-no">611</span><span id="line-611">            A4Solution shown, boolean stale, boolean exhausted) {</span>
+<span class="source-line-no">612</span><span id="line-612">    }</span>
+<span class="source-line-no">613</span><span id="line-613"></span>
+<span class="source-line-no">614</span><span id="line-614">    private void flushPendingConfiguration(List&lt;Sig.Field&gt; fields) throws Err {</span>
+<span class="source-line-no">615</span><span id="line-615">        if (pendingConfiguration == null) {</span>
+<span class="source-line-no">616</span><span id="line-616">            return;</span>
+<span class="source-line-no">617</span><span id="line-617">        }</span>
+<span class="source-line-no">618</span><span id="line-618">        List&lt;? extends Expr&gt; configFields = dynamic</span>
+<span class="source-line-no">619</span><span id="line-619">                ? visible(staticFields(fields), fields)</span>
+<span class="source-line-no">620</span><span id="line-620">                : structure(world.getAllReachableSigs());</span>
+<span class="source-line-no">621</span><span id="line-621">        givenConfigurations = givenConfigurations.and(sameStates(pendingConfiguration, configFields, 1, false).not());</span>
+<span class="source-line-no">622</span><span id="line-622">        pendingConfiguration = null;</span>
+<span class="source-line-no">623</span><span id="line-623">    }</span>
+<span class="source-line-no">624</span><span id="line-624"></span>
+<span class="source-line-no">625</span><span id="line-625">    private static CommandScope setCommandScopeSize(int scopeSize, CommandScope cs) throws ErrorSyntax {</span>
+<span class="source-line-no">626</span><span id="line-626">        return new CommandScope(cs.pos, cs.sigPos, cs.sig, cs.isExact, scopeSize, scopeSize, cs.increment);</span>
 <span class="source-line-no">627</span><span id="line-627">    }</span>
 <span class="source-line-no">628</span><span id="line-628"></span>
-<span class="source-line-no">629</span><span id="line-629">    private static A4Options withoutCore(A4Options options) {</span>
-<span class="source-line-no">630</span><span id="line-630">        A4Options without = options.dup();</span>
-<span class="source-line-no">631</span><span id="line-631">        SATFactory minisat = SATFactory.get("minisat");</span>
-<span class="source-line-no">632</span><span id="line-632">        without.solver = minisat.isPresent() ? minisat : SATFactory.get("sat4j");</span>
-<span class="source-line-no">633</span><span id="line-633">        return without;</span>
-<span class="source-line-no">634</span><span id="line-634">    }</span>
-<span class="source-line-no">635</span><span id="line-635"></span>
-<span class="source-line-no">636</span><span id="line-636">    private static String removeCurly(String string) {</span>
-<span class="source-line-no">637</span><span id="line-637">        int length = string.length();</span>
-<span class="source-line-no">638</span><span id="line-638">        if (length &gt; 0 &amp;&amp; string.charAt(0) == '{' &amp;&amp; string.charAt(length - 1) == '}') {</span>
-<span class="source-line-no">639</span><span id="line-639">            return string.substring(1, length - 1);</span>
+<span class="source-line-no">629</span><span id="line-629">    private static List&lt;CommandScope&gt; setScopeSize(Sig sig, int scopeSize, List&lt;CommandScope&gt; scope)</span>
+<span class="source-line-no">630</span><span id="line-630">            throws ErrorSyntax {</span>
+<span class="source-line-no">631</span><span id="line-631">        List&lt;CommandScope&gt; newScope = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">632</span><span id="line-632">        boolean found = false;</span>
+<span class="source-line-no">633</span><span id="line-633">        for (CommandScope cs : scope) {</span>
+<span class="source-line-no">634</span><span id="line-634">            if (sig.equals(cs.sig)) {</span>
+<span class="source-line-no">635</span><span id="line-635">                found = true;</span>
+<span class="source-line-no">636</span><span id="line-636">                newScope.add(setCommandScopeSize(scopeSize, cs));</span>
+<span class="source-line-no">637</span><span id="line-637">            } else {</span>
+<span class="source-line-no">638</span><span id="line-638">                newScope.add(cs);</span>
+<span class="source-line-no">639</span><span id="line-639">            }</span>
 <span class="source-line-no">640</span><span id="line-640">        }</span>
-<span class="source-line-no">641</span><span id="line-641">        throw new IllegalArgumentException("\"" + string + "\" is not surrounded by curly brackets.");</span>
-<span class="source-line-no">642</span><span id="line-642">    }</span>
-<span class="source-line-no">643</span><span id="line-643">}</span>
+<span class="source-line-no">641</span><span id="line-641">        if (!found) {</span>
+<span class="source-line-no">642</span><span id="line-642">            newScope.add(new CommandScope(sig, false, scopeSize));</span>
+<span class="source-line-no">643</span><span id="line-643">        }</span>
+<span class="source-line-no">644</span><span id="line-644">        return newScope;</span>
+<span class="source-line-no">645</span><span id="line-645">    }</span>
+<span class="source-line-no">646</span><span id="line-646"></span>
+<span class="source-line-no">647</span><span id="line-647">    private static String toXml(A4Solution ans) throws Err {</span>
+<span class="source-line-no">648</span><span id="line-648">        StringWriter xml = new StringWriter();</span>
+<span class="source-line-no">649</span><span id="line-649">        ans.writeXML(new PrintWriter(xml), Collections.&lt;Func&gt;emptyList(), null);</span>
+<span class="source-line-no">650</span><span id="line-650">        return xml.toString();</span>
+<span class="source-line-no">651</span><span id="line-651">    }</span>
+<span class="source-line-no">652</span><span id="line-652"></span>
+<span class="source-line-no">653</span><span id="line-653">    // A dynamic model has mutable sigs or fields; its solutions are traces.</span>
+<span class="source-line-no">654</span><span id="line-654">    private static boolean isDynamic(SafeList&lt;Sig&gt; sigs) {</span>
+<span class="source-line-no">655</span><span id="line-655">        for (Sig sig : sigs) {</span>
+<span class="source-line-no">656</span><span id="line-656">            if (sig.isVariable != null) {</span>
+<span class="source-line-no">657</span><span id="line-657">                return true;</span>
+<span class="source-line-no">658</span><span id="line-658">            }</span>
+<span class="source-line-no">659</span><span id="line-659">            for (Sig.Field field : sig.getFields()) {</span>
+<span class="source-line-no">660</span><span id="line-660">                if (field.isVariable != null) {</span>
+<span class="source-line-no">661</span><span id="line-661">                    return true;</span>
+<span class="source-line-no">662</span><span id="line-662">                }</span>
+<span class="source-line-no">663</span><span id="line-663">            }</span>
+<span class="source-line-no">664</span><span id="line-664">        }</span>
+<span class="source-line-no">665</span><span id="line-665">        return false;</span>
+<span class="source-line-no">666</span><span id="line-666">    }</span>
+<span class="source-line-no">667</span><span id="line-667"></span>
+<span class="source-line-no">668</span><span id="line-668">    // The relations of the instance in a state of a trace: the containment relations of the</span>
+<span class="source-line-no">669</span><span id="line-669">    // clafers (r_c0_name) and their references (c0_name_ref).</span>
+<span class="source-line-no">670</span><span id="line-670">    private static List&lt;Sig.Field&gt; stateFields(Iterable&lt;Sig&gt; sigs) {</span>
+<span class="source-line-no">671</span><span id="line-671">        List&lt;Sig.Field&gt; fields = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">672</span><span id="line-672">        for (Sig sig : sigs) {</span>
+<span class="source-line-no">673</span><span id="line-673">            for (Sig.Field field : sig.getFields()) {</span>
+<span class="source-line-no">674</span><span id="line-674">                if (field.label.startsWith("r_") || field.label.endsWith("_ref")) {</span>
+<span class="source-line-no">675</span><span id="line-675">                    fields.add(field);</span>
+<span class="source-line-no">676</span><span id="line-676">                }</span>
+<span class="source-line-no">677</span><span id="line-677">            }</span>
+<span class="source-line-no">678</span><span id="line-678">        }</span>
+<span class="source-line-no">679</span><span id="line-679">        return fields;</span>
+<span class="source-line-no">680</span><span id="line-680">    }</span>
+<span class="source-line-no">681</span><span id="line-681"></span>
+<span class="source-line-no">682</span><span id="line-682">    // The given relations as they are seen in a state: the references of the clafers in it. The</span>
+<span class="source-line-no">683</span><span id="line-683">    // model constrains a reference only while its clafer is alive, so a clafer that is not in the</span>
+<span class="source-line-no">684</span><span id="line-684">    // state has any value, and a trace that differs only in such values is the same trace. A</span>
+<span class="source-line-no">685</span><span id="line-685">    // clafer is alive when it is the child of a clafer, which is alive itself (the parent of</span>
+<span class="source-line-no">686</span><span id="line-686">    // each child is alive in the model).</span>
+<span class="source-line-no">687</span><span id="line-687">    private static List&lt;Expr&gt; visible(List&lt;Sig.Field&gt; fields, List&lt;Sig.Field&gt; all) {</span>
+<span class="source-line-no">688</span><span id="line-688">        Expr alive = null;</span>
+<span class="source-line-no">689</span><span id="line-689">        for (Sig.Field field : all) {</span>
+<span class="source-line-no">690</span><span id="line-690">            if (field.label.startsWith("r_")) {</span>
+<span class="source-line-no">691</span><span id="line-691">                Expr children = Sig.UNIV.join(field);</span>
+<span class="source-line-no">692</span><span id="line-692">                alive = alive == null ? children : alive.plus(children);</span>
+<span class="source-line-no">693</span><span id="line-693">            }</span>
+<span class="source-line-no">694</span><span id="line-694">        }</span>
+<span class="source-line-no">695</span><span id="line-695">        List&lt;Expr&gt; visible = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">696</span><span id="line-696">        for (Sig.Field field : fields) {</span>
+<span class="source-line-no">697</span><span id="line-697">            visible.add(alive != null &amp;&amp; field.label.endsWith("_ref") ? alive.domain(field) : field);</span>
+<span class="source-line-no">698</span><span id="line-698">        }</span>
+<span class="source-line-no">699</span><span id="line-699">        return visible;</span>
+<span class="source-line-no">700</span><span id="line-700">    }</span>
+<span class="source-line-no">701</span><span id="line-701"></span>
+<span class="source-line-no">702</span><span id="line-702">    // The expression applied n times.</span>
+<span class="source-line-no">703</span><span id="line-703">    private static Expr repeat(Expr e, int n, boolean prime) {</span>
+<span class="source-line-no">704</span><span id="line-704">        for (int i = 0; i &lt; n; i++) {</span>
+<span class="source-line-no">705</span><span id="line-705">            e = prime ? e.prime() : e.after();</span>
+<span class="source-line-no">706</span><span id="line-706">        }</span>
+<span class="source-line-no">707</span><span id="line-707">        return e;</span>
+<span class="source-line-no">708</span><span id="line-708">    }</span>
+<span class="source-line-no">709</span><span id="line-709"></span>
+<span class="source-line-no">710</span><span id="line-710">    private record AtomVar(Decl decl, Sig.PrimSig sig) {</span>
+<span class="source-line-no">711</span><span id="line-711">    }</span>
+<span class="source-line-no">712</span><span id="line-712"></span>
+<span class="source-line-no">713</span><span id="line-713">    // The expression of an atom: the sig of a one sig, a number, or a variable for the atom.</span>
+<span class="source-line-no">714</span><span id="line-714">    private static Expr atom(String label, Sig.PrimSig sig, Map&lt;String, AtomVar&gt; vars) throws Err {</span>
+<span class="source-line-no">715</span><span id="line-715">        if (sig.isOne != null) {</span>
+<span class="source-line-no">716</span><span id="line-716">            return sig;</span>
+<span class="source-line-no">717</span><span id="line-717">        }</span>
+<span class="source-line-no">718</span><span id="line-718">        if (sig.builtin) {</span>
+<span class="source-line-no">719</span><span id="line-719">            return ExprConstant.makeNUMBER(Integer.parseInt(label));</span>
+<span class="source-line-no">720</span><span id="line-720">        }</span>
+<span class="source-line-no">721</span><span id="line-721">        AtomVar var = vars.get(label);</span>
+<span class="source-line-no">722</span><span id="line-722">        if (var == null) {</span>
+<span class="source-line-no">723</span><span id="line-723">            var = new AtomVar(sig.oneOf("atom" + vars.size()), sig);</span>
+<span class="source-line-no">724</span><span id="line-724">            vars.put(label, var);</span>
+<span class="source-line-no">725</span><span id="line-725">        }</span>
+<span class="source-line-no">726</span><span id="line-726">        return var.decl().get();</span>
+<span class="source-line-no">727</span><span id="line-727">    }</span>
+<span class="source-line-no">728</span><span id="line-728"></span>
+<span class="source-line-no">729</span><span id="line-729">    // The relations of a configuration of a dynamic model, which do not change over time.</span>
+<span class="source-line-no">730</span><span id="line-730">    private static List&lt;Sig.Field&gt; staticFields(List&lt;Sig.Field&gt; fields) {</span>
+<span class="source-line-no">731</span><span id="line-731">        List&lt;Sig.Field&gt; statics = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">732</span><span id="line-732">        for (Sig.Field field : fields) {</span>
+<span class="source-line-no">733</span><span id="line-733">            if (field.isVariable == null) {</span>
+<span class="source-line-no">734</span><span id="line-734">                statics.add(field);</span>
+<span class="source-line-no">735</span><span id="line-735">            }</span>
+<span class="source-line-no">736</span><span id="line-736">        }</span>
+<span class="source-line-no">737</span><span id="line-737">        return statics;</span>
+<span class="source-line-no">738</span><span id="line-738">    }</span>
+<span class="source-line-no">739</span><span id="line-739"></span>
+<span class="source-line-no">740</span><span id="line-740">    // The relations of a configuration of a static model: its structure, which clafers there</span>
+<span class="source-line-no">741</span><span id="line-741">    // are, without the values of its references. A top-level clafer has no parent relation,</span>
+<span class="source-line-no">742</span><span id="line-742">    // so the sigs say which clafers there are.</span>
+<span class="source-line-no">743</span><span id="line-743">    private static List&lt;Expr&gt; structure(Iterable&lt;Sig&gt; sigs) {</span>
+<span class="source-line-no">744</span><span id="line-744">        List&lt;Expr&gt; structure = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">745</span><span id="line-745">        for (Sig sig : sigs) {</span>
+<span class="source-line-no">746</span><span id="line-746">            if (!sig.builtin &amp;&amp; sig.isAbstract == null) {</span>
+<span class="source-line-no">747</span><span id="line-747">                structure.add(sig);</span>
+<span class="source-line-no">748</span><span id="line-748">            }</span>
+<span class="source-line-no">749</span><span id="line-749">            for (Sig.Field field : sig.getFields()) {</span>
+<span class="source-line-no">750</span><span id="line-750">                if (field.label.startsWith("r_")) {</span>
+<span class="source-line-no">751</span><span id="line-751">                    structure.add(field);</span>
+<span class="source-line-no">752</span><span id="line-752">                }</span>
+<span class="source-line-no">753</span><span id="line-753">            }</span>
+<span class="source-line-no">754</span><span id="line-754">        }</span>
+<span class="source-line-no">755</span><span id="line-755">        return structure;</span>
+<span class="source-line-no">756</span><span id="line-756">    }</span>
+<span class="source-line-no">757</span><span id="line-757"></span>
+<span class="source-line-no">758</span><span id="line-758">    private static Expr andAll(List&lt;Expr&gt; conjuncts) {</span>
+<span class="source-line-no">759</span><span id="line-759">        if (conjuncts.isEmpty()) {</span>
+<span class="source-line-no">760</span><span id="line-760">            return ExprConstant.TRUE;</span>
+<span class="source-line-no">761</span><span id="line-761">        }</span>
+<span class="source-line-no">762</span><span id="line-762">        if (conjuncts.size() == 1) {</span>
+<span class="source-line-no">763</span><span id="line-763">            return conjuncts.get(0);</span>
+<span class="source-line-no">764</span><span id="line-764">        }</span>
+<span class="source-line-no">765</span><span id="line-765">        return ExprList.make(Pos.UNKNOWN, Pos.UNKNOWN, ExprList.Op.AND, conjuncts);</span>
+<span class="source-line-no">766</span><span id="line-766">    }</span>
+<span class="source-line-no">767</span><span id="line-767"></span>
+<span class="source-line-no">768</span><span id="line-768">    // Some distinct atoms make the given relations in the first states of the trace equal to those</span>
+<span class="source-line-no">769</span><span id="line-769">    // of the given trace, up to a renaming of its atoms; with the loop, from the loop state, the</span>
+<span class="source-line-no">770</span><span id="line-770">    // trace repeats the loop, so that it is the given trace.</span>
+<span class="source-line-no">771</span><span id="line-771">    private static Expr sameStates(A4Solution ans, List&lt;? extends Expr&gt; fields, int count, boolean withLoop)</span>
+<span class="source-line-no">772</span><span id="line-772">            throws Err {</span>
+<span class="source-line-no">773</span><span id="line-773">        Map&lt;String, AtomVar&gt; vars = new LinkedHashMap&lt;&gt;();</span>
+<span class="source-line-no">774</span><span id="line-774">        // an instance of a static model has no trace, but it is one state</span>
+<span class="source-line-no">775</span><span id="line-775">        int length = Math.max(ans.getTraceLength(), 1);</span>
+<span class="source-line-no">776</span><span id="line-776">        int loop = ans.getLoopState();</span>
+<span class="source-line-no">777</span><span id="line-777">        Expr trace = ExprConstant.TRUE;</span>
+<span class="source-line-no">778</span><span id="line-778">        for (int s = Math.min(count, length) - 1; s &gt;= 0; s--) {</span>
+<span class="source-line-no">779</span><span id="line-779">            List&lt;Expr&gt; stateConjuncts = new ArrayList&lt;&gt;(fields.size());</span>
+<span class="source-line-no">780</span><span id="line-780">            for (Expr field : fields) {</span>
+<span class="source-line-no">781</span><span id="line-781">                Expr value = null;</span>
+<span class="source-line-no">782</span><span id="line-782">                for (A4Tuple tuple : (A4TupleSet) ans.eval(field, s)) {</span>
+<span class="source-line-no">783</span><span id="line-783">                    Expr t = null;</span>
+<span class="source-line-no">784</span><span id="line-784">                    for (int i = 0; i &lt; tuple.arity(); i++) {</span>
+<span class="source-line-no">785</span><span id="line-785">                        Expr a = atom(tuple.atom(i), tuple.sig(i), vars);</span>
+<span class="source-line-no">786</span><span id="line-786">                        t = t == null ? a : t.product(a);</span>
+<span class="source-line-no">787</span><span id="line-787">                    }</span>
+<span class="source-line-no">788</span><span id="line-788">                    value = value == null ? t : value.plus(t);</span>
+<span class="source-line-no">789</span><span id="line-789">                }</span>
+<span class="source-line-no">790</span><span id="line-790">                stateConjuncts.add(value == null ? field.no() : field.equal(value));</span>
+<span class="source-line-no">791</span><span id="line-791">            }</span>
+<span class="source-line-no">792</span><span id="line-792">            Expr st = andAll(stateConjuncts);</span>
+<span class="source-line-no">793</span><span id="line-793">            trace = s == Math.min(count, length) - 1 ? st : st.and(trace.after());</span>
+<span class="source-line-no">794</span><span id="line-794">        }</span>
+<span class="source-line-no">795</span><span id="line-795">        if (withLoop) {</span>
+<span class="source-line-no">796</span><span id="line-796">            List&lt;Expr&gt; periodicConjuncts = new ArrayList&lt;&gt;(fields.size());</span>
+<span class="source-line-no">797</span><span id="line-797">            for (Expr field : fields) {</span>
+<span class="source-line-no">798</span><span id="line-798">                periodicConjuncts.add(field.equal(repeat(field, length - loop, true)));</span>
+<span class="source-line-no">799</span><span id="line-799">            }</span>
+<span class="source-line-no">800</span><span id="line-800">            trace = trace.and(repeat(andAll(periodicConjuncts).always(), loop, false));</span>
+<span class="source-line-no">801</span><span id="line-801">        }</span>
+<span class="source-line-no">802</span><span id="line-802">        List&lt;AtomVar&gt; atomVars = new ArrayList&lt;&gt;(vars.values());</span>
+<span class="source-line-no">803</span><span id="line-803">        List&lt;Decl&gt; decls = new ArrayList&lt;&gt;(atomVars.size());</span>
+<span class="source-line-no">804</span><span id="line-804">        Map&lt;Sig.PrimSig, List&lt;AtomVar&gt;&gt; byTopSig = new java.util.IdentityHashMap&lt;&gt;();</span>
+<span class="source-line-no">805</span><span id="line-805">        for (AtomVar v : atomVars) {</span>
+<span class="source-line-no">806</span><span id="line-806">            decls.add(v.decl());</span>
+<span class="source-line-no">807</span><span id="line-807">            Sig.PrimSig top = v.sig();</span>
+<span class="source-line-no">808</span><span id="line-808">            while (!top.isTopLevel()) {</span>
+<span class="source-line-no">809</span><span id="line-809">                top = top.parent;</span>
+<span class="source-line-no">810</span><span id="line-810">            }</span>
+<span class="source-line-no">811</span><span id="line-811">            byTopSig.computeIfAbsent(top, k -&gt; new ArrayList&lt;&gt;()).add(v);</span>
+<span class="source-line-no">812</span><span id="line-812">        }</span>
+<span class="source-line-no">813</span><span id="line-813">        List&lt;Expr&gt; distinct = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">814</span><span id="line-814">        for (List&lt;AtomVar&gt; group : byTopSig.values()) {</span>
+<span class="source-line-no">815</span><span id="line-815">            for (int i = 0; i &lt; group.size(); i++) {</span>
+<span class="source-line-no">816</span><span id="line-816">                AtomVar vi = group.get(i);</span>
+<span class="source-line-no">817</span><span id="line-817">                for (int j = i + 1; j &lt; group.size(); j++) {</span>
+<span class="source-line-no">818</span><span id="line-818">                    AtomVar vj = group.get(j);</span>
+<span class="source-line-no">819</span><span id="line-819">                    if (vi.sig() == vj.sig() || vi.sig().isSameOrDescendentOf(vj.sig())</span>
+<span class="source-line-no">820</span><span id="line-820">                            || vj.sig().isSameOrDescendentOf(vi.sig())) {</span>
+<span class="source-line-no">821</span><span id="line-821">                        distinct.add(vi.decl().get().equal(vj.decl().get()).not());</span>
+<span class="source-line-no">822</span><span id="line-822">                    }</span>
+<span class="source-line-no">823</span><span id="line-823">                }</span>
+<span class="source-line-no">824</span><span id="line-824">            }</span>
+<span class="source-line-no">825</span><span id="line-825">        }</span>
+<span class="source-line-no">826</span><span id="line-826">        if (!distinct.isEmpty()) {</span>
+<span class="source-line-no">827</span><span id="line-827">            distinct.add(trace);</span>
+<span class="source-line-no">828</span><span id="line-828">            trace = andAll(distinct);</span>
+<span class="source-line-no">829</span><span id="line-829">        }</span>
+<span class="source-line-no">830</span><span id="line-830">        return decls.isEmpty() ? trace : ExprQt.Op.SOME.make(Pos.UNKNOWN, Pos.UNKNOWN, decls, trace);</span>
+<span class="source-line-no">831</span><span id="line-831">    }</span>
+<span class="source-line-no">832</span><span id="line-832"></span>
+<span class="source-line-no">833</span><span id="line-833">    // The command with the given bounds of the trace length.</span>
+<span class="source-line-no">834</span><span id="line-834">    private static Command withTraceLength(Command c, int minTraceLength, int maxTraceLength) {</span>
+<span class="source-line-no">835</span><span id="line-835">        return new Command(c.pos, c.nameExpr, c.label, c.check, c.overall, c.bitwidth, c.maxseq, minTraceLength,</span>
+<span class="source-line-no">836</span><span id="line-836">                maxTraceLength, c.expects, c.scope, c.additionalExactScopes, c.commandKeyword, c.formula, c.parent);</span>
+<span class="source-line-no">837</span><span id="line-837">    }</span>
+<span class="source-line-no">838</span><span id="line-838"></span>
+<span class="source-line-no">839</span><span id="line-839">    private static String multiplicity(Sig sig) {</span>
+<span class="source-line-no">840</span><span id="line-840">        if (sig.isOne != null) {</span>
+<span class="source-line-no">841</span><span id="line-841">            return "One";</span>
+<span class="source-line-no">842</span><span id="line-842">        } else if (sig.isLone != null) {</span>
+<span class="source-line-no">843</span><span id="line-843">            return "Lone";</span>
+<span class="source-line-no">844</span><span id="line-844">        } else if (sig.isSome != null) {</span>
+<span class="source-line-no">845</span><span id="line-845">            return "Some";</span>
+<span class="source-line-no">846</span><span id="line-846">        }</span>
+<span class="source-line-no">847</span><span id="line-847">        return "Any";</span>
+<span class="source-line-no">848</span><span id="line-848">    }</span>
+<span class="source-line-no">849</span><span id="line-849"></span>
+<span class="source-line-no">850</span><span id="line-850">    // The options for a solve whose unsatisfiability is not shown as an unsat core: a check, and the next</span>
+<span class="source-line-no">851</span><span id="line-851">    // trace, fork or configuration. The solver is not the prover, which logs the translation to a file for</span>
+<span class="source-line-no">852</span><span id="line-852">    // an unsat core; that log of a large model can take gigabytes, more than a temporary folder holds.</span>
+<span class="source-line-no">853</span><span id="line-853">    private static A4Options withoutSkolems(A4Options options) {</span>
+<span class="source-line-no">854</span><span id="line-854">        A4Options without = options.dup();</span>
+<span class="source-line-no">855</span><span id="line-855">        without.skolemDepth = -1;</span>
+<span class="source-line-no">856</span><span id="line-856">        return without;</span>
+<span class="source-line-no">857</span><span id="line-857">    }</span>
+<span class="source-line-no">858</span><span id="line-858"></span>
+<span class="source-line-no">859</span><span id="line-859">    private static A4Options withoutCore(A4Options options) {</span>
+<span class="source-line-no">860</span><span id="line-860">        A4Options without = options.dup();</span>
+<span class="source-line-no">861</span><span id="line-861">        without.solver = SATFactory.find("minisat").filter(SATFactory::isPresent)</span>
+<span class="source-line-no">862</span><span id="line-862">                .orElseGet(() -&gt; SATFactory.get("sat4j"));</span>
+<span class="source-line-no">863</span><span id="line-863">        return without;</span>
+<span class="source-line-no">864</span><span id="line-864">    }</span>
+<span class="source-line-no">865</span><span id="line-865"></span>
+<span class="source-line-no">866</span><span id="line-866">    private static String removeCurly(String string) {</span>
+<span class="source-line-no">867</span><span id="line-867">        int length = string.length();</span>
+<span class="source-line-no">868</span><span id="line-868">        if (length &gt; 0 &amp;&amp; string.charAt(0) == '{' &amp;&amp; string.charAt(length - 1) == '}') {</span>
+<span class="source-line-no">869</span><span id="line-869">            return string.substring(1, length - 1);</span>
+<span class="source-line-no">870</span><span id="line-870">        }</span>
+<span class="source-line-no">871</span><span id="line-871">        throw new IllegalArgumentException("\"" + string + "\" is not surrounded by curly brackets.");</span>
+<span class="source-line-no">872</span><span id="line-872">    }</span>
+<span class="source-line-no">873</span><span id="line-873">}</span>
 
 
 

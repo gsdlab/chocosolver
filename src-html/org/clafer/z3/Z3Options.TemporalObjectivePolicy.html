@@ -16,39 +16,52 @@
 <span class="source-line-no">003</span><span id="line-3">import java.math.BigInteger;</span>
 <span class="source-line-no">004</span><span id="line-4">import java.util.Map;</span>
 <span class="source-line-no">005</span><span id="line-5"></span>
-<span class="source-line-no">006</span><span id="line-6">/** Explicit solver limits. Null integer endpoints mean unbounded on that side. */</span>
-<span class="source-line-no">007</span><span id="line-7">public record Z3Options(Map&lt;String, Long&gt; scopes, BigInteger minInt, BigInteger maxInt,</span>
-<span class="source-line-no">008</span><span id="line-8">        int timeoutMillis, int resourceLimit, int maxSlots, boolean useUids, boolean addTypes,</span>
-<span class="source-line-no">009</span><span id="line-9">        int maxImprovementSteps, int traceLength, TemporalObjectivePolicy temporalObjectives, int encodingTimeoutMillis) {</span>
-<span class="source-line-no">010</span><span id="line-10">    public enum TemporalObjectivePolicy { REJECT, INITIAL, WORST }</span>
-<span class="source-line-no">011</span><span id="line-11">    public static final Z3Options DEFAULT = new Z3Options(Map.of(), null, null, 0, 0, 10000, false, false);</span>
-<span class="source-line-no">012</span><span id="line-12"></span>
-<span class="source-line-no">013</span><span id="line-13">    public Z3Options(Map&lt;String, Long&gt; scopes, BigInteger minInt, BigInteger maxInt,</span>
-<span class="source-line-no">014</span><span id="line-14">            int timeoutMillis, int resourceLimit, int maxSlots, boolean useUids, boolean addTypes,</span>
-<span class="source-line-no">015</span><span id="line-15">            int maxImprovementSteps, int traceLength) {</span>
-<span class="source-line-no">016</span><span id="line-16">        this(scopes, minInt, maxInt, timeoutMillis, resourceLimit, maxSlots, useUids, addTypes,</span>
-<span class="source-line-no">017</span><span id="line-17">                maxImprovementSteps, traceLength, TemporalObjectivePolicy.REJECT, 0);</span>
-<span class="source-line-no">018</span><span id="line-18">    }</span>
-<span class="source-line-no">019</span><span id="line-19"></span>
-<span class="source-line-no">020</span><span id="line-20">    public Z3Options(Map&lt;String, Long&gt; scopes, BigInteger minInt, BigInteger maxInt,</span>
-<span class="source-line-no">021</span><span id="line-21">            int timeoutMillis, int resourceLimit, int maxSlots, boolean useUids, boolean addTypes) {</span>
-<span class="source-line-no">022</span><span id="line-22">        this(scopes, minInt, maxInt, timeoutMillis, resourceLimit, maxSlots, useUids, addTypes, 256);</span>
-<span class="source-line-no">023</span><span id="line-23">    }</span>
-<span class="source-line-no">024</span><span id="line-24"></span>
-<span class="source-line-no">025</span><span id="line-25">    public Z3Options(Map&lt;String, Long&gt; scopes, BigInteger minInt, BigInteger maxInt,</span>
-<span class="source-line-no">026</span><span id="line-26">            int timeoutMillis, int resourceLimit, int maxSlots, boolean useUids, boolean addTypes, int maxImprovementSteps) {</span>
-<span class="source-line-no">027</span><span id="line-27">        this(scopes, minInt, maxInt, timeoutMillis, resourceLimit, maxSlots, useUids, addTypes, maxImprovementSteps, 0);</span>
-<span class="source-line-no">028</span><span id="line-28">    }</span>
-<span class="source-line-no">029</span><span id="line-29"></span>
-<span class="source-line-no">030</span><span id="line-30">    public Z3Options {</span>
-<span class="source-line-no">031</span><span id="line-31">        java.util.Objects.requireNonNull(temporalObjectives);</span>
-<span class="source-line-no">032</span><span id="line-32">        scopes = Map.copyOf(scopes);</span>
-<span class="source-line-no">033</span><span id="line-33">        if (scopes.values().stream().anyMatch(n -&gt; n &lt; 0) || timeoutMillis &lt; 0 || resourceLimit &lt; 0 || maxSlots &lt; 1 || maxImprovementSteps &lt; 0 || traceLength &lt; 0 || encodingTimeoutMillis &lt; 0)</span>
-<span class="source-line-no">034</span><span id="line-34">            throw new IllegalArgumentException("Scopes and solver limits must be nonnegative");</span>
-<span class="source-line-no">035</span><span id="line-35">        if (minInt != null &amp;&amp; maxInt != null &amp;&amp; minInt.compareTo(maxInt) &gt; 0)</span>
-<span class="source-line-no">036</span><span id="line-36">            throw new IllegalArgumentException("The integer lower bound exceeds the upper bound");</span>
-<span class="source-line-no">037</span><span id="line-37">    }</span>
-<span class="source-line-no">038</span><span id="line-38">}</span>
+<span class="source-line-no">006</span><span id="line-6">/**</span>
+<span class="source-line-no">007</span><span id="line-7"> * Explicit solver limits. Null integer endpoints mean unbounded on that side.</span>
+<span class="source-line-no">008</span><span id="line-8"> *</span>
+<span class="source-line-no">009</span><span id="line-9"> * @param chocoText each instance of a static model also has its text as Choco prints it, for</span>
+<span class="source-line-no">010</span><span id="line-10"> * {@code --moo} (see {@link ChocoText})</span>
+<span class="source-line-no">011</span><span id="line-11"> */</span>
+<span class="source-line-no">012</span><span id="line-12">public record Z3Options(Map&lt;String, Long&gt; scopes, BigInteger minInt, BigInteger maxInt,</span>
+<span class="source-line-no">013</span><span id="line-13">        int timeoutMillis, int resourceLimit, int maxSlots, boolean useUids, boolean addTypes,</span>
+<span class="source-line-no">014</span><span id="line-14">        int maxImprovementSteps, int traceLength, TemporalObjectivePolicy temporalObjectives, int encodingTimeoutMillis,</span>
+<span class="source-line-no">015</span><span id="line-15">        boolean chocoText) {</span>
+<span class="source-line-no">016</span><span id="line-16">    public enum TemporalObjectivePolicy { REJECT, INITIAL, WORST }</span>
+<span class="source-line-no">017</span><span id="line-17">    public static final Z3Options DEFAULT = new Z3Options(Map.of(), null, null, 0, 0, 10000, false, false);</span>
+<span class="source-line-no">018</span><span id="line-18"></span>
+<span class="source-line-no">019</span><span id="line-19">    public Z3Options(Map&lt;String, Long&gt; scopes, BigInteger minInt, BigInteger maxInt,</span>
+<span class="source-line-no">020</span><span id="line-20">            int timeoutMillis, int resourceLimit, int maxSlots, boolean useUids, boolean addTypes,</span>
+<span class="source-line-no">021</span><span id="line-21">            int maxImprovementSteps, int traceLength, TemporalObjectivePolicy temporalObjectives, int encodingTimeoutMillis) {</span>
+<span class="source-line-no">022</span><span id="line-22">        this(scopes, minInt, maxInt, timeoutMillis, resourceLimit, maxSlots, useUids, addTypes,</span>
+<span class="source-line-no">023</span><span id="line-23">                maxImprovementSteps, traceLength, temporalObjectives, encodingTimeoutMillis, false);</span>
+<span class="source-line-no">024</span><span id="line-24">    }</span>
+<span class="source-line-no">025</span><span id="line-25"></span>
+<span class="source-line-no">026</span><span id="line-26">    public Z3Options(Map&lt;String, Long&gt; scopes, BigInteger minInt, BigInteger maxInt,</span>
+<span class="source-line-no">027</span><span id="line-27">            int timeoutMillis, int resourceLimit, int maxSlots, boolean useUids, boolean addTypes,</span>
+<span class="source-line-no">028</span><span id="line-28">            int maxImprovementSteps, int traceLength) {</span>
+<span class="source-line-no">029</span><span id="line-29">        this(scopes, minInt, maxInt, timeoutMillis, resourceLimit, maxSlots, useUids, addTypes,</span>
+<span class="source-line-no">030</span><span id="line-30">                maxImprovementSteps, traceLength, TemporalObjectivePolicy.REJECT, 0);</span>
+<span class="source-line-no">031</span><span id="line-31">    }</span>
+<span class="source-line-no">032</span><span id="line-32"></span>
+<span class="source-line-no">033</span><span id="line-33">    public Z3Options(Map&lt;String, Long&gt; scopes, BigInteger minInt, BigInteger maxInt,</span>
+<span class="source-line-no">034</span><span id="line-34">            int timeoutMillis, int resourceLimit, int maxSlots, boolean useUids, boolean addTypes) {</span>
+<span class="source-line-no">035</span><span id="line-35">        this(scopes, minInt, maxInt, timeoutMillis, resourceLimit, maxSlots, useUids, addTypes, 256);</span>
+<span class="source-line-no">036</span><span id="line-36">    }</span>
+<span class="source-line-no">037</span><span id="line-37"></span>
+<span class="source-line-no">038</span><span id="line-38">    public Z3Options(Map&lt;String, Long&gt; scopes, BigInteger minInt, BigInteger maxInt,</span>
+<span class="source-line-no">039</span><span id="line-39">            int timeoutMillis, int resourceLimit, int maxSlots, boolean useUids, boolean addTypes, int maxImprovementSteps) {</span>
+<span class="source-line-no">040</span><span id="line-40">        this(scopes, minInt, maxInt, timeoutMillis, resourceLimit, maxSlots, useUids, addTypes, maxImprovementSteps, 0);</span>
+<span class="source-line-no">041</span><span id="line-41">    }</span>
+<span class="source-line-no">042</span><span id="line-42"></span>
+<span class="source-line-no">043</span><span id="line-43">    public Z3Options {</span>
+<span class="source-line-no">044</span><span id="line-44">        java.util.Objects.requireNonNull(temporalObjectives);</span>
+<span class="source-line-no">045</span><span id="line-45">        scopes = Map.copyOf(scopes);</span>
+<span class="source-line-no">046</span><span id="line-46">        if (scopes.values().stream().anyMatch(n -&gt; n &lt; 0) || timeoutMillis &lt; 0 || resourceLimit &lt; 0 || maxSlots &lt; 1 || maxImprovementSteps &lt; 0 || traceLength &lt; 0 || encodingTimeoutMillis &lt; 0)</span>
+<span class="source-line-no">047</span><span id="line-47">            throw new IllegalArgumentException("Scopes and solver limits must be nonnegative");</span>
+<span class="source-line-no">048</span><span id="line-48">        if (minInt != null &amp;&amp; maxInt != null &amp;&amp; minInt.compareTo(maxInt) &gt; 0)</span>
+<span class="source-line-no">049</span><span id="line-49">            throw new IllegalArgumentException("The integer lower bound exceeds the upper bound");</span>
+<span class="source-line-no">050</span><span id="line-50">    }</span>
+<span class="source-line-no">051</span><span id="line-51">}</span>
 
 
 

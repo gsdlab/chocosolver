@@ -16,69 +16,80 @@
 <span class="source-line-no">003</span><span id="line-3">import java.util.*;</span>
 <span class="source-line-no">004</span><span id="line-4">import static org.clafer.frontend.Ir.*;</span>
 <span class="source-line-no">005</span><span id="line-5"></span>
-<span class="source-line-no">006</span><span id="line-6">/** Carries declaration-guard identity through the existing frontend lowering. */</span>
-<span class="source-line-no">007</span><span id="line-7">public class GuardedCore {</span>
-<span class="source-line-no">008</span><span id="line-8">    public final Set&lt;String&gt; markers = new HashSet&lt;&gt;();</span>
-<span class="source-line-no">009</span><span id="line-9">    public final Set&lt;Exp&gt; guards = Collections.newSetFromMap(new IdentityHashMap&lt;&gt;());</span>
-<span class="source-line-no">010</span><span id="line-10">    private final Set&lt;String&gt; taken = new HashSet&lt;&gt;();</span>
-<span class="source-line-no">011</span><span id="line-11"></span>
-<span class="source-line-no">012</span><span id="line-12">    public Model lower(ToIr.Result input) {</span>
-<span class="source-line-no">013</span><span id="line-13">        return lower(input, false);</span>
-<span class="source-line-no">014</span><span id="line-14">    }</span>
-<span class="source-line-no">015</span><span id="line-15"></span>
-<span class="source-line-no">016</span><span id="line-16">    public Model lower(ToIr.Result input, boolean temporal) {</span>
-<span class="source-line-no">017</span><span id="line-17">        return lower(input.model(), temporal, span -&gt; {</span>
-<span class="source-line-no">018</span><span id="line-18">            var p = input.files().position(span.line());</span>
-<span class="source-line-no">019</span><span id="line-19">            return new Position(p.path(), p.line(), span.column());</span>
-<span class="source-line-no">020</span><span id="line-20">        });</span>
-<span class="source-line-no">021</span><span id="line-21">    }</span>
-<span class="source-line-no">022</span><span id="line-22"></span>
-<span class="source-line-no">023</span><span id="line-23">    public Model lower(Model model) {</span>
-<span class="source-line-no">024</span><span id="line-24">        return lower(model, false, span -&gt; new Position("model.cfr", span.line(), span.column()));</span>
-<span class="source-line-no">025</span><span id="line-25">    }</span>
-<span class="source-line-no">026</span><span id="line-26"></span>
-<span class="source-line-no">027</span><span id="line-27">    private Model lower(Model m, boolean temporal, java.util.function.Function&lt;SourceSpan, Position&gt; position) {</span>
-<span class="source-line-no">028</span><span id="line-28">        collectNames(m);</span>
-<span class="source-line-no">029</span><span id="line-29">        Model marked = new Model(m.span(), m.options(), mark(m.elements()), m.objectives(), m.assertions());</span>
-<span class="source-line-no">030</span><span id="line-30">        Model core = temporal ? ToCore.temporalCore(marked, position, Set.of()) : ToCore.toCore(marked, position, Set.of());</span>
-<span class="source-line-no">031</span><span id="line-31">        if (!markers.isEmpty()) collectGuards(core);</span>
-<span class="source-line-no">032</span><span id="line-32">        return core;</span>
-<span class="source-line-no">033</span><span id="line-33">    }</span>
-<span class="source-line-no">034</span><span id="line-34"></span>
-<span class="source-line-no">035</span><span id="line-35">    private void collectNames(Node node) {</span>
-<span class="source-line-no">036</span><span id="line-36">        if (node instanceof Name n) taken.add(n.text());</span>
-<span class="source-line-no">037</span><span id="line-37">        if (node instanceof NameExp n) taken.add(n.name());</span>
-<span class="source-line-no">038</span><span id="line-38">        for (Node child : Core.children(node)) collectNames(child);</span>
-<span class="source-line-no">039</span><span id="line-39">    }</span>
-<span class="source-line-no">040</span><span id="line-40"></span>
-<span class="source-line-no">041</span><span id="line-41">    private List&lt;Element&gt; mark(List&lt;Element&gt; elements) {</span>
-<span class="source-line-no">042</span><span id="line-42">        List&lt;Element&gt; result = new ArrayList&lt;&gt;();</span>
-<span class="source-line-no">043</span><span id="line-43">        for (Element e : elements) {</span>
-<span class="source-line-no">044</span><span id="line-44">            if (e instanceof ClaferDecl d) {</span>
-<span class="source-line-no">045</span><span id="line-45">                Optional&lt;Initializer&gt; initializer = d.initializer().map(i -&gt; {</span>
-<span class="source-line-no">046</span><span id="line-46">                    String name = "$defined_initializer_" + markers.size();</span>
-<span class="source-line-no">047</span><span id="line-47">                    while (!taken.add(name)) name += "_";</span>
-<span class="source-line-no">048</span><span id="line-48">                    markers.add(name);</span>
-<span class="source-line-no">049</span><span id="line-49">                    return new Initializer(i.span(), i.kind(), new Call(i.value().span(), name, List.of(i.value())));</span>
-<span class="source-line-no">050</span><span id="line-50">                });</span>
-<span class="source-line-no">051</span><span id="line-51">                result.add(new ClaferDecl(d.span(), d.isAbstract(), d.modifiers(), d.groupCard(), d.name(),</span>
-<span class="source-line-no">052</span><span id="line-52">                        d.superName(), d.ref(), d.card(), d.abstractMultiplicity(), initializer, mark(d.elements()), d.origin()));</span>
-<span class="source-line-no">053</span><span id="line-53">            } else result.add(e);</span>
-<span class="source-line-no">054</span><span id="line-54">        }</span>
-<span class="source-line-no">055</span><span id="line-55">        return result;</span>
-<span class="source-line-no">056</span><span id="line-56">    }</span>
-<span class="source-line-no">057</span><span id="line-57"></span>
-<span class="source-line-no">058</span><span id="line-58">    private boolean collectGuards(Node node) {</span>
-<span class="source-line-no">059</span><span id="line-59">        // This transparent wrapper lets ToCore inspect temporal operators and rewrite</span>
-<span class="source-line-no">060</span><span id="line-60">        // the parent context, while shielding source implications from guard tagging.</span>
-<span class="source-line-no">061</span><span id="line-61">        if (node instanceof Call c &amp;&amp; markers.contains(c.function())) return true;</span>
-<span class="source-line-no">062</span><span id="line-62">        boolean marked = false;</span>
-<span class="source-line-no">063</span><span id="line-63">        for (Node child : Core.children(node)) marked |= collectGuards(child);</span>
-<span class="source-line-no">064</span><span id="line-64">        // Outside the wrapper, these implications were introduced by ToCore.</span>
-<span class="source-line-no">065</span><span id="line-65">        if (marked &amp;&amp; node instanceof Binary b &amp;&amp; b.op() == BinaryOp.IMPLIES) guards.add(b);</span>
-<span class="source-line-no">066</span><span id="line-66">        return marked;</span>
+<span class="source-line-no">006</span><span id="line-6">/**</span>
+<span class="source-line-no">007</span><span id="line-7"> * Carries declaration-guard identity through the existing frontend lowering, and lowers the</span>
+<span class="source-line-no">008</span><span id="line-8"> * aggregates of values bound by {@code let} ({@link ValueAggregates}).</span>
+<span class="source-line-no">009</span><span id="line-9"> */</span>
+<span class="source-line-no">010</span><span id="line-10">public class GuardedCore {</span>
+<span class="source-line-no">011</span><span id="line-11">    public final Set&lt;String&gt; markers = new HashSet&lt;&gt;();</span>
+<span class="source-line-no">012</span><span id="line-12">    public final Set&lt;Exp&gt; guards = Collections.newSetFromMap(new IdentityHashMap&lt;&gt;());</span>
+<span class="source-line-no">013</span><span id="line-13">    private final Set&lt;String&gt; taken = new HashSet&lt;&gt;();</span>
+<span class="source-line-no">014</span><span id="line-14"></span>
+<span class="source-line-no">015</span><span id="line-15">    public Model lower(ToIr.Result input) {</span>
+<span class="source-line-no">016</span><span id="line-16">        return lower(input, false);</span>
+<span class="source-line-no">017</span><span id="line-17">    }</span>
+<span class="source-line-no">018</span><span id="line-18"></span>
+<span class="source-line-no">019</span><span id="line-19">    public Model lower(ToIr.Result input, boolean temporal) {</span>
+<span class="source-line-no">020</span><span id="line-20">        return lower(input.model(), temporal, span -&gt; {</span>
+<span class="source-line-no">021</span><span id="line-21">            var p = input.files().position(span.line());</span>
+<span class="source-line-no">022</span><span id="line-22">            return new Position(p.path(), p.line(), span.column());</span>
+<span class="source-line-no">023</span><span id="line-23">        });</span>
+<span class="source-line-no">024</span><span id="line-24">    }</span>
+<span class="source-line-no">025</span><span id="line-25"></span>
+<span class="source-line-no">026</span><span id="line-26">    public Model lower(Model model) {</span>
+<span class="source-line-no">027</span><span id="line-27">        return lower(model, false, span -&gt; new Position("model.cfr", span.line(), span.column()));</span>
+<span class="source-line-no">028</span><span id="line-28">    }</span>
+<span class="source-line-no">029</span><span id="line-29"></span>
+<span class="source-line-no">030</span><span id="line-30">    private Model lower(Model m, boolean temporal, java.util.function.Function&lt;SourceSpan, Position&gt; position) {</span>
+<span class="source-line-no">031</span><span id="line-31">        collectNames(m);</span>
+<span class="source-line-no">032</span><span id="line-32">        Model marked = new Model(m.span(), m.options(), mark(m.elements()), m.objectives(), m.assertions());</span>
+<span class="source-line-no">033</span><span id="line-33">        if (ValueAggregates.isIn(marked)) {</span>
+<span class="source-line-no">034</span><span id="line-34">            ValueAggregates aggregates = new ValueAggregates(taken);</span>
+<span class="source-line-no">035</span><span id="line-35">            marked = new Model(marked.span(), marked.options(), aggregates.elements(marked.elements()),</span>
+<span class="source-line-no">036</span><span id="line-36">                    marked.objectives().stream().map(o -&gt; new Objective(o.span(), o.maximize(),</span>
+<span class="source-line-no">037</span><span id="line-37">                            aggregates.expression(o.exp()))).toList(),</span>
+<span class="source-line-no">038</span><span id="line-38">                    marked.assertions().stream().map(a -&gt; new Assertion(a.span(),</span>
+<span class="source-line-no">039</span><span id="line-39">                            aggregates.expression(a.exp()), a.origin())).toList());</span>
+<span class="source-line-no">040</span><span id="line-40">        }</span>
+<span class="source-line-no">041</span><span id="line-41">        Model core = temporal ? ToCore.temporalCore(marked, position, Set.of()) : ToCore.toCore(marked, position, Set.of());</span>
+<span class="source-line-no">042</span><span id="line-42">        if (!markers.isEmpty()) collectGuards(core);</span>
+<span class="source-line-no">043</span><span id="line-43">        return core;</span>
+<span class="source-line-no">044</span><span id="line-44">    }</span>
+<span class="source-line-no">045</span><span id="line-45"></span>
+<span class="source-line-no">046</span><span id="line-46">    private void collectNames(Node node) {</span>
+<span class="source-line-no">047</span><span id="line-47">        if (node instanceof Name n) taken.add(n.text());</span>
+<span class="source-line-no">048</span><span id="line-48">        if (node instanceof NameExp n) taken.add(n.name());</span>
+<span class="source-line-no">049</span><span id="line-49">        for (Node child : Core.children(node)) collectNames(child);</span>
+<span class="source-line-no">050</span><span id="line-50">    }</span>
+<span class="source-line-no">051</span><span id="line-51"></span>
+<span class="source-line-no">052</span><span id="line-52">    private List&lt;Element&gt; mark(List&lt;Element&gt; elements) {</span>
+<span class="source-line-no">053</span><span id="line-53">        List&lt;Element&gt; result = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">054</span><span id="line-54">        for (Element e : elements) {</span>
+<span class="source-line-no">055</span><span id="line-55">            if (e instanceof ClaferDecl d) {</span>
+<span class="source-line-no">056</span><span id="line-56">                Optional&lt;Initializer&gt; initializer = d.initializer().map(i -&gt; {</span>
+<span class="source-line-no">057</span><span id="line-57">                    String name = "$defined_initializer_" + markers.size();</span>
+<span class="source-line-no">058</span><span id="line-58">                    while (!taken.add(name)) name += "_";</span>
+<span class="source-line-no">059</span><span id="line-59">                    markers.add(name);</span>
+<span class="source-line-no">060</span><span id="line-60">                    return new Initializer(i.span(), i.kind(), new Call(i.value().span(), name, List.of(i.value())));</span>
+<span class="source-line-no">061</span><span id="line-61">                });</span>
+<span class="source-line-no">062</span><span id="line-62">                result.add(new ClaferDecl(d.span(), d.isAbstract(), d.modifiers(), d.groupCard(), d.name(),</span>
+<span class="source-line-no">063</span><span id="line-63">                        d.superName(), d.ref(), d.card(), d.abstractMultiplicity(), initializer, mark(d.elements()), d.origin()));</span>
+<span class="source-line-no">064</span><span id="line-64">            } else result.add(e);</span>
+<span class="source-line-no">065</span><span id="line-65">        }</span>
+<span class="source-line-no">066</span><span id="line-66">        return result;</span>
 <span class="source-line-no">067</span><span id="line-67">    }</span>
-<span class="source-line-no">068</span><span id="line-68">}</span>
+<span class="source-line-no">068</span><span id="line-68"></span>
+<span class="source-line-no">069</span><span id="line-69">    private boolean collectGuards(Node node) {</span>
+<span class="source-line-no">070</span><span id="line-70">        // This transparent wrapper lets ToCore inspect temporal operators and rewrite</span>
+<span class="source-line-no">071</span><span id="line-71">        // the parent context, while shielding source implications from guard tagging.</span>
+<span class="source-line-no">072</span><span id="line-72">        if (node instanceof Call c &amp;&amp; markers.contains(c.function())) return true;</span>
+<span class="source-line-no">073</span><span id="line-73">        boolean marked = false;</span>
+<span class="source-line-no">074</span><span id="line-74">        for (Node child : Core.children(node)) marked |= collectGuards(child);</span>
+<span class="source-line-no">075</span><span id="line-75">        // Outside the wrapper, these implications were introduced by ToCore.</span>
+<span class="source-line-no">076</span><span id="line-76">        if (marked &amp;&amp; node instanceof Binary b &amp;&amp; b.op() == BinaryOp.IMPLIES) guards.add(b);</span>
+<span class="source-line-no">077</span><span id="line-77">        return marked;</span>
+<span class="source-line-no">078</span><span id="line-78">    }</span>
+<span class="source-line-no">079</span><span id="line-79">}</span>
 
 
 

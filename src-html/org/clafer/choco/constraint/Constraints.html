@@ -603,710 +603,709 @@
 <span class="source-line-no">590</span><span id="line-590">     *     Age -&gt; integer</span>
 <span class="source-line-no">591</span><span id="line-591">     *   [Animal.Age = 1000]</span>
 <span class="source-line-no">592</span><span id="line-592">     * &lt;/pre&gt;</span>
-<span class="source-line-no">593</span><span id="line-593">     * &lt;/p&gt;</span>
-<span class="source-line-no">594</span><span id="line-594">     * &lt;p&gt;</span>
-<span class="source-line-no">595</span><span id="line-595">     * {@code Animal.Age} is a set with a very large envelope. However, due to</span>
-<span class="source-line-no">596</span><span id="line-596">     * static analysis of the model, it is easy to see that the cardinality must</span>
-<span class="source-line-no">597</span><span id="line-597">     * be 2. In general, the cardinality is bounded by the scope of Age,</span>
-<span class="source-line-no">598</span><span id="line-598">     * although often times the analysis will find a tighter bound. Once the</span>
-<span class="source-line-no">599</span><span id="line-599">     * first integer x is selected for the set, the second integer 1000 - x is</span>
-<span class="source-line-no">600</span><span id="line-600">     * already determined due to cardinality = 2. Since the Choco library's</span>
-<span class="source-line-no">601</span><span id="line-601">     * setSum constraint is not given the cardinality, it cannot make this</span>
-<span class="source-line-no">602</span><span id="line-602">     * deduction.</span>
-<span class="source-line-no">603</span><span id="line-603">     * &lt;/p&gt;</span>
-<span class="source-line-no">604</span><span id="line-604">     *</span>
-<span class="source-line-no">605</span><span id="line-605">     * @param set the set of integers</span>
-<span class="source-line-no">606</span><span id="line-606">     * @param setCard the cardinality of {@code set}</span>
-<span class="source-line-no">607</span><span id="line-607">     * @param sum the sum of the set</span>
-<span class="source-line-no">608</span><span id="line-608">     * @return constraint {@code Σ set= sum}</span>
-<span class="source-line-no">609</span><span id="line-609">     */</span>
-<span class="source-line-no">610</span><span id="line-610">    public static Constraint setSum(SetVar set, IntVar setCard, IntVar sum) {</span>
-<span class="source-line-no">611</span><span id="line-611">        return new Constraint("setSum", new PropSetSum(set, setCard, sum));</span>
-<span class="source-line-no">612</span><span id="line-612">    }</span>
-<span class="source-line-no">613</span><span id="line-613"></span>
-<span class="source-line-no">614</span><span id="line-614">    /**</span>
-<span class="source-line-no">615</span><span id="line-615">     *******************</span>
-<span class="source-line-no">616</span><span id="line-616">     *</span>
-<span class="source-line-no">617</span><span id="line-617">     * Set. When using set constraints, beware of the cases where the</span>
-<span class="source-line-no">618</span><span id="line-618">     * documentation states that certain cardinality constraints are to be</span>
-<span class="source-line-no">619</span><span id="line-619">     * enforced elsewhere. The only reason is for efficiency.</span>
-<span class="source-line-no">620</span><span id="line-620">     *</span>
-<span class="source-line-no">621</span><span id="line-621">     *******************</span>
-<span class="source-line-no">622</span><span id="line-622">     */</span>
-<span class="source-line-no">623</span><span id="line-623">    /**</span>
-<span class="source-line-no">624</span><span id="line-624">     * A constraint enforcing {@code {ivar} = svar} and {@code svarCard = 1}.</span>
-<span class="source-line-no">625</span><span id="line-625">     * Does not enforce that {@code svarCard = |svarCard|} because of how the</span>
-<span class="source-line-no">626</span><span id="line-626">     * compilation works, it is already enforced elsewhere.</span>
-<span class="source-line-no">627</span><span id="line-627">     *</span>
-<span class="source-line-no">628</span><span id="line-628">     * @param ivar the integer</span>
-<span class="source-line-no">629</span><span id="line-629">     * @param svar the singleton set</span>
-<span class="source-line-no">630</span><span id="line-630">     * @param svarCard the cardinality of {@code svar}</span>
-<span class="source-line-no">631</span><span id="line-631">     * @return constraint {@code {ivar} = svar}</span>
-<span class="source-line-no">632</span><span id="line-632">     */</span>
-<span class="source-line-no">633</span><span id="line-633">    public static Constraint singleton(IntVar ivar, SetVar svar, IntVar svarCard) {</span>
-<span class="source-line-no">634</span><span id="line-634">        if (svarCard.isInstantiatedTo(1)) {</span>
-<span class="source-line-no">635</span><span id="line-635">            return new Constraint("singleton",</span>
-<span class="source-line-no">636</span><span id="line-636">                    new PropSingleton(ivar, svar));</span>
-<span class="source-line-no">637</span><span id="line-637">        }</span>
-<span class="source-line-no">638</span><span id="line-638">        return new Propagators(2)</span>
-<span class="source-line-no">639</span><span id="line-639">                .post(new PropSingleton(ivar, svar))</span>
-<span class="source-line-no">640</span><span id="line-640">                .eq(svarCard, 1)</span>
-<span class="source-line-no">641</span><span id="line-641">                .toConstraint("singleton", ivar.getModel());</span>
-<span class="source-line-no">642</span><span id="line-642">    }</span>
-<span class="source-line-no">643</span><span id="line-643"></span>
-<span class="source-line-no">644</span><span id="line-644">    /**</span>
-<span class="source-line-no">645</span><span id="line-645">     * A constraint enforcing</span>
-<span class="source-line-no">646</span><span id="line-646">     * {@code if ivar = filter then {} = svar else {ivar} = svar} and</span>
-<span class="source-line-no">647</span><span id="line-647">     * {@code svarCard = 1}. Does not enforce that {@code svarCard = |svarCard|}</span>
-<span class="source-line-no">648</span><span id="line-648">     * because of how the compilation works, it is already enforced elsewhere.</span>
-<span class="source-line-no">649</span><span id="line-649">     *</span>
-<span class="source-line-no">650</span><span id="line-650">     * @param ivar the integer</span>
-<span class="source-line-no">651</span><span id="line-651">     * @param svar the singleton set</span>
-<span class="source-line-no">652</span><span id="line-652">     * @param svarCard the cardinality of {@code svar}</span>
-<span class="source-line-no">653</span><span id="line-653">     * @param filter</span>
-<span class="source-line-no">654</span><span id="line-654">     * @return constraint</span>
-<span class="source-line-no">655</span><span id="line-655">     * {@code if ivar = filter then {} = svar else {ivar} = svar}</span>
-<span class="source-line-no">656</span><span id="line-656">     */</span>
-<span class="source-line-no">657</span><span id="line-657">    public static Constraint singletonFilter(IntVar ivar, SetVar svar, IntVar svarCard, int filter) {</span>
-<span class="source-line-no">658</span><span id="line-658">        if (!ivar.contains(filter) &amp;&amp; !svar.getUB().contains(filter)) {</span>
-<span class="source-line-no">659</span><span id="line-659">            return singleton(ivar, svar, svarCard);</span>
-<span class="source-line-no">660</span><span id="line-660">        }</span>
-<span class="source-line-no">661</span><span id="line-661">        return new Constraint("singletonFilter",</span>
-<span class="source-line-no">662</span><span id="line-662">                new PropSingletonFilter(ivar, svar, filter),</span>
-<span class="source-line-no">663</span><span id="line-663">                new PropEqualX_Y(svarCard, ivar.getModel().arithm(ivar, "!=", filter).reify())) {</span>
-<span class="source-line-no">664</span><span id="line-664"></span>
-<span class="source-line-no">665</span><span id="line-665">                    @Override</span>
-<span class="source-line-no">666</span><span id="line-666">                    public ESat isSatisfied() {</span>
-<span class="source-line-no">667</span><span id="line-667">                        if (svarCard.getLB() &gt; 1) {</span>
-<span class="source-line-no">668</span><span id="line-668">                            return ESat.FALSE;</span>
-<span class="source-line-no">669</span><span id="line-669">                        }</span>
-<span class="source-line-no">670</span><span id="line-670">                        if (svar.getLB().size() == 1) {</span>
-<span class="source-line-no">671</span><span id="line-671">                            if (svar.getLB().min() == filter || ivar.isInstantiatedTo(filter)) {</span>
-<span class="source-line-no">672</span><span id="line-672">                                return ESat.FALSE;</span>
-<span class="source-line-no">673</span><span id="line-673">                            }</span>
-<span class="source-line-no">674</span><span id="line-674">                            if (ivar.contains(svar.getLB().min())) {</span>
-<span class="source-line-no">675</span><span id="line-675">                                return ivar.isInstantiated() ? ESat.TRUE : ESat.UNDEFINED;</span>
-<span class="source-line-no">676</span><span id="line-676">                            } else {</span>
-<span class="source-line-no">677</span><span id="line-677">                                return ESat.FALSE;</span>
-<span class="source-line-no">678</span><span id="line-678">                            }</span>
-<span class="source-line-no">679</span><span id="line-679">                        }</span>
-<span class="source-line-no">680</span><span id="line-680">                        if (!svar.getCard().contains(1)) {</span>
-<span class="source-line-no">681</span><span id="line-681">                            if (!ivar.contains(filter)) {</span>
-<span class="source-line-no">682</span><span id="line-682">                                return ESat.FALSE;</span>
-<span class="source-line-no">683</span><span id="line-683">                            }</span>
-<span class="source-line-no">684</span><span id="line-684">                            return ivar.isInstantiated() &amp;&amp; svar.isInstantiated() ? ESat.TRUE : ESat.UNDEFINED;</span>
-<span class="source-line-no">685</span><span id="line-685">                        } else if (!svar.getCard().contains(0)) {</span>
-<span class="source-line-no">686</span><span id="line-686">                            ISetIterator iter = svar.getUB().iterator();</span>
-<span class="source-line-no">687</span><span id="line-687">                            while (iter.hasNext()) {</span>
-<span class="source-line-no">688</span><span id="line-688">                                int env = iter.nextInt();</span>
-<span class="source-line-no">689</span><span id="line-689">                                if (env != filter &amp;&amp; ivar.contains(env)) {</span>
-<span class="source-line-no">690</span><span id="line-690">                                    return ivar.isInstantiated() &amp;&amp; svar.isInstantiated() ? ESat.TRUE : ESat.UNDEFINED;</span>
-<span class="source-line-no">691</span><span id="line-691">                                }</span>
-<span class="source-line-no">692</span><span id="line-692">                            }</span>
-<span class="source-line-no">693</span><span id="line-693">                            return ESat.FALSE;</span>
-<span class="source-line-no">694</span><span id="line-694">                        } else if (ivar.contains(filter)) {</span>
-<span class="source-line-no">695</span><span id="line-695">                            if (ivar.isInstantiated()) {</span>
-<span class="source-line-no">696</span><span id="line-696">                                if (svar.getUB().isEmpty()) {</span>
-<span class="source-line-no">697</span><span id="line-697">                                    return ESat.TRUE;</span>
-<span class="source-line-no">698</span><span id="line-698">                                }</span>
-<span class="source-line-no">699</span><span id="line-699">                                if (!svar.getLB().isEmpty()) {</span>
-<span class="source-line-no">700</span><span id="line-700">                                    return ESat.FALSE;</span>
-<span class="source-line-no">701</span><span id="line-701">                                }</span>
-<span class="source-line-no">702</span><span id="line-702">                            }</span>
-<span class="source-line-no">703</span><span id="line-703">                            return ESat.UNDEFINED;</span>
-<span class="source-line-no">704</span><span id="line-704">                        } else if (PropUtil.isDomIntersectEnv(ivar, svar)) {</span>
-<span class="source-line-no">705</span><span id="line-705">                            return ivar.isInstantiated() &amp;&amp; svar.isInstantiated() ? ESat.TRUE : ESat.UNDEFINED;</span>
-<span class="source-line-no">706</span><span id="line-706">                        }</span>
-<span class="source-line-no">707</span><span id="line-707">                        return ESat.FALSE;</span>
-<span class="source-line-no">708</span><span id="line-708">                    }</span>
-<span class="source-line-no">709</span><span id="line-709">                };</span>
-<span class="source-line-no">710</span><span id="line-710">    }</span>
-<span class="source-line-no">711</span><span id="line-711"></span>
-<span class="source-line-no">712</span><span id="line-712">    /**</span>
-<span class="source-line-no">713</span><span id="line-713">     * A constraint enforcing {@code {ivar[0], ivar[1], ..., ivar[n]} = svar}.</span>
-<span class="source-line-no">714</span><span id="line-714">     *</span>
-<span class="source-line-no">715</span><span id="line-715">     * @param ivars the array</span>
-<span class="source-line-no">716</span><span id="line-716">     * @param svar the set</span>
-<span class="source-line-no">717</span><span id="line-717">     * @param svarCard the cardinality of {@code svar}</span>
-<span class="source-line-no">718</span><span id="line-718">     * @return constraint {@code {ivar[0], ivar[1], ..., ivar[n]} = svar}</span>
-<span class="source-line-no">719</span><span id="line-719">     */</span>
-<span class="source-line-no">720</span><span id="line-720">    public static Constraint arrayToSet(IntVar[] ivars, SetVar svar, IntVar svarCard) {</span>
-<span class="source-line-no">721</span><span id="line-721">        return arrayToSet(ivars, svar, svarCard, null);</span>
-<span class="source-line-no">722</span><span id="line-722">    }</span>
-<span class="source-line-no">723</span><span id="line-723"></span>
-<span class="source-line-no">724</span><span id="line-724">    /**</span>
-<span class="source-line-no">725</span><span id="line-725">     * A constraint enforcing {@code {ivar[0], ivar[1], ..., ivar[n]} = svar}</span>
-<span class="source-line-no">726</span><span id="line-726">     * and {@code for all constant k, |{i | ivar[i] = k}| ≤ globalCardinality}.</span>
-<span class="source-line-no">727</span><span id="line-727">     * Does not enforce that {@code svarCard = |svar|} because of how the</span>
-<span class="source-line-no">728</span><span id="line-728">     * compilation works, it is already enforced elsewhere.</span>
-<span class="source-line-no">729</span><span id="line-729">     *</span>
-<span class="source-line-no">730</span><span id="line-730">     * @param ivars the array</span>
-<span class="source-line-no">731</span><span id="line-731">     * @param svar the set</span>
-<span class="source-line-no">732</span><span id="line-732">     * @param svarCard the cardinality of {@code svar}</span>
-<span class="source-line-no">733</span><span id="line-733">     * @param globalCardinality the global cardinality of the array elements</span>
-<span class="source-line-no">734</span><span id="line-734">     * @return constraint {@code {ivar[0], ivar[1], ..., ivar[n]} = svar} and</span>
-<span class="source-line-no">735</span><span id="line-735">     * {@code for all constant k |{i | ivar[i] = k}| ≤ globalCardinality}</span>
-<span class="source-line-no">736</span><span id="line-736">     */</span>
-<span class="source-line-no">737</span><span id="line-737">    public static Constraint arrayToSet(IntVar[] ivars, SetVar svar, IntVar svarCard, Integer globalCardinality) {</span>
-<span class="source-line-no">738</span><span id="line-738">        return new Constraint("arrayToSet",</span>
-<span class="source-line-no">739</span><span id="line-739">                new PropArrayToSet(ivars, svar),</span>
-<span class="source-line-no">740</span><span id="line-740">                new PropArrayToSetCard(ivars, svarCard, globalCardinality));</span>
-<span class="source-line-no">741</span><span id="line-741">    }</span>
-<span class="source-line-no">742</span><span id="line-742"></span>
-<span class="source-line-no">743</span><span id="line-743">    @Deprecated // Every join relation in Clafer is injective.</span>
-<span class="source-line-no">744</span><span id="line-744">    public static Constraint joinRelation(SetVar take, SetVar[] children, SetVar to) {</span>
-<span class="source-line-no">745</span><span id="line-745">        return new Constraint("joinRelation", new PropJoinRelation(take, children, to));</span>
-<span class="source-line-no">746</span><span id="line-746">    }</span>
-<span class="source-line-no">747</span><span id="line-747"></span>
-<span class="source-line-no">748</span><span id="line-748">    /**</span>
-<span class="source-line-no">749</span><span id="line-749">     * A constraint enforcing {@code take.children = to} where children is an</span>
-<span class="source-line-no">750</span><span id="line-750">     * injective relation. The representation of the relation is explained in</span>
-<span class="source-line-no">751</span><span id="line-751">     * {@link PropJoinRelation}. Does not enforce that the children relation is</span>
-<span class="source-line-no">752</span><span id="line-752">     * injective nor {@code takeCard = |take|} nor</span>
-<span class="source-line-no">753</span><span id="line-753">     * {@code childrenCards[i] = |children[i]|} nor {@code toCard = |to|}</span>
-<span class="source-line-no">754</span><span id="line-754">     * because of how the compilation works, it is already enforced elsewhere.</span>
-<span class="source-line-no">755</span><span id="line-755">     *</span>
-<span class="source-line-no">756</span><span id="line-756">     * @param take the left-hand side set</span>
-<span class="source-line-no">757</span><span id="line-757">     * @param takeCard the cardinality of {@code take}</span>
-<span class="source-line-no">758</span><span id="line-758">     * @param children the set representation of a injective binary relation</span>
-<span class="source-line-no">759</span><span id="line-759">     * @param childrenCards the cardinalities of {@code children}</span>
-<span class="source-line-no">760</span><span id="line-760">     * @param to the right-hand side set</span>
-<span class="source-line-no">761</span><span id="line-761">     * @param toCard the cardinality of {@code to}</span>
-<span class="source-line-no">762</span><span id="line-762">     * @return constraint {@code take.children = to}</span>
-<span class="source-line-no">763</span><span id="line-763">     * @see PropJoinFunction</span>
-<span class="source-line-no">764</span><span id="line-764">     */</span>
-<span class="source-line-no">765</span><span id="line-765">    public static Constraint joinInjectiveRelation(SetVar take, IntVar takeCard, SetVar[] children, IntVar[] childrenCards, SetVar to, IntVar toCard) {</span>
-<span class="source-line-no">766</span><span id="line-766">        if (children.length != childrenCards.length) {</span>
-<span class="source-line-no">767</span><span id="line-767">            throw new IllegalArgumentException();</span>
-<span class="source-line-no">768</span><span id="line-768">        }</span>
-<span class="source-line-no">769</span><span id="line-769"></span>
-<span class="source-line-no">770</span><span id="line-770">        return new Constraint("joinInjectiveRelation",</span>
-<span class="source-line-no">771</span><span id="line-771">                new PropJoinRelation(take, children, to),</span>
-<span class="source-line-no">772</span><span id="line-772">                new PropJoinInjectiveRelationCard(take, takeCard, childrenCards, toCard));</span>
-<span class="source-line-no">773</span><span id="line-773">    }</span>
-<span class="source-line-no">774</span><span id="line-774"></span>
-<span class="source-line-no">775</span><span id="line-775">    /**</span>
-<span class="source-line-no">776</span><span id="line-776">     * A constraint enforcing {@code take.refs = to} where refs is a function.</span>
-<span class="source-line-no">777</span><span id="line-777">     * The representation of the function is explained in</span>
-<span class="source-line-no">778</span><span id="line-778">     * {@link PropJoinFunction}. Does not enforce that {@code takeCard = |take|}</span>
-<span class="source-line-no">779</span><span id="line-779">     * nor {@code toCard = |to|} because of how the compilation works, it is</span>
-<span class="source-line-no">780</span><span id="line-780">     * already enforced elsewhere.</span>
-<span class="source-line-no">781</span><span id="line-781">     *</span>
-<span class="source-line-no">782</span><span id="line-782">     * @param take the left-hand side set</span>
-<span class="source-line-no">783</span><span id="line-783">     * @param takeCard the cardinality of {@code take}</span>
-<span class="source-line-no">784</span><span id="line-784">     * @param refs the integer representation of a binary function</span>
-<span class="source-line-no">785</span><span id="line-785">     * @param to the right-hand side set</span>
-<span class="source-line-no">786</span><span id="line-786">     * @param toCard the cardinality of {@code to}</span>
-<span class="source-line-no">787</span><span id="line-787">     * @return constraint {@code take.refs = to}</span>
-<span class="source-line-no">788</span><span id="line-788">     * @see PropJoinFunction</span>
-<span class="source-line-no">789</span><span id="line-789">     */</span>
-<span class="source-line-no">790</span><span id="line-790">    public static Constraint joinFunction(SetVar take, IntVar takeCard, IntVar[] refs, SetVar to, IntVar toCard) {</span>
-<span class="source-line-no">791</span><span id="line-791">        return joinFunction(take, takeCard, refs, to, toCard, null);</span>
-<span class="source-line-no">792</span><span id="line-792">    }</span>
-<span class="source-line-no">793</span><span id="line-793"></span>
-<span class="source-line-no">794</span><span id="line-794">    /**</span>
-<span class="source-line-no">795</span><span id="line-795">     * A constraint enforcing {@code take.refs = to} where refs is a function</span>
-<span class="source-line-no">796</span><span id="line-796">     * and {@code for all k in take, |{i | refs[i] = k}| ≤ globalCardinality}.</span>
-<span class="source-line-no">797</span><span id="line-797">     * The representation of the function is explained in</span>
-<span class="source-line-no">798</span><span id="line-798">     * {@link PropJoinFunction}. Does not enforce that {@code takeCard = |take|}</span>
-<span class="source-line-no">799</span><span id="line-799">     * nor {@code toCard = |to|} because of how the compilation works, it is</span>
-<span class="source-line-no">800</span><span id="line-800">     * already enforced elsewhere.</span>
-<span class="source-line-no">801</span><span id="line-801">     *</span>
-<span class="source-line-no">802</span><span id="line-802">     * @param take the left-hand side set</span>
-<span class="source-line-no">803</span><span id="line-803">     * @param takeCard the cardinality of {@code take}</span>
-<span class="source-line-no">804</span><span id="line-804">     * @param refs the integer representation of a binary function</span>
-<span class="source-line-no">805</span><span id="line-805">     * @param to the right-hand side set</span>
-<span class="source-line-no">806</span><span id="line-806">     * @param toCard the cardinality of {@code to}</span>
-<span class="source-line-no">807</span><span id="line-807">     * @param globalCardinality the global cardinality of the {@code refs}</span>
-<span class="source-line-no">808</span><span id="line-808">     * function for the domain of {@code take}</span>
-<span class="source-line-no">809</span><span id="line-809">     * @return constraint {@code take.refs = to} and</span>
-<span class="source-line-no">810</span><span id="line-810">     * {@code for all k in take, |{i | refs[i] = k}| ≤ globalCardinality}</span>
-<span class="source-line-no">811</span><span id="line-811">     * @see PropJoinFunction</span>
-<span class="source-line-no">812</span><span id="line-812">     */</span>
-<span class="source-line-no">813</span><span id="line-813">    public static Constraint joinFunction(SetVar take, IntVar takeCard, IntVar[] refs, SetVar to, IntVar toCard, Integer globalCardinality) {</span>
-<span class="source-line-no">814</span><span id="line-814">        if (globalCardinality != null &amp;&amp; globalCardinality &lt;= 0) {</span>
-<span class="source-line-no">815</span><span id="line-815">            throw new IllegalArgumentException();</span>
-<span class="source-line-no">816</span><span id="line-816">        }</span>
-<span class="source-line-no">817</span><span id="line-817">        return new Constraint("joinFunction",</span>
-<span class="source-line-no">818</span><span id="line-818">                new PropJoinFunction(take, refs, to),</span>
-<span class="source-line-no">819</span><span id="line-819">                new PropJoinFunctionCard(take, takeCard, refs, toCard, globalCardinality));</span>
-<span class="source-line-no">820</span><span id="line-820">    }</span>
-<span class="source-line-no">821</span><span id="line-821"></span>
-<span class="source-line-no">822</span><span id="line-822">    /**</span>
-<span class="source-line-no">823</span><span id="line-823">     * A constraint enforcing {@code minuend - subtrahend = difference}. Does</span>
-<span class="source-line-no">824</span><span id="line-824">     * not enforce that {@code minuendCard = |minuend|} nor</span>
-<span class="source-line-no">825</span><span id="line-825">     * {@code subtrahendCard = |subtrahend|} nor</span>
-<span class="source-line-no">826</span><span id="line-826">     * {@code differenceCard = |difference|} because of how the compilation</span>
-<span class="source-line-no">827</span><span id="line-827">     * works, it is already enforced elsewhere.</span>
-<span class="source-line-no">828</span><span id="line-828">     *</span>
-<span class="source-line-no">829</span><span id="line-829">     * @param minuend the minuend</span>
-<span class="source-line-no">830</span><span id="line-830">     * @param minuendCard the cardinality of {@code minuend}</span>
-<span class="source-line-no">831</span><span id="line-831">     * @param subtrahend the subtrahend</span>
-<span class="source-line-no">832</span><span id="line-832">     * @param subtrahendCard the cardinality of {@code subtrahend}</span>
-<span class="source-line-no">833</span><span id="line-833">     * @param difference the difference</span>
-<span class="source-line-no">834</span><span id="line-834">     * @param differenceCard the cardinality of {@code difference}</span>
-<span class="source-line-no">835</span><span id="line-835">     * @return constraint {@code minuend - subtrahend = difference}</span>
-<span class="source-line-no">836</span><span id="line-836">     */</span>
-<span class="source-line-no">837</span><span id="line-837">    public static Constraint difference(</span>
-<span class="source-line-no">838</span><span id="line-838">            SetVar minuend, IntVar minuendCard,</span>
-<span class="source-line-no">839</span><span id="line-839">            SetVar subtrahend, IntVar subtrahendCard,</span>
-<span class="source-line-no">840</span><span id="line-840">            SetVar difference, IntVar differenceCard) {</span>
-<span class="source-line-no">841</span><span id="line-841">        return new Propagators(2)</span>
-<span class="source-line-no">842</span><span id="line-842">                .post(new PropSetDifference(minuend, subtrahend, difference))</span>
-<span class="source-line-no">843</span><span id="line-843">                // Simple cardinality propagation.</span>
-<span class="source-line-no">844</span><span id="line-844">                .geq(minuendCard, differenceCard)</span>
-<span class="source-line-no">845</span><span id="line-845">                .toConstraint("difference", minuend.getModel());</span>
-<span class="source-line-no">846</span><span id="line-846">    }</span>
-<span class="source-line-no">847</span><span id="line-847"></span>
-<span class="source-line-no">848</span><span id="line-848">    /**</span>
-<span class="source-line-no">849</span><span id="line-849">     * A constraint enforcing</span>
-<span class="source-line-no">850</span><span id="line-850">     * {@code operands[0] ∩ operands[1] ∩ ... ∩ operands[n] = intersection}.</span>
-<span class="source-line-no">851</span><span id="line-851">     * Does not enforce that {@code operandCards[i] = |operands[i]|} nor</span>
-<span class="source-line-no">852</span><span id="line-852">     * {@code intersectionCard = |intersection|} because of how the compilation</span>
-<span class="source-line-no">853</span><span id="line-853">     * works, it is already enforced elsewhere.</span>
-<span class="source-line-no">854</span><span id="line-854">     *</span>
-<span class="source-line-no">855</span><span id="line-855">     * @param operands the operands</span>
-<span class="source-line-no">856</span><span id="line-856">     * @param operandCards the cardinalities of {@code operands}</span>
-<span class="source-line-no">857</span><span id="line-857">     * @param intersection the intersection</span>
-<span class="source-line-no">858</span><span id="line-858">     * @param intersectionCard the cardinality of {@code intersection}</span>
-<span class="source-line-no">859</span><span id="line-859">     * @return constraint</span>
-<span class="source-line-no">860</span><span id="line-860">     * {@code operands[0] ∩ operands[1] ∩ ... ∩ operands[n] = intersection}</span>
-<span class="source-line-no">861</span><span id="line-861">     */</span>
-<span class="source-line-no">862</span><span id="line-862">    public static Constraint intersection(</span>
-<span class="source-line-no">863</span><span id="line-863">            SetVar[] operands, IntVar[] operandCards,</span>
-<span class="source-line-no">864</span><span id="line-864">            SetVar intersection, IntVar intersectionCard) {</span>
-<span class="source-line-no">865</span><span id="line-865">        if (operands.length != operandCards.length) {</span>
-<span class="source-line-no">866</span><span id="line-866">            throw new IllegalArgumentException();</span>
-<span class="source-line-no">867</span><span id="line-867">        }</span>
-<span class="source-line-no">868</span><span id="line-868"></span>
-<span class="source-line-no">869</span><span id="line-869">        Propagators propagators = new Propagators(operandCards.length + 2);</span>
-<span class="source-line-no">870</span><span id="line-870">        propagators.post(new PropIntersection(operands, intersection));</span>
-<span class="source-line-no">871</span><span id="line-871">        propagators.post(operands.length == 1</span>
-<span class="source-line-no">872</span><span id="line-872">                ? new PropSetEqual(operands[0], intersection)</span>
-<span class="source-line-no">873</span><span id="line-873">                : new PropIntersectionFilterSets(operands, intersection));</span>
-<span class="source-line-no">874</span><span id="line-874">        for (int i = 0; i &lt; operandCards.length; i++) {</span>
-<span class="source-line-no">875</span><span id="line-875">            // Simple cardinality propagation.</span>
-<span class="source-line-no">876</span><span id="line-876">            propagators.geq(operandCards[i], intersectionCard);</span>
-<span class="source-line-no">877</span><span id="line-877">        }</span>
-<span class="source-line-no">878</span><span id="line-878">        return propagators.toConstraint("intersection", intersection.getModel());</span>
-<span class="source-line-no">879</span><span id="line-879">    }</span>
-<span class="source-line-no">880</span><span id="line-880"></span>
-<span class="source-line-no">881</span><span id="line-881">    /**</span>
-<span class="source-line-no">882</span><span id="line-882">     * A constraint enforcing</span>
-<span class="source-line-no">883</span><span id="line-883">     * {@code operands[0] ∪ operands[1] ∪ ... ∪ operands[n] = union}. Does not</span>
-<span class="source-line-no">884</span><span id="line-884">     * enforce that {@code operandCards[i] = |operands[i]|} nor</span>
-<span class="source-line-no">885</span><span id="line-885">     * {@code unionCard = |union|} because of how the compilation works, it is</span>
-<span class="source-line-no">886</span><span id="line-886">     * already enforced elsewhere.</span>
-<span class="source-line-no">887</span><span id="line-887">     *</span>
-<span class="source-line-no">888</span><span id="line-888">     * @param operands the operands</span>
-<span class="source-line-no">889</span><span id="line-889">     * @param operandCards the cardinalities of {@code operands}</span>
-<span class="source-line-no">890</span><span id="line-890">     * @param union the union</span>
-<span class="source-line-no">891</span><span id="line-891">     * @param unionCard the cardinality of {@code union}</span>
-<span class="source-line-no">892</span><span id="line-892">     * @param disjoint the sets are disjoint</span>
-<span class="source-line-no">893</span><span id="line-893">     * @return constraint</span>
-<span class="source-line-no">894</span><span id="line-894">     * {@code operands[0] ∪ operands[1] ∪ ... ∪ operands[n] = union}</span>
-<span class="source-line-no">895</span><span id="line-895">     */</span>
-<span class="source-line-no">896</span><span id="line-896">    public static Constraint union(</span>
-<span class="source-line-no">897</span><span id="line-897">            SetVar[] operands, IntVar[] operandCards,</span>
-<span class="source-line-no">898</span><span id="line-898">            SetVar union, IntVar unionCard,</span>
-<span class="source-line-no">899</span><span id="line-899">            boolean disjoint) {</span>
-<span class="source-line-no">900</span><span id="line-900">        if (operands.length != operandCards.length) {</span>
-<span class="source-line-no">901</span><span id="line-901">            throw new IllegalArgumentException();</span>
-<span class="source-line-no">902</span><span id="line-902">        }</span>
-<span class="source-line-no">903</span><span id="line-903"></span>
-<span class="source-line-no">904</span><span id="line-904">        return new Constraint("union",</span>
-<span class="source-line-no">905</span><span id="line-905">                new PropSetUnion(operands, union),</span>
-<span class="source-line-no">906</span><span id="line-906">                disjoint</span>
-<span class="source-line-no">907</span><span id="line-907">                        ? sumEq(operandCards, unionCard)</span>
-<span class="source-line-no">908</span><span id="line-908">                        : new PropSetUnionCard(operandCards, unionCard));</span>
-<span class="source-line-no">909</span><span id="line-909">    }</span>
-<span class="source-line-no">910</span><span id="line-910"></span>
-<span class="source-line-no">911</span><span id="line-911">    public static Constraint max(SetVar set, IntVar setCard, IntVar max) {</span>
-<span class="source-line-no">912</span><span id="line-912">        return new Constraint("max", new PropSetMax(set, setCard, max));</span>
-<span class="source-line-no">913</span><span id="line-913">    }</span>
-<span class="source-line-no">914</span><span id="line-914"></span>
-<span class="source-line-no">915</span><span id="line-915">    public static Constraint max(SetVar set, IntVar setCard, IntVar max, int d) {</span>
-<span class="source-line-no">916</span><span id="line-916">        if (setCard.getLB() &gt; 0) {</span>
-<span class="source-line-no">917</span><span id="line-917">            return max(set, setCard, max);</span>
-<span class="source-line-no">918</span><span id="line-918">        }</span>
-<span class="source-line-no">919</span><span id="line-919">        return new Constraint("max",</span>
-<span class="source-line-no">920</span><span id="line-920">                new PropGreaterOrEqualX_Y(new IntVar[]{</span>
-<span class="source-line-no">921</span><span id="line-921">                    set.getModel().arithm(max, "=", d).reify(), set.getModel().arithm(setCard, "=", 0).reify()</span>
-<span class="source-line-no">922</span><span id="line-922">                }),</span>
-<span class="source-line-no">923</span><span id="line-923">                new PropSetMax(set, setCard, max));</span>
-<span class="source-line-no">924</span><span id="line-924">    }</span>
-<span class="source-line-no">925</span><span id="line-925"></span>
-<span class="source-line-no">926</span><span id="line-926">    public static Constraint stritctHighBound(SetVar set, IntVar bound) {</span>
-<span class="source-line-no">927</span><span id="line-927">        return new Constraint("strictHighBound", new PropSetStrictHighBound(set, bound));</span>
-<span class="source-line-no">928</span><span id="line-928">    }</span>
-<span class="source-line-no">929</span><span id="line-929"></span>
-<span class="source-line-no">930</span><span id="line-930">    public static Constraint min(SetVar set, IntVar setCard, IntVar min) {</span>
-<span class="source-line-no">931</span><span id="line-931">        if (setCard.getUB() &lt;= 1) {</span>
-<span class="source-line-no">932</span><span id="line-932">            return member(min, set);</span>
-<span class="source-line-no">933</span><span id="line-933">        }</span>
-<span class="source-line-no">934</span><span id="line-934">        return new Constraint("min",</span>
-<span class="source-line-no">935</span><span id="line-935">                new PropSetMin(set, setCard, min, 0),</span>
-<span class="source-line-no">936</span><span id="line-936">                new PropIntEnumMemberSet(set, min),</span>
-<span class="source-line-no">937</span><span id="line-937">                new PropIntMemberSetCard(min, set, setCard));</span>
-<span class="source-line-no">938</span><span id="line-938">    }</span>
-<span class="source-line-no">939</span><span id="line-939"></span>
-<span class="source-line-no">940</span><span id="line-940">    public static Constraint min(SetVar set, IntVar setCard, IntVar min, int d) {</span>
-<span class="source-line-no">941</span><span id="line-941">        if (setCard.getLB() &gt; 0) {</span>
-<span class="source-line-no">942</span><span id="line-942">            return min(set, setCard, min);</span>
-<span class="source-line-no">943</span><span id="line-943">        }</span>
-<span class="source-line-no">944</span><span id="line-944">        return new Constraint("min",</span>
-<span class="source-line-no">945</span><span id="line-945">                new PropGreaterOrEqualX_Y(new IntVar[]{</span>
-<span class="source-line-no">946</span><span id="line-946">                    set.getModel().arithm(min, "=", d).reify(), set.getModel().arithm(setCard, "=", 0).reify()</span>
-<span class="source-line-no">947</span><span id="line-947">                }),</span>
-<span class="source-line-no">948</span><span id="line-948">                new PropIntMemberSetDefault(min, set, setCard, d),</span>
-<span class="source-line-no">949</span><span id="line-949">                new PropSetMin(set, setCard, min, d));</span>
-<span class="source-line-no">950</span><span id="line-950">    }</span>
-<span class="source-line-no">951</span><span id="line-951"></span>
-<span class="source-line-no">952</span><span id="line-952">    public static Constraint lowBound(SetVar set, IntVar bound) {</span>
-<span class="source-line-no">953</span><span id="line-953">        return new Constraint("lowBound", new PropSetLowBound(set, bound));</span>
-<span class="source-line-no">954</span><span id="line-954">    }</span>
-<span class="source-line-no">955</span><span id="line-955"></span>
-<span class="source-line-no">956</span><span id="line-956">    public static Constraint element(IntVar index, SetVar[] array, IntVar[] arrayCards, SetVar value, IntVar valueCard) {</span>
-<span class="source-line-no">957</span><span id="line-957">        if (array.length != arrayCards.length) {</span>
-<span class="source-line-no">958</span><span id="line-958">            throw new IllegalArgumentException();</span>
-<span class="source-line-no">959</span><span id="line-959">        }</span>
-<span class="source-line-no">960</span><span id="line-960">        return new Constraint("element",</span>
+<span class="source-line-no">593</span><span id="line-593">     * &lt;p&gt;</span>
+<span class="source-line-no">594</span><span id="line-594">     * {@code Animal.Age} is a set with a very large envelope. However, due to</span>
+<span class="source-line-no">595</span><span id="line-595">     * static analysis of the model, it is easy to see that the cardinality must</span>
+<span class="source-line-no">596</span><span id="line-596">     * be 2. In general, the cardinality is bounded by the scope of Age,</span>
+<span class="source-line-no">597</span><span id="line-597">     * although often times the analysis will find a tighter bound. Once the</span>
+<span class="source-line-no">598</span><span id="line-598">     * first integer x is selected for the set, the second integer 1000 - x is</span>
+<span class="source-line-no">599</span><span id="line-599">     * already determined due to cardinality = 2. Since the Choco library's</span>
+<span class="source-line-no">600</span><span id="line-600">     * setSum constraint is not given the cardinality, it cannot make this</span>
+<span class="source-line-no">601</span><span id="line-601">     * deduction.</span>
+<span class="source-line-no">602</span><span id="line-602">     * &lt;/p&gt;</span>
+<span class="source-line-no">603</span><span id="line-603">     *</span>
+<span class="source-line-no">604</span><span id="line-604">     * @param set the set of integers</span>
+<span class="source-line-no">605</span><span id="line-605">     * @param setCard the cardinality of {@code set}</span>
+<span class="source-line-no">606</span><span id="line-606">     * @param sum the sum of the set</span>
+<span class="source-line-no">607</span><span id="line-607">     * @return constraint {@code Σ set= sum}</span>
+<span class="source-line-no">608</span><span id="line-608">     */</span>
+<span class="source-line-no">609</span><span id="line-609">    public static Constraint setSum(SetVar set, IntVar setCard, IntVar sum) {</span>
+<span class="source-line-no">610</span><span id="line-610">        return new Constraint("setSum", new PropSetSum(set, setCard, sum));</span>
+<span class="source-line-no">611</span><span id="line-611">    }</span>
+<span class="source-line-no">612</span><span id="line-612"></span>
+<span class="source-line-no">613</span><span id="line-613">    /**</span>
+<span class="source-line-no">614</span><span id="line-614">     *******************</span>
+<span class="source-line-no">615</span><span id="line-615">     *</span>
+<span class="source-line-no">616</span><span id="line-616">     * Set. When using set constraints, beware of the cases where the</span>
+<span class="source-line-no">617</span><span id="line-617">     * documentation states that certain cardinality constraints are to be</span>
+<span class="source-line-no">618</span><span id="line-618">     * enforced elsewhere. The only reason is for efficiency.</span>
+<span class="source-line-no">619</span><span id="line-619">     *</span>
+<span class="source-line-no">620</span><span id="line-620">     *******************</span>
+<span class="source-line-no">621</span><span id="line-621">     */</span>
+<span class="source-line-no">622</span><span id="line-622">    /**</span>
+<span class="source-line-no">623</span><span id="line-623">     * A constraint enforcing {@code {ivar} = svar} and {@code svarCard = 1}.</span>
+<span class="source-line-no">624</span><span id="line-624">     * Does not enforce that {@code svarCard = |svarCard|} because of how the</span>
+<span class="source-line-no">625</span><span id="line-625">     * compilation works, it is already enforced elsewhere.</span>
+<span class="source-line-no">626</span><span id="line-626">     *</span>
+<span class="source-line-no">627</span><span id="line-627">     * @param ivar the integer</span>
+<span class="source-line-no">628</span><span id="line-628">     * @param svar the singleton set</span>
+<span class="source-line-no">629</span><span id="line-629">     * @param svarCard the cardinality of {@code svar}</span>
+<span class="source-line-no">630</span><span id="line-630">     * @return constraint {@code {ivar} = svar}</span>
+<span class="source-line-no">631</span><span id="line-631">     */</span>
+<span class="source-line-no">632</span><span id="line-632">    public static Constraint singleton(IntVar ivar, SetVar svar, IntVar svarCard) {</span>
+<span class="source-line-no">633</span><span id="line-633">        if (svarCard.isInstantiatedTo(1)) {</span>
+<span class="source-line-no">634</span><span id="line-634">            return new Constraint("singleton",</span>
+<span class="source-line-no">635</span><span id="line-635">                    new PropSingleton(ivar, svar));</span>
+<span class="source-line-no">636</span><span id="line-636">        }</span>
+<span class="source-line-no">637</span><span id="line-637">        return new Propagators(2)</span>
+<span class="source-line-no">638</span><span id="line-638">                .post(new PropSingleton(ivar, svar))</span>
+<span class="source-line-no">639</span><span id="line-639">                .eq(svarCard, 1)</span>
+<span class="source-line-no">640</span><span id="line-640">                .toConstraint("singleton", ivar.getModel());</span>
+<span class="source-line-no">641</span><span id="line-641">    }</span>
+<span class="source-line-no">642</span><span id="line-642"></span>
+<span class="source-line-no">643</span><span id="line-643">    /**</span>
+<span class="source-line-no">644</span><span id="line-644">     * A constraint enforcing</span>
+<span class="source-line-no">645</span><span id="line-645">     * {@code if ivar = filter then {} = svar else {ivar} = svar} and</span>
+<span class="source-line-no">646</span><span id="line-646">     * {@code svarCard = 1}. Does not enforce that {@code svarCard = |svarCard|}</span>
+<span class="source-line-no">647</span><span id="line-647">     * because of how the compilation works, it is already enforced elsewhere.</span>
+<span class="source-line-no">648</span><span id="line-648">     *</span>
+<span class="source-line-no">649</span><span id="line-649">     * @param ivar the integer</span>
+<span class="source-line-no">650</span><span id="line-650">     * @param svar the singleton set</span>
+<span class="source-line-no">651</span><span id="line-651">     * @param svarCard the cardinality of {@code svar}</span>
+<span class="source-line-no">652</span><span id="line-652">     * @param filter</span>
+<span class="source-line-no">653</span><span id="line-653">     * @return constraint</span>
+<span class="source-line-no">654</span><span id="line-654">     * {@code if ivar = filter then {} = svar else {ivar} = svar}</span>
+<span class="source-line-no">655</span><span id="line-655">     */</span>
+<span class="source-line-no">656</span><span id="line-656">    public static Constraint singletonFilter(IntVar ivar, SetVar svar, IntVar svarCard, int filter) {</span>
+<span class="source-line-no">657</span><span id="line-657">        if (!ivar.contains(filter) &amp;&amp; !svar.getUB().contains(filter)) {</span>
+<span class="source-line-no">658</span><span id="line-658">            return singleton(ivar, svar, svarCard);</span>
+<span class="source-line-no">659</span><span id="line-659">        }</span>
+<span class="source-line-no">660</span><span id="line-660">        return new Constraint("singletonFilter",</span>
+<span class="source-line-no">661</span><span id="line-661">                new PropSingletonFilter(ivar, svar, filter),</span>
+<span class="source-line-no">662</span><span id="line-662">                new PropEqualX_Y(svarCard, ivar.getModel().arithm(ivar, "!=", filter).reify())) {</span>
+<span class="source-line-no">663</span><span id="line-663"></span>
+<span class="source-line-no">664</span><span id="line-664">                    @Override</span>
+<span class="source-line-no">665</span><span id="line-665">                    public ESat isSatisfied() {</span>
+<span class="source-line-no">666</span><span id="line-666">                        if (svarCard.getLB() &gt; 1) {</span>
+<span class="source-line-no">667</span><span id="line-667">                            return ESat.FALSE;</span>
+<span class="source-line-no">668</span><span id="line-668">                        }</span>
+<span class="source-line-no">669</span><span id="line-669">                        if (svar.getLB().size() == 1) {</span>
+<span class="source-line-no">670</span><span id="line-670">                            if (svar.getLB().min() == filter || ivar.isInstantiatedTo(filter)) {</span>
+<span class="source-line-no">671</span><span id="line-671">                                return ESat.FALSE;</span>
+<span class="source-line-no">672</span><span id="line-672">                            }</span>
+<span class="source-line-no">673</span><span id="line-673">                            if (ivar.contains(svar.getLB().min())) {</span>
+<span class="source-line-no">674</span><span id="line-674">                                return ivar.isInstantiated() ? ESat.TRUE : ESat.UNDEFINED;</span>
+<span class="source-line-no">675</span><span id="line-675">                            } else {</span>
+<span class="source-line-no">676</span><span id="line-676">                                return ESat.FALSE;</span>
+<span class="source-line-no">677</span><span id="line-677">                            }</span>
+<span class="source-line-no">678</span><span id="line-678">                        }</span>
+<span class="source-line-no">679</span><span id="line-679">                        if (!svar.getCard().contains(1)) {</span>
+<span class="source-line-no">680</span><span id="line-680">                            if (!ivar.contains(filter)) {</span>
+<span class="source-line-no">681</span><span id="line-681">                                return ESat.FALSE;</span>
+<span class="source-line-no">682</span><span id="line-682">                            }</span>
+<span class="source-line-no">683</span><span id="line-683">                            return ivar.isInstantiated() &amp;&amp; svar.isInstantiated() ? ESat.TRUE : ESat.UNDEFINED;</span>
+<span class="source-line-no">684</span><span id="line-684">                        } else if (!svar.getCard().contains(0)) {</span>
+<span class="source-line-no">685</span><span id="line-685">                            ISetIterator iter = svar.getUB().iterator();</span>
+<span class="source-line-no">686</span><span id="line-686">                            while (iter.hasNext()) {</span>
+<span class="source-line-no">687</span><span id="line-687">                                int env = iter.nextInt();</span>
+<span class="source-line-no">688</span><span id="line-688">                                if (env != filter &amp;&amp; ivar.contains(env)) {</span>
+<span class="source-line-no">689</span><span id="line-689">                                    return ivar.isInstantiated() &amp;&amp; svar.isInstantiated() ? ESat.TRUE : ESat.UNDEFINED;</span>
+<span class="source-line-no">690</span><span id="line-690">                                }</span>
+<span class="source-line-no">691</span><span id="line-691">                            }</span>
+<span class="source-line-no">692</span><span id="line-692">                            return ESat.FALSE;</span>
+<span class="source-line-no">693</span><span id="line-693">                        } else if (ivar.contains(filter)) {</span>
+<span class="source-line-no">694</span><span id="line-694">                            if (ivar.isInstantiated()) {</span>
+<span class="source-line-no">695</span><span id="line-695">                                if (svar.getUB().isEmpty()) {</span>
+<span class="source-line-no">696</span><span id="line-696">                                    return ESat.TRUE;</span>
+<span class="source-line-no">697</span><span id="line-697">                                }</span>
+<span class="source-line-no">698</span><span id="line-698">                                if (!svar.getLB().isEmpty()) {</span>
+<span class="source-line-no">699</span><span id="line-699">                                    return ESat.FALSE;</span>
+<span class="source-line-no">700</span><span id="line-700">                                }</span>
+<span class="source-line-no">701</span><span id="line-701">                            }</span>
+<span class="source-line-no">702</span><span id="line-702">                            return ESat.UNDEFINED;</span>
+<span class="source-line-no">703</span><span id="line-703">                        } else if (PropUtil.isDomIntersectEnv(ivar, svar)) {</span>
+<span class="source-line-no">704</span><span id="line-704">                            return ivar.isInstantiated() &amp;&amp; svar.isInstantiated() ? ESat.TRUE : ESat.UNDEFINED;</span>
+<span class="source-line-no">705</span><span id="line-705">                        }</span>
+<span class="source-line-no">706</span><span id="line-706">                        return ESat.FALSE;</span>
+<span class="source-line-no">707</span><span id="line-707">                    }</span>
+<span class="source-line-no">708</span><span id="line-708">                };</span>
+<span class="source-line-no">709</span><span id="line-709">    }</span>
+<span class="source-line-no">710</span><span id="line-710"></span>
+<span class="source-line-no">711</span><span id="line-711">    /**</span>
+<span class="source-line-no">712</span><span id="line-712">     * A constraint enforcing {@code {ivar[0], ivar[1], ..., ivar[n]} = svar}.</span>
+<span class="source-line-no">713</span><span id="line-713">     *</span>
+<span class="source-line-no">714</span><span id="line-714">     * @param ivars the array</span>
+<span class="source-line-no">715</span><span id="line-715">     * @param svar the set</span>
+<span class="source-line-no">716</span><span id="line-716">     * @param svarCard the cardinality of {@code svar}</span>
+<span class="source-line-no">717</span><span id="line-717">     * @return constraint {@code {ivar[0], ivar[1], ..., ivar[n]} = svar}</span>
+<span class="source-line-no">718</span><span id="line-718">     */</span>
+<span class="source-line-no">719</span><span id="line-719">    public static Constraint arrayToSet(IntVar[] ivars, SetVar svar, IntVar svarCard) {</span>
+<span class="source-line-no">720</span><span id="line-720">        return arrayToSet(ivars, svar, svarCard, null);</span>
+<span class="source-line-no">721</span><span id="line-721">    }</span>
+<span class="source-line-no">722</span><span id="line-722"></span>
+<span class="source-line-no">723</span><span id="line-723">    /**</span>
+<span class="source-line-no">724</span><span id="line-724">     * A constraint enforcing {@code {ivar[0], ivar[1], ..., ivar[n]} = svar}</span>
+<span class="source-line-no">725</span><span id="line-725">     * and {@code for all constant k, |{i | ivar[i] = k}| ≤ globalCardinality}.</span>
+<span class="source-line-no">726</span><span id="line-726">     * Does not enforce that {@code svarCard = |svar|} because of how the</span>
+<span class="source-line-no">727</span><span id="line-727">     * compilation works, it is already enforced elsewhere.</span>
+<span class="source-line-no">728</span><span id="line-728">     *</span>
+<span class="source-line-no">729</span><span id="line-729">     * @param ivars the array</span>
+<span class="source-line-no">730</span><span id="line-730">     * @param svar the set</span>
+<span class="source-line-no">731</span><span id="line-731">     * @param svarCard the cardinality of {@code svar}</span>
+<span class="source-line-no">732</span><span id="line-732">     * @param globalCardinality the global cardinality of the array elements</span>
+<span class="source-line-no">733</span><span id="line-733">     * @return constraint {@code {ivar[0], ivar[1], ..., ivar[n]} = svar} and</span>
+<span class="source-line-no">734</span><span id="line-734">     * {@code for all constant k |{i | ivar[i] = k}| ≤ globalCardinality}</span>
+<span class="source-line-no">735</span><span id="line-735">     */</span>
+<span class="source-line-no">736</span><span id="line-736">    public static Constraint arrayToSet(IntVar[] ivars, SetVar svar, IntVar svarCard, Integer globalCardinality) {</span>
+<span class="source-line-no">737</span><span id="line-737">        return new Constraint("arrayToSet",</span>
+<span class="source-line-no">738</span><span id="line-738">                new PropArrayToSet(ivars, svar),</span>
+<span class="source-line-no">739</span><span id="line-739">                new PropArrayToSetCard(ivars, svarCard, globalCardinality));</span>
+<span class="source-line-no">740</span><span id="line-740">    }</span>
+<span class="source-line-no">741</span><span id="line-741"></span>
+<span class="source-line-no">742</span><span id="line-742">    @Deprecated // Every join relation in Clafer is injective.</span>
+<span class="source-line-no">743</span><span id="line-743">    public static Constraint joinRelation(SetVar take, SetVar[] children, SetVar to) {</span>
+<span class="source-line-no">744</span><span id="line-744">        return new Constraint("joinRelation", new PropJoinRelation(take, children, to));</span>
+<span class="source-line-no">745</span><span id="line-745">    }</span>
+<span class="source-line-no">746</span><span id="line-746"></span>
+<span class="source-line-no">747</span><span id="line-747">    /**</span>
+<span class="source-line-no">748</span><span id="line-748">     * A constraint enforcing {@code take.children = to} where children is an</span>
+<span class="source-line-no">749</span><span id="line-749">     * injective relation. The representation of the relation is explained in</span>
+<span class="source-line-no">750</span><span id="line-750">     * {@link PropJoinRelation}. Does not enforce that the children relation is</span>
+<span class="source-line-no">751</span><span id="line-751">     * injective nor {@code takeCard = |take|} nor</span>
+<span class="source-line-no">752</span><span id="line-752">     * {@code childrenCards[i] = |children[i]|} nor {@code toCard = |to|}</span>
+<span class="source-line-no">753</span><span id="line-753">     * because of how the compilation works, it is already enforced elsewhere.</span>
+<span class="source-line-no">754</span><span id="line-754">     *</span>
+<span class="source-line-no">755</span><span id="line-755">     * @param take the left-hand side set</span>
+<span class="source-line-no">756</span><span id="line-756">     * @param takeCard the cardinality of {@code take}</span>
+<span class="source-line-no">757</span><span id="line-757">     * @param children the set representation of a injective binary relation</span>
+<span class="source-line-no">758</span><span id="line-758">     * @param childrenCards the cardinalities of {@code children}</span>
+<span class="source-line-no">759</span><span id="line-759">     * @param to the right-hand side set</span>
+<span class="source-line-no">760</span><span id="line-760">     * @param toCard the cardinality of {@code to}</span>
+<span class="source-line-no">761</span><span id="line-761">     * @return constraint {@code take.children = to}</span>
+<span class="source-line-no">762</span><span id="line-762">     * @see PropJoinFunction</span>
+<span class="source-line-no">763</span><span id="line-763">     */</span>
+<span class="source-line-no">764</span><span id="line-764">    public static Constraint joinInjectiveRelation(SetVar take, IntVar takeCard, SetVar[] children, IntVar[] childrenCards, SetVar to, IntVar toCard) {</span>
+<span class="source-line-no">765</span><span id="line-765">        if (children.length != childrenCards.length) {</span>
+<span class="source-line-no">766</span><span id="line-766">            throw new IllegalArgumentException();</span>
+<span class="source-line-no">767</span><span id="line-767">        }</span>
+<span class="source-line-no">768</span><span id="line-768"></span>
+<span class="source-line-no">769</span><span id="line-769">        return new Constraint("joinInjectiveRelation",</span>
+<span class="source-line-no">770</span><span id="line-770">                new PropJoinRelation(take, children, to),</span>
+<span class="source-line-no">771</span><span id="line-771">                new PropJoinInjectiveRelationCard(take, takeCard, childrenCards, toCard));</span>
+<span class="source-line-no">772</span><span id="line-772">    }</span>
+<span class="source-line-no">773</span><span id="line-773"></span>
+<span class="source-line-no">774</span><span id="line-774">    /**</span>
+<span class="source-line-no">775</span><span id="line-775">     * A constraint enforcing {@code take.refs = to} where refs is a function.</span>
+<span class="source-line-no">776</span><span id="line-776">     * The representation of the function is explained in</span>
+<span class="source-line-no">777</span><span id="line-777">     * {@link PropJoinFunction}. Does not enforce that {@code takeCard = |take|}</span>
+<span class="source-line-no">778</span><span id="line-778">     * nor {@code toCard = |to|} because of how the compilation works, it is</span>
+<span class="source-line-no">779</span><span id="line-779">     * already enforced elsewhere.</span>
+<span class="source-line-no">780</span><span id="line-780">     *</span>
+<span class="source-line-no">781</span><span id="line-781">     * @param take the left-hand side set</span>
+<span class="source-line-no">782</span><span id="line-782">     * @param takeCard the cardinality of {@code take}</span>
+<span class="source-line-no">783</span><span id="line-783">     * @param refs the integer representation of a binary function</span>
+<span class="source-line-no">784</span><span id="line-784">     * @param to the right-hand side set</span>
+<span class="source-line-no">785</span><span id="line-785">     * @param toCard the cardinality of {@code to}</span>
+<span class="source-line-no">786</span><span id="line-786">     * @return constraint {@code take.refs = to}</span>
+<span class="source-line-no">787</span><span id="line-787">     * @see PropJoinFunction</span>
+<span class="source-line-no">788</span><span id="line-788">     */</span>
+<span class="source-line-no">789</span><span id="line-789">    public static Constraint joinFunction(SetVar take, IntVar takeCard, IntVar[] refs, SetVar to, IntVar toCard) {</span>
+<span class="source-line-no">790</span><span id="line-790">        return joinFunction(take, takeCard, refs, to, toCard, null);</span>
+<span class="source-line-no">791</span><span id="line-791">    }</span>
+<span class="source-line-no">792</span><span id="line-792"></span>
+<span class="source-line-no">793</span><span id="line-793">    /**</span>
+<span class="source-line-no">794</span><span id="line-794">     * A constraint enforcing {@code take.refs = to} where refs is a function</span>
+<span class="source-line-no">795</span><span id="line-795">     * and {@code for all k in take, |{i | refs[i] = k}| ≤ globalCardinality}.</span>
+<span class="source-line-no">796</span><span id="line-796">     * The representation of the function is explained in</span>
+<span class="source-line-no">797</span><span id="line-797">     * {@link PropJoinFunction}. Does not enforce that {@code takeCard = |take|}</span>
+<span class="source-line-no">798</span><span id="line-798">     * nor {@code toCard = |to|} because of how the compilation works, it is</span>
+<span class="source-line-no">799</span><span id="line-799">     * already enforced elsewhere.</span>
+<span class="source-line-no">800</span><span id="line-800">     *</span>
+<span class="source-line-no">801</span><span id="line-801">     * @param take the left-hand side set</span>
+<span class="source-line-no">802</span><span id="line-802">     * @param takeCard the cardinality of {@code take}</span>
+<span class="source-line-no">803</span><span id="line-803">     * @param refs the integer representation of a binary function</span>
+<span class="source-line-no">804</span><span id="line-804">     * @param to the right-hand side set</span>
+<span class="source-line-no">805</span><span id="line-805">     * @param toCard the cardinality of {@code to}</span>
+<span class="source-line-no">806</span><span id="line-806">     * @param globalCardinality the global cardinality of the {@code refs}</span>
+<span class="source-line-no">807</span><span id="line-807">     * function for the domain of {@code take}</span>
+<span class="source-line-no">808</span><span id="line-808">     * @return constraint {@code take.refs = to} and</span>
+<span class="source-line-no">809</span><span id="line-809">     * {@code for all k in take, |{i | refs[i] = k}| ≤ globalCardinality}</span>
+<span class="source-line-no">810</span><span id="line-810">     * @see PropJoinFunction</span>
+<span class="source-line-no">811</span><span id="line-811">     */</span>
+<span class="source-line-no">812</span><span id="line-812">    public static Constraint joinFunction(SetVar take, IntVar takeCard, IntVar[] refs, SetVar to, IntVar toCard, Integer globalCardinality) {</span>
+<span class="source-line-no">813</span><span id="line-813">        if (globalCardinality != null &amp;&amp; globalCardinality &lt;= 0) {</span>
+<span class="source-line-no">814</span><span id="line-814">            throw new IllegalArgumentException();</span>
+<span class="source-line-no">815</span><span id="line-815">        }</span>
+<span class="source-line-no">816</span><span id="line-816">        return new Constraint("joinFunction",</span>
+<span class="source-line-no">817</span><span id="line-817">                new PropJoinFunction(take, refs, to),</span>
+<span class="source-line-no">818</span><span id="line-818">                new PropJoinFunctionCard(take, takeCard, refs, toCard, globalCardinality));</span>
+<span class="source-line-no">819</span><span id="line-819">    }</span>
+<span class="source-line-no">820</span><span id="line-820"></span>
+<span class="source-line-no">821</span><span id="line-821">    /**</span>
+<span class="source-line-no">822</span><span id="line-822">     * A constraint enforcing {@code minuend - subtrahend = difference}. Does</span>
+<span class="source-line-no">823</span><span id="line-823">     * not enforce that {@code minuendCard = |minuend|} nor</span>
+<span class="source-line-no">824</span><span id="line-824">     * {@code subtrahendCard = |subtrahend|} nor</span>
+<span class="source-line-no">825</span><span id="line-825">     * {@code differenceCard = |difference|} because of how the compilation</span>
+<span class="source-line-no">826</span><span id="line-826">     * works, it is already enforced elsewhere.</span>
+<span class="source-line-no">827</span><span id="line-827">     *</span>
+<span class="source-line-no">828</span><span id="line-828">     * @param minuend the minuend</span>
+<span class="source-line-no">829</span><span id="line-829">     * @param minuendCard the cardinality of {@code minuend}</span>
+<span class="source-line-no">830</span><span id="line-830">     * @param subtrahend the subtrahend</span>
+<span class="source-line-no">831</span><span id="line-831">     * @param subtrahendCard the cardinality of {@code subtrahend}</span>
+<span class="source-line-no">832</span><span id="line-832">     * @param difference the difference</span>
+<span class="source-line-no">833</span><span id="line-833">     * @param differenceCard the cardinality of {@code difference}</span>
+<span class="source-line-no">834</span><span id="line-834">     * @return constraint {@code minuend - subtrahend = difference}</span>
+<span class="source-line-no">835</span><span id="line-835">     */</span>
+<span class="source-line-no">836</span><span id="line-836">    public static Constraint difference(</span>
+<span class="source-line-no">837</span><span id="line-837">            SetVar minuend, IntVar minuendCard,</span>
+<span class="source-line-no">838</span><span id="line-838">            SetVar subtrahend, IntVar subtrahendCard,</span>
+<span class="source-line-no">839</span><span id="line-839">            SetVar difference, IntVar differenceCard) {</span>
+<span class="source-line-no">840</span><span id="line-840">        return new Propagators(2)</span>
+<span class="source-line-no">841</span><span id="line-841">                .post(new PropSetDifference(minuend, subtrahend, difference))</span>
+<span class="source-line-no">842</span><span id="line-842">                // Simple cardinality propagation.</span>
+<span class="source-line-no">843</span><span id="line-843">                .geq(minuendCard, differenceCard)</span>
+<span class="source-line-no">844</span><span id="line-844">                .toConstraint("difference", minuend.getModel());</span>
+<span class="source-line-no">845</span><span id="line-845">    }</span>
+<span class="source-line-no">846</span><span id="line-846"></span>
+<span class="source-line-no">847</span><span id="line-847">    /**</span>
+<span class="source-line-no">848</span><span id="line-848">     * A constraint enforcing</span>
+<span class="source-line-no">849</span><span id="line-849">     * {@code operands[0] ∩ operands[1] ∩ ... ∩ operands[n] = intersection}.</span>
+<span class="source-line-no">850</span><span id="line-850">     * Does not enforce that {@code operandCards[i] = |operands[i]|} nor</span>
+<span class="source-line-no">851</span><span id="line-851">     * {@code intersectionCard = |intersection|} because of how the compilation</span>
+<span class="source-line-no">852</span><span id="line-852">     * works, it is already enforced elsewhere.</span>
+<span class="source-line-no">853</span><span id="line-853">     *</span>
+<span class="source-line-no">854</span><span id="line-854">     * @param operands the operands</span>
+<span class="source-line-no">855</span><span id="line-855">     * @param operandCards the cardinalities of {@code operands}</span>
+<span class="source-line-no">856</span><span id="line-856">     * @param intersection the intersection</span>
+<span class="source-line-no">857</span><span id="line-857">     * @param intersectionCard the cardinality of {@code intersection}</span>
+<span class="source-line-no">858</span><span id="line-858">     * @return constraint</span>
+<span class="source-line-no">859</span><span id="line-859">     * {@code operands[0] ∩ operands[1] ∩ ... ∩ operands[n] = intersection}</span>
+<span class="source-line-no">860</span><span id="line-860">     */</span>
+<span class="source-line-no">861</span><span id="line-861">    public static Constraint intersection(</span>
+<span class="source-line-no">862</span><span id="line-862">            SetVar[] operands, IntVar[] operandCards,</span>
+<span class="source-line-no">863</span><span id="line-863">            SetVar intersection, IntVar intersectionCard) {</span>
+<span class="source-line-no">864</span><span id="line-864">        if (operands.length != operandCards.length) {</span>
+<span class="source-line-no">865</span><span id="line-865">            throw new IllegalArgumentException();</span>
+<span class="source-line-no">866</span><span id="line-866">        }</span>
+<span class="source-line-no">867</span><span id="line-867"></span>
+<span class="source-line-no">868</span><span id="line-868">        Propagators propagators = new Propagators(operandCards.length + 2);</span>
+<span class="source-line-no">869</span><span id="line-869">        propagators.post(new PropIntersection(operands, intersection));</span>
+<span class="source-line-no">870</span><span id="line-870">        propagators.post(operands.length == 1</span>
+<span class="source-line-no">871</span><span id="line-871">                ? new PropSetEqual(operands[0], intersection)</span>
+<span class="source-line-no">872</span><span id="line-872">                : new PropIntersectionFilterSets(operands, intersection));</span>
+<span class="source-line-no">873</span><span id="line-873">        for (int i = 0; i &lt; operandCards.length; i++) {</span>
+<span class="source-line-no">874</span><span id="line-874">            // Simple cardinality propagation.</span>
+<span class="source-line-no">875</span><span id="line-875">            propagators.geq(operandCards[i], intersectionCard);</span>
+<span class="source-line-no">876</span><span id="line-876">        }</span>
+<span class="source-line-no">877</span><span id="line-877">        return propagators.toConstraint("intersection", intersection.getModel());</span>
+<span class="source-line-no">878</span><span id="line-878">    }</span>
+<span class="source-line-no">879</span><span id="line-879"></span>
+<span class="source-line-no">880</span><span id="line-880">    /**</span>
+<span class="source-line-no">881</span><span id="line-881">     * A constraint enforcing</span>
+<span class="source-line-no">882</span><span id="line-882">     * {@code operands[0] ∪ operands[1] ∪ ... ∪ operands[n] = union}. Does not</span>
+<span class="source-line-no">883</span><span id="line-883">     * enforce that {@code operandCards[i] = |operands[i]|} nor</span>
+<span class="source-line-no">884</span><span id="line-884">     * {@code unionCard = |union|} because of how the compilation works, it is</span>
+<span class="source-line-no">885</span><span id="line-885">     * already enforced elsewhere.</span>
+<span class="source-line-no">886</span><span id="line-886">     *</span>
+<span class="source-line-no">887</span><span id="line-887">     * @param operands the operands</span>
+<span class="source-line-no">888</span><span id="line-888">     * @param operandCards the cardinalities of {@code operands}</span>
+<span class="source-line-no">889</span><span id="line-889">     * @param union the union</span>
+<span class="source-line-no">890</span><span id="line-890">     * @param unionCard the cardinality of {@code union}</span>
+<span class="source-line-no">891</span><span id="line-891">     * @param disjoint the sets are disjoint</span>
+<span class="source-line-no">892</span><span id="line-892">     * @return constraint</span>
+<span class="source-line-no">893</span><span id="line-893">     * {@code operands[0] ∪ operands[1] ∪ ... ∪ operands[n] = union}</span>
+<span class="source-line-no">894</span><span id="line-894">     */</span>
+<span class="source-line-no">895</span><span id="line-895">    public static Constraint union(</span>
+<span class="source-line-no">896</span><span id="line-896">            SetVar[] operands, IntVar[] operandCards,</span>
+<span class="source-line-no">897</span><span id="line-897">            SetVar union, IntVar unionCard,</span>
+<span class="source-line-no">898</span><span id="line-898">            boolean disjoint) {</span>
+<span class="source-line-no">899</span><span id="line-899">        if (operands.length != operandCards.length) {</span>
+<span class="source-line-no">900</span><span id="line-900">            throw new IllegalArgumentException();</span>
+<span class="source-line-no">901</span><span id="line-901">        }</span>
+<span class="source-line-no">902</span><span id="line-902"></span>
+<span class="source-line-no">903</span><span id="line-903">        return new Constraint("union",</span>
+<span class="source-line-no">904</span><span id="line-904">                new PropSetUnion(operands, union),</span>
+<span class="source-line-no">905</span><span id="line-905">                disjoint</span>
+<span class="source-line-no">906</span><span id="line-906">                        ? sumEq(operandCards, unionCard)</span>
+<span class="source-line-no">907</span><span id="line-907">                        : new PropSetUnionCard(operandCards, unionCard));</span>
+<span class="source-line-no">908</span><span id="line-908">    }</span>
+<span class="source-line-no">909</span><span id="line-909"></span>
+<span class="source-line-no">910</span><span id="line-910">    public static Constraint max(SetVar set, IntVar setCard, IntVar max) {</span>
+<span class="source-line-no">911</span><span id="line-911">        return new Constraint("max", new PropSetMax(set, setCard, max));</span>
+<span class="source-line-no">912</span><span id="line-912">    }</span>
+<span class="source-line-no">913</span><span id="line-913"></span>
+<span class="source-line-no">914</span><span id="line-914">    public static Constraint max(SetVar set, IntVar setCard, IntVar max, int d) {</span>
+<span class="source-line-no">915</span><span id="line-915">        if (setCard.getLB() &gt; 0) {</span>
+<span class="source-line-no">916</span><span id="line-916">            return max(set, setCard, max);</span>
+<span class="source-line-no">917</span><span id="line-917">        }</span>
+<span class="source-line-no">918</span><span id="line-918">        return new Constraint("max",</span>
+<span class="source-line-no">919</span><span id="line-919">                new PropGreaterOrEqualX_Y(new IntVar[]{</span>
+<span class="source-line-no">920</span><span id="line-920">                    set.getModel().arithm(max, "=", d).reify(), set.getModel().arithm(setCard, "=", 0).reify()</span>
+<span class="source-line-no">921</span><span id="line-921">                }),</span>
+<span class="source-line-no">922</span><span id="line-922">                new PropSetMax(set, setCard, max));</span>
+<span class="source-line-no">923</span><span id="line-923">    }</span>
+<span class="source-line-no">924</span><span id="line-924"></span>
+<span class="source-line-no">925</span><span id="line-925">    public static Constraint stritctHighBound(SetVar set, IntVar bound) {</span>
+<span class="source-line-no">926</span><span id="line-926">        return new Constraint("strictHighBound", new PropSetStrictHighBound(set, bound));</span>
+<span class="source-line-no">927</span><span id="line-927">    }</span>
+<span class="source-line-no">928</span><span id="line-928"></span>
+<span class="source-line-no">929</span><span id="line-929">    public static Constraint min(SetVar set, IntVar setCard, IntVar min) {</span>
+<span class="source-line-no">930</span><span id="line-930">        if (setCard.getUB() &lt;= 1) {</span>
+<span class="source-line-no">931</span><span id="line-931">            return member(min, set);</span>
+<span class="source-line-no">932</span><span id="line-932">        }</span>
+<span class="source-line-no">933</span><span id="line-933">        return new Constraint("min",</span>
+<span class="source-line-no">934</span><span id="line-934">                new PropSetMin(set, setCard, min, 0),</span>
+<span class="source-line-no">935</span><span id="line-935">                new PropIntEnumMemberSet(set, min),</span>
+<span class="source-line-no">936</span><span id="line-936">                new PropIntMemberSetCard(min, set, setCard));</span>
+<span class="source-line-no">937</span><span id="line-937">    }</span>
+<span class="source-line-no">938</span><span id="line-938"></span>
+<span class="source-line-no">939</span><span id="line-939">    public static Constraint min(SetVar set, IntVar setCard, IntVar min, int d) {</span>
+<span class="source-line-no">940</span><span id="line-940">        if (setCard.getLB() &gt; 0) {</span>
+<span class="source-line-no">941</span><span id="line-941">            return min(set, setCard, min);</span>
+<span class="source-line-no">942</span><span id="line-942">        }</span>
+<span class="source-line-no">943</span><span id="line-943">        return new Constraint("min",</span>
+<span class="source-line-no">944</span><span id="line-944">                new PropGreaterOrEqualX_Y(new IntVar[]{</span>
+<span class="source-line-no">945</span><span id="line-945">                    set.getModel().arithm(min, "=", d).reify(), set.getModel().arithm(setCard, "=", 0).reify()</span>
+<span class="source-line-no">946</span><span id="line-946">                }),</span>
+<span class="source-line-no">947</span><span id="line-947">                new PropIntMemberSetDefault(min, set, setCard, d),</span>
+<span class="source-line-no">948</span><span id="line-948">                new PropSetMin(set, setCard, min, d));</span>
+<span class="source-line-no">949</span><span id="line-949">    }</span>
+<span class="source-line-no">950</span><span id="line-950"></span>
+<span class="source-line-no">951</span><span id="line-951">    public static Constraint lowBound(SetVar set, IntVar bound) {</span>
+<span class="source-line-no">952</span><span id="line-952">        return new Constraint("lowBound", new PropSetLowBound(set, bound));</span>
+<span class="source-line-no">953</span><span id="line-953">    }</span>
+<span class="source-line-no">954</span><span id="line-954"></span>
+<span class="source-line-no">955</span><span id="line-955">    public static Constraint element(IntVar index, SetVar[] array, IntVar[] arrayCards, SetVar value, IntVar valueCard) {</span>
+<span class="source-line-no">956</span><span id="line-956">        if (array.length != arrayCards.length) {</span>
+<span class="source-line-no">957</span><span id="line-957">            throw new IllegalArgumentException();</span>
+<span class="source-line-no">958</span><span id="line-958">        }</span>
+<span class="source-line-no">959</span><span id="line-959">        return new Constraint("element",</span>
+<span class="source-line-no">960</span><span id="line-960">                new org.chocosolver.solver.constraints.set.PropElement(index, array, 0, value),</span>
 <span class="source-line-no">961</span><span id="line-961">                new org.chocosolver.solver.constraints.set.PropElement(index, array, 0, value),</span>
-<span class="source-line-no">962</span><span id="line-962">                new org.chocosolver.solver.constraints.set.PropElement(index, array, 0, value),</span>
-<span class="source-line-no">963</span><span id="line-963">                new PropElement(valueCard, arrayCards, index, 0));</span>
-<span class="source-line-no">964</span><span id="line-964">    }</span>
-<span class="source-line-no">965</span><span id="line-965"></span>
-<span class="source-line-no">966</span><span id="line-966">    /**</span>
-<span class="source-line-no">967</span><span id="line-967">     * A constraint enforcing</span>
-<span class="source-line-no">968</span><span id="line-968">     * {@code {i + from | i ∈ member} = set ∩ {from, from + 1, ..., to - 1}}.</span>
-<span class="source-line-no">969</span><span id="line-969">     * Does not enforce that {@code setCard = |set|} nor</span>
-<span class="source-line-no">970</span><span id="line-970">     * {@code maskedCard = |masked|} because of how the compilation works, it is</span>
-<span class="source-line-no">971</span><span id="line-971">     * already enforced elsewhere.</span>
-<span class="source-line-no">972</span><span id="line-972">     *</span>
-<span class="source-line-no">973</span><span id="line-973">     * @param set the set</span>
-<span class="source-line-no">974</span><span id="line-974">     * @param setCard the cardinality of {@code set}</span>
-<span class="source-line-no">975</span><span id="line-975">     * @param masked the masked set</span>
-<span class="source-line-no">976</span><span id="line-976">     * @param maskedCard the cardinality of {@code masked}</span>
-<span class="source-line-no">977</span><span id="line-977">     * @param from the inclusive start of the mask</span>
-<span class="source-line-no">978</span><span id="line-978">     * @param to the exclusive end of the mask</span>
-<span class="source-line-no">979</span><span id="line-979">     * @return constraint</span>
-<span class="source-line-no">980</span><span id="line-980">     * {@code {i + from | i ∈ member} = set ∩ {from, from + 1, ..., to - 1}}</span>
-<span class="source-line-no">981</span><span id="line-981">     */</span>
-<span class="source-line-no">982</span><span id="line-982">    public static Constraint mask(</span>
-<span class="source-line-no">983</span><span id="line-983">            SetVar set, IntVar setCard,</span>
-<span class="source-line-no">984</span><span id="line-984">            SetVar masked, IntVar maskedCard,</span>
-<span class="source-line-no">985</span><span id="line-985">            int from, int to) {</span>
-<span class="source-line-no">986</span><span id="line-986">        return new Constraint("mask",</span>
-<span class="source-line-no">987</span><span id="line-987">                new PropMask(set, masked, from, to),</span>
-<span class="source-line-no">988</span><span id="line-988">                new PropMaskCard(set, setCard, masked, maskedCard, from, to));</span>
-<span class="source-line-no">989</span><span id="line-989">    }</span>
-<span class="source-line-no">990</span><span id="line-990"></span>
-<span class="source-line-no">991</span><span id="line-991">    /**</span>
-<span class="source-line-no">992</span><span id="line-992">     * A constraint enforcing</span>
-<span class="source-line-no">993</span><span id="line-993">     * {@code product = round(multiplicand * multiplier / one)}, rounded half</span>
-<span class="source-line-no">994</span><span id="line-994">     * away from zero: the product of decimals scaled by {@code one}.</span>
-<span class="source-line-no">995</span><span id="line-995">     *</span>
-<span class="source-line-no">996</span><span id="line-996">     * @param multiplicand the multiplicand</span>
-<span class="source-line-no">997</span><span id="line-997">     * @param multiplier the multiplier</span>
-<span class="source-line-no">998</span><span id="line-998">     * @param product the product</span>
-<span class="source-line-no">999</span><span id="line-999">     * @param one the integer representing the decimal 1</span>
-<span class="source-line-no">1000</span><span id="line-1000">     * @return constraint {@code product = round(multiplicand * multiplier / one)}</span>
-<span class="source-line-no">1001</span><span id="line-1001">     */</span>
-<span class="source-line-no">1002</span><span id="line-1002">    public static Constraint decimalMul(IntVar multiplicand, IntVar multiplier, IntVar product, int one) {</span>
-<span class="source-line-no">1003</span><span id="line-1003">        return new Constraint("decimalMul", new PropDecimalMul(multiplicand, multiplier, product, one));</span>
-<span class="source-line-no">1004</span><span id="line-1004">    }</span>
-<span class="source-line-no">1005</span><span id="line-1005"></span>
-<span class="source-line-no">1006</span><span id="line-1006">    /**</span>
-<span class="source-line-no">1007</span><span id="line-1007">     * A constraint enforcing</span>
-<span class="source-line-no">1008</span><span id="line-1008">     * {@code quotient = round(dividend * one / divisor)}, rounded half away</span>
-<span class="source-line-no">1009</span><span id="line-1009">     * from zero, and {@code divisor != 0}: the quotient of decimals scaled by</span>
-<span class="source-line-no">1010</span><span id="line-1010">     * {@code one}.</span>
-<span class="source-line-no">1011</span><span id="line-1011">     *</span>
-<span class="source-line-no">1012</span><span id="line-1012">     * @param dividend the dividend</span>
-<span class="source-line-no">1013</span><span id="line-1013">     * @param divisor the divisor</span>
-<span class="source-line-no">1014</span><span id="line-1014">     * @param quotient the quotient</span>
-<span class="source-line-no">1015</span><span id="line-1015">     * @param one the integer representing the decimal 1</span>
-<span class="source-line-no">1016</span><span id="line-1016">     * @return constraint {@code quotient = round(dividend * one / divisor)}</span>
-<span class="source-line-no">1017</span><span id="line-1017">     */</span>
-<span class="source-line-no">1018</span><span id="line-1018">    public static Constraint decimalDiv(IntVar dividend, IntVar divisor, IntVar quotient, int one) {</span>
-<span class="source-line-no">1019</span><span id="line-1019">        return new Constraint("decimalDiv", new PropDecimalDiv(dividend, divisor, quotient, one));</span>
-<span class="source-line-no">1020</span><span id="line-1020">    }</span>
-<span class="source-line-no">1021</span><span id="line-1021"></span>
-<span class="source-line-no">1022</span><span id="line-1022">    /**</span>
-<span class="source-line-no">1023</span><span id="line-1023">     * TODO STRING</span>
-<span class="source-line-no">1024</span><span id="line-1024">     */</span>
-<span class="source-line-no">1025</span><span id="line-1025">    public static Constraint length(IntVar[] chars, IntVar length) {</span>
-<span class="source-line-no">1026</span><span id="line-1026">        return new Constraint("length", new PropLength(chars, length));</span>
-<span class="source-line-no">1027</span><span id="line-1027">    }</span>
-<span class="source-line-no">1028</span><span id="line-1028"></span>
-<span class="source-line-no">1029</span><span id="line-1029">    /**</span>
-<span class="source-line-no">1030</span><span id="line-1030">     * TODO STRING</span>
-<span class="source-line-no">1031</span><span id="line-1031">     */</span>
-<span class="source-line-no">1032</span><span id="line-1032">    public static Constraint equal(</span>
-<span class="source-line-no">1033</span><span id="line-1033">            IntVar[] chars1, IntVar length1,</span>
-<span class="source-line-no">1034</span><span id="line-1034">            IntVar[] chars2, IntVar length2) {</span>
-<span class="source-line-no">1035</span><span id="line-1035">        Propagators propagators = new Propagators(chars1.length + chars2.length + 1);</span>
-<span class="source-line-no">1036</span><span id="line-1036">        propagators.eq(length1, length2);</span>
-<span class="source-line-no">1037</span><span id="line-1037">        for (int i = 0; i &lt; Math.min(chars1.length, chars2.length); i++) {</span>
-<span class="source-line-no">1038</span><span id="line-1038">            propagators.eq(chars1[i], chars2[i]);</span>
-<span class="source-line-no">1039</span><span id="line-1039">        }</span>
-<span class="source-line-no">1040</span><span id="line-1040">        for (int i = Math.min(chars1.length, chars2.length); i &lt; chars1.length; i++) {</span>
-<span class="source-line-no">1041</span><span id="line-1041">            propagators.eq(chars1[i], 0);</span>
-<span class="source-line-no">1042</span><span id="line-1042">        }</span>
-<span class="source-line-no">1043</span><span id="line-1043">        for (int i = Math.min(chars1.length, chars2.length); i &lt; chars2.length; i++) {</span>
-<span class="source-line-no">1044</span><span id="line-1044">            propagators.eq(chars2[i], 0);</span>
-<span class="source-line-no">1045</span><span id="line-1045">        }</span>
-<span class="source-line-no">1046</span><span id="line-1046">        return propagators.toConstraint("arrayEqual", length1.getModel());</span>
-<span class="source-line-no">1047</span><span id="line-1047">    }</span>
-<span class="source-line-no">1048</span><span id="line-1048"></span>
-<span class="source-line-no">1049</span><span id="line-1049">    /**</span>
-<span class="source-line-no">1050</span><span id="line-1050">     * TODO STRING</span>
-<span class="source-line-no">1051</span><span id="line-1051">     */</span>
-<span class="source-line-no">1052</span><span id="line-1052">    public static Constraint notEqual(</span>
-<span class="source-line-no">1053</span><span id="line-1053">            IntVar[] chars1, IntVar length1,</span>
-<span class="source-line-no">1054</span><span id="line-1054">            IntVar[] chars2, IntVar length2) {</span>
-<span class="source-line-no">1055</span><span id="line-1055">        return equal(chars1, length1, chars2, length2).getOpposite();</span>
-<span class="source-line-no">1056</span><span id="line-1056">    }</span>
-<span class="source-line-no">1057</span><span id="line-1057"></span>
-<span class="source-line-no">1058</span><span id="line-1058">    public static Constraint equal(IntVar[] chars1, IntVar[] chars2) {</span>
-<span class="source-line-no">1059</span><span id="line-1059">        if (chars1.length != chars2.length) {</span>
-<span class="source-line-no">1060</span><span id="line-1060">            throw new IllegalArgumentException();</span>
-<span class="source-line-no">1061</span><span id="line-1061">        }</span>
-<span class="source-line-no">1062</span><span id="line-1062">        if (chars1.length == 0) {</span>
-<span class="source-line-no">1063</span><span id="line-1063">            throw new IllegalArgumentException();</span>
-<span class="source-line-no">1064</span><span id="line-1064">        }</span>
-<span class="source-line-no">1065</span><span id="line-1065">        Propagators propagators = new Propagators(chars1.length);</span>
-<span class="source-line-no">1066</span><span id="line-1066">        for (int i = 0; i &lt; chars1.length; i++) {</span>
-<span class="source-line-no">1067</span><span id="line-1067">            propagators.eq(chars1[i], chars2[i]);</span>
-<span class="source-line-no">1068</span><span id="line-1068">        }</span>
-<span class="source-line-no">1069</span><span id="line-1069">        return propagators.toConstraint("ArrayEqual", chars1[0].getModel());</span>
-<span class="source-line-no">1070</span><span id="line-1070">    }</span>
-<span class="source-line-no">1071</span><span id="line-1071"></span>
-<span class="source-line-no">1072</span><span id="line-1072">    public static Constraint lessThan(IntVar[] chars1, IntVar[] chars2) {</span>
-<span class="source-line-no">1073</span><span id="line-1073">        int maxLength = Math.max(chars1.length, chars2.length);</span>
-<span class="source-line-no">1074</span><span id="line-1074">        return chars1[0].getModel().lexLess(</span>
-<span class="source-line-no">1075</span><span id="line-1075">                pad(chars1, maxLength, chars1[0].getModel().intVar(0)),</span>
-<span class="source-line-no">1076</span><span id="line-1076">                pad(chars2, maxLength, chars1[0].getModel().intVar(0)));</span>
-<span class="source-line-no">1077</span><span id="line-1077">    }</span>
-<span class="source-line-no">1078</span><span id="line-1078"></span>
-<span class="source-line-no">1079</span><span id="line-1079">    public static Constraint lessThanEqual(IntVar[] chars1, IntVar[] chars2) {</span>
-<span class="source-line-no">1080</span><span id="line-1080">        int maxLength = Math.max(chars1.length, chars2.length);</span>
-<span class="source-line-no">1081</span><span id="line-1081">        return chars1[0].getModel().lexLessEq(</span>
-<span class="source-line-no">1082</span><span id="line-1082">                pad(chars1, maxLength, chars1[0].getModel().intVar(0)),</span>
-<span class="source-line-no">1083</span><span id="line-1083">                pad(chars2, maxLength, chars1[0].getModel().intVar(0)));</span>
-<span class="source-line-no">1084</span><span id="line-1084">    }</span>
-<span class="source-line-no">1085</span><span id="line-1085"></span>
-<span class="source-line-no">1086</span><span id="line-1086">    private static IntVar[] charsAt(Model model, IntVar[][] strings, int index) {</span>
-<span class="source-line-no">1087</span><span id="line-1087">        IntVar[] charsAt = new IntVar[strings.length];</span>
-<span class="source-line-no">1088</span><span id="line-1088">        for (int i = 0; i &lt; charsAt.length; i++) {</span>
-<span class="source-line-no">1089</span><span id="line-1089">            charsAt[i] = index &lt; strings[i].length</span>
-<span class="source-line-no">1090</span><span id="line-1090">                    ? strings[i][index] : model.intVar(0);</span>
-<span class="source-line-no">1091</span><span id="line-1091">        }</span>
-<span class="source-line-no">1092</span><span id="line-1092">        return charsAt;</span>
-<span class="source-line-no">1093</span><span id="line-1093">    }</span>
-<span class="source-line-no">1094</span><span id="line-1094"></span>
-<span class="source-line-no">1095</span><span id="line-1095">    /**</span>
-<span class="source-line-no">1096</span><span id="line-1096">     * TODO STRING</span>
-<span class="source-line-no">1097</span><span id="line-1097">     */</span>
-<span class="source-line-no">1098</span><span id="line-1098">    public static Constraint element(IntVar index,</span>
-<span class="source-line-no">1099</span><span id="line-1099">            IntVar[][] array, IntVar[] arrayLengths,</span>
-<span class="source-line-no">1100</span><span id="line-1100">            IntVar[] value, IntVar valueLength) {</span>
-<span class="source-line-no">1101</span><span id="line-1101">        if (array.length != arrayLengths.length) {</span>
-<span class="source-line-no">1102</span><span id="line-1102">            throw new IllegalArgumentException();</span>
-<span class="source-line-no">1103</span><span id="line-1103">        }</span>
-<span class="source-line-no">1104</span><span id="line-1104">        List&lt;Propagator&lt;IntVar&gt;&gt; propagators = new ArrayList&lt;&gt;();</span>
-<span class="source-line-no">1105</span><span id="line-1105">        // See Model.element(value, table, index, offset);</span>
-<span class="source-line-no">1106</span><span id="line-1106">        // TODO: Needs to add the same propagator twice because the implementation</span>
-<span class="source-line-no">1107</span><span id="line-1107">        // is not guaranteed to be idempotent. If it ever becomes idempotent, then</span>
-<span class="source-line-no">1108</span><span id="line-1108">        // follow their implementation.</span>
+<span class="source-line-no">962</span><span id="line-962">                new PropElement(valueCard, arrayCards, index, 0));</span>
+<span class="source-line-no">963</span><span id="line-963">    }</span>
+<span class="source-line-no">964</span><span id="line-964"></span>
+<span class="source-line-no">965</span><span id="line-965">    /**</span>
+<span class="source-line-no">966</span><span id="line-966">     * A constraint enforcing</span>
+<span class="source-line-no">967</span><span id="line-967">     * {@code {i + from | i ∈ member} = set ∩ {from, from + 1, ..., to - 1}}.</span>
+<span class="source-line-no">968</span><span id="line-968">     * Does not enforce that {@code setCard = |set|} nor</span>
+<span class="source-line-no">969</span><span id="line-969">     * {@code maskedCard = |masked|} because of how the compilation works, it is</span>
+<span class="source-line-no">970</span><span id="line-970">     * already enforced elsewhere.</span>
+<span class="source-line-no">971</span><span id="line-971">     *</span>
+<span class="source-line-no">972</span><span id="line-972">     * @param set the set</span>
+<span class="source-line-no">973</span><span id="line-973">     * @param setCard the cardinality of {@code set}</span>
+<span class="source-line-no">974</span><span id="line-974">     * @param masked the masked set</span>
+<span class="source-line-no">975</span><span id="line-975">     * @param maskedCard the cardinality of {@code masked}</span>
+<span class="source-line-no">976</span><span id="line-976">     * @param from the inclusive start of the mask</span>
+<span class="source-line-no">977</span><span id="line-977">     * @param to the exclusive end of the mask</span>
+<span class="source-line-no">978</span><span id="line-978">     * @return constraint</span>
+<span class="source-line-no">979</span><span id="line-979">     * {@code {i + from | i ∈ member} = set ∩ {from, from + 1, ..., to - 1}}</span>
+<span class="source-line-no">980</span><span id="line-980">     */</span>
+<span class="source-line-no">981</span><span id="line-981">    public static Constraint mask(</span>
+<span class="source-line-no">982</span><span id="line-982">            SetVar set, IntVar setCard,</span>
+<span class="source-line-no">983</span><span id="line-983">            SetVar masked, IntVar maskedCard,</span>
+<span class="source-line-no">984</span><span id="line-984">            int from, int to) {</span>
+<span class="source-line-no">985</span><span id="line-985">        return new Constraint("mask",</span>
+<span class="source-line-no">986</span><span id="line-986">                new PropMask(set, masked, from, to),</span>
+<span class="source-line-no">987</span><span id="line-987">                new PropMaskCard(set, setCard, masked, maskedCard, from, to));</span>
+<span class="source-line-no">988</span><span id="line-988">    }</span>
+<span class="source-line-no">989</span><span id="line-989"></span>
+<span class="source-line-no">990</span><span id="line-990">    /**</span>
+<span class="source-line-no">991</span><span id="line-991">     * A constraint enforcing</span>
+<span class="source-line-no">992</span><span id="line-992">     * {@code product = round(multiplicand * multiplier / one)}, rounded half</span>
+<span class="source-line-no">993</span><span id="line-993">     * away from zero: the product of decimals scaled by {@code one}.</span>
+<span class="source-line-no">994</span><span id="line-994">     *</span>
+<span class="source-line-no">995</span><span id="line-995">     * @param multiplicand the multiplicand</span>
+<span class="source-line-no">996</span><span id="line-996">     * @param multiplier the multiplier</span>
+<span class="source-line-no">997</span><span id="line-997">     * @param product the product</span>
+<span class="source-line-no">998</span><span id="line-998">     * @param one the integer representing the decimal 1</span>
+<span class="source-line-no">999</span><span id="line-999">     * @return constraint {@code product = round(multiplicand * multiplier / one)}</span>
+<span class="source-line-no">1000</span><span id="line-1000">     */</span>
+<span class="source-line-no">1001</span><span id="line-1001">    public static Constraint decimalMul(IntVar multiplicand, IntVar multiplier, IntVar product, int one) {</span>
+<span class="source-line-no">1002</span><span id="line-1002">        return new Constraint("decimalMul", new PropDecimalMul(multiplicand, multiplier, product, one));</span>
+<span class="source-line-no">1003</span><span id="line-1003">    }</span>
+<span class="source-line-no">1004</span><span id="line-1004"></span>
+<span class="source-line-no">1005</span><span id="line-1005">    /**</span>
+<span class="source-line-no">1006</span><span id="line-1006">     * A constraint enforcing</span>
+<span class="source-line-no">1007</span><span id="line-1007">     * {@code quotient = round(dividend * one / divisor)}, rounded half away</span>
+<span class="source-line-no">1008</span><span id="line-1008">     * from zero, and {@code divisor != 0}: the quotient of decimals scaled by</span>
+<span class="source-line-no">1009</span><span id="line-1009">     * {@code one}.</span>
+<span class="source-line-no">1010</span><span id="line-1010">     *</span>
+<span class="source-line-no">1011</span><span id="line-1011">     * @param dividend the dividend</span>
+<span class="source-line-no">1012</span><span id="line-1012">     * @param divisor the divisor</span>
+<span class="source-line-no">1013</span><span id="line-1013">     * @param quotient the quotient</span>
+<span class="source-line-no">1014</span><span id="line-1014">     * @param one the integer representing the decimal 1</span>
+<span class="source-line-no">1015</span><span id="line-1015">     * @return constraint {@code quotient = round(dividend * one / divisor)}</span>
+<span class="source-line-no">1016</span><span id="line-1016">     */</span>
+<span class="source-line-no">1017</span><span id="line-1017">    public static Constraint decimalDiv(IntVar dividend, IntVar divisor, IntVar quotient, int one) {</span>
+<span class="source-line-no">1018</span><span id="line-1018">        return new Constraint("decimalDiv", new PropDecimalDiv(dividend, divisor, quotient, one));</span>
+<span class="source-line-no">1019</span><span id="line-1019">    }</span>
+<span class="source-line-no">1020</span><span id="line-1020"></span>
+<span class="source-line-no">1021</span><span id="line-1021">    /**</span>
+<span class="source-line-no">1022</span><span id="line-1022">     * TODO STRING</span>
+<span class="source-line-no">1023</span><span id="line-1023">     */</span>
+<span class="source-line-no">1024</span><span id="line-1024">    public static Constraint length(IntVar[] chars, IntVar length) {</span>
+<span class="source-line-no">1025</span><span id="line-1025">        return new Constraint("length", new PropLength(chars, length));</span>
+<span class="source-line-no">1026</span><span id="line-1026">    }</span>
+<span class="source-line-no">1027</span><span id="line-1027"></span>
+<span class="source-line-no">1028</span><span id="line-1028">    /**</span>
+<span class="source-line-no">1029</span><span id="line-1029">     * TODO STRING</span>
+<span class="source-line-no">1030</span><span id="line-1030">     */</span>
+<span class="source-line-no">1031</span><span id="line-1031">    public static Constraint equal(</span>
+<span class="source-line-no">1032</span><span id="line-1032">            IntVar[] chars1, IntVar length1,</span>
+<span class="source-line-no">1033</span><span id="line-1033">            IntVar[] chars2, IntVar length2) {</span>
+<span class="source-line-no">1034</span><span id="line-1034">        Propagators propagators = new Propagators(chars1.length + chars2.length + 1);</span>
+<span class="source-line-no">1035</span><span id="line-1035">        propagators.eq(length1, length2);</span>
+<span class="source-line-no">1036</span><span id="line-1036">        for (int i = 0; i &lt; Math.min(chars1.length, chars2.length); i++) {</span>
+<span class="source-line-no">1037</span><span id="line-1037">            propagators.eq(chars1[i], chars2[i]);</span>
+<span class="source-line-no">1038</span><span id="line-1038">        }</span>
+<span class="source-line-no">1039</span><span id="line-1039">        for (int i = Math.min(chars1.length, chars2.length); i &lt; chars1.length; i++) {</span>
+<span class="source-line-no">1040</span><span id="line-1040">            propagators.eq(chars1[i], 0);</span>
+<span class="source-line-no">1041</span><span id="line-1041">        }</span>
+<span class="source-line-no">1042</span><span id="line-1042">        for (int i = Math.min(chars1.length, chars2.length); i &lt; chars2.length; i++) {</span>
+<span class="source-line-no">1043</span><span id="line-1043">            propagators.eq(chars2[i], 0);</span>
+<span class="source-line-no">1044</span><span id="line-1044">        }</span>
+<span class="source-line-no">1045</span><span id="line-1045">        return propagators.toConstraint("arrayEqual", length1.getModel());</span>
+<span class="source-line-no">1046</span><span id="line-1046">    }</span>
+<span class="source-line-no">1047</span><span id="line-1047"></span>
+<span class="source-line-no">1048</span><span id="line-1048">    /**</span>
+<span class="source-line-no">1049</span><span id="line-1049">     * TODO STRING</span>
+<span class="source-line-no">1050</span><span id="line-1050">     */</span>
+<span class="source-line-no">1051</span><span id="line-1051">    public static Constraint notEqual(</span>
+<span class="source-line-no">1052</span><span id="line-1052">            IntVar[] chars1, IntVar length1,</span>
+<span class="source-line-no">1053</span><span id="line-1053">            IntVar[] chars2, IntVar length2) {</span>
+<span class="source-line-no">1054</span><span id="line-1054">        return equal(chars1, length1, chars2, length2).getOpposite();</span>
+<span class="source-line-no">1055</span><span id="line-1055">    }</span>
+<span class="source-line-no">1056</span><span id="line-1056"></span>
+<span class="source-line-no">1057</span><span id="line-1057">    public static Constraint equal(IntVar[] chars1, IntVar[] chars2) {</span>
+<span class="source-line-no">1058</span><span id="line-1058">        if (chars1.length != chars2.length) {</span>
+<span class="source-line-no">1059</span><span id="line-1059">            throw new IllegalArgumentException();</span>
+<span class="source-line-no">1060</span><span id="line-1060">        }</span>
+<span class="source-line-no">1061</span><span id="line-1061">        if (chars1.length == 0) {</span>
+<span class="source-line-no">1062</span><span id="line-1062">            throw new IllegalArgumentException();</span>
+<span class="source-line-no">1063</span><span id="line-1063">        }</span>
+<span class="source-line-no">1064</span><span id="line-1064">        Propagators propagators = new Propagators(chars1.length);</span>
+<span class="source-line-no">1065</span><span id="line-1065">        for (int i = 0; i &lt; chars1.length; i++) {</span>
+<span class="source-line-no">1066</span><span id="line-1066">            propagators.eq(chars1[i], chars2[i]);</span>
+<span class="source-line-no">1067</span><span id="line-1067">        }</span>
+<span class="source-line-no">1068</span><span id="line-1068">        return propagators.toConstraint("ArrayEqual", chars1[0].getModel());</span>
+<span class="source-line-no">1069</span><span id="line-1069">    }</span>
+<span class="source-line-no">1070</span><span id="line-1070"></span>
+<span class="source-line-no">1071</span><span id="line-1071">    public static Constraint lessThan(IntVar[] chars1, IntVar[] chars2) {</span>
+<span class="source-line-no">1072</span><span id="line-1072">        int maxLength = Math.max(chars1.length, chars2.length);</span>
+<span class="source-line-no">1073</span><span id="line-1073">        return chars1[0].getModel().lexLess(</span>
+<span class="source-line-no">1074</span><span id="line-1074">                pad(chars1, maxLength, chars1[0].getModel().intVar(0)),</span>
+<span class="source-line-no">1075</span><span id="line-1075">                pad(chars2, maxLength, chars1[0].getModel().intVar(0)));</span>
+<span class="source-line-no">1076</span><span id="line-1076">    }</span>
+<span class="source-line-no">1077</span><span id="line-1077"></span>
+<span class="source-line-no">1078</span><span id="line-1078">    public static Constraint lessThanEqual(IntVar[] chars1, IntVar[] chars2) {</span>
+<span class="source-line-no">1079</span><span id="line-1079">        int maxLength = Math.max(chars1.length, chars2.length);</span>
+<span class="source-line-no">1080</span><span id="line-1080">        return chars1[0].getModel().lexLessEq(</span>
+<span class="source-line-no">1081</span><span id="line-1081">                pad(chars1, maxLength, chars1[0].getModel().intVar(0)),</span>
+<span class="source-line-no">1082</span><span id="line-1082">                pad(chars2, maxLength, chars1[0].getModel().intVar(0)));</span>
+<span class="source-line-no">1083</span><span id="line-1083">    }</span>
+<span class="source-line-no">1084</span><span id="line-1084"></span>
+<span class="source-line-no">1085</span><span id="line-1085">    private static IntVar[] charsAt(Model model, IntVar[][] strings, int index) {</span>
+<span class="source-line-no">1086</span><span id="line-1086">        IntVar[] charsAt = new IntVar[strings.length];</span>
+<span class="source-line-no">1087</span><span id="line-1087">        for (int i = 0; i &lt; charsAt.length; i++) {</span>
+<span class="source-line-no">1088</span><span id="line-1088">            charsAt[i] = index &lt; strings[i].length</span>
+<span class="source-line-no">1089</span><span id="line-1089">                    ? strings[i][index] : model.intVar(0);</span>
+<span class="source-line-no">1090</span><span id="line-1090">        }</span>
+<span class="source-line-no">1091</span><span id="line-1091">        return charsAt;</span>
+<span class="source-line-no">1092</span><span id="line-1092">    }</span>
+<span class="source-line-no">1093</span><span id="line-1093"></span>
+<span class="source-line-no">1094</span><span id="line-1094">    /**</span>
+<span class="source-line-no">1095</span><span id="line-1095">     * TODO STRING</span>
+<span class="source-line-no">1096</span><span id="line-1096">     */</span>
+<span class="source-line-no">1097</span><span id="line-1097">    public static Constraint element(IntVar index,</span>
+<span class="source-line-no">1098</span><span id="line-1098">            IntVar[][] array, IntVar[] arrayLengths,</span>
+<span class="source-line-no">1099</span><span id="line-1099">            IntVar[] value, IntVar valueLength) {</span>
+<span class="source-line-no">1100</span><span id="line-1100">        if (array.length != arrayLengths.length) {</span>
+<span class="source-line-no">1101</span><span id="line-1101">            throw new IllegalArgumentException();</span>
+<span class="source-line-no">1102</span><span id="line-1102">        }</span>
+<span class="source-line-no">1103</span><span id="line-1103">        List&lt;Propagator&lt;IntVar&gt;&gt; propagators = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">1104</span><span id="line-1104">        // See Model.element(value, table, index, offset);</span>
+<span class="source-line-no">1105</span><span id="line-1105">        // TODO: Needs to add the same propagator twice because the implementation</span>
+<span class="source-line-no">1106</span><span id="line-1106">        // is not guaranteed to be idempotent. If it ever becomes idempotent, then</span>
+<span class="source-line-no">1107</span><span id="line-1107">        // follow their implementation.</span>
+<span class="source-line-no">1108</span><span id="line-1108">        propagators.add(new PropElementV_fast(valueLength, arrayLengths, index));</span>
 <span class="source-line-no">1109</span><span id="line-1109">        propagators.add(new PropElementV_fast(valueLength, arrayLengths, index));</span>
-<span class="source-line-no">1110</span><span id="line-1110">        propagators.add(new PropElementV_fast(valueLength, arrayLengths, index));</span>
-<span class="source-line-no">1111</span><span id="line-1111">        for (int i = 0; i &lt; value.length; i++) {</span>
-<span class="source-line-no">1112</span><span id="line-1112">            IntVar[] charsAt = charsAt(index.getModel(), array, i);</span>
+<span class="source-line-no">1110</span><span id="line-1110">        for (int i = 0; i &lt; value.length; i++) {</span>
+<span class="source-line-no">1111</span><span id="line-1111">            IntVar[] charsAt = charsAt(index.getModel(), array, i);</span>
+<span class="source-line-no">1112</span><span id="line-1112">            propagators.add(new PropElementV_fast(value[i], charsAt, index));</span>
 <span class="source-line-no">1113</span><span id="line-1113">            propagators.add(new PropElementV_fast(value[i], charsAt, index));</span>
-<span class="source-line-no">1114</span><span id="line-1114">            propagators.add(new PropElementV_fast(value[i], charsAt, index));</span>
-<span class="source-line-no">1115</span><span id="line-1115">        }</span>
-<span class="source-line-no">1116</span><span id="line-1116">        return new Constraint("Element",</span>
-<span class="source-line-no">1117</span><span id="line-1117">                propagators.toArray(new Propagator&lt;?&gt;[propagators.size()]));</span>
-<span class="source-line-no">1118</span><span id="line-1118">    }</span>
-<span class="source-line-no">1119</span><span id="line-1119"></span>
-<span class="source-line-no">1120</span><span id="line-1120">    /**</span>
-<span class="source-line-no">1121</span><span id="line-1121">     * TODO STRING</span>
-<span class="source-line-no">1122</span><span id="line-1122">     */</span>
-<span class="source-line-no">1123</span><span id="line-1123">    public static Constraint prefix(</span>
-<span class="source-line-no">1124</span><span id="line-1124">            IntVar[] prefix, IntVar prefixLength,</span>
-<span class="source-line-no">1125</span><span id="line-1125">            IntVar[] word, IntVar wordLength) {</span>
-<span class="source-line-no">1126</span><span id="line-1126">        if (prefixLength.getLB() &gt; wordLength.getUB()) {</span>
-<span class="source-line-no">1127</span><span id="line-1127">            return prefixLength.getModel().falseConstraint();</span>
-<span class="source-line-no">1128</span><span id="line-1128">        }</span>
-<span class="source-line-no">1129</span><span id="line-1129">        return new Propagators(2)</span>
-<span class="source-line-no">1130</span><span id="line-1130">                .leq(prefixLength, wordLength)</span>
-<span class="source-line-no">1131</span><span id="line-1131">                .post(new PropSamePrefix(prefixLength, prefix, word))</span>
-<span class="source-line-no">1132</span><span id="line-1132">                .toConstraint("Prefix", prefixLength.getModel());</span>
-<span class="source-line-no">1133</span><span id="line-1133">    }</span>
-<span class="source-line-no">1134</span><span id="line-1134"></span>
-<span class="source-line-no">1135</span><span id="line-1135">    public static Constraint suffix(</span>
-<span class="source-line-no">1136</span><span id="line-1136">            IntVar[] suffix, IntVar suffixLength,</span>
-<span class="source-line-no">1137</span><span id="line-1137">            IntVar[] word, IntVar wordLength) {</span>
-<span class="source-line-no">1138</span><span id="line-1138">        if (suffix.length == 0) {</span>
-<span class="source-line-no">1139</span><span id="line-1139">            return suffixLength.getModel().trueConstraint();</span>
-<span class="source-line-no">1140</span><span id="line-1140">        }</span>
-<span class="source-line-no">1141</span><span id="line-1141">        Model model = suffixLength.getModel();</span>
-<span class="source-line-no">1142</span><span id="line-1142">        if (suffixLength.getLB() &gt; wordLength.getUB()) {</span>
-<span class="source-line-no">1143</span><span id="line-1143">            return model.falseConstraint();</span>
-<span class="source-line-no">1144</span><span id="line-1144">        }</span>
-<span class="source-line-no">1145</span><span id="line-1145">        IntVar prefixLength = model.intVar("SuffixVar" + varNum++,</span>
-<span class="source-line-no">1146</span><span id="line-1146">                Math.min(wordLength.getLB() - suffixLength.getUB(), 0),</span>
-<span class="source-line-no">1147</span><span id="line-1147">                wordLength.getUB() - suffixLength.getLB(), false);</span>
-<span class="source-line-no">1148</span><span id="line-1148">        model.post(new Constraint("SuffixVarSum",</span>
-<span class="source-line-no">1149</span><span id="line-1149">                sumEq(new IntVar[]{prefixLength, suffixLength}, wordLength)));</span>
-<span class="source-line-no">1150</span><span id="line-1150"></span>
-<span class="source-line-no">1151</span><span id="line-1151">        Propagators propagators = new Propagators(2 * suffix.length + 1);</span>
-<span class="source-line-no">1152</span><span id="line-1152">        propagators.leq(suffixLength, wordLength);</span>
-<span class="source-line-no">1153</span><span id="line-1153">        for (int i = 0; i &lt; suffix.length; i++) {</span>
-<span class="source-line-no">1154</span><span id="line-1154">            IntVar[] pad = pad(word, prefixLength.getUB() + i + 1, model.intVar(0));</span>
-<span class="source-line-no">1155</span><span id="line-1155">            IntVar padIndex = model.offset(prefixLength, i);</span>
-<span class="source-line-no">1156</span><span id="line-1156">            // See Model.element(value, table, index, offset);</span>
-<span class="source-line-no">1157</span><span id="line-1157">            // TODO: Needs to add the same propagator twice because the implementation</span>
-<span class="source-line-no">1158</span><span id="line-1158">            // is not guaranteed to be idempotent. If it ever becomes idempotent, then</span>
-<span class="source-line-no">1159</span><span id="line-1159">            // follow their implementation.</span>
+<span class="source-line-no">1114</span><span id="line-1114">        }</span>
+<span class="source-line-no">1115</span><span id="line-1115">        return new Constraint("Element",</span>
+<span class="source-line-no">1116</span><span id="line-1116">                propagators.toArray(new Propagator&lt;?&gt;[propagators.size()]));</span>
+<span class="source-line-no">1117</span><span id="line-1117">    }</span>
+<span class="source-line-no">1118</span><span id="line-1118"></span>
+<span class="source-line-no">1119</span><span id="line-1119">    /**</span>
+<span class="source-line-no">1120</span><span id="line-1120">     * TODO STRING</span>
+<span class="source-line-no">1121</span><span id="line-1121">     */</span>
+<span class="source-line-no">1122</span><span id="line-1122">    public static Constraint prefix(</span>
+<span class="source-line-no">1123</span><span id="line-1123">            IntVar[] prefix, IntVar prefixLength,</span>
+<span class="source-line-no">1124</span><span id="line-1124">            IntVar[] word, IntVar wordLength) {</span>
+<span class="source-line-no">1125</span><span id="line-1125">        if (prefixLength.getLB() &gt; wordLength.getUB()) {</span>
+<span class="source-line-no">1126</span><span id="line-1126">            return prefixLength.getModel().falseConstraint();</span>
+<span class="source-line-no">1127</span><span id="line-1127">        }</span>
+<span class="source-line-no">1128</span><span id="line-1128">        return new Propagators(2)</span>
+<span class="source-line-no">1129</span><span id="line-1129">                .leq(prefixLength, wordLength)</span>
+<span class="source-line-no">1130</span><span id="line-1130">                .post(new PropSamePrefix(prefixLength, prefix, word))</span>
+<span class="source-line-no">1131</span><span id="line-1131">                .toConstraint("Prefix", prefixLength.getModel());</span>
+<span class="source-line-no">1132</span><span id="line-1132">    }</span>
+<span class="source-line-no">1133</span><span id="line-1133"></span>
+<span class="source-line-no">1134</span><span id="line-1134">    public static Constraint suffix(</span>
+<span class="source-line-no">1135</span><span id="line-1135">            IntVar[] suffix, IntVar suffixLength,</span>
+<span class="source-line-no">1136</span><span id="line-1136">            IntVar[] word, IntVar wordLength) {</span>
+<span class="source-line-no">1137</span><span id="line-1137">        if (suffix.length == 0) {</span>
+<span class="source-line-no">1138</span><span id="line-1138">            return suffixLength.getModel().trueConstraint();</span>
+<span class="source-line-no">1139</span><span id="line-1139">        }</span>
+<span class="source-line-no">1140</span><span id="line-1140">        Model model = suffixLength.getModel();</span>
+<span class="source-line-no">1141</span><span id="line-1141">        if (suffixLength.getLB() &gt; wordLength.getUB()) {</span>
+<span class="source-line-no">1142</span><span id="line-1142">            return model.falseConstraint();</span>
+<span class="source-line-no">1143</span><span id="line-1143">        }</span>
+<span class="source-line-no">1144</span><span id="line-1144">        IntVar prefixLength = model.intVar("SuffixVar" + varNum++,</span>
+<span class="source-line-no">1145</span><span id="line-1145">                Math.min(wordLength.getLB() - suffixLength.getUB(), 0),</span>
+<span class="source-line-no">1146</span><span id="line-1146">                wordLength.getUB() - suffixLength.getLB(), false);</span>
+<span class="source-line-no">1147</span><span id="line-1147">        model.post(new Constraint("SuffixVarSum",</span>
+<span class="source-line-no">1148</span><span id="line-1148">                sumEq(new IntVar[]{prefixLength, suffixLength}, wordLength)));</span>
+<span class="source-line-no">1149</span><span id="line-1149"></span>
+<span class="source-line-no">1150</span><span id="line-1150">        Propagators propagators = new Propagators(2 * suffix.length + 1);</span>
+<span class="source-line-no">1151</span><span id="line-1151">        propagators.leq(suffixLength, wordLength);</span>
+<span class="source-line-no">1152</span><span id="line-1152">        for (int i = 0; i &lt; suffix.length; i++) {</span>
+<span class="source-line-no">1153</span><span id="line-1153">            IntVar[] pad = pad(word, prefixLength.getUB() + i + 1, model.intVar(0));</span>
+<span class="source-line-no">1154</span><span id="line-1154">            IntVar padIndex = model.offset(prefixLength, i);</span>
+<span class="source-line-no">1155</span><span id="line-1155">            // See Model.element(value, table, index, offset);</span>
+<span class="source-line-no">1156</span><span id="line-1156">            // TODO: Needs to add the same propagator twice because the implementation</span>
+<span class="source-line-no">1157</span><span id="line-1157">            // is not guaranteed to be idempotent. If it ever becomes idempotent, then</span>
+<span class="source-line-no">1158</span><span id="line-1158">            // follow their implementation.</span>
+<span class="source-line-no">1159</span><span id="line-1159">            propagators.post(new PropElementV_fast(suffix[i], pad, padIndex));</span>
 <span class="source-line-no">1160</span><span id="line-1160">            propagators.post(new PropElementV_fast(suffix[i], pad, padIndex));</span>
-<span class="source-line-no">1161</span><span id="line-1161">            propagators.post(new PropElementV_fast(suffix[i], pad, padIndex));</span>
-<span class="source-line-no">1162</span><span id="line-1162">        }</span>
-<span class="source-line-no">1163</span><span id="line-1163">        return propagators.toConstraint("Suffix", suffixLength.getModel());</span>
-<span class="source-line-no">1164</span><span id="line-1164">    }</span>
-<span class="source-line-no">1165</span><span id="line-1165"></span>
-<span class="source-line-no">1166</span><span id="line-1166">    /**</span>
-<span class="source-line-no">1167</span><span id="line-1167">     * TODO STRING</span>
-<span class="source-line-no">1168</span><span id="line-1168">     */</span>
-<span class="source-line-no">1169</span><span id="line-1169">    public static Constraint concat(</span>
-<span class="source-line-no">1170</span><span id="line-1170">            IntVar[] left, IntVar leftLength,</span>
-<span class="source-line-no">1171</span><span id="line-1171">            IntVar[] right, IntVar rightLength,</span>
-<span class="source-line-no">1172</span><span id="line-1172">            IntVar[] concat, IntVar concatLength) {</span>
-<span class="source-line-no">1173</span><span id="line-1173">        if (leftLength.getLB() + rightLength.getLB() &gt; concatLength.getUB()) {</span>
-<span class="source-line-no">1174</span><span id="line-1174">            return leftLength.getModel().falseConstraint();</span>
-<span class="source-line-no">1175</span><span id="line-1175">        }</span>
-<span class="source-line-no">1176</span><span id="line-1176">        List&lt;Propagator&lt;IntVar&gt;&gt; propagators = new ArrayList&lt;&gt;();</span>
-<span class="source-line-no">1177</span><span id="line-1177">        propagators.add(sumEq(new IntVar[]{leftLength, rightLength}, concatLength));</span>
-<span class="source-line-no">1178</span><span id="line-1178">        propagators.add(new PropSamePrefix(leftLength, left, concat));</span>
-<span class="source-line-no">1179</span><span id="line-1179">        for (int i = 0; i &lt; right.length; i++) {</span>
-<span class="source-line-no">1180</span><span id="line-1180">            IntVar[] pad = pad(concat, left.length + i + 1, leftLength.getModel().intVar(0));</span>
-<span class="source-line-no">1181</span><span id="line-1181">            IntVar padIndex = leftLength.getModel().offset(leftLength, i);</span>
-<span class="source-line-no">1182</span><span id="line-1182">            // See Model.element(value, table, index, offset);</span>
-<span class="source-line-no">1183</span><span id="line-1183">            // TODO: Needs to add the same propagator twice because the implementation</span>
-<span class="source-line-no">1184</span><span id="line-1184">            // is not guaranteed to be idempotent. If it ever becomes idempotent, then</span>
-<span class="source-line-no">1185</span><span id="line-1185">            // follow their implementation.</span>
+<span class="source-line-no">1161</span><span id="line-1161">        }</span>
+<span class="source-line-no">1162</span><span id="line-1162">        return propagators.toConstraint("Suffix", suffixLength.getModel());</span>
+<span class="source-line-no">1163</span><span id="line-1163">    }</span>
+<span class="source-line-no">1164</span><span id="line-1164"></span>
+<span class="source-line-no">1165</span><span id="line-1165">    /**</span>
+<span class="source-line-no">1166</span><span id="line-1166">     * TODO STRING</span>
+<span class="source-line-no">1167</span><span id="line-1167">     */</span>
+<span class="source-line-no">1168</span><span id="line-1168">    public static Constraint concat(</span>
+<span class="source-line-no">1169</span><span id="line-1169">            IntVar[] left, IntVar leftLength,</span>
+<span class="source-line-no">1170</span><span id="line-1170">            IntVar[] right, IntVar rightLength,</span>
+<span class="source-line-no">1171</span><span id="line-1171">            IntVar[] concat, IntVar concatLength) {</span>
+<span class="source-line-no">1172</span><span id="line-1172">        if (leftLength.getLB() + rightLength.getLB() &gt; concatLength.getUB()) {</span>
+<span class="source-line-no">1173</span><span id="line-1173">            return leftLength.getModel().falseConstraint();</span>
+<span class="source-line-no">1174</span><span id="line-1174">        }</span>
+<span class="source-line-no">1175</span><span id="line-1175">        List&lt;Propagator&lt;IntVar&gt;&gt; propagators = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">1176</span><span id="line-1176">        propagators.add(sumEq(new IntVar[]{leftLength, rightLength}, concatLength));</span>
+<span class="source-line-no">1177</span><span id="line-1177">        propagators.add(new PropSamePrefix(leftLength, left, concat));</span>
+<span class="source-line-no">1178</span><span id="line-1178">        for (int i = 0; i &lt; right.length; i++) {</span>
+<span class="source-line-no">1179</span><span id="line-1179">            IntVar[] pad = pad(concat, left.length + i + 1, leftLength.getModel().intVar(0));</span>
+<span class="source-line-no">1180</span><span id="line-1180">            IntVar padIndex = leftLength.getModel().offset(leftLength, i);</span>
+<span class="source-line-no">1181</span><span id="line-1181">            // See Model.element(value, table, index, offset);</span>
+<span class="source-line-no">1182</span><span id="line-1182">            // TODO: Needs to add the same propagator twice because the implementation</span>
+<span class="source-line-no">1183</span><span id="line-1183">            // is not guaranteed to be idempotent. If it ever becomes idempotent, then</span>
+<span class="source-line-no">1184</span><span id="line-1184">            // follow their implementation.</span>
+<span class="source-line-no">1185</span><span id="line-1185">            propagators.add(new PropElementV_fast(right[i], pad, padIndex));</span>
 <span class="source-line-no">1186</span><span id="line-1186">            propagators.add(new PropElementV_fast(right[i], pad, padIndex));</span>
-<span class="source-line-no">1187</span><span id="line-1187">            propagators.add(new PropElementV_fast(right[i], pad, padIndex));</span>
-<span class="source-line-no">1188</span><span id="line-1188">        }</span>
-<span class="source-line-no">1189</span><span id="line-1189">        return new Constraint("Concat",</span>
-<span class="source-line-no">1190</span><span id="line-1190">                propagators.toArray(new Propagator&lt;?&gt;[propagators.size()]));</span>
-<span class="source-line-no">1191</span><span id="line-1191">    }</span>
-<span class="source-line-no">1192</span><span id="line-1192"></span>
-<span class="source-line-no">1193</span><span id="line-1193">    public static Constraint subarray(IntVar[] subarray, IntVar sublength, IntVar index, IntVar[] suparray) {</span>
-<span class="source-line-no">1194</span><span id="line-1194">        if (sublength.getUB() &lt; 0 || index.getUB() &lt; 0 || suparray.length == 0) {</span>
-<span class="source-line-no">1195</span><span id="line-1195">            return sublength.getModel().falseConstraint();</span>
-<span class="source-line-no">1196</span><span id="line-1196">        }</span>
-<span class="source-line-no">1197</span><span id="line-1197">        if (subarray.length == 0) {</span>
-<span class="source-line-no">1198</span><span id="line-1198">            return new Constraint(null, new PropEqualXC(sublength, 0), new PropLessOrEqualXC(index, suparray.length - 1));</span>
-<span class="source-line-no">1199</span><span id="line-1199">        }</span>
-<span class="source-line-no">1200</span><span id="line-1200">        Propagators propagators = new Propagators(subarray.length + suparray.length + 1);</span>
-<span class="source-line-no">1201</span><span id="line-1201">        for (int i = 0; i &lt; subarray.length; i++) {</span>
-<span class="source-line-no">1202</span><span id="line-1202">            IntVar[] pad = new IntVar[suparray.length];</span>
-<span class="source-line-no">1203</span><span id="line-1203">            int j;</span>
-<span class="source-line-no">1204</span><span id="line-1204">            for (j = 0; j &lt; pad.length &amp;&amp; j + i &lt; suparray.length; j++) {</span>
-<span class="source-line-no">1205</span><span id="line-1205">                pad[j] = suparray[j + i];</span>
-<span class="source-line-no">1206</span><span id="line-1206">            }</span>
-<span class="source-line-no">1207</span><span id="line-1207">            for (; j &lt; pad.length; j++) {</span>
-<span class="source-line-no">1208</span><span id="line-1208">                pad[j] = sublength.getModel().intVar(-1);</span>
-<span class="source-line-no">1209</span><span id="line-1209">            }</span>
-<span class="source-line-no">1210</span><span id="line-1210">            propagators.elementValueSupport(subarray[i], pad, index, 0, -1);</span>
-<span class="source-line-no">1211</span><span id="line-1211">        }</span>
-<span class="source-line-no">1212</span><span id="line-1212">        for (int i = 0; i &lt; suparray.length; i++) {</span>
-<span class="source-line-no">1213</span><span id="line-1213">            IntVar[] pad = new IntVar[suparray.length + 1];</span>
-<span class="source-line-no">1214</span><span id="line-1214">            int j;</span>
-<span class="source-line-no">1215</span><span id="line-1215">            for (j = 0; j &lt; i &amp;&amp; i - j &gt;= 0 &amp;&amp; i - j &lt; subarray.length; j++) {</span>
-<span class="source-line-no">1216</span><span id="line-1216">                pad[j] = subarray[i - j];</span>
-<span class="source-line-no">1217</span><span id="line-1217">            }</span>
-<span class="source-line-no">1218</span><span id="line-1218">            for (; j &lt; pad.length; j++) {</span>
-<span class="source-line-no">1219</span><span id="line-1219">                pad[j] = sublength.getModel().intVar(-1);</span>
-<span class="source-line-no">1220</span><span id="line-1220">            }</span>
-<span class="source-line-no">1221</span><span id="line-1221">            propagators.elementArraySupport(suparray[i], pad, index, 0, -1);</span>
-<span class="source-line-no">1222</span><span id="line-1222">        }</span>
-<span class="source-line-no">1223</span><span id="line-1223">        propagators.length(subarray, sublength, -1);</span>
-<span class="source-line-no">1224</span><span id="line-1224">        return propagators.toConstraint("Substring", index.getModel());</span>
-<span class="source-line-no">1225</span><span id="line-1225">    }</span>
-<span class="source-line-no">1226</span><span id="line-1226"></span>
-<span class="source-line-no">1227</span><span id="line-1227">    private static IntVar[] pad(IntVar[] chars, int length, IntVar zero) {</span>
-<span class="source-line-no">1228</span><span id="line-1228">        if (length == chars.length) {</span>
-<span class="source-line-no">1229</span><span id="line-1229">            return chars;</span>
-<span class="source-line-no">1230</span><span id="line-1230">        }</span>
-<span class="source-line-no">1231</span><span id="line-1231">        if (length &lt; chars.length) {</span>
-<span class="source-line-no">1232</span><span id="line-1232">            return Arrays.copyOf(chars, length);</span>
-<span class="source-line-no">1233</span><span id="line-1233">        }</span>
-<span class="source-line-no">1234</span><span id="line-1234">        IntVar[] pad = Arrays.copyOf(chars, length);</span>
-<span class="source-line-no">1235</span><span id="line-1235">        Arrays.fill(pad, chars.length, pad.length, zero);</span>
-<span class="source-line-no">1236</span><span id="line-1236">        return pad;</span>
-<span class="source-line-no">1237</span><span id="line-1237">    }</span>
-<span class="source-line-no">1238</span><span id="line-1238"></span>
-<span class="source-line-no">1239</span><span id="line-1239">    public static Constraint containsImpliesEqualTest(SetVar cond, int z,</span>
-<span class="source-line-no">1240</span><span id="line-1240">            SetVar x, IntVar xCard, SetVar y, IntVar yCard) {</span>
-<span class="source-line-no">1241</span><span id="line-1241">        return new Constraint("containsImpliesEqual",</span>
-<span class="source-line-no">1242</span><span id="line-1242">                new PropContainsImpliesEqual(cond, z, x, y),</span>
-<span class="source-line-no">1243</span><span id="line-1243">                new PropContainsImpliesEqualCard(cond, z, xCard, yCard),</span>
-<span class="source-line-no">1244</span><span id="line-1244">                new PropContainsImpliesEqualCard2(x, xCard, y)</span>
-<span class="source-line-no">1245</span><span id="line-1245">        );</span>
-<span class="source-line-no">1246</span><span id="line-1246">    }</span>
-<span class="source-line-no">1247</span><span id="line-1247"></span>
-<span class="source-line-no">1248</span><span id="line-1248">    public static Constraint transitive(SetVar[] relation) {</span>
-<span class="source-line-no">1249</span><span id="line-1249">        return new Constraint("transitive",</span>
-<span class="source-line-no">1250</span><span id="line-1250">                new PropTransitive(relation),</span>
-<span class="source-line-no">1251</span><span id="line-1251">                new PropTransitiveUnreachable(relation));</span>
-<span class="source-line-no">1252</span><span id="line-1252">    }</span>
-<span class="source-line-no">1253</span><span id="line-1253"></span>
-<span class="source-line-no">1254</span><span id="line-1254">    public static Constraint reflexive(SetVar[] relation) {</span>
-<span class="source-line-no">1255</span><span id="line-1255">        return new Constraint("transitive", new PropReflexive(relation));</span>
-<span class="source-line-no">1256</span><span id="line-1256">    }</span>
-<span class="source-line-no">1257</span><span id="line-1257"></span>
-<span class="source-line-no">1258</span><span id="line-1258">    public static Constraint transitiveClosure(SetVar[] relation, SetVar[] closure, boolean reflexive) {</span>
-<span class="source-line-no">1259</span><span id="line-1259">        return reflexive</span>
-<span class="source-line-no">1260</span><span id="line-1260">                ? transitiveReflexiveClosure(relation, closure)</span>
-<span class="source-line-no">1261</span><span id="line-1261">                : transitiveClosure(relation, closure);</span>
-<span class="source-line-no">1262</span><span id="line-1262">    }</span>
-<span class="source-line-no">1263</span><span id="line-1263"></span>
-<span class="source-line-no">1264</span><span id="line-1264">    public static Constraint transitiveClosure(SetVar[] relation, SetVar[] closure) {</span>
-<span class="source-line-no">1265</span><span id="line-1265">        if (relation.length != closure.length) {</span>
-<span class="source-line-no">1266</span><span id="line-1266">            throw new IllegalArgumentException();</span>
-<span class="source-line-no">1267</span><span id="line-1267">        }</span>
-<span class="source-line-no">1268</span><span id="line-1268">        Propagators propagators = new Propagators(3 * relation.length + 3);</span>
-<span class="source-line-no">1269</span><span id="line-1269">        for (int i = 0; i &lt; relation.length; i++) {</span>
-<span class="source-line-no">1270</span><span id="line-1270">            propagators.subsetEq(relation[i], closure[i]);</span>
-<span class="source-line-no">1271</span><span id="line-1271">            propagators.leq(relation[i].getCard(), closure[i].getCard());</span>
-<span class="source-line-no">1272</span><span id="line-1272">            propagators.post(new PropTransitiveCard(closure[i], Var.mapCard(closure)));</span>
-<span class="source-line-no">1273</span><span id="line-1273">        }</span>
-<span class="source-line-no">1274</span><span id="line-1274">        propagators.post(new PropAtMostTransitiveClosure(relation, closure, false));</span>
-<span class="source-line-no">1275</span><span id="line-1275">        propagators.post(new PropTransitive(closure));</span>
-<span class="source-line-no">1276</span><span id="line-1276">        propagators.post(new PropTransitiveUnreachable(closure));</span>
-<span class="source-line-no">1277</span><span id="line-1277">        return propagators.toConstraint("transitive", relation[0].getModel());</span>
-<span class="source-line-no">1278</span><span id="line-1278">    }</span>
-<span class="source-line-no">1279</span><span id="line-1279"></span>
-<span class="source-line-no">1280</span><span id="line-1280">    public static Constraint transitiveReflexiveClosure(SetVar[] relation, SetVar[] closure) {</span>
-<span class="source-line-no">1281</span><span id="line-1281">        if (relation.length != closure.length) {</span>
-<span class="source-line-no">1282</span><span id="line-1282">            throw new IllegalArgumentException();</span>
-<span class="source-line-no">1283</span><span id="line-1283">        }</span>
-<span class="source-line-no">1284</span><span id="line-1284">        Propagators propagators = new Propagators(3 * relation.length + 4);</span>
-<span class="source-line-no">1285</span><span id="line-1285">        for (int i = 0; i &lt; relation.length; i++) {</span>
-<span class="source-line-no">1286</span><span id="line-1286">            propagators.subsetEq(relation[i], closure[i]);</span>
-<span class="source-line-no">1287</span><span id="line-1287">            propagators.leq(relation[i].getCard(), closure[i].getCard());</span>
-<span class="source-line-no">1288</span><span id="line-1288">            propagators.post(new PropTransitiveCard(closure[i], Var.mapCard(closure)));</span>
-<span class="source-line-no">1289</span><span id="line-1289">        }</span>
-<span class="source-line-no">1290</span><span id="line-1290">        propagators.post(new PropAtMostTransitiveClosure(relation, closure, true));</span>
-<span class="source-line-no">1291</span><span id="line-1291">        propagators.post(new PropReflexive(closure));</span>
-<span class="source-line-no">1292</span><span id="line-1292">        propagators.post(new PropTransitive(closure));</span>
-<span class="source-line-no">1293</span><span id="line-1293">        propagators.post(new PropTransitiveUnreachable(closure));</span>
-<span class="source-line-no">1294</span><span id="line-1294">        return propagators.toConstraint("transitiveReflexive", relation[0].getModel());</span>
-<span class="source-line-no">1295</span><span id="line-1295">    }</span>
-<span class="source-line-no">1296</span><span id="line-1296">}</span>
+<span class="source-line-no">1187</span><span id="line-1187">        }</span>
+<span class="source-line-no">1188</span><span id="line-1188">        return new Constraint("Concat",</span>
+<span class="source-line-no">1189</span><span id="line-1189">                propagators.toArray(new Propagator&lt;?&gt;[propagators.size()]));</span>
+<span class="source-line-no">1190</span><span id="line-1190">    }</span>
+<span class="source-line-no">1191</span><span id="line-1191"></span>
+<span class="source-line-no">1192</span><span id="line-1192">    public static Constraint subarray(IntVar[] subarray, IntVar sublength, IntVar index, IntVar[] suparray) {</span>
+<span class="source-line-no">1193</span><span id="line-1193">        if (sublength.getUB() &lt; 0 || index.getUB() &lt; 0 || suparray.length == 0) {</span>
+<span class="source-line-no">1194</span><span id="line-1194">            return sublength.getModel().falseConstraint();</span>
+<span class="source-line-no">1195</span><span id="line-1195">        }</span>
+<span class="source-line-no">1196</span><span id="line-1196">        if (subarray.length == 0) {</span>
+<span class="source-line-no">1197</span><span id="line-1197">            return new Constraint(null, new PropEqualXC(sublength, 0), new PropLessOrEqualXC(index, suparray.length - 1));</span>
+<span class="source-line-no">1198</span><span id="line-1198">        }</span>
+<span class="source-line-no">1199</span><span id="line-1199">        Propagators propagators = new Propagators(subarray.length + suparray.length + 1);</span>
+<span class="source-line-no">1200</span><span id="line-1200">        for (int i = 0; i &lt; subarray.length; i++) {</span>
+<span class="source-line-no">1201</span><span id="line-1201">            IntVar[] pad = new IntVar[suparray.length];</span>
+<span class="source-line-no">1202</span><span id="line-1202">            int j;</span>
+<span class="source-line-no">1203</span><span id="line-1203">            for (j = 0; j &lt; pad.length &amp;&amp; j + i &lt; suparray.length; j++) {</span>
+<span class="source-line-no">1204</span><span id="line-1204">                pad[j] = suparray[j + i];</span>
+<span class="source-line-no">1205</span><span id="line-1205">            }</span>
+<span class="source-line-no">1206</span><span id="line-1206">            for (; j &lt; pad.length; j++) {</span>
+<span class="source-line-no">1207</span><span id="line-1207">                pad[j] = sublength.getModel().intVar(-1);</span>
+<span class="source-line-no">1208</span><span id="line-1208">            }</span>
+<span class="source-line-no">1209</span><span id="line-1209">            propagators.elementValueSupport(subarray[i], pad, index, 0, -1);</span>
+<span class="source-line-no">1210</span><span id="line-1210">        }</span>
+<span class="source-line-no">1211</span><span id="line-1211">        for (int i = 0; i &lt; suparray.length; i++) {</span>
+<span class="source-line-no">1212</span><span id="line-1212">            IntVar[] pad = new IntVar[suparray.length + 1];</span>
+<span class="source-line-no">1213</span><span id="line-1213">            int j;</span>
+<span class="source-line-no">1214</span><span id="line-1214">            for (j = 0; j &lt; i &amp;&amp; i - j &gt;= 0 &amp;&amp; i - j &lt; subarray.length; j++) {</span>
+<span class="source-line-no">1215</span><span id="line-1215">                pad[j] = subarray[i - j];</span>
+<span class="source-line-no">1216</span><span id="line-1216">            }</span>
+<span class="source-line-no">1217</span><span id="line-1217">            for (; j &lt; pad.length; j++) {</span>
+<span class="source-line-no">1218</span><span id="line-1218">                pad[j] = sublength.getModel().intVar(-1);</span>
+<span class="source-line-no">1219</span><span id="line-1219">            }</span>
+<span class="source-line-no">1220</span><span id="line-1220">            propagators.elementArraySupport(suparray[i], pad, index, 0, -1);</span>
+<span class="source-line-no">1221</span><span id="line-1221">        }</span>
+<span class="source-line-no">1222</span><span id="line-1222">        propagators.length(subarray, sublength, -1);</span>
+<span class="source-line-no">1223</span><span id="line-1223">        return propagators.toConstraint("Substring", index.getModel());</span>
+<span class="source-line-no">1224</span><span id="line-1224">    }</span>
+<span class="source-line-no">1225</span><span id="line-1225"></span>
+<span class="source-line-no">1226</span><span id="line-1226">    private static IntVar[] pad(IntVar[] chars, int length, IntVar zero) {</span>
+<span class="source-line-no">1227</span><span id="line-1227">        if (length == chars.length) {</span>
+<span class="source-line-no">1228</span><span id="line-1228">            return chars;</span>
+<span class="source-line-no">1229</span><span id="line-1229">        }</span>
+<span class="source-line-no">1230</span><span id="line-1230">        if (length &lt; chars.length) {</span>
+<span class="source-line-no">1231</span><span id="line-1231">            return Arrays.copyOf(chars, length);</span>
+<span class="source-line-no">1232</span><span id="line-1232">        }</span>
+<span class="source-line-no">1233</span><span id="line-1233">        IntVar[] pad = Arrays.copyOf(chars, length);</span>
+<span class="source-line-no">1234</span><span id="line-1234">        Arrays.fill(pad, chars.length, pad.length, zero);</span>
+<span class="source-line-no">1235</span><span id="line-1235">        return pad;</span>
+<span class="source-line-no">1236</span><span id="line-1236">    }</span>
+<span class="source-line-no">1237</span><span id="line-1237"></span>
+<span class="source-line-no">1238</span><span id="line-1238">    public static Constraint containsImpliesEqualTest(SetVar cond, int z,</span>
+<span class="source-line-no">1239</span><span id="line-1239">            SetVar x, IntVar xCard, SetVar y, IntVar yCard) {</span>
+<span class="source-line-no">1240</span><span id="line-1240">        return new Constraint("containsImpliesEqual",</span>
+<span class="source-line-no">1241</span><span id="line-1241">                new PropContainsImpliesEqual(cond, z, x, y),</span>
+<span class="source-line-no">1242</span><span id="line-1242">                new PropContainsImpliesEqualCard(cond, z, xCard, yCard),</span>
+<span class="source-line-no">1243</span><span id="line-1243">                new PropContainsImpliesEqualCard2(x, xCard, y)</span>
+<span class="source-line-no">1244</span><span id="line-1244">        );</span>
+<span class="source-line-no">1245</span><span id="line-1245">    }</span>
+<span class="source-line-no">1246</span><span id="line-1246"></span>
+<span class="source-line-no">1247</span><span id="line-1247">    public static Constraint transitive(SetVar[] relation) {</span>
+<span class="source-line-no">1248</span><span id="line-1248">        return new Constraint("transitive",</span>
+<span class="source-line-no">1249</span><span id="line-1249">                new PropTransitive(relation),</span>
+<span class="source-line-no">1250</span><span id="line-1250">                new PropTransitiveUnreachable(relation));</span>
+<span class="source-line-no">1251</span><span id="line-1251">    }</span>
+<span class="source-line-no">1252</span><span id="line-1252"></span>
+<span class="source-line-no">1253</span><span id="line-1253">    public static Constraint reflexive(SetVar[] relation) {</span>
+<span class="source-line-no">1254</span><span id="line-1254">        return new Constraint("transitive", new PropReflexive(relation));</span>
+<span class="source-line-no">1255</span><span id="line-1255">    }</span>
+<span class="source-line-no">1256</span><span id="line-1256"></span>
+<span class="source-line-no">1257</span><span id="line-1257">    public static Constraint transitiveClosure(SetVar[] relation, SetVar[] closure, boolean reflexive) {</span>
+<span class="source-line-no">1258</span><span id="line-1258">        return reflexive</span>
+<span class="source-line-no">1259</span><span id="line-1259">                ? transitiveReflexiveClosure(relation, closure)</span>
+<span class="source-line-no">1260</span><span id="line-1260">                : transitiveClosure(relation, closure);</span>
+<span class="source-line-no">1261</span><span id="line-1261">    }</span>
+<span class="source-line-no">1262</span><span id="line-1262"></span>
+<span class="source-line-no">1263</span><span id="line-1263">    public static Constraint transitiveClosure(SetVar[] relation, SetVar[] closure) {</span>
+<span class="source-line-no">1264</span><span id="line-1264">        if (relation.length != closure.length) {</span>
+<span class="source-line-no">1265</span><span id="line-1265">            throw new IllegalArgumentException();</span>
+<span class="source-line-no">1266</span><span id="line-1266">        }</span>
+<span class="source-line-no">1267</span><span id="line-1267">        Propagators propagators = new Propagators(3 * relation.length + 3);</span>
+<span class="source-line-no">1268</span><span id="line-1268">        for (int i = 0; i &lt; relation.length; i++) {</span>
+<span class="source-line-no">1269</span><span id="line-1269">            propagators.subsetEq(relation[i], closure[i]);</span>
+<span class="source-line-no">1270</span><span id="line-1270">            propagators.leq(relation[i].getCard(), closure[i].getCard());</span>
+<span class="source-line-no">1271</span><span id="line-1271">            propagators.post(new PropTransitiveCard(closure[i], Var.mapCard(closure)));</span>
+<span class="source-line-no">1272</span><span id="line-1272">        }</span>
+<span class="source-line-no">1273</span><span id="line-1273">        propagators.post(new PropAtMostTransitiveClosure(relation, closure, false));</span>
+<span class="source-line-no">1274</span><span id="line-1274">        propagators.post(new PropTransitive(closure));</span>
+<span class="source-line-no">1275</span><span id="line-1275">        propagators.post(new PropTransitiveUnreachable(closure));</span>
+<span class="source-line-no">1276</span><span id="line-1276">        return propagators.toConstraint("transitive", relation[0].getModel());</span>
+<span class="source-line-no">1277</span><span id="line-1277">    }</span>
+<span class="source-line-no">1278</span><span id="line-1278"></span>
+<span class="source-line-no">1279</span><span id="line-1279">    public static Constraint transitiveReflexiveClosure(SetVar[] relation, SetVar[] closure) {</span>
+<span class="source-line-no">1280</span><span id="line-1280">        if (relation.length != closure.length) {</span>
+<span class="source-line-no">1281</span><span id="line-1281">            throw new IllegalArgumentException();</span>
+<span class="source-line-no">1282</span><span id="line-1282">        }</span>
+<span class="source-line-no">1283</span><span id="line-1283">        Propagators propagators = new Propagators(3 * relation.length + 4);</span>
+<span class="source-line-no">1284</span><span id="line-1284">        for (int i = 0; i &lt; relation.length; i++) {</span>
+<span class="source-line-no">1285</span><span id="line-1285">            propagators.subsetEq(relation[i], closure[i]);</span>
+<span class="source-line-no">1286</span><span id="line-1286">            propagators.leq(relation[i].getCard(), closure[i].getCard());</span>
+<span class="source-line-no">1287</span><span id="line-1287">            propagators.post(new PropTransitiveCard(closure[i], Var.mapCard(closure)));</span>
+<span class="source-line-no">1288</span><span id="line-1288">        }</span>
+<span class="source-line-no">1289</span><span id="line-1289">        propagators.post(new PropAtMostTransitiveClosure(relation, closure, true));</span>
+<span class="source-line-no">1290</span><span id="line-1290">        propagators.post(new PropReflexive(closure));</span>
+<span class="source-line-no">1291</span><span id="line-1291">        propagators.post(new PropTransitive(closure));</span>
+<span class="source-line-no">1292</span><span id="line-1292">        propagators.post(new PropTransitiveUnreachable(closure));</span>
+<span class="source-line-no">1293</span><span id="line-1293">        return propagators.toConstraint("transitiveReflexive", relation[0].getModel());</span>
+<span class="source-line-no">1294</span><span id="line-1294">    }</span>
+<span class="source-line-no">1295</span><span id="line-1295">}</span>
 
 
 

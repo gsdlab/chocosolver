@@ -71,104 +71,123 @@
 <span class="source-line-no">058</span><span id="line-58">    /** Exact reals are retained without a dependency on a particular solver. */</span>
 <span class="source-line-no">059</span><span id="line-59">    public sealed interface RealValue extends Value {</span>
 <span class="source-line-no">060</span><span id="line-60">        String exact();</span>
-<span class="source-line-no">061</span><span id="line-61">    }</span>
-<span class="source-line-no">062</span><span id="line-62"></span>
-<span class="source-line-no">063</span><span id="line-63">    public record RationalValue(BigInteger numerator, BigInteger denominator) implements RealValue {</span>
-<span class="source-line-no">064</span><span id="line-64">        public RationalValue {</span>
-<span class="source-line-no">065</span><span id="line-65">            Objects.requireNonNull(numerator);</span>
-<span class="source-line-no">066</span><span id="line-66">            Objects.requireNonNull(denominator);</span>
-<span class="source-line-no">067</span><span id="line-67">            if (denominator.signum() == 0) throw new IllegalArgumentException("Zero denominator");</span>
-<span class="source-line-no">068</span><span id="line-68">            BigInteger gcd = numerator.gcd(denominator);</span>
-<span class="source-line-no">069</span><span id="line-69">            if (denominator.signum() &lt; 0) gcd = gcd.negate();</span>
-<span class="source-line-no">070</span><span id="line-70">            numerator = numerator.divide(gcd);</span>
-<span class="source-line-no">071</span><span id="line-71">            denominator = denominator.divide(gcd);</span>
-<span class="source-line-no">072</span><span id="line-72">        }</span>
-<span class="source-line-no">073</span><span id="line-73"></span>
-<span class="source-line-no">074</span><span id="line-74">        @Override public String exact() {</span>
-<span class="source-line-no">075</span><span id="line-75">            return denominator.equals(BigInteger.ONE) ? numerator.toString() : numerator + "/" + denominator;</span>
-<span class="source-line-no">076</span><span id="line-76">        }</span>
-<span class="source-line-no">077</span><span id="line-77">    }</span>
-<span class="source-line-no">078</span><span id="line-78"></span>
-<span class="source-line-no">079</span><span id="line-79">    /** An exact SMT-LIB root-object expression, never a decimal approximation. */</span>
-<span class="source-line-no">080</span><span id="line-80">    public record AlgebraicValue(String exact) implements RealValue {</span>
-<span class="source-line-no">081</span><span id="line-81">        public AlgebraicValue { Objects.requireNonNull(exact); }</span>
-<span class="source-line-no">082</span><span id="line-82">    }</span>
-<span class="source-line-no">083</span><span id="line-83"></span>
-<span class="source-line-no">084</span><span id="line-84">    public record DoubleValue(double value) implements Value {</span>
-<span class="source-line-no">085</span><span id="line-85">    }</span>
+<span class="source-line-no">061</span><span id="line-61"></span>
+<span class="source-line-no">062</span><span id="line-62">        /**</span>
+<span class="source-line-no">063</span><span id="line-63">         * The value as the instances show it: as a decimal, as the other backends show their</span>
+<span class="source-line-no">064</span><span id="line-64">         * decimals (e.g., {@code 9.8}, {@code 250.0}), when it has a finite decimal expansion,</span>
+<span class="source-line-no">065</span><span id="line-65">         * otherwise exact. JSON keeps it exact.</span>
+<span class="source-line-no">066</span><span id="line-66">         */</span>
+<span class="source-line-no">067</span><span id="line-67">        default String text() {</span>
+<span class="source-line-no">068</span><span id="line-68">            return exact();</span>
+<span class="source-line-no">069</span><span id="line-69">        }</span>
+<span class="source-line-no">070</span><span id="line-70">    }</span>
+<span class="source-line-no">071</span><span id="line-71"></span>
+<span class="source-line-no">072</span><span id="line-72">    public record RationalValue(BigInteger numerator, BigInteger denominator) implements RealValue {</span>
+<span class="source-line-no">073</span><span id="line-73">        public RationalValue {</span>
+<span class="source-line-no">074</span><span id="line-74">            Objects.requireNonNull(numerator);</span>
+<span class="source-line-no">075</span><span id="line-75">            Objects.requireNonNull(denominator);</span>
+<span class="source-line-no">076</span><span id="line-76">            if (denominator.signum() == 0) throw new IllegalArgumentException("Zero denominator");</span>
+<span class="source-line-no">077</span><span id="line-77">            BigInteger gcd = numerator.gcd(denominator);</span>
+<span class="source-line-no">078</span><span id="line-78">            if (denominator.signum() &lt; 0) gcd = gcd.negate();</span>
+<span class="source-line-no">079</span><span id="line-79">            numerator = numerator.divide(gcd);</span>
+<span class="source-line-no">080</span><span id="line-80">            denominator = denominator.divide(gcd);</span>
+<span class="source-line-no">081</span><span id="line-81">        }</span>
+<span class="source-line-no">082</span><span id="line-82"></span>
+<span class="source-line-no">083</span><span id="line-83">        @Override public String exact() {</span>
+<span class="source-line-no">084</span><span id="line-84">            return denominator.equals(BigInteger.ONE) ? numerator.toString() : numerator + "/" + denominator;</span>
+<span class="source-line-no">085</span><span id="line-85">        }</span>
 <span class="source-line-no">086</span><span id="line-86"></span>
-<span class="source-line-no">087</span><span id="line-87">    public record StringValue(String value) implements Value {</span>
-<span class="source-line-no">088</span><span id="line-88">    }</span>
-<span class="source-line-no">089</span><span id="line-89"></span>
-<span class="source-line-no">090</span><span id="line-90">    /**</span>
-<span class="source-line-no">091</span><span id="line-91">     * An instance of a clafer: its name, the UID of its clafer, its value</span>
-<span class="source-line-no">092</span><span id="line-92">     * (or null) and its children.</span>
-<span class="source-line-no">093</span><span id="line-93">     */</span>
-<span class="source-line-no">094</span><span id="line-94">    public record Clafer(Id id, String uid, Value value, List&lt;Clafer&gt; children) {</span>
-<span class="source-line-no">095</span><span id="line-95"></span>
-<span class="source-line-no">096</span><span id="line-96">        public Clafer {</span>
-<span class="source-line-no">097</span><span id="line-97">            children = List.copyOf(children);</span>
-<span class="source-line-no">098</span><span id="line-98">        }</span>
-<span class="source-line-no">099</span><span id="line-99"></span>
-<span class="source-line-no">100</span><span id="line-100">        public String name() {</span>
-<span class="source-line-no">101</span><span id="line-101">            return id.name();</span>
-<span class="source-line-no">102</span><span id="line-102">        }</span>
-<span class="source-line-no">103</span><span id="line-103">    }</span>
-<span class="source-line-no">104</span><span id="line-104"></span>
-<span class="source-line-no">105</span><span id="line-105">    /**</span>
-<span class="source-line-no">106</span><span id="line-106">     * All the clafers, each before its children.</span>
-<span class="source-line-no">107</span><span id="line-107">     */</span>
-<span class="source-line-no">108</span><span id="line-108">    public List&lt;Clafer&gt; traverse() {</span>
-<span class="source-line-no">109</span><span id="line-109">        List&lt;Clafer&gt; out = new ArrayList&lt;&gt;();</span>
-<span class="source-line-no">110</span><span id="line-110">        topLevel.forEach(c -&gt; traverse(c, out));</span>
-<span class="source-line-no">111</span><span id="line-111">        return out;</span>
-<span class="source-line-no">112</span><span id="line-112">    }</span>
-<span class="source-line-no">113</span><span id="line-113"></span>
-<span class="source-line-no">114</span><span id="line-114">    private static void traverse(Clafer c, List&lt;Clafer&gt; out) {</span>
-<span class="source-line-no">115</span><span id="line-115">        out.add(c);</span>
-<span class="source-line-no">116</span><span id="line-116">        c.children().forEach(x -&gt; traverse(x, out));</span>
-<span class="source-line-no">117</span><span id="line-117">    }</span>
+<span class="source-line-no">087</span><span id="line-87">        /** A decimal when the denominator has no prime factors other than 2 and 5, otherwise n/d. */</span>
+<span class="source-line-no">088</span><span id="line-88">        @Override public String text() {</span>
+<span class="source-line-no">089</span><span id="line-89">            BigInteger rest = denominator;</span>
+<span class="source-line-no">090</span><span id="line-90">            for (BigInteger p : List.of(BigInteger.TWO, BigInteger.valueOf(5)))</span>
+<span class="source-line-no">091</span><span id="line-91">                while (rest.mod(p).signum() == 0) rest = rest.divide(p);</span>
+<span class="source-line-no">092</span><span id="line-92">            if (!rest.equals(BigInteger.ONE)) return exact();</span>
+<span class="source-line-no">093</span><span id="line-93">            // exact: the quotient terminates</span>
+<span class="source-line-no">094</span><span id="line-94">            return new DecimalValue(new BigDecimal(numerator).divide(new BigDecimal(denominator))).text();</span>
+<span class="source-line-no">095</span><span id="line-95">        }</span>
+<span class="source-line-no">096</span><span id="line-96">    }</span>
+<span class="source-line-no">097</span><span id="line-97"></span>
+<span class="source-line-no">098</span><span id="line-98">    /** An exact SMT-LIB root-object expression, never a decimal approximation. */</span>
+<span class="source-line-no">099</span><span id="line-99">    public record AlgebraicValue(String exact) implements RealValue {</span>
+<span class="source-line-no">100</span><span id="line-100">        public AlgebraicValue { Objects.requireNonNull(exact); }</span>
+<span class="source-line-no">101</span><span id="line-101">    }</span>
+<span class="source-line-no">102</span><span id="line-102"></span>
+<span class="source-line-no">103</span><span id="line-103">    public record DoubleValue(double value) implements Value {</span>
+<span class="source-line-no">104</span><span id="line-104">    }</span>
+<span class="source-line-no">105</span><span id="line-105"></span>
+<span class="source-line-no">106</span><span id="line-106">    public record StringValue(String value) implements Value {</span>
+<span class="source-line-no">107</span><span id="line-107">    }</span>
+<span class="source-line-no">108</span><span id="line-108"></span>
+<span class="source-line-no">109</span><span id="line-109">    /**</span>
+<span class="source-line-no">110</span><span id="line-110">     * An instance of a clafer: its name, the UID of its clafer, its value</span>
+<span class="source-line-no">111</span><span id="line-111">     * (or null) and its children.</span>
+<span class="source-line-no">112</span><span id="line-112">     */</span>
+<span class="source-line-no">113</span><span id="line-113">    public record Clafer(Id id, String uid, Value value, List&lt;Clafer&gt; children) {</span>
+<span class="source-line-no">114</span><span id="line-114"></span>
+<span class="source-line-no">115</span><span id="line-115">        public Clafer {</span>
+<span class="source-line-no">116</span><span id="line-116">            children = List.copyOf(children);</span>
+<span class="source-line-no">117</span><span id="line-117">        }</span>
 <span class="source-line-no">118</span><span id="line-118"></span>
-<span class="source-line-no">119</span><span id="line-119">    /**</span>
-<span class="source-line-no">120</span><span id="line-120">     * The text of the instance: each clafer on a line, indented by its depth.</span>
-<span class="source-line-no">121</span><span id="line-121">     */</span>
-<span class="source-line-no">122</span><span id="line-122">    @Override</span>
-<span class="source-line-no">123</span><span id="line-123">    public String toString() {</span>
-<span class="source-line-no">124</span><span id="line-124">        StringBuilder sb = new StringBuilder();</span>
-<span class="source-line-no">125</span><span id="line-125">        topLevel.forEach(c -&gt; show(c, "", sb));</span>
-<span class="source-line-no">126</span><span id="line-126">        return sb.toString();</span>
-<span class="source-line-no">127</span><span id="line-127">    }</span>
-<span class="source-line-no">128</span><span id="line-128"></span>
-<span class="source-line-no">129</span><span id="line-129">    /**</span>
-<span class="source-line-no">130</span><span id="line-130">     * The text of a clafer and its children, as {@code show} gives it.</span>
-<span class="source-line-no">131</span><span id="line-131">     */</span>
-<span class="source-line-no">132</span><span id="line-132">    public static String show(Clafer c) {</span>
-<span class="source-line-no">133</span><span id="line-133">        StringBuilder sb = new StringBuilder();</span>
-<span class="source-line-no">134</span><span id="line-134">        show(c, "", sb);</span>
-<span class="source-line-no">135</span><span id="line-135">        return sb.toString();</span>
+<span class="source-line-no">119</span><span id="line-119">        public String name() {</span>
+<span class="source-line-no">120</span><span id="line-120">            return id.name();</span>
+<span class="source-line-no">121</span><span id="line-121">        }</span>
+<span class="source-line-no">122</span><span id="line-122">    }</span>
+<span class="source-line-no">123</span><span id="line-123"></span>
+<span class="source-line-no">124</span><span id="line-124">    /**</span>
+<span class="source-line-no">125</span><span id="line-125">     * All the clafers, each before its children.</span>
+<span class="source-line-no">126</span><span id="line-126">     */</span>
+<span class="source-line-no">127</span><span id="line-127">    public List&lt;Clafer&gt; traverse() {</span>
+<span class="source-line-no">128</span><span id="line-128">        List&lt;Clafer&gt; out = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">129</span><span id="line-129">        topLevel.forEach(c -&gt; traverse(c, out));</span>
+<span class="source-line-no">130</span><span id="line-130">        return out;</span>
+<span class="source-line-no">131</span><span id="line-131">    }</span>
+<span class="source-line-no">132</span><span id="line-132"></span>
+<span class="source-line-no">133</span><span id="line-133">    private static void traverse(Clafer c, List&lt;Clafer&gt; out) {</span>
+<span class="source-line-no">134</span><span id="line-134">        out.add(c);</span>
+<span class="source-line-no">135</span><span id="line-135">        c.children().forEach(x -&gt; traverse(x, out));</span>
 <span class="source-line-no">136</span><span id="line-136">    }</span>
 <span class="source-line-no">137</span><span id="line-137"></span>
-<span class="source-line-no">138</span><span id="line-138">    private static void show(Clafer c, String indent, StringBuilder sb) {</span>
-<span class="source-line-no">139</span><span id="line-139">        sb.append(indent).append(c.id().name());</span>
-<span class="source-line-no">140</span><span id="line-140">        if (c.value() != null) {</span>
-<span class="source-line-no">141</span><span id="line-141">            sb.append(showValue(c.value()));</span>
-<span class="source-line-no">142</span><span id="line-142">        }</span>
-<span class="source-line-no">143</span><span id="line-143">        sb.append('\n');</span>
-<span class="source-line-no">144</span><span id="line-144">        c.children().forEach(x -&gt; show(x, indent + "  ", sb));</span>
-<span class="source-line-no">145</span><span id="line-145">    }</span>
-<span class="source-line-no">146</span><span id="line-146"></span>
-<span class="source-line-no">147</span><span id="line-147">    static String showValue(Value v) {</span>
-<span class="source-line-no">148</span><span id="line-148">        return switch (v) {</span>
-<span class="source-line-no">149</span><span id="line-149">            case AliasValue a -&gt; " -&gt; " + a.alias().name();</span>
-<span class="source-line-no">150</span><span id="line-150">            case IntValue i -&gt; " -&gt; " + i.value();</span>
-<span class="source-line-no">151</span><span id="line-151">            case BigIntValue i -&gt; " -&gt; " + i.value();</span>
-<span class="source-line-no">152</span><span id="line-152">            case DecimalValue d -&gt; " -&gt; " + d.text();</span>
-<span class="source-line-no">153</span><span id="line-153">            case RealValue r -&gt; " -&gt; " + r.exact();</span>
-<span class="source-line-no">154</span><span id="line-154">            case DoubleValue d -&gt; " -&gt; " + d.value();</span>
-<span class="source-line-no">155</span><span id="line-155">            case StringValue s -&gt; " -&gt; " + s.value();</span>
-<span class="source-line-no">156</span><span id="line-156">        };</span>
-<span class="source-line-no">157</span><span id="line-157">    }</span>
-<span class="source-line-no">158</span><span id="line-158">}</span>
+<span class="source-line-no">138</span><span id="line-138">    /**</span>
+<span class="source-line-no">139</span><span id="line-139">     * The text of the instance: each clafer on a line, indented by its depth.</span>
+<span class="source-line-no">140</span><span id="line-140">     */</span>
+<span class="source-line-no">141</span><span id="line-141">    @Override</span>
+<span class="source-line-no">142</span><span id="line-142">    public String toString() {</span>
+<span class="source-line-no">143</span><span id="line-143">        StringBuilder sb = new StringBuilder();</span>
+<span class="source-line-no">144</span><span id="line-144">        topLevel.forEach(c -&gt; show(c, "", sb));</span>
+<span class="source-line-no">145</span><span id="line-145">        return sb.toString();</span>
+<span class="source-line-no">146</span><span id="line-146">    }</span>
+<span class="source-line-no">147</span><span id="line-147"></span>
+<span class="source-line-no">148</span><span id="line-148">    /**</span>
+<span class="source-line-no">149</span><span id="line-149">     * The text of a clafer and its children, as {@code show} gives it.</span>
+<span class="source-line-no">150</span><span id="line-150">     */</span>
+<span class="source-line-no">151</span><span id="line-151">    public static String show(Clafer c) {</span>
+<span class="source-line-no">152</span><span id="line-152">        StringBuilder sb = new StringBuilder();</span>
+<span class="source-line-no">153</span><span id="line-153">        show(c, "", sb);</span>
+<span class="source-line-no">154</span><span id="line-154">        return sb.toString();</span>
+<span class="source-line-no">155</span><span id="line-155">    }</span>
+<span class="source-line-no">156</span><span id="line-156"></span>
+<span class="source-line-no">157</span><span id="line-157">    private static void show(Clafer c, String indent, StringBuilder sb) {</span>
+<span class="source-line-no">158</span><span id="line-158">        sb.append(indent).append(c.id().name());</span>
+<span class="source-line-no">159</span><span id="line-159">        if (c.value() != null) {</span>
+<span class="source-line-no">160</span><span id="line-160">            sb.append(showValue(c.value()));</span>
+<span class="source-line-no">161</span><span id="line-161">        }</span>
+<span class="source-line-no">162</span><span id="line-162">        sb.append('\n');</span>
+<span class="source-line-no">163</span><span id="line-163">        c.children().forEach(x -&gt; show(x, indent + "  ", sb));</span>
+<span class="source-line-no">164</span><span id="line-164">    }</span>
+<span class="source-line-no">165</span><span id="line-165"></span>
+<span class="source-line-no">166</span><span id="line-166">    static String showValue(Value v) {</span>
+<span class="source-line-no">167</span><span id="line-167">        return switch (v) {</span>
+<span class="source-line-no">168</span><span id="line-168">            case AliasValue a -&gt; " -&gt; " + a.alias().name();</span>
+<span class="source-line-no">169</span><span id="line-169">            case IntValue i -&gt; " -&gt; " + i.value();</span>
+<span class="source-line-no">170</span><span id="line-170">            case BigIntValue i -&gt; " -&gt; " + i.value();</span>
+<span class="source-line-no">171</span><span id="line-171">            case DecimalValue d -&gt; " -&gt; " + d.text();</span>
+<span class="source-line-no">172</span><span id="line-172">            case RealValue r -&gt; " -&gt; " + r.text();</span>
+<span class="source-line-no">173</span><span id="line-173">            case DoubleValue d -&gt; " -&gt; " + d.value();</span>
+<span class="source-line-no">174</span><span id="line-174">            case StringValue s -&gt; " -&gt; " + s.value();</span>
+<span class="source-line-no">175</span><span id="line-175">        };</span>
+<span class="source-line-no">176</span><span id="line-176">    }</span>
+<span class="source-line-no">177</span><span id="line-177">}</span>
 
 
 

@@ -830,310 +830,311 @@
 <span class="source-line-no">817</span><span id="line-817">        Exp arg = parseOperand(end);</span>
 <span class="source-line-no">818</span><span id="line-818">        if (op == UnaryOp.SUM || op == UnaryOp.PRODUCT) {</span>
 <span class="source-line-no">819</span><span id="line-819">            // The dref that sum and product take from each instance is</span>
-<span class="source-line-no">820</span><span id="line-820">            // printed, but not in the tree.</span>
-<span class="source-line-no">821</span><span id="line-821">            if (!(arg instanceof Dref dref)) {</span>
-<span class="source-line-no">822</span><span id="line-822">                throw error(t, t.text() + " takes the dref of each instance: write " + t.text() + " x.dref");</span>
-<span class="source-line-no">823</span><span id="line-823">            }</span>
-<span class="source-line-no">824</span><span id="line-824">            arg = dref.left();</span>
-<span class="source-line-no">825</span><span id="line-825">        }</span>
-<span class="source-line-no">826</span><span id="line-826">        return new Unary(from(t), op, arg);</span>
-<span class="source-line-no">827</span><span id="line-827">    }</span>
-<span class="source-line-no">828</span><span id="line-828"></span>
-<span class="source-line-no">829</span><span id="line-829">    /**</span>
-<span class="source-line-no">830</span><span id="line-830">     * A chain of one binary operator. The explicit form has no precedence:</span>
-<span class="source-line-no">831</span><span id="line-831">     * different operators need parentheses.</span>
-<span class="source-line-no">832</span><span id="line-832">     */</span>
-<span class="source-line-no">833</span><span id="line-833">    private Exp parseOperators(Token start, Exp first, int end) {</span>
-<span class="source-line-no">834</span><span id="line-834">        String symbol = operator(end);</span>
-<span class="source-line-no">835</span><span id="line-835">        if (symbol == null) {</span>
-<span class="source-line-no">836</span><span id="line-836">            return first;</span>
-<span class="source-line-no">837</span><span id="line-837">        }</span>
-<span class="source-line-no">838</span><span id="line-838">        Token op = at(end);</span>
-<span class="source-line-no">839</span><span id="line-839">        List&lt;Exp&gt; operands = new ArrayList&lt;&gt;();</span>
-<span class="source-line-no">840</span><span id="line-840">        operands.add(first);</span>
-<span class="source-line-no">841</span><span id="line-841">        while (true) {</span>
-<span class="source-line-no">842</span><span id="line-842">            pos += symbol.equals("not in") ? 2 : 1;</span>
-<span class="source-line-no">843</span><span id="line-843">            operands.add(parseOperand(end));</span>
-<span class="source-line-no">844</span><span id="line-844">            String nextSymbol = operator(end);</span>
-<span class="source-line-no">845</span><span id="line-845">            if (nextSymbol == null) {</span>
-<span class="source-line-no">846</span><span id="line-846">                break;</span>
-<span class="source-line-no">847</span><span id="line-847">            }</span>
-<span class="source-line-no">848</span><span id="line-848">            if (!nextSymbol.equals(symbol)) {</span>
-<span class="source-line-no">849</span><span id="line-849">                throw error(at(end), "Parenthesize: '" + symbol + "' and '" + nextSymbol + "' without parentheses");</span>
-<span class="source-line-no">850</span><span id="line-850">            }</span>
-<span class="source-line-no">851</span><span id="line-851">        }</span>
-<span class="source-line-no">852</span><span id="line-852">        if (BinaryTemporal.containsKey(symbol)) {</span>
-<span class="source-line-no">853</span><span id="line-853">            if (operands.size() &gt; 2) {</span>
-<span class="source-line-no">854</span><span id="line-854">                throw error(op, "Parenthesize: '" + symbol + "' takes two operands");</span>
-<span class="source-line-no">855</span><span id="line-855">            }</span>
-<span class="source-line-no">856</span><span id="line-856">            return new Temporal(from(start), BinaryTemporal.get(symbol), operands);</span>
-<span class="source-line-no">857</span><span id="line-857">        }</span>
-<span class="source-line-no">858</span><span id="line-858">        return new Binary(from(start), BinaryOps.get(symbol), operands);</span>
-<span class="source-line-no">859</span><span id="line-859">    }</span>
-<span class="source-line-no">860</span><span id="line-860"></span>
-<span class="source-line-no">861</span><span id="line-861">    /**</span>
-<span class="source-line-no">862</span><span id="line-862">     * The binary operator at the current token, or null.</span>
-<span class="source-line-no">863</span><span id="line-863">     */</span>
-<span class="source-line-no">864</span><span id="line-864">    private String operator(int end) {</span>
-<span class="source-line-no">865</span><span id="line-865">        if (pos &gt;= end) {</span>
-<span class="source-line-no">866</span><span id="line-866">            return null;</span>
-<span class="source-line-no">867</span><span id="line-867">        }</span>
-<span class="source-line-no">868</span><span id="line-868">        Token t = at(end);</span>
-<span class="source-line-no">869</span><span id="line-869">        if (t.isWord("not") &amp;&amp; pos + 1 &lt; end &amp;&amp; tokens.get(pos + 1).isWord("in")) {</span>
-<span class="source-line-no">870</span><span id="line-870">            return "not in";</span>
-<span class="source-line-no">871</span><span id="line-871">        }</span>
-<span class="source-line-no">872</span><span id="line-872">        if (t.kind() == TokenKind.WORD &amp;&amp; (t.text().equals("in") || t.text().equals("xor")</span>
-<span class="source-line-no">873</span><span id="line-873">                || BinaryTemporal.containsKey(t.text()))) {</span>
-<span class="source-line-no">874</span><span id="line-874">            return t.text();</span>
-<span class="source-line-no">875</span><span id="line-875">        }</span>
-<span class="source-line-no">876</span><span id="line-876">        if (t.kind() == TokenKind.SYMBOL &amp;&amp; BinaryOps.containsKey(t.text())) {</span>
-<span class="source-line-no">877</span><span id="line-877">            return t.text();</span>
-<span class="source-line-no">878</span><span id="line-878">        }</span>
-<span class="source-line-no">879</span><span id="line-879">        return null;</span>
-<span class="source-line-no">880</span><span id="line-880">    }</span>
-<span class="source-line-no">881</span><span id="line-881"></span>
-<span class="source-line-no">882</span><span id="line-882">    /**</span>
-<span class="source-line-no">883</span><span id="line-883">     * operand := primary ("." step)*</span>
-<span class="source-line-no">884</span><span id="line-884">     */</span>
-<span class="source-line-no">885</span><span id="line-885">    private Exp parseOperand(int end) {</span>
-<span class="source-line-no">886</span><span id="line-886">        Token start = at(end);</span>
-<span class="source-line-no">887</span><span id="line-887">        Exp exp = parsePrimary(end);</span>
-<span class="source-line-no">888</span><span id="line-888">        while (pos &lt; end &amp;&amp; at(end).isSymbol(".")) {</span>
-<span class="source-line-no">889</span><span id="line-889">            pos++;</span>
-<span class="source-line-no">890</span><span id="line-890">            Token step = at(end);</span>
-<span class="source-line-no">891</span><span id="line-891">            boolean call = pos + 1 &lt; end &amp;&amp; tokens.get(pos + 1).isSymbol("(");</span>
-<span class="source-line-no">892</span><span id="line-892">            if (step.isWord("dref") &amp;&amp; !call) {</span>
-<span class="source-line-no">893</span><span id="line-893">                pos++;</span>
-<span class="source-line-no">894</span><span id="line-894">                exp = new Dref(from(start), exp);</span>
-<span class="source-line-no">895</span><span id="line-895">            } else if (step.isWord("parent") &amp;&amp; !call) {</span>
-<span class="source-line-no">896</span><span id="line-896">                pos++;</span>
-<span class="source-line-no">897</span><span id="line-897">                exp = new ParentOf(from(start), exp);</span>
-<span class="source-line-no">898</span><span id="line-898">            } else if (step.kind() == TokenKind.WORD &amp;&amp; !isCall(end)) {</span>
-<span class="source-line-no">899</span><span id="line-899">                pos++;</span>
-<span class="source-line-no">900</span><span id="line-900">                exp = new Join(from(start), exp, new NameExp(step.span(), step.text()));</span>
-<span class="source-line-no">901</span><span id="line-901">            } else {</span>
-<span class="source-line-no">902</span><span id="line-902">                Exp right = parsePrimary(end);</span>
-<span class="source-line-no">903</span><span id="line-903">                exp = new Join(from(start), exp, right);</span>
-<span class="source-line-no">904</span><span id="line-904">            }</span>
-<span class="source-line-no">905</span><span id="line-905">        }</span>
-<span class="source-line-no">906</span><span id="line-906">        return exp;</span>
-<span class="source-line-no">907</span><span id="line-907">    }</span>
-<span class="source-line-no">908</span><span id="line-908"></span>
-<span class="source-line-no">909</span><span id="line-909">    private boolean isCall(int end) {</span>
-<span class="source-line-no">910</span><span id="line-910">        Token t = at(end);</span>
-<span class="source-line-no">911</span><span id="line-911">        return t.kind() == TokenKind.WORD &amp;&amp; pos + 1 &lt; end &amp;&amp; tokens.get(pos + 1).isSymbol("(")</span>
-<span class="source-line-no">912</span><span id="line-912">                &amp;&amp; Calls.contains(t.text());</span>
-<span class="source-line-no">913</span><span id="line-913">    }</span>
-<span class="source-line-no">914</span><span id="line-914"></span>
-<span class="source-line-no">915</span><span id="line-915">    private Exp parsePrimary(int end) {</span>
-<span class="source-line-no">916</span><span id="line-916">        Token t = at(end);</span>
-<span class="source-line-no">917</span><span id="line-917">        if (pos &gt;= end) {</span>
-<span class="source-line-no">918</span><span id="line-918">            throw error(t, "The expression ends too early");</span>
-<span class="source-line-no">919</span><span id="line-919">        }</span>
-<span class="source-line-no">920</span><span id="line-920">        switch (t.kind()) {</span>
-<span class="source-line-no">921</span><span id="line-921">            case INT, DECIMAL, DOUBLE -&gt; {</span>
-<span class="source-line-no">922</span><span id="line-922">                pos++;</span>
-<span class="source-line-no">923</span><span id="line-923">                return number(t, t, false);</span>
-<span class="source-line-no">924</span><span id="line-924">            }</span>
-<span class="source-line-no">925</span><span id="line-925">            case STRING -&gt; {</span>
-<span class="source-line-no">926</span><span id="line-926">                pos++;</span>
-<span class="source-line-no">927</span><span id="line-927">                return new StringLit(t.span(), t.text());</span>
-<span class="source-line-no">928</span><span id="line-928">            }</span>
-<span class="source-line-no">929</span><span id="line-929">            case SYMBOL -&gt; {</span>
-<span class="source-line-no">930</span><span id="line-930">                switch (t.text()) {</span>
-<span class="source-line-no">931</span><span id="line-931">                    case "(" -&gt; {</span>
-<span class="source-line-no">932</span><span id="line-932">                        pos++;</span>
-<span class="source-line-no">933</span><span id="line-933">                        Exp inner = parseExpr(end);</span>
-<span class="source-line-no">934</span><span id="line-934">                        expect(end, ")");</span>
-<span class="source-line-no">935</span><span id="line-935">                        return inner;</span>
-<span class="source-line-no">936</span><span id="line-936">                    }</span>
-<span class="source-line-no">937</span><span id="line-937">                    case "-" -&gt; {</span>
-<span class="source-line-no">938</span><span id="line-938">                        pos++;</span>
-<span class="source-line-no">939</span><span id="line-939">                        Token number = take(end);</span>
-<span class="source-line-no">940</span><span id="line-940">                        return number(t, number, true);</span>
-<span class="source-line-no">941</span><span id="line-941">                    }</span>
-<span class="source-line-no">942</span><span id="line-942">                    case "{" -&gt; {</span>
-<span class="source-line-no">943</span><span id="line-943">                        return parseConstantSet(end);</span>
-<span class="source-line-no">944</span><span id="line-944">                    }</span>
-<span class="source-line-no">945</span><span id="line-945">                    default -&gt; throw error(t, "Unexpected " + show(t));</span>
-<span class="source-line-no">946</span><span id="line-946">                }</span>
-<span class="source-line-no">947</span><span id="line-947">            }</span>
-<span class="source-line-no">948</span><span id="line-948">            case WORD -&gt; {</span>
-<span class="source-line-no">949</span><span id="line-949">                if (t.isWord("this")) {</span>
-<span class="source-line-no">950</span><span id="line-950">                    pos++;</span>
-<span class="source-line-no">951</span><span id="line-951">                    return new This(t.span());</span>
-<span class="source-line-no">952</span><span id="line-952">                }</span>
-<span class="source-line-no">953</span><span id="line-953">                if (t.isWord("noclafer")) {</span>
-<span class="source-line-no">954</span><span id="line-954">                    pos++;</span>
-<span class="source-line-no">955</span><span id="line-955">                    return new NoClafer(t.span());</span>
-<span class="source-line-no">956</span><span id="line-956">                }</span>
-<span class="source-line-no">957</span><span id="line-957">                if (isCall(end)) {</span>
-<span class="source-line-no">958</span><span id="line-958">                    return parseCall(end);</span>
-<span class="source-line-no">959</span><span id="line-959">                }</span>
-<span class="source-line-no">960</span><span id="line-960">                pos++;</span>
-<span class="source-line-no">961</span><span id="line-961">                return new NameExp(t.span(), t.text());</span>
-<span class="source-line-no">962</span><span id="line-962">            }</span>
-<span class="source-line-no">963</span><span id="line-963">            default -&gt; throw error(t, "Unexpected " + show(t));</span>
-<span class="source-line-no">964</span><span id="line-964">        }</span>
-<span class="source-line-no">965</span><span id="line-965">    }</span>
-<span class="source-line-no">966</span><span id="line-966"></span>
-<span class="source-line-no">967</span><span id="line-967">    private Exp number(Token start, Token t, boolean negative) {</span>
-<span class="source-line-no">968</span><span id="line-968">        SourceSpan span = spanFrom(start, t);</span>
-<span class="source-line-no">969</span><span id="line-969">        return switch (t.kind()) {</span>
-<span class="source-line-no">970</span><span id="line-970">            case DECIMAL -&gt; new DecimalLit(span, (negative ? "-" : "") + t.text());</span>
-<span class="source-line-no">971</span><span id="line-971">            case DOUBLE -&gt; new DoubleLit(span, (negative ? "-" : "") + t.text());</span>
-<span class="source-line-no">972</span><span id="line-972">            case INT -&gt; {</span>
-<span class="source-line-no">973</span><span id="line-973">                try {</span>
-<span class="source-line-no">974</span><span id="line-974">                    long value = Long.parseLong(t.text());</span>
-<span class="source-line-no">975</span><span id="line-975">                    yield new IntLit(span, negative ? -value : value);</span>
-<span class="source-line-no">976</span><span id="line-976">                } catch (NumberFormatException e) {</span>
-<span class="source-line-no">977</span><span id="line-977">                    throw error(t, "The number " + t.text() + " is too large");</span>
-<span class="source-line-no">978</span><span id="line-978">                }</span>
-<span class="source-line-no">979</span><span id="line-979">            }</span>
-<span class="source-line-no">980</span><span id="line-980">            default -&gt; throw error(t, "Expected a number after '-' but found " + show(t));</span>
-<span class="source-line-no">981</span><span id="line-981">        };</span>
-<span class="source-line-no">982</span><span id="line-982">    }</span>
-<span class="source-line-no">983</span><span id="line-983"></span>
-<span class="source-line-no">984</span><span id="line-984">    /**</span>
-<span class="source-line-no">985</span><span id="line-985">     * {@code {[1, 2], [3, 4]} :: type}: a constant set, one row per column of</span>
-<span class="source-line-no">986</span><span id="line-986">     * the type.</span>
-<span class="source-line-no">987</span><span id="line-987">     */</span>
-<span class="source-line-no">988</span><span id="line-988">    private Exp parseConstantSet(int end) {</span>
-<span class="source-line-no">989</span><span id="line-989">        Token open = take(end);</span>
-<span class="source-line-no">990</span><span id="line-990">        List&lt;List&lt;Integer&gt;&gt; rows = new ArrayList&lt;&gt;();</span>
-<span class="source-line-no">991</span><span id="line-991">        do {</span>
-<span class="source-line-no">992</span><span id="line-992">            expect(end, "[");</span>
-<span class="source-line-no">993</span><span id="line-993">            List&lt;Integer&gt; row = new ArrayList&lt;&gt;();</span>
-<span class="source-line-no">994</span><span id="line-994">            if (!at(end).isSymbol("]")) {</span>
-<span class="source-line-no">995</span><span id="line-995">                do {</span>
-<span class="source-line-no">996</span><span id="line-996">                    boolean negative = false;</span>
-<span class="source-line-no">997</span><span id="line-997">                    if (at(end).isSymbol("-")) {</span>
-<span class="source-line-no">998</span><span id="line-998">                        pos++;</span>
-<span class="source-line-no">999</span><span id="line-999">                        negative = true;</span>
-<span class="source-line-no">1000</span><span id="line-1000">                    }</span>
-<span class="source-line-no">1001</span><span id="line-1001">                    Token n = take(end);</span>
-<span class="source-line-no">1002</span><span id="line-1002">                    if (n.kind() != TokenKind.INT) {</span>
-<span class="source-line-no">1003</span><span id="line-1003">                        throw error(n, "Expected a number but found " + show(n));</span>
-<span class="source-line-no">1004</span><span id="line-1004">                    }</span>
-<span class="source-line-no">1005</span><span id="line-1005">                    row.add(negative ? -Integer.parseInt(n.text()) : Integer.parseInt(n.text()));</span>
-<span class="source-line-no">1006</span><span id="line-1006">                } while (at(end).isSymbol(",") &amp;&amp; take(end) != null);</span>
-<span class="source-line-no">1007</span><span id="line-1007">            }</span>
-<span class="source-line-no">1008</span><span id="line-1008">            expect(end, "]");</span>
-<span class="source-line-no">1009</span><span id="line-1009">            rows.add(row);</span>
-<span class="source-line-no">1010</span><span id="line-1010">        } while (at(end).isSymbol(",") &amp;&amp; take(end) != null);</span>
-<span class="source-line-no">1011</span><span id="line-1011">        expect(end, "}");</span>
-<span class="source-line-no">1012</span><span id="line-1012">        expect(end, "::");</span>
-<span class="source-line-no">1013</span><span id="line-1013">        List&lt;Name&gt; type = parseType(end);</span>
-<span class="source-line-no">1014</span><span id="line-1014">        return new ConstantSet(from(open), rows, type);</span>
-<span class="source-line-no">1015</span><span id="line-1015">    }</span>
-<span class="source-line-no">1016</span><span id="line-1016"></span>
-<span class="source-line-no">1017</span><span id="line-1017">    /**</span>
-<span class="source-line-no">1018</span><span id="line-1018">     * type := name ("*" name)*</span>
-<span class="source-line-no">1019</span><span id="line-1019">     */</span>
-<span class="source-line-no">1020</span><span id="line-1020">    private List&lt;Name&gt; parseType(int end) {</span>
-<span class="source-line-no">1021</span><span id="line-1021">        List&lt;Name&gt; types = new ArrayList&lt;&gt;();</span>
-<span class="source-line-no">1022</span><span id="line-1022">        types.add(typeName(take(end)));</span>
-<span class="source-line-no">1023</span><span id="line-1023">        while (pos &lt; end &amp;&amp; at(end).isSymbol("*")) {</span>
-<span class="source-line-no">1024</span><span id="line-1024">            pos++;</span>
-<span class="source-line-no">1025</span><span id="line-1025">            types.add(typeName(take(end)));</span>
-<span class="source-line-no">1026</span><span id="line-1026">        }</span>
-<span class="source-line-no">1027</span><span id="line-1027">        return types;</span>
-<span class="source-line-no">1028</span><span id="line-1028">    }</span>
-<span class="source-line-no">1029</span><span id="line-1029"></span>
-<span class="source-line-no">1030</span><span id="line-1030">    private Name typeName(Token t) {</span>
-<span class="source-line-no">1031</span><span id="line-1031">        if (t.kind() != TokenKind.WORD) {</span>
-<span class="source-line-no">1032</span><span id="line-1032">            throw error(t, "Expected the name of a clafer but found " + show(t));</span>
-<span class="source-line-no">1033</span><span id="line-1033">        }</span>
-<span class="source-line-no">1034</span><span id="line-1034">        return new Name(t.span(), t.text());</span>
-<span class="source-line-no">1035</span><span id="line-1035">    }</span>
-<span class="source-line-no">1036</span><span id="line-1036"></span>
-<span class="source-line-no">1037</span><span id="line-1037">    private Exp parseCall(int end) {</span>
-<span class="source-line-no">1038</span><span id="line-1038">        Token name = take(end);</span>
-<span class="source-line-no">1039</span><span id="line-1039">        expect(end, "(");</span>
-<span class="source-line-no">1040</span><span id="line-1040">        Exp result;</span>
-<span class="source-line-no">1041</span><span id="line-1041">        switch (name.text()) {</span>
-<span class="source-line-no">1042</span><span id="line-1042">            case "let" -&gt; {</span>
-<span class="source-line-no">1043</span><span id="line-1043">                Name local = typeName(take(end));</span>
-<span class="source-line-no">1044</span><span id="line-1044">                expect(end, ",");</span>
-<span class="source-line-no">1045</span><span id="line-1045">                Exp value = parseExpr(end);</span>
-<span class="source-line-no">1046</span><span id="line-1046">                expect(end, ",");</span>
-<span class="source-line-no">1047</span><span id="line-1047">                Exp body = parseExpr(end);</span>
-<span class="source-line-no">1048</span><span id="line-1048">                expect(end, ")");</span>
-<span class="source-line-no">1049</span><span id="line-1049">                return new Call(from(name), "let", List.of(new NameExp(local.span(), local.text()), value, body));</span>
-<span class="source-line-no">1050</span><span id="line-1050">            }</span>
-<span class="source-line-no">1051</span><span id="line-1051">            case "dref", "parent" -&gt; {</span>
-<span class="source-line-no">1052</span><span id="line-1052">                Name clafer = typeName(take(end));</span>
-<span class="source-line-no">1053</span><span id="line-1053">                expect(end, ")");</span>
-<span class="source-line-no">1054</span><span id="line-1054">                return new RelationOf(from(name), name.text().equals("dref"), clafer);</span>
-<span class="source-line-no">1055</span><span id="line-1055">            }</span>
-<span class="source-line-no">1056</span><span id="line-1056">            case "upcast", "downcast" -&gt; {</span>
-<span class="source-line-no">1057</span><span id="line-1057">                Exp base = parseExpr(end);</span>
-<span class="source-line-no">1058</span><span id="line-1058">                expect(end, ",");</span>
-<span class="source-line-no">1059</span><span id="line-1059">                List&lt;Name&gt; type = parseType(end);</span>
-<span class="source-line-no">1060</span><span id="line-1060">                expect(end, ")");</span>
-<span class="source-line-no">1061</span><span id="line-1061">                return new Cast(from(name), name.text().equals("upcast"), base, type);</span>
-<span class="source-line-no">1062</span><span id="line-1062">            }</span>
-<span class="source-line-no">1063</span><span id="line-1063">            case "connected" -&gt; {</span>
-<span class="source-line-no">1064</span><span id="line-1064">                Exp nodes = parseExpr(end);</span>
-<span class="source-line-no">1065</span><span id="line-1065">                expect(end, ",");</span>
-<span class="source-line-no">1066</span><span id="line-1066">                Exp relation = parseExpr(end);</span>
-<span class="source-line-no">1067</span><span id="line-1067">                expect(end, ",");</span>
-<span class="source-line-no">1068</span><span id="line-1068">                Token directed = take(end);</span>
-<span class="source-line-no">1069</span><span id="line-1069">                if (!directed.isWord("directed") &amp;&amp; !directed.isWord("undirected")) {</span>
-<span class="source-line-no">1070</span><span id="line-1070">                    throw error(directed, "Expected 'directed' or 'undirected' but found " + show(directed));</span>
-<span class="source-line-no">1071</span><span id="line-1071">                }</span>
-<span class="source-line-no">1072</span><span id="line-1072">                expect(end, ")");</span>
-<span class="source-line-no">1073</span><span id="line-1073">                return new Connected(from(name), nodes, relation, directed.isWord("directed"));</span>
-<span class="source-line-no">1074</span><span id="line-1074">            }</span>
-<span class="source-line-no">1075</span><span id="line-1075">            default -&gt; {</span>
-<span class="source-line-no">1076</span><span id="line-1076">                Exp first = parseExpr(end);</span>
-<span class="source-line-no">1077</span><span id="line-1077">                expect(end, ",");</span>
-<span class="source-line-no">1078</span><span id="line-1078">                Exp second = parseExpr(end);</span>
-<span class="source-line-no">1079</span><span id="line-1079">                expect(end, ")");</span>
-<span class="source-line-no">1080</span><span id="line-1080">                result = new Call(from(name), name.text(), List.of(first, second));</span>
-<span class="source-line-no">1081</span><span id="line-1081">            }</span>
-<span class="source-line-no">1082</span><span id="line-1082">        }</span>
-<span class="source-line-no">1083</span><span id="line-1083">        return result;</span>
-<span class="source-line-no">1084</span><span id="line-1084">    }</span>
-<span class="source-line-no">1085</span><span id="line-1085"></span>
-<span class="source-line-no">1086</span><span id="line-1086">    /**</span>
-<span class="source-line-no">1087</span><span id="line-1087">     * {@code q [disj] x; y : e, z : f | body}, or {@code q e}</span>
-<span class="source-line-no">1088</span><span id="line-1088">     */</span>
-<span class="source-line-no">1089</span><span id="line-1089">    private Exp parseQuantified(int end) {</span>
-<span class="source-line-no">1090</span><span id="line-1090">        Token q = take(end);</span>
-<span class="source-line-no">1091</span><span id="line-1091">        Quantifier quantifier = Quantifiers.get(q.text());</span>
-<span class="source-line-no">1092</span><span id="line-1092">        // some e, without variables</span>
-<span class="source-line-no">1093</span><span id="line-1093">        boolean declares = at(end).isWord("disj") || (at(end).kind() == TokenKind.WORD &amp;&amp; pos + 1 &lt; end</span>
-<span class="source-line-no">1094</span><span id="line-1094">                &amp;&amp; (tokens.get(pos + 1).isSymbol(":") || tokens.get(pos + 1).isSymbol(";")));</span>
-<span class="source-line-no">1095</span><span id="line-1095">        if (!declares) {</span>
-<span class="source-line-no">1096</span><span id="line-1096">            Exp set = parseOperand(end);</span>
-<span class="source-line-no">1097</span><span id="line-1097">            return new QuantifiedSet(from(q), quantifier, set);</span>
-<span class="source-line-no">1098</span><span id="line-1098">        }</span>
-<span class="source-line-no">1099</span><span id="line-1099">        List&lt;Decl&gt; decls = new ArrayList&lt;&gt;();</span>
-<span class="source-line-no">1100</span><span id="line-1100">        do {</span>
-<span class="source-line-no">1101</span><span id="line-1101">            Token declStart = at(end);</span>
-<span class="source-line-no">1102</span><span id="line-1102">            boolean disjoint = false;</span>
-<span class="source-line-no">1103</span><span id="line-1103">            if (at(end).isWord("disj")) {</span>
-<span class="source-line-no">1104</span><span id="line-1104">                pos++;</span>
-<span class="source-line-no">1105</span><span id="line-1105">                disjoint = true;</span>
-<span class="source-line-no">1106</span><span id="line-1106">            }</span>
-<span class="source-line-no">1107</span><span id="line-1107">            List&lt;Name&gt; names = new ArrayList&lt;&gt;();</span>
-<span class="source-line-no">1108</span><span id="line-1108">            do {</span>
-<span class="source-line-no">1109</span><span id="line-1109">                Token name = take(end);</span>
-<span class="source-line-no">1110</span><span id="line-1110">                if (name.kind() != TokenKind.WORD) {</span>
-<span class="source-line-no">1111</span><span id="line-1111">                    throw error(name, "Expected the name of a variable but found " + show(name));</span>
-<span class="source-line-no">1112</span><span id="line-1112">                }</span>
-<span class="source-line-no">1113</span><span id="line-1113">                names.add(new Name(name.span(), name.text()));</span>
-<span class="source-line-no">1114</span><span id="line-1114">            } while (at(end).isSymbol(";") &amp;&amp; take(end) != null);</span>
-<span class="source-line-no">1115</span><span id="line-1115">            expect(end, ":");</span>
-<span class="source-line-no">1116</span><span id="line-1116">            Exp set = parseExpr(end);</span>
-<span class="source-line-no">1117</span><span id="line-1117">            decls.add(new Decl(from(declStart), disjoint, names, set));</span>
-<span class="source-line-no">1118</span><span id="line-1118">        } while (at(end).isSymbol(",") &amp;&amp; take(end) != null);</span>
-<span class="source-line-no">1119</span><span id="line-1119">        expect(end, "|");</span>
-<span class="source-line-no">1120</span><span id="line-1120">        Exp body = parseExpr(end);</span>
-<span class="source-line-no">1121</span><span id="line-1121">        return new Quantified(from(q), quantifier, decls, body);</span>
-<span class="source-line-no">1122</span><span id="line-1122">    }</span>
-<span class="source-line-no">1123</span><span id="line-1123">}</span>
+<span class="source-line-no">820</span><span id="line-820">            // printed, but not in the tree; without one, they take values.</span>
+<span class="source-line-no">821</span><span id="line-821">            if (arg instanceof Dref dref) {</span>
+<span class="source-line-no">822</span><span id="line-822">                arg = dref.left();</span>
+<span class="source-line-no">823</span><span id="line-823">            } else {</span>
+<span class="source-line-no">824</span><span id="line-824">                op = op == UnaryOp.SUM ? UnaryOp.SUM_VALUES : UnaryOp.PRODUCT_VALUES;</span>
+<span class="source-line-no">825</span><span id="line-825">            }</span>
+<span class="source-line-no">826</span><span id="line-826">        }</span>
+<span class="source-line-no">827</span><span id="line-827">        return new Unary(from(t), op, arg);</span>
+<span class="source-line-no">828</span><span id="line-828">    }</span>
+<span class="source-line-no">829</span><span id="line-829"></span>
+<span class="source-line-no">830</span><span id="line-830">    /**</span>
+<span class="source-line-no">831</span><span id="line-831">     * A chain of one binary operator. The explicit form has no precedence:</span>
+<span class="source-line-no">832</span><span id="line-832">     * different operators need parentheses.</span>
+<span class="source-line-no">833</span><span id="line-833">     */</span>
+<span class="source-line-no">834</span><span id="line-834">    private Exp parseOperators(Token start, Exp first, int end) {</span>
+<span class="source-line-no">835</span><span id="line-835">        String symbol = operator(end);</span>
+<span class="source-line-no">836</span><span id="line-836">        if (symbol == null) {</span>
+<span class="source-line-no">837</span><span id="line-837">            return first;</span>
+<span class="source-line-no">838</span><span id="line-838">        }</span>
+<span class="source-line-no">839</span><span id="line-839">        Token op = at(end);</span>
+<span class="source-line-no">840</span><span id="line-840">        List&lt;Exp&gt; operands = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">841</span><span id="line-841">        operands.add(first);</span>
+<span class="source-line-no">842</span><span id="line-842">        while (true) {</span>
+<span class="source-line-no">843</span><span id="line-843">            pos += symbol.equals("not in") ? 2 : 1;</span>
+<span class="source-line-no">844</span><span id="line-844">            operands.add(parseOperand(end));</span>
+<span class="source-line-no">845</span><span id="line-845">            String nextSymbol = operator(end);</span>
+<span class="source-line-no">846</span><span id="line-846">            if (nextSymbol == null) {</span>
+<span class="source-line-no">847</span><span id="line-847">                break;</span>
+<span class="source-line-no">848</span><span id="line-848">            }</span>
+<span class="source-line-no">849</span><span id="line-849">            if (!nextSymbol.equals(symbol)) {</span>
+<span class="source-line-no">850</span><span id="line-850">                throw error(at(end), "Parenthesize: '" + symbol + "' and '" + nextSymbol + "' without parentheses");</span>
+<span class="source-line-no">851</span><span id="line-851">            }</span>
+<span class="source-line-no">852</span><span id="line-852">        }</span>
+<span class="source-line-no">853</span><span id="line-853">        if (BinaryTemporal.containsKey(symbol)) {</span>
+<span class="source-line-no">854</span><span id="line-854">            if (operands.size() &gt; 2) {</span>
+<span class="source-line-no">855</span><span id="line-855">                throw error(op, "Parenthesize: '" + symbol + "' takes two operands");</span>
+<span class="source-line-no">856</span><span id="line-856">            }</span>
+<span class="source-line-no">857</span><span id="line-857">            return new Temporal(from(start), BinaryTemporal.get(symbol), operands);</span>
+<span class="source-line-no">858</span><span id="line-858">        }</span>
+<span class="source-line-no">859</span><span id="line-859">        return new Binary(from(start), BinaryOps.get(symbol), operands);</span>
+<span class="source-line-no">860</span><span id="line-860">    }</span>
+<span class="source-line-no">861</span><span id="line-861"></span>
+<span class="source-line-no">862</span><span id="line-862">    /**</span>
+<span class="source-line-no">863</span><span id="line-863">     * The binary operator at the current token, or null.</span>
+<span class="source-line-no">864</span><span id="line-864">     */</span>
+<span class="source-line-no">865</span><span id="line-865">    private String operator(int end) {</span>
+<span class="source-line-no">866</span><span id="line-866">        if (pos &gt;= end) {</span>
+<span class="source-line-no">867</span><span id="line-867">            return null;</span>
+<span class="source-line-no">868</span><span id="line-868">        }</span>
+<span class="source-line-no">869</span><span id="line-869">        Token t = at(end);</span>
+<span class="source-line-no">870</span><span id="line-870">        if (t.isWord("not") &amp;&amp; pos + 1 &lt; end &amp;&amp; tokens.get(pos + 1).isWord("in")) {</span>
+<span class="source-line-no">871</span><span id="line-871">            return "not in";</span>
+<span class="source-line-no">872</span><span id="line-872">        }</span>
+<span class="source-line-no">873</span><span id="line-873">        if (t.kind() == TokenKind.WORD &amp;&amp; (t.text().equals("in") || t.text().equals("xor")</span>
+<span class="source-line-no">874</span><span id="line-874">                || BinaryTemporal.containsKey(t.text()))) {</span>
+<span class="source-line-no">875</span><span id="line-875">            return t.text();</span>
+<span class="source-line-no">876</span><span id="line-876">        }</span>
+<span class="source-line-no">877</span><span id="line-877">        if (t.kind() == TokenKind.SYMBOL &amp;&amp; BinaryOps.containsKey(t.text())) {</span>
+<span class="source-line-no">878</span><span id="line-878">            return t.text();</span>
+<span class="source-line-no">879</span><span id="line-879">        }</span>
+<span class="source-line-no">880</span><span id="line-880">        return null;</span>
+<span class="source-line-no">881</span><span id="line-881">    }</span>
+<span class="source-line-no">882</span><span id="line-882"></span>
+<span class="source-line-no">883</span><span id="line-883">    /**</span>
+<span class="source-line-no">884</span><span id="line-884">     * operand := primary ("." step)*</span>
+<span class="source-line-no">885</span><span id="line-885">     */</span>
+<span class="source-line-no">886</span><span id="line-886">    private Exp parseOperand(int end) {</span>
+<span class="source-line-no">887</span><span id="line-887">        Token start = at(end);</span>
+<span class="source-line-no">888</span><span id="line-888">        Exp exp = parsePrimary(end);</span>
+<span class="source-line-no">889</span><span id="line-889">        while (pos &lt; end &amp;&amp; at(end).isSymbol(".")) {</span>
+<span class="source-line-no">890</span><span id="line-890">            pos++;</span>
+<span class="source-line-no">891</span><span id="line-891">            Token step = at(end);</span>
+<span class="source-line-no">892</span><span id="line-892">            boolean call = pos + 1 &lt; end &amp;&amp; tokens.get(pos + 1).isSymbol("(");</span>
+<span class="source-line-no">893</span><span id="line-893">            if (step.isWord("dref") &amp;&amp; !call) {</span>
+<span class="source-line-no">894</span><span id="line-894">                pos++;</span>
+<span class="source-line-no">895</span><span id="line-895">                exp = new Dref(from(start), exp);</span>
+<span class="source-line-no">896</span><span id="line-896">            } else if (step.isWord("parent") &amp;&amp; !call) {</span>
+<span class="source-line-no">897</span><span id="line-897">                pos++;</span>
+<span class="source-line-no">898</span><span id="line-898">                exp = new ParentOf(from(start), exp);</span>
+<span class="source-line-no">899</span><span id="line-899">            } else if (step.kind() == TokenKind.WORD &amp;&amp; !isCall(end)) {</span>
+<span class="source-line-no">900</span><span id="line-900">                pos++;</span>
+<span class="source-line-no">901</span><span id="line-901">                exp = new Join(from(start), exp, new NameExp(step.span(), step.text()));</span>
+<span class="source-line-no">902</span><span id="line-902">            } else {</span>
+<span class="source-line-no">903</span><span id="line-903">                Exp right = parsePrimary(end);</span>
+<span class="source-line-no">904</span><span id="line-904">                exp = new Join(from(start), exp, right);</span>
+<span class="source-line-no">905</span><span id="line-905">            }</span>
+<span class="source-line-no">906</span><span id="line-906">        }</span>
+<span class="source-line-no">907</span><span id="line-907">        return exp;</span>
+<span class="source-line-no">908</span><span id="line-908">    }</span>
+<span class="source-line-no">909</span><span id="line-909"></span>
+<span class="source-line-no">910</span><span id="line-910">    private boolean isCall(int end) {</span>
+<span class="source-line-no">911</span><span id="line-911">        Token t = at(end);</span>
+<span class="source-line-no">912</span><span id="line-912">        return t.kind() == TokenKind.WORD &amp;&amp; pos + 1 &lt; end &amp;&amp; tokens.get(pos + 1).isSymbol("(")</span>
+<span class="source-line-no">913</span><span id="line-913">                &amp;&amp; Calls.contains(t.text());</span>
+<span class="source-line-no">914</span><span id="line-914">    }</span>
+<span class="source-line-no">915</span><span id="line-915"></span>
+<span class="source-line-no">916</span><span id="line-916">    private Exp parsePrimary(int end) {</span>
+<span class="source-line-no">917</span><span id="line-917">        Token t = at(end);</span>
+<span class="source-line-no">918</span><span id="line-918">        if (pos &gt;= end) {</span>
+<span class="source-line-no">919</span><span id="line-919">            throw error(t, "The expression ends too early");</span>
+<span class="source-line-no">920</span><span id="line-920">        }</span>
+<span class="source-line-no">921</span><span id="line-921">        switch (t.kind()) {</span>
+<span class="source-line-no">922</span><span id="line-922">            case INT, DECIMAL, DOUBLE -&gt; {</span>
+<span class="source-line-no">923</span><span id="line-923">                pos++;</span>
+<span class="source-line-no">924</span><span id="line-924">                return number(t, t, false);</span>
+<span class="source-line-no">925</span><span id="line-925">            }</span>
+<span class="source-line-no">926</span><span id="line-926">            case STRING -&gt; {</span>
+<span class="source-line-no">927</span><span id="line-927">                pos++;</span>
+<span class="source-line-no">928</span><span id="line-928">                return new StringLit(t.span(), t.text());</span>
+<span class="source-line-no">929</span><span id="line-929">            }</span>
+<span class="source-line-no">930</span><span id="line-930">            case SYMBOL -&gt; {</span>
+<span class="source-line-no">931</span><span id="line-931">                switch (t.text()) {</span>
+<span class="source-line-no">932</span><span id="line-932">                    case "(" -&gt; {</span>
+<span class="source-line-no">933</span><span id="line-933">                        pos++;</span>
+<span class="source-line-no">934</span><span id="line-934">                        Exp inner = parseExpr(end);</span>
+<span class="source-line-no">935</span><span id="line-935">                        expect(end, ")");</span>
+<span class="source-line-no">936</span><span id="line-936">                        return inner;</span>
+<span class="source-line-no">937</span><span id="line-937">                    }</span>
+<span class="source-line-no">938</span><span id="line-938">                    case "-" -&gt; {</span>
+<span class="source-line-no">939</span><span id="line-939">                        pos++;</span>
+<span class="source-line-no">940</span><span id="line-940">                        Token number = take(end);</span>
+<span class="source-line-no">941</span><span id="line-941">                        return number(t, number, true);</span>
+<span class="source-line-no">942</span><span id="line-942">                    }</span>
+<span class="source-line-no">943</span><span id="line-943">                    case "{" -&gt; {</span>
+<span class="source-line-no">944</span><span id="line-944">                        return parseConstantSet(end);</span>
+<span class="source-line-no">945</span><span id="line-945">                    }</span>
+<span class="source-line-no">946</span><span id="line-946">                    default -&gt; throw error(t, "Unexpected " + show(t));</span>
+<span class="source-line-no">947</span><span id="line-947">                }</span>
+<span class="source-line-no">948</span><span id="line-948">            }</span>
+<span class="source-line-no">949</span><span id="line-949">            case WORD -&gt; {</span>
+<span class="source-line-no">950</span><span id="line-950">                if (t.isWord("this")) {</span>
+<span class="source-line-no">951</span><span id="line-951">                    pos++;</span>
+<span class="source-line-no">952</span><span id="line-952">                    return new This(t.span());</span>
+<span class="source-line-no">953</span><span id="line-953">                }</span>
+<span class="source-line-no">954</span><span id="line-954">                if (t.isWord("noclafer")) {</span>
+<span class="source-line-no">955</span><span id="line-955">                    pos++;</span>
+<span class="source-line-no">956</span><span id="line-956">                    return new NoClafer(t.span());</span>
+<span class="source-line-no">957</span><span id="line-957">                }</span>
+<span class="source-line-no">958</span><span id="line-958">                if (isCall(end)) {</span>
+<span class="source-line-no">959</span><span id="line-959">                    return parseCall(end);</span>
+<span class="source-line-no">960</span><span id="line-960">                }</span>
+<span class="source-line-no">961</span><span id="line-961">                pos++;</span>
+<span class="source-line-no">962</span><span id="line-962">                return new NameExp(t.span(), t.text());</span>
+<span class="source-line-no">963</span><span id="line-963">            }</span>
+<span class="source-line-no">964</span><span id="line-964">            default -&gt; throw error(t, "Unexpected " + show(t));</span>
+<span class="source-line-no">965</span><span id="line-965">        }</span>
+<span class="source-line-no">966</span><span id="line-966">    }</span>
+<span class="source-line-no">967</span><span id="line-967"></span>
+<span class="source-line-no">968</span><span id="line-968">    private Exp number(Token start, Token t, boolean negative) {</span>
+<span class="source-line-no">969</span><span id="line-969">        SourceSpan span = spanFrom(start, t);</span>
+<span class="source-line-no">970</span><span id="line-970">        return switch (t.kind()) {</span>
+<span class="source-line-no">971</span><span id="line-971">            case DECIMAL -&gt; new DecimalLit(span, (negative ? "-" : "") + t.text());</span>
+<span class="source-line-no">972</span><span id="line-972">            case DOUBLE -&gt; new DoubleLit(span, (negative ? "-" : "") + t.text());</span>
+<span class="source-line-no">973</span><span id="line-973">            case INT -&gt; {</span>
+<span class="source-line-no">974</span><span id="line-974">                try {</span>
+<span class="source-line-no">975</span><span id="line-975">                    long value = Long.parseLong(t.text());</span>
+<span class="source-line-no">976</span><span id="line-976">                    yield new IntLit(span, negative ? -value : value);</span>
+<span class="source-line-no">977</span><span id="line-977">                } catch (NumberFormatException e) {</span>
+<span class="source-line-no">978</span><span id="line-978">                    throw error(t, "The number " + t.text() + " is too large");</span>
+<span class="source-line-no">979</span><span id="line-979">                }</span>
+<span class="source-line-no">980</span><span id="line-980">            }</span>
+<span class="source-line-no">981</span><span id="line-981">            default -&gt; throw error(t, "Expected a number after '-' but found " + show(t));</span>
+<span class="source-line-no">982</span><span id="line-982">        };</span>
+<span class="source-line-no">983</span><span id="line-983">    }</span>
+<span class="source-line-no">984</span><span id="line-984"></span>
+<span class="source-line-no">985</span><span id="line-985">    /**</span>
+<span class="source-line-no">986</span><span id="line-986">     * {@code {[1, 2], [3, 4]} :: type}: a constant set, one row per column of</span>
+<span class="source-line-no">987</span><span id="line-987">     * the type.</span>
+<span class="source-line-no">988</span><span id="line-988">     */</span>
+<span class="source-line-no">989</span><span id="line-989">    private Exp parseConstantSet(int end) {</span>
+<span class="source-line-no">990</span><span id="line-990">        Token open = take(end);</span>
+<span class="source-line-no">991</span><span id="line-991">        List&lt;List&lt;Integer&gt;&gt; rows = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">992</span><span id="line-992">        do {</span>
+<span class="source-line-no">993</span><span id="line-993">            expect(end, "[");</span>
+<span class="source-line-no">994</span><span id="line-994">            List&lt;Integer&gt; row = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">995</span><span id="line-995">            if (!at(end).isSymbol("]")) {</span>
+<span class="source-line-no">996</span><span id="line-996">                do {</span>
+<span class="source-line-no">997</span><span id="line-997">                    boolean negative = false;</span>
+<span class="source-line-no">998</span><span id="line-998">                    if (at(end).isSymbol("-")) {</span>
+<span class="source-line-no">999</span><span id="line-999">                        pos++;</span>
+<span class="source-line-no">1000</span><span id="line-1000">                        negative = true;</span>
+<span class="source-line-no">1001</span><span id="line-1001">                    }</span>
+<span class="source-line-no">1002</span><span id="line-1002">                    Token n = take(end);</span>
+<span class="source-line-no">1003</span><span id="line-1003">                    if (n.kind() != TokenKind.INT) {</span>
+<span class="source-line-no">1004</span><span id="line-1004">                        throw error(n, "Expected a number but found " + show(n));</span>
+<span class="source-line-no">1005</span><span id="line-1005">                    }</span>
+<span class="source-line-no">1006</span><span id="line-1006">                    row.add(negative ? -Integer.parseInt(n.text()) : Integer.parseInt(n.text()));</span>
+<span class="source-line-no">1007</span><span id="line-1007">                } while (at(end).isSymbol(",") &amp;&amp; take(end) != null);</span>
+<span class="source-line-no">1008</span><span id="line-1008">            }</span>
+<span class="source-line-no">1009</span><span id="line-1009">            expect(end, "]");</span>
+<span class="source-line-no">1010</span><span id="line-1010">            rows.add(row);</span>
+<span class="source-line-no">1011</span><span id="line-1011">        } while (at(end).isSymbol(",") &amp;&amp; take(end) != null);</span>
+<span class="source-line-no">1012</span><span id="line-1012">        expect(end, "}");</span>
+<span class="source-line-no">1013</span><span id="line-1013">        expect(end, "::");</span>
+<span class="source-line-no">1014</span><span id="line-1014">        List&lt;Name&gt; type = parseType(end);</span>
+<span class="source-line-no">1015</span><span id="line-1015">        return new ConstantSet(from(open), rows, type);</span>
+<span class="source-line-no">1016</span><span id="line-1016">    }</span>
+<span class="source-line-no">1017</span><span id="line-1017"></span>
+<span class="source-line-no">1018</span><span id="line-1018">    /**</span>
+<span class="source-line-no">1019</span><span id="line-1019">     * type := name ("*" name)*</span>
+<span class="source-line-no">1020</span><span id="line-1020">     */</span>
+<span class="source-line-no">1021</span><span id="line-1021">    private List&lt;Name&gt; parseType(int end) {</span>
+<span class="source-line-no">1022</span><span id="line-1022">        List&lt;Name&gt; types = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">1023</span><span id="line-1023">        types.add(typeName(take(end)));</span>
+<span class="source-line-no">1024</span><span id="line-1024">        while (pos &lt; end &amp;&amp; at(end).isSymbol("*")) {</span>
+<span class="source-line-no">1025</span><span id="line-1025">            pos++;</span>
+<span class="source-line-no">1026</span><span id="line-1026">            types.add(typeName(take(end)));</span>
+<span class="source-line-no">1027</span><span id="line-1027">        }</span>
+<span class="source-line-no">1028</span><span id="line-1028">        return types;</span>
+<span class="source-line-no">1029</span><span id="line-1029">    }</span>
+<span class="source-line-no">1030</span><span id="line-1030"></span>
+<span class="source-line-no">1031</span><span id="line-1031">    private Name typeName(Token t) {</span>
+<span class="source-line-no">1032</span><span id="line-1032">        if (t.kind() != TokenKind.WORD) {</span>
+<span class="source-line-no">1033</span><span id="line-1033">            throw error(t, "Expected the name of a clafer but found " + show(t));</span>
+<span class="source-line-no">1034</span><span id="line-1034">        }</span>
+<span class="source-line-no">1035</span><span id="line-1035">        return new Name(t.span(), t.text());</span>
+<span class="source-line-no">1036</span><span id="line-1036">    }</span>
+<span class="source-line-no">1037</span><span id="line-1037"></span>
+<span class="source-line-no">1038</span><span id="line-1038">    private Exp parseCall(int end) {</span>
+<span class="source-line-no">1039</span><span id="line-1039">        Token name = take(end);</span>
+<span class="source-line-no">1040</span><span id="line-1040">        expect(end, "(");</span>
+<span class="source-line-no">1041</span><span id="line-1041">        Exp result;</span>
+<span class="source-line-no">1042</span><span id="line-1042">        switch (name.text()) {</span>
+<span class="source-line-no">1043</span><span id="line-1043">            case "let" -&gt; {</span>
+<span class="source-line-no">1044</span><span id="line-1044">                Name local = typeName(take(end));</span>
+<span class="source-line-no">1045</span><span id="line-1045">                expect(end, ",");</span>
+<span class="source-line-no">1046</span><span id="line-1046">                Exp value = parseExpr(end);</span>
+<span class="source-line-no">1047</span><span id="line-1047">                expect(end, ",");</span>
+<span class="source-line-no">1048</span><span id="line-1048">                Exp body = parseExpr(end);</span>
+<span class="source-line-no">1049</span><span id="line-1049">                expect(end, ")");</span>
+<span class="source-line-no">1050</span><span id="line-1050">                return new Call(from(name), "let", List.of(new NameExp(local.span(), local.text()), value, body));</span>
+<span class="source-line-no">1051</span><span id="line-1051">            }</span>
+<span class="source-line-no">1052</span><span id="line-1052">            case "dref", "parent" -&gt; {</span>
+<span class="source-line-no">1053</span><span id="line-1053">                Name clafer = typeName(take(end));</span>
+<span class="source-line-no">1054</span><span id="line-1054">                expect(end, ")");</span>
+<span class="source-line-no">1055</span><span id="line-1055">                return new RelationOf(from(name), name.text().equals("dref"), clafer);</span>
+<span class="source-line-no">1056</span><span id="line-1056">            }</span>
+<span class="source-line-no">1057</span><span id="line-1057">            case "upcast", "downcast" -&gt; {</span>
+<span class="source-line-no">1058</span><span id="line-1058">                Exp base = parseExpr(end);</span>
+<span class="source-line-no">1059</span><span id="line-1059">                expect(end, ",");</span>
+<span class="source-line-no">1060</span><span id="line-1060">                List&lt;Name&gt; type = parseType(end);</span>
+<span class="source-line-no">1061</span><span id="line-1061">                expect(end, ")");</span>
+<span class="source-line-no">1062</span><span id="line-1062">                return new Cast(from(name), name.text().equals("upcast"), base, type);</span>
+<span class="source-line-no">1063</span><span id="line-1063">            }</span>
+<span class="source-line-no">1064</span><span id="line-1064">            case "connected" -&gt; {</span>
+<span class="source-line-no">1065</span><span id="line-1065">                Exp nodes = parseExpr(end);</span>
+<span class="source-line-no">1066</span><span id="line-1066">                expect(end, ",");</span>
+<span class="source-line-no">1067</span><span id="line-1067">                Exp relation = parseExpr(end);</span>
+<span class="source-line-no">1068</span><span id="line-1068">                expect(end, ",");</span>
+<span class="source-line-no">1069</span><span id="line-1069">                Token directed = take(end);</span>
+<span class="source-line-no">1070</span><span id="line-1070">                if (!directed.isWord("directed") &amp;&amp; !directed.isWord("undirected")) {</span>
+<span class="source-line-no">1071</span><span id="line-1071">                    throw error(directed, "Expected 'directed' or 'undirected' but found " + show(directed));</span>
+<span class="source-line-no">1072</span><span id="line-1072">                }</span>
+<span class="source-line-no">1073</span><span id="line-1073">                expect(end, ")");</span>
+<span class="source-line-no">1074</span><span id="line-1074">                return new Connected(from(name), nodes, relation, directed.isWord("directed"));</span>
+<span class="source-line-no">1075</span><span id="line-1075">            }</span>
+<span class="source-line-no">1076</span><span id="line-1076">            default -&gt; {</span>
+<span class="source-line-no">1077</span><span id="line-1077">                Exp first = parseExpr(end);</span>
+<span class="source-line-no">1078</span><span id="line-1078">                expect(end, ",");</span>
+<span class="source-line-no">1079</span><span id="line-1079">                Exp second = parseExpr(end);</span>
+<span class="source-line-no">1080</span><span id="line-1080">                expect(end, ")");</span>
+<span class="source-line-no">1081</span><span id="line-1081">                result = new Call(from(name), name.text(), List.of(first, second));</span>
+<span class="source-line-no">1082</span><span id="line-1082">            }</span>
+<span class="source-line-no">1083</span><span id="line-1083">        }</span>
+<span class="source-line-no">1084</span><span id="line-1084">        return result;</span>
+<span class="source-line-no">1085</span><span id="line-1085">    }</span>
+<span class="source-line-no">1086</span><span id="line-1086"></span>
+<span class="source-line-no">1087</span><span id="line-1087">    /**</span>
+<span class="source-line-no">1088</span><span id="line-1088">     * {@code q [disj] x; y : e, z : f | body}, or {@code q e}</span>
+<span class="source-line-no">1089</span><span id="line-1089">     */</span>
+<span class="source-line-no">1090</span><span id="line-1090">    private Exp parseQuantified(int end) {</span>
+<span class="source-line-no">1091</span><span id="line-1091">        Token q = take(end);</span>
+<span class="source-line-no">1092</span><span id="line-1092">        Quantifier quantifier = Quantifiers.get(q.text());</span>
+<span class="source-line-no">1093</span><span id="line-1093">        // some e, without variables</span>
+<span class="source-line-no">1094</span><span id="line-1094">        boolean declares = at(end).isWord("disj") || (at(end).kind() == TokenKind.WORD &amp;&amp; pos + 1 &lt; end</span>
+<span class="source-line-no">1095</span><span id="line-1095">                &amp;&amp; (tokens.get(pos + 1).isSymbol(":") || tokens.get(pos + 1).isSymbol(";")));</span>
+<span class="source-line-no">1096</span><span id="line-1096">        if (!declares) {</span>
+<span class="source-line-no">1097</span><span id="line-1097">            Exp set = parseOperand(end);</span>
+<span class="source-line-no">1098</span><span id="line-1098">            return new QuantifiedSet(from(q), quantifier, set);</span>
+<span class="source-line-no">1099</span><span id="line-1099">        }</span>
+<span class="source-line-no">1100</span><span id="line-1100">        List&lt;Decl&gt; decls = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">1101</span><span id="line-1101">        do {</span>
+<span class="source-line-no">1102</span><span id="line-1102">            Token declStart = at(end);</span>
+<span class="source-line-no">1103</span><span id="line-1103">            boolean disjoint = false;</span>
+<span class="source-line-no">1104</span><span id="line-1104">            if (at(end).isWord("disj")) {</span>
+<span class="source-line-no">1105</span><span id="line-1105">                pos++;</span>
+<span class="source-line-no">1106</span><span id="line-1106">                disjoint = true;</span>
+<span class="source-line-no">1107</span><span id="line-1107">            }</span>
+<span class="source-line-no">1108</span><span id="line-1108">            List&lt;Name&gt; names = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">1109</span><span id="line-1109">            do {</span>
+<span class="source-line-no">1110</span><span id="line-1110">                Token name = take(end);</span>
+<span class="source-line-no">1111</span><span id="line-1111">                if (name.kind() != TokenKind.WORD) {</span>
+<span class="source-line-no">1112</span><span id="line-1112">                    throw error(name, "Expected the name of a variable but found " + show(name));</span>
+<span class="source-line-no">1113</span><span id="line-1113">                }</span>
+<span class="source-line-no">1114</span><span id="line-1114">                names.add(new Name(name.span(), name.text()));</span>
+<span class="source-line-no">1115</span><span id="line-1115">            } while (at(end).isSymbol(";") &amp;&amp; take(end) != null);</span>
+<span class="source-line-no">1116</span><span id="line-1116">            expect(end, ":");</span>
+<span class="source-line-no">1117</span><span id="line-1117">            Exp set = parseExpr(end);</span>
+<span class="source-line-no">1118</span><span id="line-1118">            decls.add(new Decl(from(declStart), disjoint, names, set));</span>
+<span class="source-line-no">1119</span><span id="line-1119">        } while (at(end).isSymbol(",") &amp;&amp; take(end) != null);</span>
+<span class="source-line-no">1120</span><span id="line-1120">        expect(end, "|");</span>
+<span class="source-line-no">1121</span><span id="line-1121">        Exp body = parseExpr(end);</span>
+<span class="source-line-no">1122</span><span id="line-1122">        return new Quantified(from(q), quantifier, decls, body);</span>
+<span class="source-line-no">1123</span><span id="line-1123">    }</span>
+<span class="source-line-no">1124</span><span id="line-1124">}</span>
 
 
 

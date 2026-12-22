@@ -36,7 +36,7 @@
 <span class="source-line-no">023</span><span id="line-23">     */</span>
 <span class="source-line-no">024</span><span id="line-24">    public static String showSolution(int n, Solution solution) {</span>
 <span class="source-line-no">025</span><span id="line-25">        return switch (solution) {</span>
-<span class="source-line-no">026</span><span id="line-26">            case Solution.Instance i -&gt; "=== Instance " + n + " Begin ===\n\n" + i.model()</span>
+<span class="source-line-no">026</span><span id="line-26">            case Solution.Instance i -&gt; "=== Instance " + n + " Begin ===\n\n" + solutionText(i)</span>
 <span class="source-line-no">027</span><span id="line-27">                    + "\n--- Instance " + n + " End ---\n\n";</span>
 <span class="source-line-no">028</span><span id="line-28">            case Solution.Trace t -&gt; "=== Trace " + n + " Begin ===\n\n" + solutionText(t)</span>
 <span class="source-line-no">029</span><span id="line-29">                    + "--- Trace " + n + " End ---\n\n";</span>
