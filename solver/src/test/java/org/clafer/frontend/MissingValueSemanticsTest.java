@@ -40,6 +40,21 @@ public class MissingValueSemanticsTest {
         sat(absent + "[ #x.k.parent = 0 ]\n", true, true);
     }
 
+    @Test public void quantifiedParentDomainsRespectChildPresence() throws Exception {
+        for (boolean present : List.of(false, true)) {
+            String source = "x\n  k ?\n[ " + (present ? "some" : "no") + " x.k ]\n";
+            for (String quantifier : List.of("some", "one")) {
+                sat(source + "[ " + quantifier + " z : x.k.parent | z = x ]\n", present, true);
+            }
+            sat(source + "[ all z : x.k.parent | z = x ]\n", true, true);
+        }
+        sat("x 2\n  k *\n[ all p : x | some p.k ]\n"
+                + "[ some disj a; b : x.k.parent | a != b ]\n", true, true);
+        sat("x\n  k 2\n[ some disj a; b : x.k.parent | a != b ]\n", false, true);
+        // Keep the existing scope inference for paths of declared clafers.
+        sat("x *\n  k ?\n[ some disj a; b : x.k | a != b ]\n", true, true);
+    }
+
     @Test public void navigationFiltersParentsWithoutChildren() throws Exception {
         String source = "abstract A\n  k ?\nx : A\ny : A\n[ x.k ]\n[ no y.k ]\n";
         sat(source + "[ (x ++ y).k.parent = x ]\n", true, true);

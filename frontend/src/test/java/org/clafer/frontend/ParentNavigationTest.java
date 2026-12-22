@@ -5,6 +5,19 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ParentNavigationTest {
+    @Test public void quantifiersAcceptParentNavigationDomains() {
+        for (String quantifier : List.of("some", "one", "all", "no", "lone")) {
+            for (String domain : List.of("x.k.parent", "(x ++ y).k.parent",
+                    "(if some x.k then x else y).k.parent", "x.k.leaf.parent.parent")) {
+                String source = "abstract A\n  k ?\n    leaf\nx : A\ny : A\n[ "
+                        + quantifier + " z : " + domain + " | z = x ]\n";
+                var result = ToIr.toIr(source);
+                assertEquals(source, List.of(), result.messages());
+                assertTrue(source, result.scopes().isPresent());
+            }
+        }
+    }
+
     @Test public void richAndCoreFormsPreserveChildParentPaths() {
         for (String expression : List.of("x.k.parent", "(x ++ y).k.parent",
                 "(if some x.k then x else y).k.parent", "(let p = x in p.k).parent")) {
