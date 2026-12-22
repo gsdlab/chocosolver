@@ -30,6 +30,18 @@ public class ExplicitLetSyntaxTest {
         }
     }
 
+    @Test public void aggregatesOfBoundValuesTakeNoDref() {
+        String explicit = "//# OPTIONS --explicit\n0..* v ->> int 2..2 {}\n"
+                + "[let old = v.dref in (sum old) = 2]\n[let refs = v in (sum refs.dref) = 2]\n"
+                + "[let old = v.dref in (product old) = 1]\n";
+        assertEquals(explicit, canonical(explicit));
+        // as the Haskell compiler prints the source
+        var source = ToIr.toIr("v ->> integer 2\n[ let old = v.dref in sum old = 2 ]\n[ let refs = v in sum refs = 2 ]\n"
+                + "[ let old = v.dref in product old = 1 ]\n");
+        assertEquals(List.of(), source.messages());
+        assertEquals(explicit, ExplicitPrinter.print(source.model(), false));
+    }
+
     @Test public void compoundBindingsStayParenthesizedInEveryOperandPosition() {
         for (String source : List.of(
                 "[((let(x, 1, x)) + 2) = 3]",

@@ -3,7 +3,10 @@ package org.clafer.frontend;
 import java.util.*;
 import static org.clafer.frontend.Ir.*;
 
-/** Carries declaration-guard identity through the existing frontend lowering. */
+/**
+ * Carries declaration-guard identity through the existing frontend lowering, and lowers the
+ * aggregates of values bound by {@code let} ({@link ValueAggregates}).
+ */
 public class GuardedCore {
     public final Set<String> markers = new HashSet<>();
     public final Set<Exp> guards = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -27,6 +30,14 @@ public class GuardedCore {
     private Model lower(Model m, boolean temporal, java.util.function.Function<SourceSpan, Position> position) {
         collectNames(m);
         Model marked = new Model(m.span(), m.options(), mark(m.elements()), m.objectives(), m.assertions());
+        if (ValueAggregates.isIn(marked)) {
+            ValueAggregates aggregates = new ValueAggregates(taken);
+            marked = new Model(marked.span(), marked.options(), aggregates.elements(marked.elements()),
+                    marked.objectives().stream().map(o -> new Objective(o.span(), o.maximize(),
+                            aggregates.expression(o.exp()))).toList(),
+                    marked.assertions().stream().map(a -> new Assertion(a.span(),
+                            aggregates.expression(a.exp()), a.origin())).toList());
+        }
         Model core = temporal ? ToCore.temporalCore(marked, position, Set.of()) : ToCore.toCore(marked, position, Set.of());
         if (!markers.isEmpty()) collectGuards(core);
         return core;

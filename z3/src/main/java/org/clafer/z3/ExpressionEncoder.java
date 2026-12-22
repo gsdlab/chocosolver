@@ -440,6 +440,8 @@ final class ExpressionEncoder {
             case INVERSE -> inverse(a);
             case CLOSURE, REFLEXIVE_CLOSURE -> closure(a, e.op() == UnaryOp.REFLEXIVE_CLOSURE, e);
             case SUM, PRODUCT -> throw new IllegalStateException();
+            case SUM_VALUES, PRODUCT_VALUES -> throw new UnsupportedModel(e.span(),
+                    e.op().syntax() + "of a set that is neither references nor a name bound by let");
         };
     }
     private Value fold(Exp exp, Environment env, boolean product, Node at) {
@@ -488,8 +490,13 @@ final class ExpressionEncoder {
                     all(parts.stream().map(Value::defined).toList()));
         }
         Value heads = leaves.computeIfAbsent(exp, e -> evaluate(e, env));
-        if (heads.types().getLast().kind() != OBJECT)
+        if (heads.types().getLast().kind() != OBJECT) {
+            // the captured set has equal values once, and splitting the union rounds differently
+            if (exp instanceof NameExp n && env.locals().containsKey(n.name()) && heads.terms().size() > 1)
+                throw new UnsupportedModel(exp.span(), "an aggregate of doubles over a union with " + n.name()
+                        + ", which let binds to several values; bind the union instead");
             return new Value(heads.types(), distinct(heads), heads.defined());
+        }
         List<Term> values = new ArrayList<>();
         List<BoolExpr> domains = new ArrayList<>(List.of(heads.defined()));
         for (Term head : distinct(heads)) {

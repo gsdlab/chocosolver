@@ -3255,16 +3255,16 @@ final class Resolver {
             case Fun f when (f.op().equals("sum") || f.op().equals("product")) && f.args().size() == 1 -> {
                 P arg = rewrite(f.args().get(0));
                 Ir.UnaryOp op = f.op().equals("sum") ? Ir.UnaryOp.SUM : Ir.UnaryOp.PRODUCT;
-                if (is(arg.type(), Prim.TDouble)) {
+                // a union of doubles is one aggregate, of the references and numbers in it
+                if (is(arg.type(), Prim.TDouble) && !(arg.exp() instanceof Id) && !(arg.exp() instanceof LetE)) {
                     yield new Ir.Unary(span, op, aggregateHeads(gen(arg)));
                 }
                 if (arg.exp() instanceof Fun a && a.args().size() == 2 && isId(a.args().get(1), "dref")) {
                     yield new Ir.Unary(span, op, gen(a.args().get(0)));
                 }
-                if (op == Ir.UnaryOp.PRODUCT) {
-                    throw new Abort(span, "Choco: Unexpected product argument.");
-                }
-                yield new Ir.Unary(span, op, gen(f.args().get(0)));
+                // values, e.g., those bound by let
+                yield new Ir.Unary(span, op == Ir.UnaryOp.SUM ? Ir.UnaryOp.SUM_VALUES : Ir.UnaryOp.PRODUCT_VALUES,
+                        gen(f.args().get(0)));
             }
             case Fun f when f.op().equals("+") && f.args().get(0).type() == Prim.TString -> new Ir.Call(span, "concat",
                     f.args().stream().map(this::gen).toList());

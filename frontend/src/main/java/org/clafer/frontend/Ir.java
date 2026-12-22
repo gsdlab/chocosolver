@@ -452,10 +452,13 @@ public final class Ir {
     /**
      * The prefix operators. {@code sum} and {@code product} are printed with
      * the {@code .dref} they take from each instance, which is not in the
-     * tree: {@code sum x.dref} is {@code Unary(SUM, x)}.
+     * tree: {@code sum x.dref} is {@code Unary(SUM, x)}. {@code SUM_VALUES} and
+     * {@code PRODUCT_VALUES} take values, e.g., {@code sum old} in
+     * {@code let old = x.dref in sum old}; each occurrence of a value counts.
      */
     public enum UnaryOp {
-        NOT("!"), MINUS("-"), CARD("#"), SUM("sum "), PRODUCT("product "), MAX("max "), MIN("min "),
+        NOT("!"), MINUS("-"), CARD("#"), SUM("sum "), PRODUCT("product "),
+        SUM_VALUES("sum "), PRODUCT_VALUES("product "), MAX("max "), MIN("min "),
         LENGTH("length "), INVERSE("~"), CLOSURE("^"), REFLEXIVE_CLOSURE("*");
 
         private final String syntax;

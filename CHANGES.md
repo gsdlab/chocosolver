@@ -35,7 +35,7 @@ Minor release with Clafer 0.6.1. `clafersg` has a third backend, Z3; `claferc` a
 
 ## The language and Choco
 
-* `let` captures the value of its expression where it is bound, with every backend ([#67](https://github.com/gsdlab/chocosolver/issues/67), gsdlab/clafer#132): in `let old = v.dref in X (old = 1)`, `old` is still the value of `v` in the state before `X`. The expression must be defined even if it is not used. Explicit models print `let old = e in body`; `let(old, e, body)` is still read.
+* `let` captures the value of its expression where it is bound, with every backend ([#67](https://github.com/gsdlab/chocosolver/issues/67), gsdlab/clafer#132): in `let old = v.dref in X (old = 1)`, `old` is still the value of `v` in the state before `X`. The expression must be defined even if it is not used. `sum` and `product` of a bound name count equal values each time, as those of the expression do: with `v ->> integer 2` and `[ v = 1 ]`, `let old = v.dref in sum old` is 2, also in a later state. Explicit models print `let old = e in body`, and `sum old` for the values of a bound name; `let(old, e, body)` is still read.
 * A warning when a union is an operand of arithmetic or concatenation without parentheses, since `,` and `++` bind tighter: `1 + 1, 3` is `1 + (1, 3)` ([#72](https://github.com/gsdlab/chocosolver/issues/72)).
 * Choco no longer:
   * crashes on a union of concatenated strings ([#73](https://github.com/gsdlab/chocosolver/issues/73)), or keeps the quotes of string literals in their values;

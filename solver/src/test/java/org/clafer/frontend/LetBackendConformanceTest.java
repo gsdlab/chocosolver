@@ -56,6 +56,63 @@ public class LetBackendConformanceTest {
         }
     }
 
+    /** The aggregate of a bound name is that of the expression: equal values count each time. */
+    @Test public void aggregatesOfBoundValuesKeepRepetitions() throws Exception {
+        String ones = "v ->> integer 2\n[ v = 1 ]\n";
+        for (String constraint : List.of("sum v.dref = %d", "let old = v.dref in sum old = %d",
+                "(let old = v.dref in sum old) = %d", "sum (let old = v.dref in old) = %d",
+                "let old = v.dref in let again = old in sum again = %d",
+                "let old = v.dref in sum (if some v then old else 0) = %d")) {
+            staticSat(ones + "[ " + constraint.formatted(2) + " ]\n", true);
+            staticSat(ones + "[ " + constraint.formatted(1) + " ]\n", false);
+            temporalSat(ones + "[ initially (" + constraint.formatted(2) + ") ]\n", 2, true);
+            temporalSat(ones + "[ initially (" + constraint.formatted(1) + ") ]\n", 2, false);
+        }
+        staticSat(ones + "[ let old = v.dref in sum (old ++ v.dref ++ 1) = 5 ]\n", true);
+        staticSat(ones + "[ let old = v.dref in old = 1 && #old = 1 && sum old = 2 ]\n", true);
+        staticSat(ones + "[ let old = v.dref in let old = 1 in sum old = 1 ]\n", true);
+        staticSat(ones + "[ let old = v.dref in all old : v.dref | sum old = 1 ]\n", true);
+        staticSat("A\n[ let s = (1 ++ 1 ++ 2) in sum s = 4 ]\n", true);
+        // the names that the lowering adds do not capture the model's
+        staticSat(ones + "old_sum -> integer = 5\n[ let old = v.dref in sum old = 2 && old_sum = 5 ]\n", true);
+    }
+
+    @Test public void aggregatesOfBoundValuesAreThoseOfTheirState() throws Exception {
+        String steps = "v ->> integer 2\n[ initially (v = 1 && X (v = 3)) ]\n";
+        temporalSat(steps + "[ initially (let old = v.dref in X (sum old = 2 && sum v.dref = 6 && old = 1)) ]\n", 2, true);
+        temporalSat(steps + "[ initially (let old = v.dref in X (sum old = 1)) ]\n", 2, false);
+        temporalSat(steps + "[ initially (let old = v.dref in X (sum old = 6)) ]\n", 2, false);
+        // a bound clafer: its reference is read in the later state
+        temporalSat(steps + "[ initially (let old = v in X (sum old.dref = 6)) ]\n", 2, true);
+    }
+
+    @Test public void productsOfBoundValuesKeepRepetitions() throws Exception {
+        String source = "v ->> integer 2\n[ v = 3 ]\n[ let old = v.dref in product old = %d ]\n";
+        for (int product : List.of(9, 3)) {
+            var input = read(source.formatted(product));
+            var ast = ToAst.toAst(input.model());
+            assertEquals(List.of(), ast.diagnostics());
+            var scope = ScopeFile.parse(input.scopes().orElseThrow().scopeFile(), "model.cfr-scope")
+                    .applyTo(Scope.defaultScope(1).toScope(), ast.model());
+            assertEquals(product == 9, ClaferCompiler.compile(ast.model(), scope).find());
+            try (var z3 = new Z3Backend(input)) { assertEquals(product == 9, z3.nextInstance() != null); }
+        }
+    }
+
+    @Test public void aggregatesOfBoundDoublesKeepRepetitions() throws Exception {
+        String source = "v ->> double 2\nw -> double\n[ v.dref = 1.5e0 ]\n[ let old = v.dref in sum %s ]\n";
+        for (String sum : List.of("3.0e0", "1.5e0")) {
+            try (var z3 = new Z3Backend(read(source.formatted("old = " + sum)))) {
+                assertEquals(sum.equals("3.0e0"), z3.nextInstance() != null);
+            }
+        }
+        // a union of doubles is rounded as one aggregate, which has no occurrences of a captured value
+        var failure = assertThrows(RuntimeException.class, () -> {
+            try (var z3 = new Z3Backend(read(source.formatted("(old ++ w.dref) = 3.0e0")))) { z3.nextInstance(); }
+        });
+        assertTrue(failure.getMessage(), failure.getMessage().contains("bind the union instead"));
+    }
+
     @Test public void explicitLetSpellingsKeepStaticDefinednessAndTemporalCapture() throws Exception {
         String header = "//# OPTIONS --explicit\n";
         for (String expression : List.of("let x = 1 in let x = (x + 1) in x = 2",

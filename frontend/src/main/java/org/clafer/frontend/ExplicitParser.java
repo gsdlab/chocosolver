@@ -817,11 +817,12 @@ public final class ExplicitParser {
         Exp arg = parseOperand(end);
         if (op == UnaryOp.SUM || op == UnaryOp.PRODUCT) {
             // The dref that sum and product take from each instance is
-            // printed, but not in the tree.
-            if (!(arg instanceof Dref dref)) {
-                throw error(t, t.text() + " takes the dref of each instance: write " + t.text() + " x.dref");
+            // printed, but not in the tree; without one, they take values.
+            if (arg instanceof Dref dref) {
+                arg = dref.left();
+            } else {
+                op = op == UnaryOp.SUM ? UnaryOp.SUM_VALUES : UnaryOp.PRODUCT_VALUES;
             }
-            arg = dref.left();
         }
         return new Unary(from(t), op, arg);
     }

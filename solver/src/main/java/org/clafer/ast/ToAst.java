@@ -577,6 +577,9 @@ public final class ToAst {
             case CARD -> new AstCard(set(e, arg));
             case SUM -> new AstSum(set(e, arg));
             case PRODUCT -> new AstProduct(set(e, arg));
+            // GuardedCore lowers those of the names bound by let
+            case SUM_VALUES, PRODUCT_VALUES -> throw error(e, "Cannot take the " + e.op().syntax()
+                    + "of this set: it takes references, x.dref, or a name bound by let");
             case MAX -> new AstMax(set(e, arg));
             case MIN -> new AstMin(set(e, arg));
             case LENGTH -> new AstLength(set(e, arg));
