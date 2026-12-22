@@ -1,3 +1,7 @@
+# chocosolver version 0.6.2, Unreleased
+
+* `claferc --add-graph` inserts a diagram without requiring a graph directive, including inside standalone HTML. Missing or failing Graphviz emits a warning on stderr and preserves the HTML without partial SVG; explicit backend validation remains mandatory. Follows the behavior of [clafer #143](https://github.com/gsdlab/clafer/pull/143), adapted from Frank Zeyda’s Sigil-Logic fix.
+
 # chocosolver version 0.6.1, Dec 22, 2026
 
 Minor release with Clafer 0.6.1. `clafersg` has a third backend, Z3; `claferc` and `clafersg` no longer need the Haskell compiler for any request; and `clafersg` solves static models with Alloy too.
