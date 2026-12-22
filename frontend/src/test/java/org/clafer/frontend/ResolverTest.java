@@ -5,7 +5,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
+import java.util.stream.IntStream;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 import org.junit.Test;
 
@@ -15,6 +17,29 @@ import org.junit.Test;
  * models.
  */
 public class ResolverTest {
+
+    @Test(timeout = 5000)
+    public void longSetUnionDoesNotEnumeratePresenceAlternatives() {
+        List<String> vertices = IntStream.range(0, 32).mapToObj(i -> "v" + i).toList();
+        String source = "enum Vertex = " + String.join(" | ", vertices) + "\n"
+                + "chosen -> Vertex *\n"
+                + "[ chosen.dref in (" + String.join(" ++ ", vertices) + ") ]\n";
+        assertEquals(List.of(), errors(source));
+    }
+
+    @Test
+    public void setUnionRetainsReferenceAndNumericAlternatives() {
+        assertEquals(List.of(), errors("a -> integer\nb -> integer\n[ 1 in (a ++ b) ]\n"));
+        assertEquals(List.of(), errors("a -> integer\nb -> decimal\n[ 1.0 in (a ++ b) ]\n"));
+        assertEquals(List.of(), errors("a ?\nb ?\n[ a ++ b ]\n"));
+    }
+
+    @Test
+    public void explicitBooleansCannotBeUnionOperands() {
+        List<String> diagnostics = errors("a ?\nb ?\n[ (some a) ++ (some b) ]\n");
+        assertEquals(1, diagnostics.size());
+        assertTrue(diagnostics.getFirst(), diagnostics.getFirst().contains("Set union requires non-Boolean operands"));
+    }
 
     private static List<String> errors(String source) {
         return ToIr.toIr(source).diagnostics().stream().map(Diagnostic::toString).toList();
