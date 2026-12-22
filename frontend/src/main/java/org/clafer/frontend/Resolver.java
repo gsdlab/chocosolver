@@ -3266,7 +3266,7 @@ final class Resolver {
                 yield new Ir.Unary(span, op == Ir.UnaryOp.SUM ? Ir.UnaryOp.SUM_VALUES : Ir.UnaryOp.PRODUCT_VALUES,
                         gen(f.args().get(0)));
             }
-            case Fun f when f.op().equals("+") && f.args().get(0).type() == Prim.TString -> new Ir.Call(span, "concat",
+            case Fun f when f.op().equals("+") && is(f.args().get(0).type(), Prim.TString) -> new Ir.Call(span, "concat",
                     f.args().stream().map(this::gen).toList());
             case Fun f -> fun(span, f);
             case Id i when i.id().equals(NoClaferIdent) -> new Ir.NoClafer(span);
