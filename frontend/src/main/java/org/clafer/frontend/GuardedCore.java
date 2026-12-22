@@ -30,7 +30,7 @@ public class GuardedCore {
     private Model lower(Model m, boolean temporal, java.util.function.Function<SourceSpan, Position> position) {
         collectNames(m);
         Model marked = new Model(m.span(), m.options(), mark(m.elements()), m.objectives(), m.assertions());
-        if (ValueAggregates.isIn(marked)) {
+        if (lowersValueAggregates() && ValueAggregates.isIn(marked)) {
             ValueAggregates aggregates = new ValueAggregates(taken);
             marked = new Model(marked.span(), marked.options(), aggregates.elements(marked.elements()),
                     marked.objectives().stream().map(o -> new Objective(o.span(), o.maximize(),
@@ -41,6 +41,11 @@ public class GuardedCore {
         Model core = temporal ? ToCore.temporalCore(marked, position, Set.of()) : ToCore.toCore(marked, position, Set.of());
         if (!markers.isEmpty()) collectGuards(core);
         return core;
+    }
+
+    /** Whether the backend needs the aggregates of values lowered to those of references. */
+    protected boolean lowersValueAggregates() {
+        return true;
     }
 
     private void collectNames(Node node) {

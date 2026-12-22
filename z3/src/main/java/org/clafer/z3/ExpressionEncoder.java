@@ -4,6 +4,7 @@ import com.microsoft.z3.*;
 import java.math.BigDecimal;
 import java.util.*;
 import java.util.function.Function;
+import org.clafer.frontend.Core;
 import org.clafer.frontend.Lexer;
 import org.clafer.frontend.SourceSpan;
 import static org.clafer.frontend.Ir.*;
@@ -430,6 +431,8 @@ final class ExpressionEncoder {
 
     private Value unary(Unary e, Environment env, boolean relation) {
         if (e.op() == UnaryOp.SUM || e.op() == UnaryOp.PRODUCT) return fold(e.arg(), env, e.op() == UnaryOp.PRODUCT, e);
+        if (e.op() == UnaryOp.SUM_VALUES || e.op() == UnaryOp.PRODUCT_VALUES)
+            return foldOccurrences(occurrences(e.arg(), env), e.op() == UnaryOp.PRODUCT_VALUES, e);
         Value a = evaluate(e.arg(), env, relation);
         return switch (e.op()) {
             case NOT -> bool(not1(truth(a)), a.defined());
@@ -439,9 +442,7 @@ final class ExpressionEncoder {
             case MIN, MAX -> extreme(a, e.op() == UnaryOp.MAX);
             case INVERSE -> inverse(a);
             case CLOSURE, REFLEXIVE_CLOSURE -> closure(a, e.op() == UnaryOp.REFLEXIVE_CLOSURE, e);
-            case SUM, PRODUCT -> throw new IllegalStateException();
-            case SUM_VALUES, PRODUCT_VALUES -> throw new UnsupportedModel(e.span(),
-                    e.op().syntax() + "of a set that is neither references nor a name bound by let");
+            case SUM, PRODUCT, SUM_VALUES, PRODUCT_VALUES -> throw new IllegalStateException();
         };
     }
     private Value fold(Exp exp, Environment env, boolean product, Node at) {
@@ -490,13 +491,11 @@ final class ExpressionEncoder {
                     all(parts.stream().map(Value::defined).toList()));
         }
         Value heads = leaves.computeIfAbsent(exp, e -> evaluate(e, env));
-        if (heads.types().getLast().kind() != OBJECT) {
-            // the captured set has equal values once, and splitting the union rounds differently
-            if (exp instanceof NameExp n && env.locals().containsKey(n.name()) && heads.terms().size() > 1)
-                throw new UnsupportedModel(exp.span(), "an aggregate of doubles over a union with " + n.name()
-                        + ", which let binds to several values; bind the union instead");
-            return new Value(heads.types(), distinct(heads), heads.defined());
-        }
+        return heads.types().getLast().kind() != OBJECT ? occurrences(exp, env) : referenced(heads, at);
+    }
+
+    /** The value of the reference of each distinct head. */
+    private Value referenced(Value heads, Node at) {
         List<Term> values = new ArrayList<>();
         List<BoolExpr> domains = new ArrayList<>(List.of(heads.defined()));
         for (Term head : distinct(heads)) {
@@ -506,6 +505,59 @@ final class ExpressionEncoder {
             domains.add(ctx.mkImplies(head.active(), value.defined()));
         }
         return new Value(List.of(refType(heads.types().getLast(), at)), values, all(domains));
+    }
+
+    /**
+     * The values of the expression, each as often as it occurs: once for each distinct head of a
+     * reference and each operand of a union, and those of a name bound by let as captured there.
+     * A difference or an intersection is a set, with equal values once.
+     */
+    private Value occurrences(Exp exp, Environment env) {
+        return switch (exp) {
+            case Dref d -> referenced(evaluate(d.left(), env), d);
+            case Binary b when b.op() == BinaryOp.UNION -> {
+                Value all = occurrences(b.operands().getFirst(), env);
+                for (Exp operand : b.operands().subList(1, b.operands().size()))
+                    all = both(all, occurrences(operand, env), null);
+                yield all;
+            }
+            case IfThenElse i -> both(occurrences(i.then(), env), occurrences(i.otherwise(), env), evaluate(i.condition(), env));
+            case Call c when c.isLet() -> let(c, env, true, bound -> occurrences(c.args().get(2), bound));
+            case NameExp n when env.locals().containsKey(occurrencesOf(n.name())) -> env.locals().get(occurrencesOf(n.name()));
+            default -> {
+                Value value = evaluate(exp, env);
+                yield new Value(value.types(), distinct(value), value.defined());
+            }
+        };
+    }
+    /** The occurrences of both, or with a condition, of the first if it holds and of the second otherwise. */
+    private Value both(Value a, Value b, Value condition) {
+        List<Type> types = common(a, b);
+        a = converted(a, types); b = converted(b, types);
+        List<Term> terms = new ArrayList<>();
+        for (Term t : a.terms()) terms.add(condition == null ? t : new Term(and2(truth(condition), t.active()), t.tuple()));
+        for (Term t : b.terms()) terms.add(condition == null ? t : new Term(and2(not1(truth(condition)), t.active()), t.tuple()));
+        BoolExpr defined = and2(a.defined(), b.defined());
+        return new Value(types, terms, condition == null ? defined : and2(condition.defined(), defined));
+    }
+    private Value foldOccurrences(Value values, boolean product, Node at) {
+        if (values.types().size() != 1 || values.kind() == STRING || values.kind() == BOOLEAN
+                || values.kind() == OBJECT && !values.terms().isEmpty())
+            throw new UnsupportedModel(at.span(), "order-independent aggregate of " + values.kind());
+        if (values.kind() == DOUBLE) return floatingFold(values, product);
+        Kind kind = values.kind() == OBJECT ? INTEGER : values.kind();
+        Scalar result = numbers.convert(numbers.scalar(INTEGER, ctx.mkInt(product ? 1 : 0)), kind);
+        for (Term t : values.terms()) {
+            Scalar next = numbers.binary(product ? BinaryOp.MUL : BinaryOp.ADD, result, numbers.scalar(kind, t.value()));
+            result = new Scalar(kind, ctx.mkITE(t.active(), (Expr) next.value(), (Expr) result.value()), ctx.mkTrue());
+        }
+        return single(kind, result.value(), values.defined());
+    }
+    /** The local name of the occurrences of a name bound by let; no name in a model has a space. */
+    private static String occurrencesOf(String name) { return "occurrences of " + name; }
+    private static boolean aggregates(Node node) {
+        return node instanceof Unary u && Set.of(UnaryOp.SUM, UnaryOp.PRODUCT, UnaryOp.SUM_VALUES, UnaryOp.PRODUCT_VALUES).contains(u.op())
+                || Core.children(node).stream().anyMatch(ExpressionEncoder::aggregates);
     }
 
     private Value floatingFold(Value values, boolean product) {
@@ -757,11 +809,24 @@ final class ExpressionEncoder {
     }
 
     Value let(Call e, Environment env, Function<Environment, Value> body) {
+        return let(e, env, aggregates(e.args().get(2)), body);
+    }
+    /** @param counted whether the body may have an aggregate of the bound name, or is itself in one */
+    private Value let(Call e, Environment env, boolean counted, Function<Environment, Value> body) {
         Value captured = evaluate(e.args().get(1), env);
         Map<String, Value> locals = new HashMap<>(env.locals());
-        locals.put(((NameExp) e.args().getFirst()).name(), new Value(captured.types(), captured.terms(), ctx.mkTrue()));
+        String name = ((NameExp) e.args().getFirst()).name();
+        locals.put(name, new Value(captured.types(), captured.terms(), ctx.mkTrue()));
+        locals.remove(occurrencesOf(name));
+        BoolExpr defined = captured.defined();
+        // The set has equal values once, which an aggregate in the body counts each time.
+        if (captured.kind() != OBJECT && captured.kind() != BOOLEAN && counted) {
+            Value occurrences = occurrences(e.args().get(1), env);
+            locals.put(occurrencesOf(name), new Value(occurrences.types(), occurrences.terms(), ctx.mkTrue()));
+            defined = and2(defined, occurrences.defined());
+        }
         Value result = body.apply(new Environment(env.self(), locals));
-        return new Value(result.types(), result.terms(), ctx.mkAnd(captured.defined(), result.defined()));
+        return new Value(result.types(), result.terms(), ctx.mkAnd(defined, result.defined()));
     }
 
     private Value call(Call e, Environment env) {
@@ -825,6 +890,7 @@ final class ExpressionEncoder {
             Map<String, Value> locals = new HashMap<>(env.locals());
             locals.put(decl.locals().get(local).text(), new Value(set.types(),
                     List.of(new Term(ctx.mkTrue(), term.tuple())), ctx.mkTrue()));
+            locals.remove(occurrencesOf(decl.locals().get(local).text()));
             List<Term> next = new ArrayList<>(chosen); next.add(term);
             bind(q, declaration, local + 1, new Environment(env.self(), locals), all(guards), set, next, hits, domains, allBodies, body);
         }

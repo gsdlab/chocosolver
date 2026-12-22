@@ -397,6 +397,8 @@ from false counterexamples; neither is reported as an assertion holding.
   NaN sorts after all numbers. Inactive heads contribute nothing. Empty folds
   return +0 and +1. The frontend preserves the whole union for these folds;
   splitting it into separately rounded subfolds would change the result.
+  A name bound by `let` is captured with the occurrences of its values, so its
+  aggregate is that of the bound expression, sorted and rounded as a whole.
 - Conversion from double to real is defined only for finite values. This is an
   explicit qualification of the existing frontend's `double`-below-`real`
   hierarchy. Z3's otherwise unspecified conversion of NaN/infinity is never

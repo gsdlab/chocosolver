@@ -99,18 +99,73 @@ public class LetBackendConformanceTest {
         }
     }
 
+    private static void z3Sat(String source, boolean expected) throws Exception {
+        var input = read(source);
+        assertEquals(source, List.of(), input.messages());
+        try (var z3 = new Z3Backend(input)) {
+            assertEquals(source, expected, z3.nextSolution() != null);
+        }
+    }
+
+    /** The aggregate as written, and of the expression bound by let, in the same and in a later state. */
+    private static void z3Aggregate(String model, String aggregate, String expression, String value, boolean expected) throws Exception {
+        z3Sat(model + "[ " + aggregate + " (" + expression + ") = " + value + " ]\n", expected);
+        z3Sat(model + "[ let old = (" + expression + ") in " + aggregate + " old = " + value + " ]\n", expected);
+        z3Sat(model + "[ initially (let old = (" + expression + ") in X (" + aggregate + " old = " + value + ")) ]\n", expected);
+        z3Sat(model + "[ let old = (" + expression + ") in let again = old in " + aggregate + " again = " + value + " ]\n", expected);
+    }
+
     @Test public void aggregatesOfBoundDoublesKeepRepetitions() throws Exception {
-        String source = "v ->> double 2\nw -> double\n[ v.dref = 1.5e0 ]\n[ let old = v.dref in sum %s ]\n";
-        for (String sum : List.of("3.0e0", "1.5e0")) {
-            try (var z3 = new Z3Backend(read(source.formatted("old = " + sum)))) {
-                assertEquals(sum.equals("3.0e0"), z3.nextInstance() != null);
+        String model = "v ->> double 2\n[ v.dref = 1.5e0 ]\nw -> double = 2.0e0\n";
+        z3Aggregate(model, "sum", "v.dref", "3.0e0", true);
+        z3Aggregate(model, "sum", "v.dref", "1.5e0", false);
+        z3Aggregate(model, "product", "v.dref", "2.25e0", true);
+        z3Aggregate(model, "sum", "v.dref ++ w.dref", "5.0e0", true);
+        z3Aggregate(model, "sum", "v.dref ++ w.dref ++ v.dref", "8.0e0", true);
+        z3Sat(model + "[ let old = v.dref in sum (old ++ w.dref) = 5.0e0 ]\n", true);
+        z3Sat(model + "[ let old = v.dref in sum (old ++ w.dref) = 3.5e0 ]\n", false);
+        z3Sat(model + "[ initially (let old = v.dref in X (sum (old ++ w.dref) = 5.0e0)) ]\n", true);
+        z3Sat(model + "[ let old = v.dref in sum (if some w then old else w.dref) = 3.0e0 ]\n", true);
+        // a variable of a quantifier hides the bound name
+        z3Sat(model + "[ let old = v.dref in all old : v.dref | sum old = 1.5e0 ]\n", true);
+        z3Sat(model + "[ let old = v.dref in let old = w.dref in sum old = 2.0e0 ]\n", true);
+    }
+
+    /** All the doubles are sorted before the first is rounded, also those of a bound union. */
+    @Test public void aggregatesOfBoundDoublesAreRoundedAsOne() throws Exception {
+        String model = "a -> double = -1.0e16\nb -> double = 1.0e16\nc -> double = 1.0e0\n";
+        z3Aggregate(model, "sum", "a.dref ++ b.dref ++ c.dref", "0.0e0", true);
+        z3Aggregate(model, "sum", "a.dref ++ b.dref ++ c.dref", "1.0e0", false);
+        z3Sat(model + "[ let old = (a.dref ++ b.dref) in sum (old ++ c.dref) = 0.0e0 ]\n", true);
+        z3Sat(model + "[ let old = (a.dref ++ b.dref) in sum (old ++ c.dref) = 1.0e0 ]\n", false);
+        z3Sat(model + "[ initially (let old = (a.dref ++ b.dref) in X (sum (old ++ c.dref) = 0.0e0)) ]\n", true);
+    }
+
+    /** An intersection and a difference are sets: equal values count once, and several are added. */
+    @Test public void aggregatesOfBoundSetOperationsAddDistinctValues() throws Exception {
+        String doubles = "a -> double = 1.0e0\nb -> double = 2.0e0\nc -> double = 2.0e0\n";
+        z3Aggregate(doubles, "sum", "(a.dref ++ b.dref) ** (a.dref ++ b.dref)", "3.0e0", true);
+        z3Aggregate(doubles, "sum", "(a.dref ++ b.dref ++ c.dref) ** (a.dref ++ b.dref)", "3.0e0", true);
+        z3Aggregate(doubles, "sum", "(a.dref ++ b.dref ++ c.dref) -- 7.0e0", "3.0e0", true);
+        z3Aggregate(doubles, "sum", "(a.dref ++ b.dref ++ c.dref) -- 7.0e0", "5.0e0", false);
+        z3Aggregate(doubles, "product", "(a.dref ++ b.dref) ** (a.dref ++ b.dref)", "2.0e0", true);
+        String integers = "a -> integer = 1\nb -> integer = 2\nc -> integer = 2\n";
+        for (String set : List.of("(a.dref ++ b.dref ++ c.dref) ** (a.dref ++ b.dref)", "(a.dref ++ b.dref ++ c.dref) -- 7")) {
+            for (String form : List.of("sum (%s) = %d", "let old = (%s) in sum old = %d")) {
+                staticSat(integers + "[ " + form.formatted(set, 3) + " ]\n", true);
+                staticSat(integers + "[ " + form.formatted(set, 5) + " ]\n", false);
             }
         }
-        // a union of doubles is rounded as one aggregate, which has no occurrences of a captured value
-        var failure = assertThrows(RuntimeException.class, () -> {
-            try (var z3 = new Z3Backend(read(source.formatted("(old ++ w.dref) = 3.0e0")))) { z3.nextInstance(); }
-        });
-        assertTrue(failure.getMessage(), failure.getMessage().contains("bind the union instead"));
+    }
+
+    @Test public void aggregatesOfBoundRealsAndDecimalsKeepRepetitions() throws Exception {
+        for (String type : List.of("real", "decimal")) {
+            String model = "v ->> " + type + " 2\n[ v.dref = 1.5 ]\nw -> " + type + " = 2.5\n";
+            z3Aggregate(model, "sum", "v.dref", "3.0", true);
+            z3Aggregate(model, "sum", "v.dref", "1.5", false);
+            z3Aggregate(model, "sum", "v.dref ++ w.dref", "5.5", true);
+            z3Aggregate(model, "sum", "(v.dref ++ w.dref) ** (v.dref ++ w.dref)", "4.0", true);
+        }
     }
 
     @Test public void explicitLetSpellingsKeepStaticDefinednessAndTemporalCapture() throws Exception {

@@ -11,6 +11,10 @@ import static org.clafer.frontend.Ir.*;
  * aggregate, which counts each occurrence, is captured beside it, where the
  * {@code let} is:
  * {@code let old_sum = sum v.dref in let old = v.dref in X (old_sum = 2)}.
+ * <p>
+ * This is for numbers whose sums can be split and are exact, those of Choco and
+ * Alloy. Z3 captures the occurrences instead, since a sum of doubles is rounded
+ * in the order of all of them.
  */
 final class ValueAggregates {
 
