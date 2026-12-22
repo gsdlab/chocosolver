@@ -654,6 +654,7 @@ public final class AlloyBackend implements Backend {
 
     @Override
     public void check(Repl.Io io, Integer line, Repl.Displayer display) throws Exception {
+        ensureGroupCardinalityBitwidth();
         List<String[]> assertions = new ArrayList<>();
         List<ConstraintInfo> infos = new ArrayList<>();
         List<String> text = Constraints.text(ir.files());
@@ -726,8 +727,46 @@ public final class AlloyBackend implements Backend {
         return Math.max(newBw, oldBw);
     }
 
+    /** Numeric groups count a union of child relations, not one signature. */
+    private long groupCardinalityBound() {
+        long max = 0;
+        for (ClaferSymbol c : ir.names().clafers()) {
+            if (c.isAbstract()) continue;
+            var group = c.groupCard().interval();
+            // These groups lower to set/some/lone/one without integer counting.
+            if (group.low() <= 1 && (group.high() == -1 || group.high() == 1)) continue;
+            long children = 0;
+            Set<String> counted = new HashSet<>();
+            for (ClaferSymbol parent = c; parent != null; parent = parent.superClafer().orElse(null)) {
+                for (ClaferSymbol child : parent.children()) {
+                    if (counted.add(child.uid())) children += carrierScope(child);
+                }
+            }
+            max = Math.max(max, Math.max(children, Math.max(group.low(), group.high())));
+        }
+        return max;
+    }
+
+    private long carrierScope(ClaferSymbol c) {
+        String sig = sigOfUID(c.uid());
+        if (hasNoInstances(sig)) return 0;
+        AlloySession.SigInfo info = sigMap.get(sig);
+        // A refining subset has no separate Alloy scope. Its super's carrier
+        // bounds the relation, including after an interactive scope change.
+        if (info != null && !info.subset().isEmpty() && c.superClafer().isPresent()) {
+            return carrierScope(c.superClafer().get());
+        }
+        return valueOfScope(sig);
+    }
+
+    private void ensureGroupCardinalityBitwidth() {
+        int required = requiredBitwidth(groupCardinalityBound());
+        if (required > bitwidth) setBitwidth(required);
+    }
+
     private void solve() throws Err {
         if (capturedLets) refreshCaptureScopes();
+        ensureGroupCardinalityBitwidth();
         session.resolve();
     }
 
@@ -878,9 +917,10 @@ public final class AlloyBackend implements Backend {
                     return true;
                 }
                 setBitwidth(n);
-                printBitwidthWarning(io, n);
+                ensureGroupCardinalityBitwidth();
+                printBitwidthWarning(io, bitwidth);
                 solve();
-                printBitwidthIntRange(io, n);
+                printBitwidthIntRange(io, bitwidth);
             }
             case "m", "maxInt", "maxint" -> {
                 Integer n = arity == 1 ? natural(words.get(1)) : null;
@@ -895,9 +935,10 @@ public final class AlloyBackend implements Backend {
                         return true;
                     }
                     setBitwidth(bw);
-                    printBitwidthWarning(io, bw);
+                    ensureGroupCardinalityBitwidth();
+                    printBitwidthWarning(io, bitwidth);
                     solve();
-                    printBitwidthIntRange(io, bw);
+                    printBitwidthIntRange(io, bitwidth);
                 }
             }
             case "tl" -> {

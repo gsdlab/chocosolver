@@ -48,14 +48,27 @@ public final class ClaferCommand {
 
     private final InputStream in;
     private final PrintStream out;
+    private final PrintStream err;
+    private final GraphRenderer graphRenderer;
+
+    @FunctionalInterface
+    interface GraphRenderer {
+        String svg(String dot) throws IOException;
+    }
 
     /**
      * @param in the standard input, which holds the model if no file is given
      * @param out the standard output
      */
     public ClaferCommand(InputStream in, PrintStream out) {
+        this(in, out, System.err, Graphviz::svg);
+    }
+
+    ClaferCommand(InputStream in, PrintStream out, PrintStream err, GraphRenderer graphRenderer) {
         this.in = in;
         this.out = out;
+        this.err = err;
+        this.graphRenderer = graphRenderer;
     }
 
     /** Source compatibility for embedded callers; the legacy executable is never used. */
@@ -615,11 +628,13 @@ public final class ClaferCommand {
         if (modes.contains("html")) {
             String code = HtmlGenerator.render(result, options.contains("add-comments"));
             boolean addGraph = success && options.contains("add-graph");
+            boolean hasSlot = code.contains("<!-- # GRAPH /-->") || code.contains("<!-- # SUMMARY /-->")
+                    || code.contains("<!-- # CVLGRAPH /-->");
             String svg = addGraph
-                    && (code.contains("<!-- # GRAPH /-->") || code.contains("<!-- # SUMMARY /-->"))
-                    ? Graphviz.svg(graph) : "";
+                    && (!hasSlot || code.contains("<!-- # GRAPH /-->") || code.contains("<!-- # SUMMARY /-->"))
+                    ? optionalGraph(graph) : "";
             String cvl = addGraph && code.contains("<!-- # CVLGRAPH /-->")
-                    ? Graphviz.svg(ModelGraph.cvl(result, name)) : "";
+                    ? optionalGraph(ModelGraph.cvl(result, name)) : "";
             code = htmlDirectives(code, stats, addGraph, svg, cvl);
             if (options.contains("self-contained")) code = HtmlGenerator.document(code);
             outputs.put("html", code);
@@ -627,6 +642,16 @@ public final class ClaferCommand {
         if (success && modes.contains("graph")) outputs.put("dot", graph);
         if (success && modes.contains("cvlgraph")) outputs.put("cvl.dot", ModelGraph.cvl(result, name));
         return outputs;
+    }
+
+    private String optionalGraph(String dot) {
+        try {
+            return graphRenderer.svg(dot);
+        } catch (IOException e) {
+            err.println("Warning: could not add the HTML graph; continuing without it. " + e.getMessage());
+            err.flush();
+            return "";
+        }
     }
 
     /** Generate every requested artifact before writing, so fallback cannot leave a partial Java result. */
@@ -695,9 +720,12 @@ public final class ClaferCommand {
         String statistics = "<pre class=\"statistics\">" + HtmlGenerator.escape(stats) + "</pre>";
         html = html.replace("<!-- # STATS /-->", statistics);
         if (addGraph) {
+            boolean hasSlot = html.contains("<!-- # GRAPH /-->") || html.contains("<!-- # SUMMARY /-->")
+                    || html.contains("<!-- # CVLGRAPH /-->");
             html = html.replace("<!-- # GRAPH /-->", svg)
                     .replace("<!-- # SUMMARY /-->", svg + statistics)
                     .replace("<!-- # CVLGRAPH /-->", cvl);
+            if (!hasSlot && !svg.isEmpty()) html = svg + "\n" + html;
         }
         return html;
     }
@@ -933,7 +961,7 @@ public final class ClaferCommand {
               -m html                 The source model as linked HTML, written to FILE.html.
                  --self-contained     Include the document header and stylesheet.
                  --add-comments       Preserve source comments and HTML directives.
-                 --add-graph          Render GRAPH/CVLGRAPH/SUMMARY directives with Graphviz (dot).
+                 --add-graph          Add a Graphviz diagram to HTML, at a graph directive if present.
               -m json                 The typed model, written to FILE.json; --core lowers rich constructs.
               -m clafer               The explicit model, written to FILE.des.cfr.
                  --core               The core model, written to FILE.core.cfr or FILE.json.

@@ -60,7 +60,8 @@ final class IgNames {
                 i.reference())));
         // --json names the instances by their UIDs, as claferIG's
         boolean useUids = options.has("useuids") || options.has("json");
-        return new IgNames(new Sugarer.Naming(clafers, uid -> uid, useUids, options.has("addtypes"), Map.of()),
+        return new IgNames(new Sugarer.Naming(clafers, uid -> uid, useUids,
+                options.has("addtypes") && !options.has("json"), Map.of()),
                 infos);
     }
 

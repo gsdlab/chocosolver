@@ -125,7 +125,7 @@ final class Temporal {
         AlloyBackend backend = new AlloyBackend(loader, file.getPath(),
                 // --json names the instances by their UIDs, as claferIG's
                 new AlloyBackend.Options(bitwidth, options.has("useuids") || options.has("json"),
-                        options.has("addtypes"), initialTraceLength));
+                        options.has("addtypes") && !options.has("json"), initialTraceLength));
         // --scope: the default scope of the clafers, as the REPL's 'S' sets it
         if (options.has("scope")) {
             backend.setInitialGlobalScope((int) options.valueOf("scope"));

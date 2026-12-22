@@ -1966,6 +1966,9 @@ public class AstCompiler {
             if (consequent instanceof IrIntExpr && alternative instanceof IrIntExpr) {
                 return ternary(antecedent, (IrIntExpr) consequent, (IrIntExpr) alternative);
             }
+            if (consequent instanceof IrStringExpr && alternative instanceof IrStringExpr) {
+                return element(new IrStringExpr[]{(IrStringExpr) alternative, (IrStringExpr) consequent}, antecedent);
+            }
             return ternary(antecedent, asSet(consequent), asSet(alternative));
         }
 

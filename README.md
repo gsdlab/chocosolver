@@ -854,6 +854,10 @@ For the Alloy backend, the constraint can be satisfied, depending on the set bit
 Why? In the default bitwidth of 4, the number succeeding 7 is -8. Hence 5 + 5 is translated to 5 -> 6 -> 7 -> -8 -> -7 -> -6, hence the constraint is true.
 For any other bitwidth, the constraint is false.
 Overflow can be a problem for low bitwidths when dealing with arithmetic (in the new Alloy there's an option which prevents overflows).
+Numeric group cardinalities are protected from wraparound: the Alloy backend
+raises the bitwidth to count all possible direct and inherited children within
+the current scopes, including after interactive scope changes. A `10..10` group
+therefore requires ten children even when it offers many optional choices.
 Choco uses bounded 32-bit integers. Addition now reports an explicit range error
 if its inferred bounds or constant offset cannot be represented, instead of
 wrapping them around. These bounds are computed from the initial integer scope,
