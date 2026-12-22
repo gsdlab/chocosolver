@@ -11,6 +11,7 @@
 * Addition of string references compiles as concatenation, including inherited references, navigation and captured bindings ([#166](https://github.com/gsdlab/chocosolver/pull/166)).
 * Choco assertion validation honors `--json`, writing one JSON instance per counterexample, including empty instances, to standard output or the selected output file ([#169](https://github.com/gsdlab/chocosolver/pull/169), fixes [#167](https://github.com/gsdlab/chocosolver/issues/167)).
 * `--json --addtypes` preserves stable instance and reference IDs on Choco, Z3 and Alloy, including saved solutions and temporal traces where supported. Inheritance remains in the JSON `super` metadata; text output keeps its type annotations ([#170](https://github.com/gsdlab/chocosolver/pull/170), fixes [#168](https://github.com/gsdlab/chocosolver/issues/168)).
+* Alloy numeric group cardinalities use a bit width large enough to count all scoped direct and inherited children, preventing invalid instances caused by integer wraparound. The bound is reapplied after interactive scope or bit-width changes, and the controls report the effective range. Numeric groups may widen that range; ordinary arithmetic retains Alloy’s modular semantics ([#172](https://github.com/gsdlab/chocosolver/pull/172), fixes [#171](https://github.com/gsdlab/chocosolver/issues/171)).
 
 # chocosolver version 0.6.1, Dec 22, 2026
 
