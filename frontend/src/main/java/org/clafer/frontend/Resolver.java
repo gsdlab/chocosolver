@@ -1278,7 +1278,8 @@ final class Resolver {
     private Nav resolveNav(Env env, P pexp0, boolean isFirst) {
         SourceSpan pos = pexp0.span();
         E x = pexp0.exp();
-        if (x instanceof LetE) {
+        if (x instanceof LetE || x instanceof Fun f && f.op().equals("++") && f.args().size() == 2) {
+            // A union's navigation context is its common type, not either operand alone.
             P resolved = resolvePExp(env, pexp0);
             return new Nav(resolved, bindingPath(resolveTPExp(typeContext(env), resolved).getFirst().type()));
         }
