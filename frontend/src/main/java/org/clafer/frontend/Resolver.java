@@ -2033,9 +2033,20 @@ final class Resolver {
                 return unary(cx, p, f);
             }
             case Fun f when f.op().equals("++") && f.args().size() == 2 -> {
+                // A plain clafer also resolves to its implicit `some` Boolean.
+                // Union accepts sets, not those presence alternatives. Keeping
+                // them builds 2^n mixed Boolean/set trees for n union operands,
+                // even though the enclosing set operation cannot use them.
+                List<P> left = resolveTPExp(cx, f.args().get(0)).stream()
+                        .filter(a -> !isTBoolean(a.type())).toList();
+                List<P> right = resolveTPExp(cx, f.args().get(1)).stream()
+                        .filter(a -> !isTBoolean(a.type())).toList();
+                if (left.isEmpty() || right.isEmpty()) {
+                    return List.of(Alt.err(pos, "Set union requires non-Boolean operands"));
+                }
                 List<Alt> unions = new ArrayList<>();
-                for (P a1 : resolveTPExp(cx, f.args().get(0))) {
-                    for (P a2 : resolveTPExp(cx, f.args().get(1))) {
+                for (P a1 : left) {
+                    for (P a2 : right) {
                         unions.add(typed(p, union(a1.type(), a2.type()), new Fun("++", List.of(a1, a2))));
                     }
                 }
