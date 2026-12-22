@@ -7,6 +7,7 @@
 * Choco compiles string-valued conditionals, including reference branches, unequal or empty strings, and conditionals composed with concatenation ([#162](https://github.com/gsdlab/chocosolver/pull/162)).
 * Quantifiers over unions and navigation directly from unions resolve members using the operands’ common type, including inherited members and nested paths ([#163](https://github.com/gsdlab/chocosolver/pull/163)).
 * Cardinality rejects Boolean operands during name resolution, preventing exponential memory growth in sums of optional-feature cardinalities and reporting explicit Boolean operands as type errors ([#164](https://github.com/gsdlab/chocosolver/pull/164)).
+* `claferc --add-graph` inserts a diagram without requiring a graph directive, including inside standalone HTML. Missing or failing Graphviz emits a warning on stderr and preserves the HTML without partial SVG; explicit backend validation remains mandatory. Follows the behavior of [clafer #143](https://github.com/gsdlab/clafer/pull/143), adapted from Frank Zeyda’s Sigil-Logic fix ([#165](https://github.com/gsdlab/chocosolver/pull/165)).
 
 # chocosolver version 0.6.1, Dec 22, 2026
 
