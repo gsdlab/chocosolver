@@ -1278,7 +1278,8 @@ final class Resolver {
     private Nav resolveNav(Env env, P pexp0, boolean isFirst) {
         SourceSpan pos = pexp0.span();
         E x = pexp0.exp();
-        if (x instanceof LetE) {
+        if (x instanceof LetE || x instanceof Fun f && f.op().equals("++") && f.args().size() == 2) {
+            // A union's navigation context is its common type, not either operand alone.
             P resolved = resolvePExp(env, pexp0);
             return new Nav(resolved, bindingPath(resolveTPExp(typeContext(env), resolved).getFirst().type()));
         }
@@ -2170,7 +2171,10 @@ final class Resolver {
                 ok = isTBoolean(t);
                 result = Prim.TBoolean;
             } else if (op.equals("#")) {
-                ok = true;
+                // Counting a clafer must not also count its implicit presence
+                // test. Keeping that invalid alternative duplicates every
+                // cardinality and grows arithmetic combinations exponentially.
+                ok = !isTBoolean(t);
                 result = Prim.TInteger;
             } else if (op.equals("sum")) {
                 ok = is(t, Prim.TInteger) || is(t, Prim.TDecimal) || is(t, Prim.TDouble) || is(t, Prim.TReal);
@@ -3277,7 +3281,7 @@ final class Resolver {
                 yield new Ir.Unary(span, op == Ir.UnaryOp.SUM ? Ir.UnaryOp.SUM_VALUES : Ir.UnaryOp.PRODUCT_VALUES,
                         gen(f.args().get(0)));
             }
-            case Fun f when f.op().equals("+") && f.args().get(0).type() == Prim.TString -> new Ir.Call(span, "concat",
+            case Fun f when f.op().equals("+") && is(f.args().get(0).type(), Prim.TString) -> new Ir.Call(span, "concat",
                     f.args().stream().map(this::gen).toList());
             case Fun f -> fun(span, f);
             case Id i when i.id().equals(NoClaferIdent) -> new Ir.NoClafer(span);

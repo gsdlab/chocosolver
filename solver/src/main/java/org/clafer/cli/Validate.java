@@ -8,6 +8,8 @@ import org.clafer.compiler.ClaferAsserter;
 import org.clafer.compiler.ClaferCompiler;
 import org.clafer.compiler.ClaferOption;
 import org.clafer.compiler.ClaferSearchStrategy;
+import org.clafer.ig.JsonGenerator;
+import org.clafer.ig.Solution;
 import org.clafer.instance.InstanceClafer;
 import org.clafer.instance.InstanceModel;
 import org.clafer.javascript.JavascriptFile;
@@ -38,21 +40,28 @@ public class Validate {
         int index = 0; // optimal instance id
         boolean prettify = options.has("prettify");
         boolean addTypes = options.has("addtypes");
+        boolean json = options.has("json");
+        IgNames igNames = json ? IgNames.of(inputFile, javascriptFile, options) : null;
 
         while (solver.find()) {
             System.out.println("Failed assertion(s):");
             for (Assertion failedAssertion : solver.failedAssertions())
               System.out.println("  " + failedAssertion);
-            outStream.println("\n=== Counterexample " + (++index) + " Begin ===\n");
             InstanceModel instance = solver.instance();
 
-            if (prettify)
-                instance.print(outStream, addTypes);
-            else {
-                for (InstanceClafer c : instance.getTopClafers())
-                    Utils.printClafer(c, outStream);
+            if (json) {
+                ++index;
+                outStream.println(JsonGenerator.solutionJSON(new Solution.Instance(igNames.name(instance)), igNames::info));
+            } else {
+                outStream.println("\n=== Counterexample " + (++index) + " Begin ===\n");
+                if (prettify)
+                    instance.print(outStream, addTypes);
+                else {
+                    for (InstanceClafer c : instance.getTopClafers())
+                        Utils.printClafer(c, outStream);
+                }
+                outStream.println("\n--- Counterexample " + (index) + " End ---\n");
             }
-            outStream.println("\n--- Counterexample " + (index) + " End ---\n");
         }
 
         if (index == 0)
