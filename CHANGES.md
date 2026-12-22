@@ -1,3 +1,10 @@
+# chocosolver version 0.6.2, Unreleased
+
+* Experimental-layout conformance compares generated artifacts, normalizes filenames, and requires a parse or compile diagnostic for rejected models. Reference verification rejects changed capture flags, including a missing `--nl`. Adapted from [Kacper Bak’s fork improvement](https://github.com/kbak/chocosolver/commit/c3a647b5d0ad90760bff89e603c65dfdcbcced61) ([#158](https://github.com/gsdlab/chocosolver/pull/158)).
+* Reference targets accept negative numeric literals and closed integer arithmetic inside set expressions, with positioned diagnostics for unsupported arithmetic. Alloy field declarations preserve negative literals directly. Adapted from Frank Zeyda’s Sigil-Logic declaration fixes, with frontend and Alloy solver regressions ([#159](https://github.com/gsdlab/chocosolver/pull/159)).
+* Complete instance-set comparisons ignore enumeration and sibling order while preserving structure, identities and values, and reject missing or incomplete captures. CI checks an exhaustively enumerated finite model and discovers the packaged solver independently of its version. Adapted from Frank Zeyda’s [Sigil-Logic comparison tools](https://github.com/Sigil-Logic/chocosolver/commit/f66654fb5806aa7420d497c24d010d45f593dbdf) ([#160](https://github.com/gsdlab/chocosolver/pull/160)).
+* `--json --addtypes` preserves stable instance and reference IDs on Choco, Z3 and Alloy, including saved solutions and temporal traces where supported. Inheritance remains in the JSON `super` metadata; text output keeps its type annotations ([#170](https://github.com/gsdlab/chocosolver/pull/170), fixes [#168](https://github.com/gsdlab/chocosolver/issues/168)).
+
 # chocosolver version 0.6.1, Dec 22, 2026
 
 Minor release with Clafer 0.6.1. `clafersg` has a third backend, Z3; `claferc` and `clafersg` no longer need the Haskell compiler for any request; and `clafersg` solves static models with Alloy too.
