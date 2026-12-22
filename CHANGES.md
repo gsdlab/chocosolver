@@ -1,3 +1,7 @@
+# chocosolver version 0.6.2, Unreleased
+
+* Complete instance-set comparisons ignore enumeration and sibling order while preserving structure, identities and values, and reject missing or incomplete captures. CI checks an exhaustively enumerated finite model and discovers the packaged solver independently of its version. Adapted from Frank Zeyda’s [Sigil-Logic comparison tools](https://github.com/Sigil-Logic/chocosolver/commit/f66654fb5806aa7420d497c24d010d45f593dbdf) ([#160](https://github.com/gsdlab/chocosolver/pull/160)).
+
 # chocosolver version 0.6.1, Dec 22, 2026
 
 Minor release with Clafer 0.6.1. `clafersg` has a third backend, Z3; `claferc` and `clafersg` no longer need the Haskell compiler for any request; and `clafersg` solves static models with Alloy too.

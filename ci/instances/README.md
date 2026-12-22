@@ -6,6 +6,10 @@ to the current `clafersg` CLI. They compare the instances themselves, so a chang
 solution cannot hide behind an unchanged count. The old solver's frozen baseline
 is not used.
 
+The accompanying MIT license reproduces the original fork's license text.
+That source did not include a copyright line; the attribution above identifies
+the original author and commit.
+
 Capture each finite model with `--output` after checking that the solver exited
 successfully and reported exhaustive enumeration. Do not use a solution cap,
 timeout, prettified output, JSON, or an incomplete optimization run. Pass the

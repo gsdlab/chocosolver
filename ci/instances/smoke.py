@@ -8,7 +8,15 @@ import tempfile
 from compare import instances
 
 
-def verify(jar):
+def packaged_solver(root):
+    jars = list((root / "solver/target").glob("clafersg-*-jar-with-dependencies.jar"))
+    if len(jars) != 1:
+        raise ValueError("Expected exactly one packaged solver")
+    return jars[0]
+
+
+def verify(root):
+    jar = packaged_solver(root)
     java = str(Path(os.environ["JAVA_HOME"]) / "bin/java") if "JAVA_HOME" in os.environ else "java"
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
