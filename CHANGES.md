@@ -1,3 +1,7 @@
+# chocosolver version 0.6.2, Unreleased
+
+* Experimental-layout conformance compares generated artifacts, normalizes filenames, and requires a parse or compile diagnostic for rejected models. Reference verification rejects changed capture flags, including a missing `--nl`. Adapted from [Kacper Bak’s fork improvement](https://github.com/kbak/chocosolver/commit/c3a647b5d0ad90760bff89e603c65dfdcbcced61) ([#158](https://github.com/gsdlab/chocosolver/pull/158)).
+
 # chocosolver version 0.6.1, Dec 22, 2026
 
 Minor release with Clafer 0.6.1. `clafersg` has a third backend, Z3; `claferc` and `clafersg` no longer need the Haskell compiler for any request; and `clafersg` solves static models with Alloy too.
