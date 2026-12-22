@@ -57,6 +57,14 @@ class ReferenceIntegrityTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'Incomplete CLI reference: nl'):
             verify(self.root)
 
+    def test_changed_experimental_layout_flags_fails_even_if_manifest_is_edited(self):
+        manifest_path = self.root / 'manifest.json'
+        manifest = json.loads(manifest_path.read_text())
+        manifest['runs']['nl'] = ['-m', 'clafer', '-so']
+        manifest_path.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(RuntimeError, 'Unexpected CLI capture flags'):
+            verify(self.root)
+
     def test_unrecorded_file_fails(self):
         (self.root / 'unexpected').write_text('unexpected')
         with self.assertRaisesRegex(RuntimeError, 'inventory changed'):
