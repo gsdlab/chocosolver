@@ -9,6 +9,7 @@
 * Cardinality rejects Boolean operands during name resolution, preventing exponential memory growth in sums of optional-feature cardinalities and reporting explicit Boolean operands as type errors ([#164](https://github.com/gsdlab/chocosolver/pull/164)).
 * `claferc --add-graph` inserts a diagram without requiring a graph directive, including inside standalone HTML. Missing or failing Graphviz emits a warning on stderr and preserves the HTML without partial SVG; explicit backend validation remains mandatory. Follows the behavior of [clafer #143](https://github.com/gsdlab/clafer/pull/143), adapted from Frank Zeyda’s Sigil-Logic fix ([#165](https://github.com/gsdlab/chocosolver/pull/165)).
 * Addition of string references compiles as concatenation, including inherited references, navigation and captured bindings ([#166](https://github.com/gsdlab/chocosolver/pull/166)).
+* Choco assertion validation honors `--json`, writing one JSON instance per counterexample, including empty instances, to standard output or the selected output file ([#169](https://github.com/gsdlab/chocosolver/pull/169), fixes [#167](https://github.com/gsdlab/chocosolver/issues/167)).
 
 # chocosolver version 0.6.1, Dec 22, 2026
 
