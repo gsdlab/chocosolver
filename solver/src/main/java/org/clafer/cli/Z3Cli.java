@@ -186,7 +186,7 @@ final class Z3Cli {
             default -> throw new IllegalArgumentException("Temporal objective policy must be initial or worst");
         } : Z3Options.TemporalObjectivePolicy.REJECT;
         var limits = new Z3Options(Map.of(), null, null, timeout, 0, maxSlots,
-                options.has("json") || options.has("useuids"), options.has("addtypes"), improvements,
+                options.has("json") || options.has("useuids"), options.has("addtypes") && !options.has("json"), improvements,
                 options.has("tl") ? (Integer) options.valueOf("tl") : 0, policy,
                 options.has("z3-encoding-timeout") ? (Integer) options.valueOf("z3-encoding-timeout") : 0,
                 // Choco's text for --moo, which the web tools (ClaferMooVisualizer) parse; --useuids,
