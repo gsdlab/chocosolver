@@ -72,6 +72,16 @@ public class StaticAlloyBackendTest {
         } finally { backend.quit(); }
     }
 
+    @Test(timeout = 60000) public void negativeReferenceTargetsAreLiteralFieldBounds() throws Exception {
+        for (String target : List.of("(-1) ++ 1", "(-1) ++ (2 * 3)")) {
+            count("x -> " + target + "\n", 2);
+            for (int value : List.of(-1, target.contains("*") ? 6 : 1)) {
+                count("x -> " + target + "\n[ x = " + value + " ]\n", 1);
+            }
+            count("x -> " + target + "\n[ x = 0 ]\n", 0);
+        }
+    }
+
     @Test(timeout = 60000) public void staticEncodingPreservesSymmetryBreaking() throws Exception {
         for (var model : java.util.Map.of("telematics.cfr", 6, "Telematics_PLA.cfr", 6,
                 "ClaferToolsDemo_Variant_Derivation.cfr", 4).entrySet()) {
