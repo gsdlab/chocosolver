@@ -24,7 +24,7 @@ public class FrozenCommandConformanceTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
     @Parameterized.Parameter(0) public String mode;
     @Parameterized.Parameter(1) public Path fixture;
-    private static final List<String> Outputs = List.of(".des.cfr", ".core.cfr", ".cfr-map",
+    static final List<String> Outputs = List.of(".des.cfr", ".core.cfr", ".cfr-map",
             ".des.cfr-scope", ".core.cfr-scope", ".als");
 
     @Parameterized.Parameters(name = "{0} {1}")
@@ -106,7 +106,7 @@ public class FrozenCommandConformanceTest {
         }
     }
 
-    private static String normalize(String text, Path work) {
+    static String normalize(String text, Path work) {
         return text.replace("\r\n", "\n").replace(work.toString() + java.io.File.separator, "")
                 .replace(work.toString().replace('\\', '/') + "/", "");
     }

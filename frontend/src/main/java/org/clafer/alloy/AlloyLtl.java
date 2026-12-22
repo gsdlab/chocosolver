@@ -434,6 +434,15 @@ final class AlloyLtl {
         if (target.exp() instanceof IClaferId id) {
             return isPrimitive(id.sident()) ? "Int" : id.sident();
         }
+        // Field bounds cannot use the arithmetic function calls used in formulas.
+        // In particular, genPExp rewrites a negative literal to -1.mul[abs(value)].
+        if (target.exp() instanceof IInt i) {
+            return Long.toString(i.value());
+        }
+        if (target.exp() instanceof IFunExp f && f.op().equals(iMin)
+                && f.exps().size() == 1 && f.exps().getFirst().exp() instanceof IInt i) {
+            return Long.toString(-i.value());
+        }
         if (target.exp() instanceof IFunExp f && f.op().equals("++")) {
             return f.exps().stream().map(p -> targetType(c, p)).collect(Collectors.joining(" + "));
         }
