@@ -11,7 +11,7 @@ import org.clafer.z3.SlotAllocator.Slot;
 /** A bounded identity inventory, state frames and a symbolic lasso edge. */
 final class TemporalEncoding {
     record Assertion(Ir.Assertion source, BoolExpr defined, BoolExpr truth) {}
-    private record Attached(String type, Ir.Exp body) {}
+    record Attached(String type, Ir.Exp body) {}
     final List<SlotAllocator> frames = new ArrayList<>();
     final List<Assertion> assertions = new ArrayList<>();
     final BoolExpr[] loopAt;
@@ -96,7 +96,7 @@ final class TemporalEncoding {
         }
     }
 
-    private static void staticNames(Ir.Node node, Set<String> names) {
+    static void staticNames(Ir.Node node, Set<String> names) {
         if (node instanceof Ir.ClaferDecl d && d.modifiers().stream().anyMatch(m -> m.kind() == Ir.ModifierKind.FINAL))
             names.add(d.name().text());
         if (node instanceof Ir.EnumDecl e) {
@@ -136,7 +136,7 @@ final class TemporalEncoding {
     }
 
     /** Recover the original attachment of the wrapper introduced by ToIr for a nested assertion. */
-    private static Attached attached(Ir.Assertion assertion) {
+    static Attached attached(Ir.Assertion assertion) {
         if (assertion.exp() instanceof Ir.Quantified q && q.quantifier() == Ir.Quantifier.ALL
                 && q.span().equals(assertion.span()) && q.decls().size() == 1) {
             Ir.Decl d = q.decls().getFirst();

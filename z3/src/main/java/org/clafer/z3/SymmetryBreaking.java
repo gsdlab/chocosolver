@@ -10,6 +10,8 @@ import org.clafer.z3.SlotAllocator.Slot;
 /** Lex-leader constraints for actual slot automorphisms, including incoming object references. */
 @SuppressWarnings({"rawtypes", "unchecked"})
 final class SymmetryBreaking {
+    private static final int MAX_RENAMED_REFERENCES = 16;
+
     static boolean fixedIdentities(Ir.Node node) {
         return node instanceof Ir.ConstantSet c && c.type().stream().anyMatch(n -> SlotAllocator.kind(n.text()) == SlotAllocator.Kind.OBJECT)
                 || Core.children(node).stream().anyMatch(SymmetryBreaking::fixedIdentities);
@@ -24,6 +26,16 @@ final class SymmetryBreaking {
         // trees. Stable slot IDs avoid repeatedly hashing a large feature model.
         Map<Integer, List<Slot>> children = new LinkedHashMap<>();
         for (Slot slot : slots.slots) children.computeIfAbsent(slot.parent().id(), ignored -> new ArrayList<>()).add(slot);
+        // Multi-sibling slots are prefix-ordered by StructuralEncoder. Placing their
+        // presence bits in Tier 0 of a single global lex vector keeps every generator
+        // compatible with prefix ordering and interchangeable reference leaves.
+        Set<Integer> prefixOrdered = new HashSet<>();
+        for (List<Slot> siblings : children.values()) {
+            Map<Ir.ClaferDecl, Integer> counts = new IdentityHashMap<>();
+            for (Slot s : siblings) counts.merge(s.declaration(), 1, Integer::sum);
+            for (Slot s : siblings) if (counts.get(s.declaration()) > 1) prefixOrdered.add(s.id());
+        }
+        int nextChain = 0;
         for (List<Slot> siblings : children.values()) {
             Map<Ir.ClaferDecl, Slot> previous = new IdentityHashMap<>();
             for (Slot slot : siblings) {
@@ -40,45 +52,130 @@ final class SymmetryBreaking {
                 }
                 Map<Integer, Integer> permutation = new LinkedHashMap<>();
                 swap(before, slot, children, permutation);
-                List<Expr<?>> left = new ArrayList<>(), right = new ArrayList<>();
+                Set<Integer> mandatoryUnderRoot = new HashSet<>();
+                collectMandatory(before, children, mandatoryUnderRoot);
+
+                // Global lex vector W = (Tier 0: prefix-ordered !alive, Tier 1: primitive refs,
+                // Tier 2: remaining !alive, Tier 3: object refs). Every generator compares W(x) <= W(p(x)),
+                // or a sound prefix of W when Tier 3 has too many renamed incoming references.
+                // Because p is an involution, pairs with source.id > moved.id are redundant once
+                // the matching source.id < moved.id entry ties.
+                List<BoolExpr> leStep = new ArrayList<>(), eqStep = new ArrayList<>();
+
+                // Tier 0: prefix-ordered presence bits (compatible with StructuralEncoder slot ordering).
                 for (Slot source : slots.slots) {
-                    Slot moved = slots.slots.get(permutation.getOrDefault(source.id(), source.id()) - 1);
-                    if (source != moved) {
-                        left.add(ctx.mkNot(source.alive())); right.add(ctx.mkNot(moved.alive()));
+                    if (!prefixOrdered.contains(source.id())) continue;
+                    Slot moved = movedSlot(slots, permutation, source);
+                    if (source == moved || source.id() > moved.id()) continue;
+                    // (!source.alive <= !moved.alive) is (moved.alive => source.alive)
+                    leStep.add(ctx.mkImplies(moved.alive(), source.alive()));
+                    eqStep.add(ctx.mkEq(source.alive(), moved.alive()));
+                }
+
+                // Tier 1: non-OBJECT (primitive) references, before single-sibling optional flags so
+                // indexed attributes (e.g., index/pos/key) propagate at decision level 0.
+                for (Slot source : slots.slots) {
+                    if (source.reference() == null || source.kind() == SlotAllocator.Kind.OBJECT) continue;
+                    Slot moved = movedSlot(slots, permutation, source);
+                    if (source == moved || source.id() > moved.id()) continue;
+                    Expr<?> leftVal = normalizeValue(ctx, strings.key(source, source.reference()));
+                    Expr<?> rightVal = normalizeValue(ctx, strings.key(moved, moved.reference()));
+                    if (mandatoryUnderRoot.contains(source.id())) {
+                        // Under Tier-0 prefix equality, before.alive == slot.alive, so
+                        // source.alive == moved.alive; guard directly without ITEs.
+                        leStep.add(ctx.mkImplies(source.alive(), lessOrEqual(ctx, leftVal, rightVal)));
+                        eqStep.add(ctx.mkImplies(source.alive(), ctx.mkEq(leftVal, rightVal)));
+                    } else {
+                        Expr<?> a = observable(ctx, source.alive(), leftVal);
+                        Expr<?> b = observable(ctx, moved.alive(), rightVal);
+                        leStep.add(lessOrEqual(ctx, a, b));
+                        eqStep.add(ctx.mkEq(a, b));
                     }
                 }
+
+                // Tier 2: single-sibling presence bits.
+                for (Slot source : slots.slots) {
+                    if (prefixOrdered.contains(source.id())) continue;
+                    Slot moved = movedSlot(slots, permutation, source);
+                    if (source == moved || source.id() > moved.id()) continue;
+                    leStep.add(ctx.mkImplies(moved.alive(), source.alive()));
+                    eqStep.add(ctx.mkEq(source.alive(), moved.alive()));
+                }
+
+                // Tier 3: OBJECT references (omitted as a sound prefix truncation if incoming
+                // renamed references exceed MAX_RENAMED_REFERENCES, while preserving Tiers 0-2).
+                List<BoolExpr> objLe = new ArrayList<>(), objEq = new ArrayList<>();
                 int renamedReferences = 0;
-                // Compare all presence bits before references. This agrees with the
-                // existing per-parent prefix ordering even when incoming edges precede
-                // the atoms being swapped in allocation order.
                 for (Slot source : slots.slots) {
-                    Slot moved = slots.slots.get(permutation.getOrDefault(source.id(), source.id()) - 1);
-                    if (source.reference() == null) continue;
-                    if (source == moved && source.kind() != SlotAllocator.Kind.OBJECT) continue;
+                    if (source.reference() == null || source.kind() != SlotAllocator.Kind.OBJECT) continue;
+                    Slot moved = movedSlot(slots, permutation, source);
+                    if (source != moved && source.id() > moved.id()) continue;
+                    Ir.ClaferDecl target = slots.declarations.get(slots.reference(source.declaration()).target().text());
+                    List<Slot> affected = slots.extent(target).stream().filter(s -> permutation.containsKey(s.id())).toList();
+                    if (source == moved && affected.isEmpty()) continue;
+                    if (!affected.isEmpty() && ++renamedReferences > MAX_RENAMED_REFERENCES) break;
                     Expr<?> value = moved.reference();
-                    if (source.kind() == SlotAllocator.Kind.OBJECT) {
-                        Ir.ClaferDecl target = slots.declarations.get(slots.reference(source.declaration()).target().text());
-                        List<Slot> affected = slots.extent(target).stream().filter(s -> permutation.containsKey(s.id())).toList();
-                        if (source == moved && affected.isEmpty()) continue;
-                        if (!affected.isEmpty() && ++renamedReferences > 16) break;
-                        for (Slot s : affected) value = ctx.mkITE(ctx.mkEq(moved.reference(), ctx.mkInt(s.id())),
-                                ctx.mkInt(permutation.get(s.id())), (Expr) value);
+                    for (Slot s : affected) value = ctx.mkITE(ctx.mkEq(moved.reference(), ctx.mkInt(s.id())),
+                            ctx.mkInt(permutation.get(s.id())), (Expr) value);
+                    if (source == moved) {
+                        objLe.add(ctx.mkImplies(source.alive(), lessOrEqual(ctx, source.reference(), value)));
+                        objEq.add(ctx.mkImplies(source.alive(), ctx.mkEq(source.reference(), value)));
+                    } else if (mandatoryUnderRoot.contains(source.id())) {
+                        objLe.add(ctx.mkImplies(source.alive(), lessOrEqual(ctx, source.reference(), value)));
+                        objEq.add(ctx.mkImplies(source.alive(), ctx.mkEq(source.reference(), value)));
+                    } else {
+                        Expr<?> a = observable(ctx, source.alive(), source.reference());
+                        Expr<?> b = observable(ctx, moved.alive(), value);
+                        objLe.add(lessOrEqual(ctx, a, b));
+                        objEq.add(ctx.mkEq(a, b));
                     }
-                    left.add(observable(ctx, source.alive(), strings.key(source, source.reference())));
-                    right.add(observable(ctx, moved.alive(), strings.key(moved, value)));
                 }
-                // Large incoming-reference permutations can make reciprocal graphs
-                // harder to solve than the original problem. This is only a search
-                // heuristic: omit costly generators, then let the exact graph matcher
-                // remove their residual duplicates. No semantic bound is introduced.
-                if (renamedReferences > 16) continue;
-                BoolExpr le = ctx.mkTrue();
-                for (int i = left.size() - 1; i >= 0; i--) {
-                    Expr a = left.get(i), b = right.get(i);
-                    le = ctx.mkOr(less(ctx, a, b), ctx.mkAnd(ctx.mkEq(a, b), le));
+                if (renamedReferences <= MAX_RENAMED_REFERENCES) {
+                    leStep.addAll(objLe);
+                    eqStep.addAll(objEq);
                 }
-                // Search-only: assertions and source-mapped cores retain the original domain.
-                session.enumeration.add(le);
+
+                // Conjunctive prefix-equality encoding (Plaisted-Greenbaum one-way chain):
+                // step 0 is asserted directly as a top-level clause; each later step fires
+                // only when all earlier steps tied. Search-only: assertions and cores keep
+                // the original domain.
+                BoolExpr prefix = ctx.mkTrue();
+                int steps = leStep.size();
+                for (int i = 0; i < steps; i++) {
+                    BoolExpr le = leStep.get(i);
+                    session.enumeration.add(prefix.isTrue() ? le : ctx.mkImplies(prefix, le));
+                    if (i + 1 < steps) {
+                        BoolExpr eq = eqStep.get(i);
+                        if (prefix.isTrue()) {
+                            prefix = eq;
+                        } else {
+                            BoolExpr next = ctx.mkBoolConst("sym!" + nextChain++);
+                            session.enumeration.add(ctx.mkImplies(ctx.mkAnd(prefix, eq), next));
+                            prefix = next;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static Slot movedSlot(SlotAllocator slots, Map<Integer, Integer> permutation, Slot source) {
+        return slots.slots.get(permutation.getOrDefault(source.id(), source.id()) - 1);
+    }
+
+    /** Collect slots under root whose presence is unconditionally equivalent to root's presence. */
+    private static void collectMandatory(Slot node, Map<Integer, List<Slot>> children, Set<Integer> out) {
+        out.add(node.id());
+        Map<Ir.ClaferDecl, List<Slot>> byDecl = new IdentityHashMap<>();
+        for (Slot child : children.getOrDefault(node.id(), List.of()))
+            byDecl.computeIfAbsent(child.declaration(), ignored -> new ArrayList<>()).add(child);
+        for (var entry : byDecl.entrySet()) {
+            Ir.ClaferDecl d = entry.getKey();
+            List<Slot> group = entry.getValue();
+            // A concrete declaration with multiplicity low == group.size() (e.g. 1..1 with 1 slot)
+            // has every slot live iff its parent is live.
+            if (d.card().low() >= group.size()) {
+                for (Slot child : group) collectMandatory(child, children, out);
             }
         }
     }
@@ -124,19 +221,24 @@ final class SymmetryBreaking {
         for (int i = 0; i < as.size(); i++) swap(as.get(i), bs.get(i), children, permutation);
     }
 
-    private static Expr<?> observable(Context ctx, BoolExpr alive, Expr<?> value) {
+    private static Expr<?> normalizeValue(Context ctx, Expr<?> value) {
         if (value instanceof FPExpr fp) {
-            value = ctx.mkITE(ctx.mkFPIsNaN(fp), ctx.mkBV(0x7ff8000000000000L, 64), ctx.mkFPToIEEEBV(fp));
+            return ctx.mkITE(ctx.mkFPIsNaN(fp), ctx.mkBV(0x7ff8000000000000L, 64), ctx.mkFPToIEEEBV(fp));
         }
+        return value;
+    }
+
+    private static Expr<?> observable(Context ctx, BoolExpr alive, Expr<?> value) {
+        if (alive.isTrue()) return value;
         Expr zero = value instanceof IntExpr ? ctx.mkInt(0) : value instanceof RealExpr ? ctx.mkReal(0)
                 : value instanceof BitVecExpr ? ctx.mkBV(0, 64) : ctx.mkString("");
         return ctx.mkITE(alive, (Expr) value, zero);
     }
 
-    private static BoolExpr less(Context ctx, Expr a, Expr b) {
-        if (a instanceof BoolExpr) return ctx.mkAnd(ctx.mkNot(a), b);
-        if (a instanceof BitVecExpr) return ctx.mkBVULT(a, b);
-        if (a instanceof ArithExpr) return ctx.mkLt(a, b);
-        return ctx.MkStringLt(a, b);
+    private static BoolExpr lessOrEqual(Context ctx, Expr a, Expr b) {
+        if (a instanceof BoolExpr) return ctx.mkImplies(a, b);
+        if (a instanceof BitVecExpr) return ctx.mkBVULE(a, b);
+        if (a instanceof ArithExpr) return ctx.mkLe(a, b);
+        return ctx.mkOr(ctx.MkStringLt(a, b), ctx.mkEq(a, b));
     }
 }
