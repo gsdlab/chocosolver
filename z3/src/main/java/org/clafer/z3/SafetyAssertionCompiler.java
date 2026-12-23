@@ -174,6 +174,51 @@ final class SafetyAssertionCompiler {
             });
         }
 
+        private BoolExpr[] nextGuard(int selfId, BoolExpr[] guard, String prefix) {
+            BoolExpr[] prevG = prevGuard(guard, prefix);
+            BoolExpr[] nextG = new BoolExpr[horizon + 1];
+            for (int t = 0; t <= horizon; t++)
+                nextG[t] = tester.and2(prevG[t], tester.parentPresent(selfId, t));
+            return nextG;
+        }
+
+        private String compileSub(BoolExpr[] guard, int selfId, Map<String, Value> locals,
+                Exp exp, boolean positive, boolean definedMode) {
+            return definedMode
+                    ? compileDefined(guard, selfId, locals, exp)
+                    : compileTruth(guard, selfId, locals, exp, positive);
+        }
+
+        /**
+         * Shared anchor compilation for both strict {@code Defined} and signed {@code Truth}.
+         * For {@code finally}, dualizes {@code g -> (alive /\ X !alive -> prop)} to
+         * {@code Y(g /\ alive) /\ !alive -> Y(prop)} so nested {@code G (finally ...)} or
+         * {@code X (finally ...)} only fires at actual death transitions.
+         */
+        private String compileAnchor(BoolExpr[] guard, int selfId, Map<String, Value> locals,
+                Anchor a, boolean positive, boolean definedMode) {
+            if (a.initially()) {
+                BoolExpr[] starts = startsGuard(selfId);
+                BoolExpr[] nextG = new BoolExpr[horizon + 1];
+                for (int t = 0; t <= horizon; t++) nextG[t] = tester.and2(guard[t], starts[t]);
+                return compileSub(nextG, selfId, locals, a.body(), positive, definedMode);
+            }
+            if (!isPastOnly(a.body())) return "finally assertion with future subformula";
+            FramePair bp = evalPast(a.body(), selfId, locals, definedMode || positive);
+            if (bp == null) return "past operator over captured primitive/set value in finally";
+            BoolExpr[] activeGuard = new BoolExpr[horizon + 1];
+            for (int t = 0; t <= horizon; t++)
+                activeGuard[t] = tester.and2(guard[t], tester.slotAlive(selfId, t));
+            BoolExpr[] prevActive = prevGuard(activeGuard, definedMode ? "mFinDG" : "mFinTG");
+            BoolExpr[] prevProp = newLatch(definedMode ? "mFinDD" : "mFinTT");
+            BoolExpr[] prop = definedMode ? bp.defined() : bp.truth();
+            initClauses.add(prevProp[0]);
+            for (int t = 0; t < horizon; t++) stepClauses.add(ctx.mkIff(prevProp[t + 1], prop[t]));
+            for (int t = 0; t <= horizon; t++)
+                require(t, ctx.mkImplies(tester.and2(prevActive[t], tester.not1(tester.slotAlive(selfId, t))), prevProp[t]));
+            return null;
+        }
+
         // --------------------------------------------------------------
         // Deterministic strict Defined compilation (SafetyDuality)
         // --------------------------------------------------------------
@@ -195,16 +240,11 @@ final class SafetyAssertionCompiler {
                     return compileDefined(guard, selfId, locals, u.arg());
                 }
                 case Binary b when Set.of(BinaryOp.AND, BinaryOp.OR, BinaryOp.IMPLIES, BinaryOp.IFF, BinaryOp.XOR).contains(b.op()) -> {
-                    if (b.operands().size() != 2) {
-                        Exp folded = b.operands().getFirst();
-                        for (Exp operand : b.operands().subList(1, b.operands().size()))
-                            folded = new Binary(b.span(), b.op(), List.of(folded, operand));
-                        return compileDefined(guard, selfId, locals, folded);
-                    }
-                    Exp left = b.operands().get(0), right = b.operands().get(1);
+                    Binary bin = TemporalTester.foldBinary(b);
+                    Exp left = bin.operands().get(0), right = bin.operands().get(1);
                     String err = compileDefined(guard, selfId, locals, left);
                     if (err != null) return err;
-                    if (b.op() == BinaryOp.IMPLIES && tester.lowering.guards.contains(b)) {
+                    if (bin.op() == BinaryOp.IMPLIES && tester.lowering.guards.contains(b)) {
                         if (!isPastOnly(left)) return "guarded implication with non-past guard in assertion";
                         FramePair lp = evalPast(left, selfId, locals, true);
                         if (lp == null) return "past operator over captured primitive/set value in guard";
@@ -222,36 +262,12 @@ final class SafetyAssertionCompiler {
                     return compileDefined(guard, selfId, locals, i.otherwise());
                 }
                 case Anchor a -> {
-                    if (a.initially()) {
-                        BoolExpr[] starts = startsGuard(selfId);
-                        BoolExpr[] nextG = new BoolExpr[horizon + 1];
-                        for (int t = 0; t <= horizon; t++) nextG[t] = tester.and2(guard[t], starts[t]);
-                        return compileDefined(nextG, selfId, locals, a.body());
-                    }
-                    if (!isPastOnly(a.body())) return "finally assertion with future subformula";
-                    FramePair bp = evalPast(a.body(), selfId, locals, true);
-                    if (bp == null) return "past operator over captured primitive/set value in finally";
-                    BoolExpr[] prevG = prevGuard(guard, "mFinDG");
-                    BoolExpr[] prevDef = newLatch("mFinDD");
-                    initClauses.add(prevDef[0]);
-                    for (int t = 0; t < horizon; t++) stepClauses.add(ctx.mkIff(prevDef[t + 1], bp.defined()[t]));
-                    for (int t = 0; t <= horizon; t++)
-                        require(t, ctx.mkImplies(tester.and2(prevG[t], tester.not1(tester.slotAlive(selfId, t))), prevDef[t]));
-                    return null;
+                    return compileAnchor(guard, selfId, locals, a, true, true);
                 }
                 case Temporal temp -> {
                     return switch (temp.op()) {
-                        case X -> {
-                            BoolExpr[] prevG = prevGuard(guard, "mNextDG");
-                            BoolExpr[] nextG = new BoolExpr[horizon + 1];
-                            for (int t = 0; t <= horizon; t++)
-                                nextG[t] = tester.and2(prevG[t], tester.parentPresent(selfId, t));
-                            yield compileDefined(nextG, selfId, locals, temp.args().getFirst());
-                        }
-                        case G, F -> {
-                            BoolExpr[] once = onceGuard(selfId, guard, "mAlwDG");
-                            yield compileDefined(once, selfId, locals, temp.args().getFirst());
-                        }
+                        case X -> compileDefined(nextGuard(selfId, guard, "mNextDG"), selfId, locals, temp.args().getFirst());
+                        case G, F -> compileDefined(onceGuard(selfId, guard, "mAlwDG"), selfId, locals, temp.args().getFirst());
                         case W, U -> {
                             BoolExpr[] once = onceGuard(selfId, guard, "mUnDG");
                             String err = compileDefined(once, selfId, locals, temp.args().getFirst());
@@ -261,10 +277,10 @@ final class SafetyAssertionCompiler {
                     };
                 }
                 case Call c when c.isLet() -> {
-                    return compileLetDefined(guard, selfId, locals, c);
+                    return compileLet(guard, selfId, locals, c, true, true);
                 }
                 case Quantified q -> {
-                    return compileQuantDefined(guard, selfId, locals, q);
+                    return compileQuant(guard, selfId, locals, q, true, true);
                 }
                 default -> {
                     return "unsupported future construct in assertion definedness";
@@ -272,45 +288,60 @@ final class SafetyAssertionCompiler {
             }
         }
 
-        private String compileLetDefined(BoolExpr[] guard, int selfId, Map<String, Value> locals, Call c) {
+        private String compileLet(BoolExpr[] guard, int selfId, Map<String, Value> locals,
+                Call c, boolean positive, boolean definedMode) {
             Exp rhs = c.args().get(1), body = c.args().get(2);
             if (!isStateLocal(rhs)) return "temporal operator in let binding RHS of assertion";
-            Value[] rhsVals = new Value[horizon + 1];
-            for (int t = 0; t <= horizon; t++) {
-                rhsVals[t] = evalPastValue(rhs, selfId, locals, t);
-                if (rhsVals[t] == null) return "unsupported let RHS in assertion";
-                require(t, ctx.mkImplies(guard[t], rhsVals[t].defined()));
+            Value sample = evalPastValue(rhs, selfId, locals, 0);
+            if (definedMode) {
+                for (int t = 0; t <= horizon; t++) {
+                    Value rhsVal = t == 0 ? sample : evalPastValue(rhs, selfId, locals, t);
+                    if (rhsVal == null) return "unsupported let RHS in assertion";
+                    require(t, ctx.mkImplies(guard[t], rhsVal.defined()));
+                }
             }
             String var = ((NameExp) c.args().getFirst()).name();
-            if (TemporalTester.isFrameConstantEnv(Map.of(var, rhsVals[0]))) {
+            if (sample != null && TemporalTester.isFrameConstantEnv(Map.of(var, sample))) {
                 Map<String, Value> nextLocals = new HashMap<>(locals);
-                nextLocals.put(var, new Value(rhsVals[0].types(), rhsVals[0].terms(), ctx.mkTrue()));
-                return compileDefined(guard, selfId, nextLocals, body);
+                nextLocals.put(var, new Value(sample.types(), sample.terms(), ctx.mkTrue()));
+                return compileSub(guard, selfId, nextLocals, body, positive, definedMode);
             }
-            Exp unwrapped = unwrapNot(body);
-            if (unwrapped instanceof Temporal temp && temp.op() == TemporalOp.X) {
+            boolean sign = positive;
+            Exp cur = body;
+            while (cur instanceof Unary u && u.op() == UnaryOp.NOT) { sign = !sign; cur = u.arg(); }
+            if (cur instanceof Temporal temp && temp.op() == TemporalOp.X) {
                 Exp inner = temp.args().getFirst();
                 if (!isStateLocal(inner))
                     return "1-step relational let assertion requires a state-local body inside X";
                 oneStepEdge = true;
+                final boolean innerSign = definedMode || sign;
                 for (int t = 1; t <= horizon; t++) {
                     final int prevT = t - 1;
                     final int curT = t;
                     BoolExpr edgeGuard = tester.and2(guard[prevT], tester.parentPresent(selfId, curT));
                     Value res = tester.evaluators.get(prevT).let(c,
                             new Environment(tester.slotAt(selfId, prevT), locals),
-                            bound -> evalSingleAt(inner, bound, curT, true));
-                    require(curT, ctx.mkImplies(edgeGuard, res.defined()));
+                            bound -> evalSingleAt(inner, bound, curT, innerSign));
+                    require(curT, ctx.mkImplies(edgeGuard, definedMode ? res.defined() : TemporalTester.truthOf(res)));
                 }
                 return null;
             }
             return "unbounded temporal operator under let binding in assertion";
         }
 
-        private String compileQuantDefined(BoolExpr[] guard, int selfId, Map<String, Value> locals, Quantified q) {
+        private String compileQuant(BoolExpr[] guard, int selfId, Map<String, Value> locals,
+                Quantified q, boolean positive, boolean definedMode) {
             for (Decl d : q.decls()) if (!isStateLocal(d.set()))
                 return "temporal operator in quantifier domain of assertion";
-            // Check if finite object domain (can push constant slot IDs across arbitrary safety duality).
+            boolean bodySign = true;
+            if (!definedMode) {
+                TemporalTester.NormalizedQuant nq = TemporalTester.normalizeQuantifier(q.quantifier(), positive, false);
+                if (q.quantifier() == Quantifier.ONE || q.quantifier() == Quantifier.LONE)
+                    return "counting quantifier (" + q.quantifier() + ") over future subformula in assertion";
+                if (nq.kind() != Quantifier.ALL)
+                    return "existential quantifier over future subformula in assertion";
+                bodySign = nq.bodyPositive();
+            }
             boolean allObject = true;
             for (Decl d : q.decls()) {
                 Value sample = tester.evaluators.getFirst().evaluate(d.set(), new Environment(tester.slotAt(selfId, 0), locals));
@@ -322,9 +353,8 @@ final class SafetyAssertionCompiler {
                 Value[] sets = new Value[horizon + 1];
                 for (int t = 0; t <= horizon; t++) {
                     sets[t] = tester.evaluators.get(t).evaluate(d.set(), new Environment(tester.slotAt(selfId, t), locals));
-                    require(t, ctx.mkImplies(guard[t], sets[t].defined()));
+                    if (definedMode) require(t, ctx.mkImplies(guard[t], sets[t].defined()));
                 }
-                // Enumerate all candidate slots that appear in the object type's pool.
                 List<Slot> pool = candidatePool(sets[0]);
                 for (Slot cand : pool) {
                     BoolExpr[] memGuard = new BoolExpr[horizon + 1];
@@ -333,24 +363,28 @@ final class SafetyAssertionCompiler {
                     Map<String, Value> nextLocals = new HashMap<>(locals);
                     nextLocals.put(var, new Value(sets[0].types(),
                             List.of(new ExpressionEncoder.Term(ctx.mkTrue(), ctx.mkInt(cand.id()))), ctx.mkTrue()));
-                    String err = compileDefined(memGuard, selfId, nextLocals, q.body());
+                    String err = compileSub(memGuard, selfId, nextLocals, q.body(), bodySign, definedMode);
                     if (err != null) return err;
                 }
                 return null;
             }
-            // 1-step relational primitive quantifier: q x : set | X inner (where inner is state-local).
-            Exp unwrapped = unwrapNot(q.body());
-            if (unwrapped instanceof Temporal temp && temp.op() == TemporalOp.X) {
+            boolean sign = bodySign;
+            Exp cur = q.body();
+            while (cur instanceof Unary u && u.op() == UnaryOp.NOT) { sign = !sign; cur = u.arg(); }
+            if (cur instanceof Temporal temp && temp.op() == TemporalOp.X) {
                 Exp inner = temp.args().getFirst();
                 if (!isStateLocal(inner))
                     return "1-step relational quantified assertion requires a state-local body inside X";
                 oneStepEdge = true;
-                for (int t = 0; t <= horizon; t++) {
-                    for (Decl d : q.decls()) {
-                        Value set = tester.evaluators.get(t).evaluate(d.set(), new Environment(tester.slotAt(selfId, t), locals));
-                        require(t, ctx.mkImplies(guard[t], set.defined()));
+                if (definedMode) {
+                    for (int t = 0; t <= horizon; t++) {
+                        for (Decl d : q.decls()) {
+                            Value set = tester.evaluators.get(t).evaluate(d.set(), new Environment(tester.slotAt(selfId, t), locals));
+                            require(t, ctx.mkImplies(guard[t], set.defined()));
+                        }
                     }
                 }
+                final boolean innerSign = definedMode || sign;
                 for (int t = 1; t <= horizon; t++) {
                     final int prevT = t - 1;
                     final int curT = t;
@@ -358,8 +392,8 @@ final class SafetyAssertionCompiler {
                     Value res = tester.evaluators.get(prevT).quantified(
                             new Quantified(q.span(), Quantifier.ALL, q.decls(), inner),
                             new Environment(tester.slotAt(selfId, prevT), locals),
-                            bound -> evalSingleAt(inner, bound, curT, true));
-                    require(curT, ctx.mkImplies(edgeGuard, res.defined()));
+                            bound -> evalSingleAt(inner, bound, curT, innerSign));
+                    require(curT, ctx.mkImplies(edgeGuard, definedMode ? res.defined() : TemporalTester.truthOf(res)));
                 }
                 return null;
             }
@@ -387,31 +421,26 @@ final class SafetyAssertionCompiler {
                     return compileTruth(guard, selfId, locals, u.arg(), !positive);
                 }
                 case Binary b when Set.of(BinaryOp.AND, BinaryOp.OR, BinaryOp.IMPLIES, BinaryOp.IFF, BinaryOp.XOR).contains(b.op()) -> {
-                    if (b.operands().size() != 2) {
-                        Exp folded = b.operands().getFirst();
-                        for (Exp operand : b.operands().subList(1, b.operands().size()))
-                            folded = new Binary(b.span(), b.op(), List.of(folded, operand));
-                        return compileTruth(guard, selfId, locals, folded, positive);
-                    }
-                    Exp left = b.operands().get(0), right = b.operands().get(1);
-                    if ((b.op() == BinaryOp.AND && positive) || (b.op() == BinaryOp.OR && !positive)) {
+                    Binary bin = TemporalTester.foldBinary(b);
+                    Exp left = bin.operands().get(0), right = bin.operands().get(1);
+                    if ((bin.op() == BinaryOp.AND && positive) || (bin.op() == BinaryOp.OR && !positive)) {
                         String err = compileTruth(guard, selfId, locals, left, positive);
                         return err != null ? err : compileTruth(guard, selfId, locals, right, positive);
                     }
-                    if (b.op() == BinaryOp.IMPLIES && !positive) {
+                    if (bin.op() == BinaryOp.IMPLIES && !positive) {
                         String err = compileTruth(guard, selfId, locals, left, true);
                         return err != null ? err : compileTruth(guard, selfId, locals, right, false);
                     }
-                    if (b.op() == BinaryOp.IMPLIES && positive) {
+                    if (bin.op() == BinaryOp.IMPLIES && positive) {
                         return compileDisjunction(guard, selfId, locals, left, false, right, true);
                     }
-                    if (b.op() == BinaryOp.OR && positive) {
+                    if (bin.op() == BinaryOp.OR && positive) {
                         return compileDisjunction(guard, selfId, locals, left, true, right, true);
                     }
-                    if (b.op() == BinaryOp.AND && !positive) {
+                    if (bin.op() == BinaryOp.AND && !positive) {
                         return compileDisjunction(guard, selfId, locals, left, false, right, false);
                     }
-                    if (b.op() == BinaryOp.IFF && positive) {
+                    if (bin.op() == BinaryOp.IFF && positive) {
                         String err = compileDisjunction(guard, selfId, locals, left, false, right, true);
                         return err != null ? err : compileDisjunction(guard, selfId, locals, right, false, left, true);
                     }
@@ -431,37 +460,13 @@ final class SafetyAssertionCompiler {
                     return err != null ? err : compileTruth(gElse, selfId, locals, i.otherwise(), positive);
                 }
                 case Anchor a -> {
-                    if (a.initially()) {
-                        BoolExpr[] starts = startsGuard(selfId);
-                        BoolExpr[] nextG = new BoolExpr[horizon + 1];
-                        for (int t = 0; t <= horizon; t++) nextG[t] = tester.and2(guard[t], starts[t]);
-                        return compileTruth(nextG, selfId, locals, a.body(), positive);
-                    }
-                    if (!isPastOnly(a.body())) return "finally assertion with future subformula";
-                    FramePair bp = evalPast(a.body(), selfId, locals, positive);
-                    if (bp == null) return "past operator over captured primitive/set value in finally";
-                    BoolExpr[] prevG = prevGuard(guard, "mFinTG");
-                    BoolExpr[] prevT = newLatch("mFinTT");
-                    initClauses.add(prevT[0]);
-                    for (int t = 0; t < horizon; t++) stepClauses.add(ctx.mkIff(prevT[t + 1], bp.truth()[t]));
-                    for (int t = 0; t <= horizon; t++)
-                        require(t, ctx.mkImplies(tester.and2(prevG[t], tester.not1(tester.slotAlive(selfId, t))), prevT[t]));
-                    return null;
+                    return compileAnchor(guard, selfId, locals, a, positive, false);
                 }
                 case Temporal temp -> {
                     TemporalOp op = TemporalTester.flipOp(temp.op(), positive);
                     return switch (op) {
-                        case X -> {
-                            BoolExpr[] prevG = prevGuard(guard, "mNextTG");
-                            BoolExpr[] nextG = new BoolExpr[horizon + 1];
-                            for (int t = 0; t <= horizon; t++)
-                                nextG[t] = tester.and2(prevG[t], tester.parentPresent(selfId, t));
-                            yield compileTruth(nextG, selfId, locals, temp.args().getFirst(), positive);
-                        }
-                        case G -> {
-                            BoolExpr[] once = onceGuard(selfId, guard, "mAlwTG");
-                            yield compileTruth(once, selfId, locals, temp.args().getFirst(), positive);
-                        }
+                        case X -> compileTruth(nextGuard(selfId, guard, "mNextTG"), selfId, locals, temp.args().getFirst(), positive);
+                        case G -> compileTruth(onceGuard(selfId, guard, "mAlwTG"), selfId, locals, temp.args().getFirst(), positive);
                         case W -> {
                             Exp ea = temp.args().getFirst(), eb = temp.args().get(1);
                             if (!isPastOnly(ea) || !isPastOnly(eb))
@@ -500,10 +505,10 @@ final class SafetyAssertionCompiler {
                     };
                 }
                 case Call c when c.isLet() -> {
-                    return compileLetTruth(guard, selfId, locals, c, positive);
+                    return compileLet(guard, selfId, locals, c, positive, false);
                 }
                 case Quantified q -> {
-                    return compileQuantTruth(guard, selfId, locals, q, positive);
+                    return compileQuant(guard, selfId, locals, q, positive, false);
                 }
                 default -> {
                     return "unsupported future construct in assertion truth";
@@ -530,107 +535,6 @@ final class SafetyAssertionCompiler {
             return "disjunction of two future formulas in assertion is outside deterministic safety duality";
         }
 
-        private String compileLetTruth(BoolExpr[] guard, int selfId, Map<String, Value> locals, Call c, boolean positive) {
-            Exp rhs = c.args().get(1), body = c.args().get(2);
-            if (!isStateLocal(rhs)) return "temporal operator in let binding RHS of assertion";
-            Value sample = evalPastValue(rhs, selfId, locals, 0);
-            String var = ((NameExp) c.args().getFirst()).name();
-            if (sample != null && TemporalTester.isFrameConstantEnv(Map.of(var, sample))) {
-                Map<String, Value> nextLocals = new HashMap<>(locals);
-                nextLocals.put(var, new Value(sample.types(), sample.terms(), ctx.mkTrue()));
-                return compileTruth(guard, selfId, nextLocals, body, positive);
-            }
-            boolean sign = positive;
-            Exp cur = body;
-            while (cur instanceof Unary u && u.op() == UnaryOp.NOT) { sign = !sign; cur = u.arg(); }
-            if (cur instanceof Temporal temp && temp.op() == TemporalOp.X) {
-                Exp inner = temp.args().getFirst();
-                if (!isStateLocal(inner))
-                    return "1-step relational let assertion requires a state-local body inside X";
-                oneStepEdge = true;
-                final boolean innerSign = sign;
-                for (int t = 1; t <= horizon; t++) {
-                    final int prevT = t - 1;
-                    final int curT = t;
-                    BoolExpr edgeGuard = tester.and2(guard[prevT], tester.parentPresent(selfId, curT));
-                    Value res = tester.evaluators.get(prevT).let(c,
-                            new Environment(tester.slotAt(selfId, prevT), locals),
-                            bound -> evalSingleAt(inner, bound, curT, innerSign));
-                    require(curT, ctx.mkImplies(edgeGuard, TemporalTester.truthOf(res)));
-                }
-                return null;
-            }
-            return "unbounded temporal operator under let binding in assertion";
-        }
-
-        private static Exp unwrapNot(Exp e) {
-            while (e instanceof Unary u && u.op() == UnaryOp.NOT) e = u.arg();
-            return e;
-        }
-
-        private String compileQuantTruth(BoolExpr[] guard, int selfId, Map<String, Value> locals, Quantified q, boolean positive) {
-            for (Decl d : q.decls()) if (!isStateLocal(d.set()))
-                return "temporal operator in quantifier domain of assertion";
-            Quantifier kind = q.quantifier();
-            boolean bodySign = positive;
-            if (kind == Quantifier.NO) { kind = positive ? Quantifier.ALL : Quantifier.SOME; bodySign = !positive; }
-            else if (kind == Quantifier.ALL || kind == Quantifier.SOME) {
-                if (!positive) kind = kind == Quantifier.ALL ? Quantifier.SOME : Quantifier.ALL;
-            } else {
-                return "counting quantifier (" + kind + ") over future subformula in assertion";
-            }
-            if (kind != Quantifier.ALL) {
-                return "existential quantifier over future subformula in assertion";
-            }
-            boolean allObject = true;
-            for (Decl d : q.decls()) {
-                Value sample = tester.evaluators.getFirst().evaluate(d.set(), new Environment(tester.slotAt(selfId, 0), locals));
-                if (sample.types().size() != 1 || sample.kind() != Kind.OBJECT) { allObject = false; break; }
-            }
-            if (allObject && q.decls().size() == 1 && q.decls().getFirst().locals().size() == 1) {
-                Decl d = q.decls().getFirst();
-                String var = d.locals().getFirst().text();
-                Value[] sets = new Value[horizon + 1];
-                for (int t = 0; t <= horizon; t++)
-                    sets[t] = tester.evaluators.get(t).evaluate(d.set(), new Environment(tester.slotAt(selfId, t), locals));
-                List<Slot> pool = candidatePool(sets[0]);
-                for (Slot cand : pool) {
-                    BoolExpr[] memGuard = new BoolExpr[horizon + 1];
-                    for (int t = 0; t <= horizon; t++)
-                        memGuard[t] = tester.and2(guard[t], slotInSet(sets[t], cand.id()));
-                    Map<String, Value> nextLocals = new HashMap<>(locals);
-                    nextLocals.put(var, new Value(sets[0].types(),
-                            List.of(new ExpressionEncoder.Term(ctx.mkTrue(), ctx.mkInt(cand.id()))), ctx.mkTrue()));
-                    String err = compileTruth(memGuard, selfId, nextLocals, q.body(), bodySign);
-                    if (err != null) return err;
-                }
-                return null;
-            }
-            // 1-step relational universal quantifier: all old : x.dref | X inner (where inner is state-local).
-            boolean sign = bodySign;
-            Exp cur = q.body();
-            while (cur instanceof Unary u && u.op() == UnaryOp.NOT) { sign = !sign; cur = u.arg(); }
-            if (cur instanceof Temporal temp && temp.op() == TemporalOp.X) {
-                Exp inner = temp.args().getFirst();
-                if (!isStateLocal(inner))
-                    return "1-step relational quantified assertion requires a state-local body inside X";
-                oneStepEdge = true;
-                final boolean innerSign = sign;
-                for (int t = 1; t <= horizon; t++) {
-                    final int prevT = t - 1;
-                    final int curT = t;
-                    BoolExpr edgeGuard = tester.and2(guard[prevT], tester.parentPresent(selfId, curT));
-                    Value res = tester.evaluators.get(prevT).quantified(
-                            new Quantified(q.span(), Quantifier.ALL, q.decls(), inner),
-                            new Environment(tester.slotAt(selfId, prevT), locals),
-                            bound -> evalSingleAt(inner, bound, curT, innerSign));
-                    require(curT, ctx.mkImplies(edgeGuard, TemporalTester.truthOf(res)));
-                }
-                return null;
-            }
-            return "quantified temporal assertion outside deterministic safety fragment";
-        }
-
         // --------------------------------------------------------------
         // Deterministic past-only evaluator (compilePastDet)
         // --------------------------------------------------------------
@@ -654,51 +558,12 @@ final class SafetyAssertionCompiler {
                     return evalPast(u.arg(), selfId, locals, !positive);
                 }
                 case Binary b when Set.of(BinaryOp.AND, BinaryOp.OR, BinaryOp.IMPLIES, BinaryOp.IFF, BinaryOp.XOR).contains(b.op()) -> {
-                    if (b.operands().size() != 2) {
-                        Exp folded = b.operands().getFirst();
-                        for (Exp operand : b.operands().subList(1, b.operands().size()))
-                            folded = new Binary(b.span(), b.op(), List.of(folded, operand));
-                        return evalPast(folded, selfId, locals, positive);
-                    }
-                    Exp left = b.operands().get(0), right = b.operands().get(1);
-                    if (b.op() == BinaryOp.AND || b.op() == BinaryOp.OR) {
-                        FramePair a = evalPast(left, selfId, locals, positive);
-                        FramePair c = evalPast(right, selfId, locals, positive);
-                        if (a == null || c == null) return null;
-                        return combine(a, c, (b.op() == BinaryOp.AND) == positive);
-                    }
-                    if (b.op() == BinaryOp.IMPLIES) {
-                        FramePair a = evalPast(left, selfId, locals, !positive);
-                        FramePair c = evalPast(right, selfId, locals, positive);
-                        if (a == null || c == null) return null;
-                        FramePair res = combine(a, c, !positive);
-                        if (tester.lowering.guards.contains(b)) {
-                            FramePair lp = evalPast(left, selfId, locals, true);
-                            if (lp == null) return null;
-                            BoolExpr[] defs = new BoolExpr[horizon + 1];
-                            for (int t = 0; t <= horizon; t++)
-                                defs[t] = tester.and2(a.defined()[t], ctx.mkImplies(lp.truth()[t], c.defined()[t]));
-                            return new FramePair(defs, res.truth());
-                        }
-                        return res;
-                    }
-                    FramePair a = evalPast(left, selfId, locals, true);
-                    FramePair na = evalPast(left, selfId, locals, false);
-                    FramePair c = evalPast(right, selfId, locals, true);
-                    FramePair nc = evalPast(right, selfId, locals, false);
-                    if (a == null || na == null || c == null || nc == null) return null;
-                    boolean iff = (b.op() == BinaryOp.IFF) == positive;
-                    return iff ? combine(combine(na, c, false), combine(nc, a, false), true)
-                            : combine(combine(a, nc, true), combine(na, c, true), false);
+                    return TemporalTester.evalSignedBinary(b, positive, tester.lowering.guards.contains(b),
+                            (sub, pos) -> evalPast(sub, selfId, locals, pos), tester.framePairAlgebra());
                 }
                 case IfThenElse i -> {
-                    FramePair c = evalPast(i.condition(), selfId, locals, true);
-                    FramePair nc = evalPast(i.condition(), selfId, locals, false);
-                    FramePair a = evalPast(i.then(), selfId, locals, positive);
-                    FramePair b = evalPast(i.otherwise(), selfId, locals, positive);
-                    if (c == null || nc == null || a == null || b == null) return null;
-                    return positive ? combine(combine(nc, a, false), combine(c, b, false), true)
-                            : combine(combine(c, a, true), combine(nc, b, true), false);
+                    return TemporalTester.evalSignedIfThenElse(i, positive,
+                            (sub, pos) -> evalPast(sub, selfId, locals, pos), tester.framePairAlgebra());
                 }
                 case Anchor a -> {
                     if (!a.initially()) return null;
@@ -767,33 +632,26 @@ final class SafetyAssertionCompiler {
                 }
                 case Quantified q -> {
                     for (Decl d : q.decls()) if (!isStateLocal(d.set())) return null;
-                    Quantifier kind = q.quantifier();
-                    boolean sign = positive;
-                    if (kind == Quantifier.NO) { kind = positive ? Quantifier.ALL : Quantifier.SOME; sign = !positive; }
-                    else if (kind == Quantifier.ALL || kind == Quantifier.SOME) {
-                        if (!positive) kind = kind == Quantifier.ALL ? Quantifier.SOME : Quantifier.ALL;
-                    } else sign = true;
-                    final boolean bodySign = sign;
-                    final Quantifier effKind = kind;
+                    TemporalTester.NormalizedQuant nq = TemporalTester.normalizeQuantifier(q.quantifier(), positive, false);
                     BoolExpr[] defs = new BoolExpr[horizon + 1], truths = new BoolExpr[horizon + 1];
                     boolean[] failed = new boolean[1];
                     for (int t = 0; t <= horizon; t++) {
                         final int time = t;
-                        Value v = tester.evaluators.get(t).quantified(new Quantified(q.span(), effKind, q.decls(), q.body()),
+                        Value v = tester.evaluators.get(t).quantified(new Quantified(q.span(), nq.kind(), q.decls(), q.body()),
                                 new Environment(tester.slotAt(selfId, t), locals), bound -> {
                                     if (TemporalTester.isFrameConstantEnv(bound.locals())) {
-                                        FramePair fp = evalPast(q.body(), selfId, bound.locals(), bodySign);
+                                        FramePair fp = evalPast(q.body(), selfId, bound.locals(), nq.bodyPositive());
                                         if (fp == null) { failed[0] = true; return tester.evaluators.get(time).bool(ctx.mkTrue(), ctx.mkTrue()); }
                                         return tester.evaluators.get(time).bool(fp.truth()[time], fp.defined()[time]);
                                     }
-                                    Value sv = evalSingleAt(q.body(), bound, time, bodySign);
+                                    Value sv = evalSingleAt(q.body(), bound, time, nq.bodyPositive());
                                     if (sv == null) { failed[0] = true; return tester.evaluators.get(time).bool(ctx.mkTrue(), ctx.mkTrue()); }
                                     return sv;
                                 });
                         if (failed[0]) return null;
                         defs[t] = v.defined();
                         BoolExpr tr = TemporalTester.truthOf(v);
-                        truths[t] = (!positive && (effKind == Quantifier.ONE || effKind == Quantifier.LONE)) ? tester.not1(tr) : tr;
+                        truths[t] = nq.flipOuter() ? tester.not1(tr) : tr;
                     }
                     return new FramePair(defs, truths);
                 }
@@ -823,66 +681,23 @@ final class SafetyAssertionCompiler {
             switch (exp) {
                 case Unary u when u.op() == UnaryOp.NOT -> { return evalSingleAt(u.arg(), env, t, !positive); }
                 case Binary b when Set.of(BinaryOp.AND, BinaryOp.OR, BinaryOp.IMPLIES, BinaryOp.IFF, BinaryOp.XOR).contains(b.op()) -> {
-                    if (b.operands().size() != 2) {
-                        Exp folded = b.operands().getFirst();
-                        for (Exp operand : b.operands().subList(1, b.operands().size()))
-                            folded = new Binary(b.span(), b.op(), List.of(folded, operand));
-                        return evalSingleAt(folded, env, t, positive);
-                    }
-                    Exp l = b.operands().get(0), r = b.operands().get(1);
-                    if (b.op() == BinaryOp.AND || b.op() == BinaryOp.OR) {
-                        Value a = evalSingleAt(l, env, t, positive), c = evalSingleAt(r, env, t, positive);
-                        return tester.evaluators.get(t).bool(
-                                (b.op() == BinaryOp.AND) == positive ? tester.and2(TemporalTester.truthOf(a), TemporalTester.truthOf(c))
-                                        : tester.or2(TemporalTester.truthOf(a), TemporalTester.truthOf(c)),
-                                tester.and2(a.defined(), c.defined()));
-                    }
-                    if (b.op() == BinaryOp.IMPLIES) {
-                        Value a = evalSingleAt(l, env, t, !positive), c = evalSingleAt(r, env, t, positive);
-                        BoolExpr tr = !positive ? tester.and2(TemporalTester.truthOf(a), TemporalTester.truthOf(c))
-                                : tester.or2(TemporalTester.truthOf(a), TemporalTester.truthOf(c));
-                        BoolExpr def = tester.lowering.guards.contains(b)
-                                ? tester.and2(a.defined(), ctx.mkImplies(TemporalTester.truthOf(evalSingleAt(l, env, t, true)), c.defined()))
-                                : tester.and2(a.defined(), c.defined());
-                        return tester.evaluators.get(t).bool(tr, def);
-                    }
-                    Value a = evalSingleAt(l, env, t, true), na = evalSingleAt(l, env, t, false);
-                    Value c = evalSingleAt(r, env, t, true), nc = evalSingleAt(r, env, t, false);
-                    boolean iff = (b.op() == BinaryOp.IFF) == positive;
-                    BoolExpr tr = iff
-                            ? tester.and2(tester.or2(TemporalTester.truthOf(na), TemporalTester.truthOf(c)),
-                                    tester.or2(TemporalTester.truthOf(nc), TemporalTester.truthOf(a)))
-                            : tester.or2(tester.and2(TemporalTester.truthOf(a), TemporalTester.truthOf(nc)),
-                                    tester.and2(TemporalTester.truthOf(na), TemporalTester.truthOf(c)));
-                    return tester.evaluators.get(t).bool(tr, tester.and2(a.defined(), c.defined()));
+                    return TemporalTester.evalSignedBinary(b, positive, tester.lowering.guards.contains(b),
+                            (sub, pos) -> evalSingleAt(sub, env, t, pos), tester.valueAlgebra());
                 }
                 case IfThenElse i -> {
-                    Value c = evalSingleAt(i.condition(), env, t, true), nc = evalSingleAt(i.condition(), env, t, false);
-                    Value a = evalSingleAt(i.then(), env, t, positive), b = evalSingleAt(i.otherwise(), env, t, positive);
-                    BoolExpr tr = positive
-                            ? tester.and2(tester.or2(TemporalTester.truthOf(nc), TemporalTester.truthOf(a)),
-                                    tester.or2(TemporalTester.truthOf(c), TemporalTester.truthOf(b)))
-                            : tester.or2(tester.and2(TemporalTester.truthOf(c), TemporalTester.truthOf(a)),
-                                    tester.and2(TemporalTester.truthOf(nc), TemporalTester.truthOf(b)));
-                    return tester.evaluators.get(t).bool(tr, tester.and2(c.defined(), tester.and2(a.defined(), b.defined())));
+                    return TemporalTester.evalSignedIfThenElse(i, positive,
+                            (sub, pos) -> evalSingleAt(sub, env, t, pos), tester.valueAlgebra());
                 }
                 case Call c when c.isLet() -> {
                     return tester.evaluators.get(t).let(c, new Environment(tester.slotAt(env.self().id(), t), env.locals()),
                             bound -> evalSingleAt(c.args().get(2), bound, t, positive));
                 }
                 case Quantified q -> {
-                    Quantifier kind = q.quantifier();
-                    boolean sign = positive;
-                    if (kind == Quantifier.NO) { kind = positive ? Quantifier.ALL : Quantifier.SOME; sign = !positive; }
-                    else if (kind == Quantifier.ALL || kind == Quantifier.SOME) {
-                        if (!positive) kind = kind == Quantifier.ALL ? Quantifier.SOME : Quantifier.ALL;
-                    } else sign = true;
-                    final boolean bodySign = sign;
-                    Value v = tester.evaluators.get(t).quantified(new Quantified(q.span(), kind, q.decls(), q.body()),
+                    TemporalTester.NormalizedQuant nq = TemporalTester.normalizeQuantifier(q.quantifier(), positive, false);
+                    Value v = tester.evaluators.get(t).quantified(new Quantified(q.span(), nq.kind(), q.decls(), q.body()),
                             new Environment(tester.slotAt(env.self().id(), t), env.locals()),
-                            bound -> evalSingleAt(q.body(), bound, t, bodySign));
-                    return !positive && (kind == Quantifier.ONE || kind == Quantifier.LONE)
-                            ? tester.evaluators.get(t).bool(tester.not1(TemporalTester.truthOf(v)), v.defined()) : v;
+                            bound -> evalSingleAt(q.body(), bound, t, nq.bodyPositive()));
+                    return nq.flipOuter() ? tester.evaluators.get(t).bool(tester.not1(TemporalTester.truthOf(v)), v.defined()) : v;
                 }
                 default -> {
                     Value v = tester.evaluators.get(t).evaluateLocal(exp,
@@ -961,15 +776,6 @@ final class SafetyAssertionCompiler {
                 stepClauses.add(ctx.mkIff(v[t + 1], tester.or2(tester.not1(p), tester.and2(right[t + 1], tester.or2(left[t + 1], v[t])))));
             }
             return v;
-        }
-
-        private FramePair combine(FramePair a, FramePair b, boolean conjunction) {
-            BoolExpr[] defs = new BoolExpr[horizon + 1], truths = new BoolExpr[horizon + 1];
-            for (int t = 0; t <= horizon; t++) {
-                defs[t] = tester.and2(a.defined()[t], b.defined()[t]);
-                truths[t] = conjunction ? tester.and2(a.truth()[t], b.truth()[t]) : tester.or2(a.truth()[t], b.truth()[t]);
-            }
-            return new FramePair(defs, truths);
         }
 
         private List<Slot> candidatePool(Value set) {

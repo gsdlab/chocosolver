@@ -57,11 +57,11 @@ final class CandidateInvariantSynthesizer {
         if (candidates.isEmpty()) return List.of();
 
         try {
-            // Phase 1: Base(0) pruning — keep only candidates holding in every initial state.
+            // Step 1: Base(0) pruning — keep only candidates holding in every initial state.
             List<LemmaTemplate> active = pruneAtInit(candidates);
             if (active.isEmpty()) return List.of();
 
-            // Phase 2: Step(1) Houdini fixpoint — shrink until the remaining conjunction is 1-inductive.
+            // Step 2: Step(1) Houdini fixpoint — shrink until the remaining conjunction is 1-inductive.
             return pruneByStepFixpoint(active);
         } catch (Z3Backend.Inconclusive | UnsupportedModel e) {
             return List.of();
@@ -199,7 +199,7 @@ final class CandidateInvariantSynthesizer {
         try (Context ctx = new Context()) {
             NumericEncoding numeric = new NumericEncoding(ctx, source.scopes().orElseThrow().decimalDigits());
             TemporalTester tester = new TemporalTester(ctx, source, core, lowering, numeric, options, 0, true, low, high);
-            Solver solver = newSolver(ctx);
+            Solver solver = TemporalTester.newSolver(ctx, options, 2000, 2000);
             tester.assertModel(solver);
 
             SlotAllocator f0 = tester.frames.getFirst();
@@ -213,7 +213,7 @@ final class CandidateInvariantSynthesizer {
                 solver.push();
                 try {
                     solver.add(tester.any(negs));
-                    if (!checkSat(solver)) return active;
+                    if (!TemporalTester.checkSat(solver, options)) return active;
                     Model model = solver.getModel();
                     List<LemmaTemplate> nextActive = new ArrayList<>(active.size());
                     List<BoolExpr> nextExprs = new ArrayList<>(exprs.size());
@@ -242,7 +242,7 @@ final class CandidateInvariantSynthesizer {
         try (Context ctx = new Context()) {
             NumericEncoding numeric = new NumericEncoding(ctx, source.scopes().orElseThrow().decimalDigits());
             TemporalTester tester = new TemporalTester(ctx, source, core, lowering, numeric, options, 1, false, low, high);
-            Solver solver = newSolver(ctx);
+            Solver solver = TemporalTester.newSolver(ctx, options, 2000, 2000);
             tester.assertModel(solver);
 
             SlotAllocator f0 = tester.frames.get(0);
@@ -262,7 +262,7 @@ final class CandidateInvariantSynthesizer {
                 try {
                     for (BoolExpr e : exprs0) solver.add(e);
                     solver.add(tester.any(negs1));
-                    if (!checkSat(solver)) return active;
+                    if (!TemporalTester.checkSat(solver, options)) return active;
                     Model model = solver.getModel();
                     List<LemmaTemplate> nextActive = new ArrayList<>(active.size());
                     List<BoolExpr> nextExprs0 = new ArrayList<>(exprs0.size());
@@ -287,21 +287,5 @@ final class CandidateInvariantSynthesizer {
             }
         }
         return List.of();
-    }
-
-    private Solver newSolver(Context ctx) {
-        Solver solver = ctx.mkSolver();
-        Params params = ctx.mkParams();
-        long timeout = options.timeoutMillis() > 0 ? Math.min(options.timeoutMillis(), 2000) : 2000;
-        params.add("timeout", (int) Math.min(Integer.MAX_VALUE, timeout));
-        if (options.resourceLimit() > 0) params.add("rlimit", options.resourceLimit());
-        solver.setParameters(params);
-        return solver;
-    }
-
-    private boolean checkSat(Solver solver) {
-        Status status = solver.check();
-        String reason = solver.getReasonUnknown();
-        return Z3Backend.isSat(status, reason);
     }
 }

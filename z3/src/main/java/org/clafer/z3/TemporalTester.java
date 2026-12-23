@@ -37,6 +37,16 @@ final class TemporalTester {
     record FramePair(BoolExpr[] defined, BoolExpr[] truth) {}
 
     record ConstBinding(List<ExpressionEncoder.Type> types, List<String> atoms) {}
+
+    record NormalizedQuant(Quantifier kind, boolean bodyPositive, boolean underBarrier, boolean flipOuter) {}
+
+    interface SignedBoolAlgebra<T> {
+        T combine(T a, T b, boolean conjunction);
+        T guardDefined(T leftNeg, T leftPos, T right, T combined);
+    }
+
+    static final int DEFAULT_SPACER_TIMEOUT_MS = 5000;
+    static final int MAX_HOUDINI_TIMEOUT_MS = 2000;
     private record TesterKey(int expId, int selfId, Map<String, ConstBinding> locals, boolean positive) {}
     private record AnchorKey(boolean initially, int selfId) {}
 
@@ -439,46 +449,12 @@ final class TemporalTester {
                 return compileFormula(u.arg(), selfId, constLocals, !positive, underBarrier);
             }
             case Binary b when Set.of(BinaryOp.AND, BinaryOp.OR, BinaryOp.IMPLIES, BinaryOp.IFF, BinaryOp.XOR).contains(b.op()) -> {
-                if (b.operands().size() != 2) {
-                    Exp folded = b.operands().getFirst();
-                    for (Exp operand : b.operands().subList(1, b.operands().size()))
-                        folded = new Binary(b.span(), b.op(), List.of(folded, operand));
-                    return compileFormula(folded, selfId, constLocals, positive, underBarrier);
-                }
-                Exp left = b.operands().get(0), right = b.operands().get(1);
-                if (b.op() == BinaryOp.AND || b.op() == BinaryOp.OR) {
-                    FramePair a = compileFormula(left, selfId, constLocals, positive, underBarrier);
-                    FramePair c = compileFormula(right, selfId, constLocals, positive, underBarrier);
-                    return combinePairs(a, c, (b.op() == BinaryOp.AND) == positive);
-                }
-                if (b.op() == BinaryOp.IMPLIES) {
-                    FramePair a = compileFormula(left, selfId, constLocals, !positive, underBarrier);
-                    FramePair c = compileFormula(right, selfId, constLocals, positive, underBarrier);
-                    FramePair res = combinePairs(a, c, !positive);
-                    if (lowering.guards.contains(b)) {
-                        FramePair leftPos = compileFormula(left, selfId, constLocals, true, underBarrier);
-                        BoolExpr[] defs = new BoolExpr[horizon + 1];
-                        for (int t = 0; t <= horizon; t++)
-                            defs[t] = and2(a.defined()[t], ctx.mkImplies(leftPos.truth()[t], c.defined()[t]));
-                        return new FramePair(defs, res.truth());
-                    }
-                    return res;
-                }
-                FramePair a = compileFormula(left, selfId, constLocals, true, underBarrier);
-                FramePair na = compileFormula(left, selfId, constLocals, false, underBarrier);
-                FramePair c = compileFormula(right, selfId, constLocals, true, underBarrier);
-                FramePair nc = compileFormula(right, selfId, constLocals, false, underBarrier);
-                boolean iff = (b.op() == BinaryOp.IFF) == positive;
-                return iff ? combinePairs(combinePairs(na, c, false), combinePairs(nc, a, false), true)
-                        : combinePairs(combinePairs(a, nc, true), combinePairs(na, c, true), false);
+                return evalSignedBinary(b, positive, lowering.guards.contains(b),
+                        (sub, pos) -> compileFormula(sub, selfId, constLocals, pos, underBarrier), framePairAlgebra);
             }
             case IfThenElse i -> {
-                FramePair c = compileFormula(i.condition(), selfId, constLocals, true, underBarrier);
-                FramePair nc = compileFormula(i.condition(), selfId, constLocals, false, underBarrier);
-                FramePair a = compileFormula(i.then(), selfId, constLocals, positive, underBarrier);
-                FramePair b = compileFormula(i.otherwise(), selfId, constLocals, positive, underBarrier);
-                return positive ? combinePairs(combinePairs(nc, a, false), combinePairs(c, b, false), true)
-                        : combinePairs(combinePairs(c, a, true), combinePairs(nc, b, true), false);
+                return evalSignedIfThenElse(i, positive,
+                        (sub, pos) -> compileFormula(sub, selfId, constLocals, pos, underBarrier), framePairAlgebra);
             }
             case Quantified q -> {
                 return compileQuantified(q, selfId, constLocals, positive, underBarrier);
@@ -520,22 +496,11 @@ final class TemporalTester {
 
     private FramePair compileQuantified(Quantified q, int selfId, Map<String, Value> constLocals,
             boolean positive, boolean underBarrier) {
-        Quantifier kind = q.quantifier();
-        boolean sign = positive;
-        boolean nextBarrier = underBarrier;
-        if (kind == Quantifier.NO) {
-            kind = positive ? Quantifier.ALL : Quantifier.SOME;
-            sign = !positive;
-        } else if (kind == Quantifier.ALL || kind == Quantifier.SOME) {
-            if (!positive) kind = kind == Quantifier.ALL ? Quantifier.SOME : Quantifier.ALL;
-        } else {
-            sign = true; // ONE / LONE counting barriers retain classical outer negation.
-            nextBarrier = true;
-        }
-        final Quantifier effKind = kind;
-        final boolean bodySign = sign;
-        final boolean bodyBarrier = nextBarrier;
-        final boolean outerNeg = !positive && (effKind == Quantifier.ONE || effKind == Quantifier.LONE);
+        NormalizedQuant nq = normalizeQuantifier(q.quantifier(), positive, underBarrier);
+        final Quantifier effKind = nq.kind();
+        final boolean bodySign = nq.bodyPositive();
+        final boolean bodyBarrier = nq.underBarrier();
+        final boolean outerNeg = nq.flipOuter();
 
         // If any quantifier domain expression contains TemporalOp.X, compile the whole quantifier
         // as a registered 1-step latch so frame `horizon` never produces unconstrained boundary vars.
@@ -585,7 +550,7 @@ final class TemporalTester {
             return new FramePair(defs, truths);
         }
         // Finite object quantifier: expand over concrete candidate slot IDs so the body's
-        // environment stays 100% frame-constant across ALL temporal operators!
+        // environment stays frame-constant across temporal operators.
         BoolExpr[] defs = new BoolExpr[horizon + 1];
         BoolExpr[] truths = new BoolExpr[horizon + 1];
         for (int t = 0; t <= horizon; t++) {
@@ -902,60 +867,18 @@ final class TemporalTester {
                 return evaluateSingle(u.arg(), env, t, !positive, underBarrier, offset);
             }
             case Binary b when Set.of(BinaryOp.AND, BinaryOp.OR, BinaryOp.IMPLIES, BinaryOp.IFF, BinaryOp.XOR).contains(b.op()) -> {
-                if (b.operands().size() != 2) {
-                    Exp folded = b.operands().getFirst();
-                    for (Exp operand : b.operands().subList(1, b.operands().size()))
-                        folded = new Binary(b.span(), b.op(), List.of(folded, operand));
-                    return evaluateSingle(folded, env, t, positive, underBarrier, offset);
-                }
-                Exp left = b.operands().get(0), right = b.operands().get(1);
-                if (b.op() == BinaryOp.AND || b.op() == BinaryOp.OR) {
-                    return combineValue(
-                            evaluateSingle(left, env, t, positive, underBarrier, offset),
-                            evaluateSingle(right, env, t, positive, underBarrier, offset),
-                            (b.op() == BinaryOp.AND) == positive);
-                }
-                if (b.op() == BinaryOp.IMPLIES) {
-                    Value a = evaluateSingle(left, env, t, !positive, underBarrier, offset);
-                    Value c = evaluateSingle(right, env, t, positive, underBarrier, offset);
-                    Value res = combineValue(a, c, !positive);
-                    if (lowering.guards.contains(b)) {
-                        BoolExpr lpos = truthOf(evaluateSingle(left, env, t, true, underBarrier, offset));
-                        return boolVal(truthOf(res), and2(a.defined(), ctx.mkImplies(lpos, c.defined())));
-                    }
-                    return res;
-                }
-                Value a = evaluateSingle(left, env, t, true, underBarrier, offset);
-                Value na = evaluateSingle(left, env, t, false, underBarrier, offset);
-                Value c = evaluateSingle(right, env, t, true, underBarrier, offset);
-                Value nc = evaluateSingle(right, env, t, false, underBarrier, offset);
-                boolean iff = (b.op() == BinaryOp.IFF) == positive;
-                return iff ? combineValue(combineValue(na, c, false), combineValue(nc, a, false), true)
-                        : combineValue(combineValue(a, nc, true), combineValue(na, c, true), false);
+                return evalSignedBinary(b, positive, lowering.guards.contains(b),
+                        (sub, pos) -> evaluateSingle(sub, env, t, pos, underBarrier, offset), valueAlgebra);
             }
             case IfThenElse i -> {
-                Value c = evaluateSingle(i.condition(), env, t, true, underBarrier, offset);
-                Value nc = evaluateSingle(i.condition(), env, t, false, underBarrier, offset);
-                Value a = evaluateSingle(i.then(), env, t, positive, underBarrier, offset);
-                Value b = evaluateSingle(i.otherwise(), env, t, positive, underBarrier, offset);
-                return positive ? combineValue(combineValue(nc, a, false), combineValue(c, b, false), true)
-                        : combineValue(combineValue(c, a, true), combineValue(nc, b, true), false);
+                return evalSignedIfThenElse(i, positive,
+                        (sub, pos) -> evaluateSingle(sub, env, t, pos, underBarrier, offset), valueAlgebra);
             }
             case Quantified q -> {
-                Quantifier kind = q.quantifier();
-                boolean sign = positive;
-                boolean nextBarrier = underBarrier;
-                if (kind == Quantifier.NO) { kind = positive ? Quantifier.ALL : Quantifier.SOME; sign = !positive; }
-                else if (kind == Quantifier.ALL || kind == Quantifier.SOME) {
-                    if (!positive) kind = kind == Quantifier.ALL ? Quantifier.SOME : Quantifier.ALL;
-                } else { sign = true; nextBarrier = true; }
-                final Quantifier effKind = kind;
-                final boolean bodySign = sign;
-                final boolean bodyBarrier = nextBarrier;
-                Value v = withEvalContext(offset, () -> evaluatorAt(t).quantified(new Quantified(q.span(), effKind, q.decls(), q.body()),
-                        atEnv(env, t), bound -> evaluateSingle(q.body(), bound, t, bodySign, bodyBarrier, offset)));
-                return !positive && (effKind == Quantifier.ONE || effKind == Quantifier.LONE)
-                        ? boolVal(not1(truthOf(v)), v.defined()) : v;
+                NormalizedQuant nq = normalizeQuantifier(q.quantifier(), positive, underBarrier);
+                Value v = withEvalContext(offset, () -> evaluatorAt(t).quantified(new Quantified(q.span(), nq.kind(), q.decls(), q.body()),
+                        atEnv(env, t), bound -> evaluateSingle(q.body(), bound, t, nq.bodyPositive(), nq.underBarrier(), offset)));
+                return nq.flipOuter() ? boolVal(not1(truthOf(v)), v.defined()) : v;
             }
             case Anchor a -> {
                 if (offset != 0) throw new UnsupportedModel(a.span(),
@@ -1010,6 +933,121 @@ final class TemporalTester {
     // ------------------------------------------------------------------
     // Utility helpers
     // ------------------------------------------------------------------
+
+    private final SignedBoolAlgebra<FramePair> framePairAlgebra = new SignedBoolAlgebra<>() {
+        @Override public FramePair combine(FramePair a, FramePair b, boolean conjunction) {
+            return combinePairs(a, b, conjunction);
+        }
+        @Override public FramePair guardDefined(FramePair leftNeg, FramePair leftPos, FramePair right, FramePair combined) {
+            BoolExpr[] defs = new BoolExpr[horizon + 1];
+            for (int t = 0; t <= horizon; t++)
+                defs[t] = and2(leftNeg.defined()[t], ctx.mkImplies(leftPos.truth()[t], right.defined()[t]));
+            return new FramePair(defs, combined.truth());
+        }
+    };
+
+    private final SignedBoolAlgebra<Value> valueAlgebra = new SignedBoolAlgebra<>() {
+        @Override public Value combine(Value a, Value b, boolean conjunction) {
+            return combineValue(a, b, conjunction);
+        }
+        @Override public Value guardDefined(Value leftNeg, Value leftPos, Value right, Value combined) {
+            return boolVal(truthOf(combined), and2(leftNeg.defined(), ctx.mkImplies(truthOf(leftPos), right.defined())));
+        }
+    };
+
+    SignedBoolAlgebra<FramePair> framePairAlgebra() { return framePairAlgebra; }
+    SignedBoolAlgebra<Value> valueAlgebra() { return valueAlgebra; }
+
+    static Binary foldBinary(Binary b) {
+        if (b.operands().size() == 2) return b;
+        Exp folded = b.operands().getFirst();
+        for (Exp operand : b.operands().subList(1, b.operands().size()))
+            folded = new Binary(b.span(), b.op(), List.of(folded, operand));
+        return (Binary) folded;
+    }
+
+    static NormalizedQuant normalizeQuantifier(Quantifier kind, boolean positive, boolean underBarrier) {
+        if (kind == Quantifier.NO) {
+            return new NormalizedQuant(positive ? Quantifier.ALL : Quantifier.SOME, !positive, underBarrier, false);
+        }
+        if (kind == Quantifier.ALL || kind == Quantifier.SOME) {
+            Quantifier eff = positive ? kind : (kind == Quantifier.ALL ? Quantifier.SOME : Quantifier.ALL);
+            return new NormalizedQuant(eff, positive, underBarrier, false);
+        }
+        // ONE / LONE counting barriers retain classical outer negation.
+        return new NormalizedQuant(kind, true, true, !positive);
+    }
+
+    static <T> T evalSignedBinary(Binary b, boolean positive, boolean guarded,
+            java.util.function.BiFunction<Exp, Boolean, T> eval, SignedBoolAlgebra<T> alg) {
+        Binary bin = foldBinary(b);
+        Exp left = bin.operands().get(0), right = bin.operands().get(1);
+        if (bin.op() == BinaryOp.AND || bin.op() == BinaryOp.OR) {
+            T a = eval.apply(left, positive);
+            if (a == null) return null;
+            T c = eval.apply(right, positive);
+            if (c == null) return null;
+            return alg.combine(a, c, (bin.op() == BinaryOp.AND) == positive);
+        }
+        if (bin.op() == BinaryOp.IMPLIES) {
+            T a = eval.apply(left, !positive);
+            if (a == null) return null;
+            T c = eval.apply(right, positive);
+            if (c == null) return null;
+            T res = alg.combine(a, c, !positive);
+            if (guarded) {
+                T leftPos = eval.apply(left, true);
+                if (leftPos == null) return null;
+                return alg.guardDefined(a, leftPos, c, res);
+            }
+            return res;
+        }
+        T a = eval.apply(left, true), na = eval.apply(left, false);
+        T c = eval.apply(right, true), nc = eval.apply(right, false);
+        if (a == null || na == null || c == null || nc == null) return null;
+        boolean iff = (bin.op() == BinaryOp.IFF) == positive;
+        return iff ? alg.combine(alg.combine(na, c, false), alg.combine(nc, a, false), true)
+                : alg.combine(alg.combine(a, nc, true), alg.combine(na, c, true), false);
+    }
+
+    static <T> T evalSignedIfThenElse(IfThenElse i, boolean positive,
+            java.util.function.BiFunction<Exp, Boolean, T> eval, SignedBoolAlgebra<T> alg) {
+        T c = eval.apply(i.condition(), true), nc = eval.apply(i.condition(), false);
+        T a = eval.apply(i.then(), positive), b = eval.apply(i.otherwise(), positive);
+        if (c == null || nc == null || a == null || b == null) return null;
+        return positive ? alg.combine(alg.combine(nc, a, false), alg.combine(c, b, false), true)
+                : alg.combine(alg.combine(c, a, true), alg.combine(nc, b, true), false);
+    }
+
+    static int effectiveTimeoutMillis(Z3Options options, int defaultMs, int maxCapMs) {
+        long t = options.timeoutMillis() > 0 ? options.timeoutMillis() : defaultMs;
+        if (maxCapMs > 0 && t > maxCapMs) t = maxCapMs;
+        return (int) Math.min(Integer.MAX_VALUE, t);
+    }
+
+    static Solver newSolver(Context ctx, Z3Options options) {
+        return newSolver(ctx, options, 0, 0);
+    }
+
+    static Solver newSolver(Context ctx, Z3Options options, int defaultTimeoutMs, int maxCapMs) {
+        Solver solver = ctx.mkSolver();
+        Params params = ctx.mkParams();
+        int timeout = effectiveTimeoutMillis(options, defaultTimeoutMs, maxCapMs);
+        params.add("timeout", timeout);
+        params.add("rlimit", options.resourceLimit());
+        solver.setParameters(params);
+        return solver;
+    }
+
+    static boolean checkSat(Solver solver, Z3Options options) {
+        Status status = solver.check();
+        String reason = solver.getReasonUnknown();
+        if (status == Status.UNKNOWN && reason.toLowerCase(Locale.ROOT).contains("timeout")) {
+            throw new Z3Backend.Inconclusive("UNKNOWN: " + reason + " (solver-check timeout=" + options.timeoutMillis()
+                    + " ms). Raise --timeout (milliseconds) to allow more time per check.");
+        }
+        return Z3Backend.isSat(status, reason);
+    }
 
     static TemporalOp flipOp(TemporalOp op, boolean positive) {
         if (positive) return op;

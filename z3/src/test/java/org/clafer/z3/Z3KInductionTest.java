@@ -114,7 +114,7 @@ public class Z3KInductionTest {
                 [ G (some State.unreachableLoop => X (some State.unreachableLoop || some State.bad)) ]
                 assert [ no State.bad ]
                 """;
-        // Phase 2 strengthening (Houdini presence invariants) proves at k=1 immediately.
+        // Strengthening (Houdini presence invariants) proves at k=1 immediately.
         try (var b = backend(loopModel)) {
             InductionResult r1 = b.checkAssertionsByKInduction(1).getFirst();
             assertEquals(r1.toString(), InductionStatus.PROVED, r1.status());
@@ -152,11 +152,12 @@ public class Z3KInductionTest {
                 [ initially (all old : A | X (some A && no (A ** old))) ]
                 assert [ 1 = 0 ]
                 """;
-        // With T1 scope A=1, replacing identity at t=1 violates trace-wide scope -> NoInitPath 1.
+        // With T1 scope A=1, replacing identity at t=1 violates trace-wide scope -> NoInitPath 1 -> VACUOUS.
         try (var b = backend(replace, Map.of("A", 1L))) {
             assertEquals(OptionalInt.of(1), b.proveNoInfiniteTrace(3));
             InductionResult r = b.checkAssertionsByKInduction(3).getFirst();
-            assertEquals(r.toString(), InductionStatus.PROVED, r.status());
+            assertEquals(r.toString(), InductionStatus.VACUOUS, r.status());
+            assertTrue(r.detail(), r.detail().contains("NoInitPath"));
         }
         // With T1 scope A=2, replacement is valid -> infinite trace exists -> certified counterexample to false.
         try (var b = backend(replace, Map.of("A", 2L))) {
@@ -217,18 +218,18 @@ public class Z3KInductionTest {
             List<InductionResult> results = b.checkAssertionsByKInduction(5);
             assertEquals(results.get(0).toString(), InductionStatus.PROVED, results.get(0).status());
             assertEquals(results.get(1).toString(), InductionStatus.PROVED, results.get(1).status());
-            // Phase 3 l2s certifies a genuine fair lasso counterexample satisfying `M.brewing U M.ready`!
+            // Full-LTL l2s certifies a genuine fair lasso counterexample satisfying `M.brewing U M.ready`.
             assertEquals(results.get(2).toString(), InductionStatus.COUNTEREXAMPLE, results.get(2).status());
             assertNotNull(results.get(2).witness());
         }
 
-        // Plain Phase 1 safety checker (without l2s) still refuses to certify a lasso on a model with U.
+        // Plain safety checker (without l2s) still refuses to certify a lasso on a model with U.
         InductionResult plainFail = plainCheck(coffee, 2, 5);
         assertEquals(plainFail.toString(), InductionStatus.UNCONFIRMED_COUNTEREXAMPLE, plainFail.status());
         assertNull(plainFail.witness());
 
-        // 2. Regression for P1 #3: `one x : A | F (some x.flag)` must NOT remove valid behaviors!
-        //    Blanket syntactic `F -> True` would make `one x : {a,b} | True` false and falsely prove `assert [ false ]`.
+        // Regression: `one x : A | F (some x.flag)` must preserve valid behaviors when fairness is dropped.
+        // Blanket syntactic `F -> True` would make `one x : {a,b} | True` false and vacuously prove `assert [ false ]`.
         String oneEventually = """
                 A 2
                     flag ?
@@ -243,9 +244,9 @@ public class Z3KInductionTest {
             assertEquals(OptionalInt.empty(), b.proveNoInfiniteTrace(4));
             List<InductionResult> results = b.checkAssertionsByKInduction(5);
             assertEquals(results.get(0).toString(), InductionStatus.PROVED, results.get(0).status());
-            assertNotEquals("Unsound syntactic relaxation would vacuously prove false!",
+            assertNotEquals("Unsound syntactic relaxation would vacuously prove false",
                     InductionStatus.PROVED, results.get(1).status());
-            // Phase 3 l2s certifies a genuine fair lasso satisfying `one x : A | F (some x.flag)`.
+            // Full-LTL l2s certifies a fair lasso satisfying `one x : A | F (some x.flag)`.
             assertEquals(results.get(1).toString(), InductionStatus.COUNTEREXAMPLE, results.get(1).status());
             assertNotNull(results.get(1).witness());
         }
@@ -281,7 +282,7 @@ public class Z3KInductionTest {
         }
 
         // Finite-state liveness assertion (`assert [ F some A ]` on 2-state model):
-        // plain safety k-induction reports INCONCLUSIVE, while Phase 3 finite-state l2s PROVES it!
+        // plain safety k-induction reports INCONCLUSIVE, while finite-state l2s proves it.
         String livenessAssert = """
                 A ?
                 [ initially no A ]
@@ -314,7 +315,7 @@ public class Z3KInductionTest {
             assertEquals(OptionalInt.of(2), b.proveNoInfiniteTrace(4));
 
             InductionResult r = b.checkAssertionsByKInduction(5).getFirst();
-            assertEquals(r.toString(), InductionStatus.PROVED, r.status());
+            assertEquals(r.toString(), InductionStatus.VACUOUS, r.status());
             assertEquals(2, r.depth());
             assertTrue(r.detail(), r.detail().contains("NoInitPath"));
         }
@@ -405,9 +406,9 @@ public class Z3KInductionTest {
     }
 
     @Test public void capturedPreviousPreservesObsCongruenceAndLassoSoundness() throws Exception {
-        // Review P1 regression 1A: valid infinite trace 3 -> 0 -> 1 -> 0 -> 2 -> 2 -> ...
+        // History-dependent transition: valid infinite trace 3 -> 0 -> 1 -> 0 -> 2 -> 2 -> ...
         // Two visits to x=0 have different predecessors (3 vs 1) and successors (1 vs 2).
-        // Must NOT falsely prove `x != 2` via simple-path pruning; must certify counterexample at step 4.
+        // Simple-path pruning must preserve predecessor history and certify counterexample at step 4.
         String historyDependent = """
                 x -> integer
                 [ x = 0 || x = 1 || x = 2 || x = 3 ]
@@ -427,8 +428,8 @@ public class Z3KInductionTest {
             assertEquals(results.get(1).toString(), InductionStatus.PROVED, results.get(1).status());
         }
 
-        // Review P1 regression 1B: strictly decreasing x in {0, 1} has NO infinite trace (NoInitPath 2).
-        // Must NOT certify a constant loop; must prove `1 = 0` via NoInitPath 2.
+        // Strictly decreasing x in {0, 1} has no infinite trace (NoInitPath 2).
+        // Must not certify a constant loop; must report VACUOUS via NoInitPath 2.
         String strictlyDecreasing = """
                 x -> integer
                 [ x = 0 || x = 1 ]
@@ -438,7 +439,7 @@ public class Z3KInductionTest {
         try (var b = backend(strictlyDecreasing)) {
             assertEquals(OptionalInt.of(2), b.proveNoInfiniteTrace(4));
             InductionResult r = b.checkAssertionsByKInduction(5).getFirst();
-            assertEquals(r.toString(), InductionStatus.PROVED, r.status());
+            assertEquals(r.toString(), InductionStatus.VACUOUS, r.status());
             assertEquals(2, r.depth());
             assertTrue(r.detail(), r.detail().contains("NoInitPath"));
         }
@@ -461,7 +462,7 @@ public class Z3KInductionTest {
     }
 
     @Test public void capturedPastInsideXAssertionReturnsInconclusiveWithoutCrash() throws Exception {
-        // Review P2 regressions: both `let` and `all` forms must return INCONCLUSIVE, never NPE.
+        // Both `let` and `all` forms with non-state-local body under X must return INCONCLUSIVE cleanly.
         String letPastInX = """
                 x -> integer
                 assert [ let old = x.dref in X (previous (x = old)) ]
@@ -512,8 +513,8 @@ public class Z3KInductionTest {
         }
 
         // Value-level `if (G (x = 0)) then 1 else 0` uses G in both polarities (no fair infinite trace exists):
-        // Phase 1 (fairness dropped) must NEVER certify the unfair loop (UNCONFIRMED_COUNTEREXAMPLE);
-        // Phase 3 finite-state l2s enforces GF(v_G \/ x != 0) and PROVES `1 = 0` vacuously!
+        // plain safety checking (fairness dropped) must not certify the unfair loop;
+        // finite-state l2s enforces GF(v_G \/ x != 0) and detects vacuity (no fair infinite trace).
         String valueIfAlways = """
                 x -> integer
                 [ x = 0 || x = 1 ]
@@ -525,8 +526,8 @@ public class Z3KInductionTest {
         assertNull(plainRes.witness());
         try (var b = backend(valueIfAlways)) {
             InductionResult r = b.checkAssertionsByKInduction(4).getFirst();
-            assertEquals(r.toString(), InductionStatus.PROVED, r.status());
-            assertTrue(r.detail(), r.detail().contains("l2s"));
+            assertEquals(r.toString(), InductionStatus.VACUOUS, r.status());
+            assertTrue(r.detail(), r.detail().contains("no fair infinite trace"));
         }
 
         // Quantified past assertion over finite object domain shares deterministic past latches across frames.
@@ -725,8 +726,8 @@ public class Z3KInductionTest {
         }
 
         // Adversarial Spacer soundness with captured `previous`:
-        // Repro 1A violates `x != 2` at step 4; running with maxDepth=2 escalates directly to Spacer,
-        // which MUST respect the (hasPrev, prevSlots) Markov state and NOT falsely prove `x != 2`.
+        // Trace 3 -> 0 -> 1 -> 0 -> 2 violates `x != 2` at step 4; running with maxDepth=2 escalates directly
+        // to Spacer, which must preserve the (hasPrev, prevSlots) Markov state and not falsely prove `x != 2`.
         String capturedPrevSpacer = """
                 x -> integer
                 [ x = 0 || x = 1 || x = 2 || x = 3 ]
@@ -912,8 +913,8 @@ public class Z3KInductionTest {
     }
 
     @Test public void infiniteStateL2SNeverFalselyProvesLivenessYetCertifiesFairLassos() throws Exception {
-        // 1. Phase 0 `l2s_unsound_on_infinite_state` regression:
-        //    `x' = x + 1` has NO bad lasso, yet `F (x < 0)` is FALSE -> MUST return INCONCLUSIVE, NEVER PROVED!
+        // 1. Infinite-state l2s boundary (`l2s_unsound_on_infinite_state`):
+        //    `x' = x + 1` has no bad lasso, yet `F (x < 0)` is false -> must return INCONCLUSIVE.
         String divergingInt = """
                 x -> integer
                 [ initially x = 0 ]
@@ -926,8 +927,8 @@ public class Z3KInductionTest {
             assertTrue(r.detail(), r.detail().contains("finite-state"));
         }
 
-        // 2. Bounded-interval dense `real` is STILL infinite-state (`1, 1/2, 1/4, ...` never hits 0.0):
-        //    MUST return INCONCLUSIVE, NEVER PROVED!
+        // 2. Bounded-interval dense `real` is still infinite-state (`1, 1/2, 1/4, ...` never hits 0.0):
+        //    must return INCONCLUSIVE rather than PROVED.
         String denseReal = """
                 x -> real
                 [ x >= 0.0 && x <= 1.0 ]
@@ -957,9 +958,8 @@ public class Z3KInductionTest {
     }
 
     @Test public void nestedNextAroundCapturedNextPreservesLoopBoundaryConsistency() throws Exception {
-        // Review Phase 3 P1 regression #1 (assertion truth):
-        // `x = 0` holds everywhere, so `F (X (let old = x.dref in X (x = old)))` MUST be PROVED,
-        // never falsely refuted by a bogus single-state loop consuming an unconstrained terminal Boolean.
+        // Nested X around captured X (assertion truth):
+        // `x = 0` holds everywhere, so `F (X (let old = x.dref in X (x = old)))` must be PROVED.
         String truthRepro = """
                 x -> integer
                 [ x = 0 ]
@@ -976,9 +976,8 @@ public class Z3KInductionTest {
             }
         }
 
-        // Review Phase 3 P1 regression #2 (assertion definedness):
-        // Well-defined divisor `old + 1` inside nested `X (let ... X ...)` MUST be PROVED (never false UNDEFINED),
-        // while genuine division by `old` (= 0) MUST still certify UNDEFINED.
+        // Nested X around captured X (assertion definedness):
+        // Well-defined divisor `old + 1` must be PROVED, while division by `old` (= 0) certifies UNDEFINED.
         String defRepro = """
                 x -> integer
                 [ x = 0 ]
@@ -993,9 +992,8 @@ public class Z3KInductionTest {
             assertNotNull(results.get(1).witness());
         }
 
-        // Review Phase 3 P1 regression #3 (unsatisfiable model constraint):
-        // `x = 0` with `[ X (let old = x.dref in X (x = old + 1)) ]` has NO infinite trace (`NoInitPath 2`):
-        // neither Phase 1 `tryCertifyLasso` nor Phase 3 `L2SChecker` may certify a bogus trace.
+        // Unsatisfiable model with nested X around captured X (`NoInitPath 2`):
+        // neither safety lasso certification nor l2s may certify a bogus trace; reports VACUOUS.
         String unsatModel = """
                 x -> integer
                 [ x = 0 ]
@@ -1007,19 +1005,19 @@ public class Z3KInductionTest {
             assertEquals(OptionalInt.of(2), b.proveNoInfiniteTrace(4));
             List<InductionResult> results = b.checkAssertionsByKInduction(6);
             assertEquals(2, results.size());
-            assertEquals(results.get(0).toString(), InductionStatus.PROVED, results.get(0).status());
+            assertEquals(results.get(0).toString(), InductionStatus.VACUOUS, results.get(0).status());
             assertTrue(results.get(0).detail(), results.get(0).detail().contains("NoInitPath"));
-            assertEquals(results.get(1).toString(), InductionStatus.PROVED, results.get(1).status());
+            assertEquals(results.get(1).toString(), InductionStatus.VACUOUS, results.get(1).status());
             assertTrue(results.get(1).detail(), results.get(1).detail().contains("NoInitPath"));
         }
 
-        // Plain Phase 1 safety checker must likewise refuse to certify a bogus trace on the unsatisfiable model.
+        // Plain safety checker must likewise report VACUOUS rather than certifying a bogus trace.
         InductionResult plainUnsat = plainCheck(unsatModel, 0, 6);
-        assertEquals(plainUnsat.toString(), InductionStatus.PROVED, plainUnsat.status());
+        assertEquals(plainUnsat.toString(), InductionStatus.VACUOUS, plainUnsat.status());
         assertTrue(plainUnsat.detail(), plainUnsat.detail().contains("NoInitPath"));
 
-        // Corpus regression: `finalref` / `finaltarget` lower to quantifiers over symbolic object
-        // references (`all y : x.dref | X (y in x.dref)`), which must compile as registered 1-step latches.
+        // `finalref` / `finaltarget` lower to quantifiers over symbolic object references
+        // (`all y : x.dref | X (y in x.dref)`), which must compile as registered 1-step latches.
         String finalRefModel = """
                 abstract Engine
                 gas : Engine
@@ -1036,6 +1034,130 @@ public class Z3KInductionTest {
             assertEquals(2, results.size());
             assertEquals(results.get(0).toString(), InductionStatus.PROVED, results.get(0).status());
             assertEquals(results.get(1).toString(), InductionStatus.PROVED, results.get(1).status());
+        }
+    }
+
+    @Test public void nestedFinallyUnderAlwaysNextAndNegatedEventuallyPreservesDeathTransitionGuard() throws Exception {
+        // Under G, X, or !F !, `finally` must fire only at actual death transitions (alive at t-1, dead at t),
+        // not at every step after the context is already gone.
+        String positive = """
+                A
+                  B ?
+                    assert [ G (finally (some c)) ]
+                    assert [ X (finally (some c)) ]
+                    assert [ !(F !(finally (some c))) ]
+                c ?
+                [ some A.B => some c ]
+                """;
+        try (var b = backend(positive)) {
+            assertEquals(OptionalInt.empty(), b.proveNoInfiniteTrace(4));
+            List<InductionResult> results = b.checkAssertionsByKInduction(6);
+            assertEquals(3, results.size());
+            for (InductionResult r : results) {
+                assertEquals(r.toString(), InductionStatus.PROVED, r.status());
+            }
+        }
+
+        // Strict definedness of `G (finally ...)` when `c` is optional and present whenever `B` is alive.
+        String positiveDef = """
+                A
+                  B ?
+                    assert [ G (finally (c.dref = 1)) ]
+                    assert [ X (finally (c.dref = 1)) ]
+                c -> integer ?
+                [ some A.B => (some c && c = 1) ]
+                """;
+        try (var b = backend(positiveDef)) {
+            assertEquals(OptionalInt.empty(), b.proveNoInfiniteTrace(4));
+            List<InductionResult> results = b.checkAssertionsByKInduction(6);
+            assertEquals(2, results.size());
+            for (InductionResult r : results) {
+                assertEquals(r.toString(), InductionStatus.PROVED, r.status());
+            }
+        }
+
+        // Negative control: `B` can be alive at step 1 without `c` and die at step 2 -> genuine counterexample.
+        String negative = """
+                A
+                  B ?
+                    assert [ G (finally (some c)) ]
+                    assert [ X (finally (some c)) ]
+                c ?
+                [ initially (some A.B => some c) ]
+                """;
+        try (var b = backend(negative)) {
+            List<InductionResult> results = b.checkAssertionsByKInduction(6);
+            assertEquals(2, results.size());
+            assertEquals(results.get(0).toString(), InductionStatus.COUNTEREXAMPLE, results.get(0).status());
+            assertNotNull(results.get(0).witness());
+            assertEquals(results.get(1).toString(), InductionStatus.COUNTEREXAMPLE, results.get(1).status());
+            assertNotNull(results.get(1).witness());
+        }
+    }
+
+    @Test public void unsatisfiableModelFairnessReportsVacuousNotProved() throws Exception {
+        // Every finite prefix exists (`NoInitPath` never fires), yet `[ F some a ]` and `[ G no a ]`
+        // admit no fair infinite trace -> assertions must be reported as VACUOUS, not PROVED.
+        String unsatFair = """
+                a ?
+                [ F some a ]
+                [ G no a ]
+                assert [ 1 = 0 ]
+                assert [ no a ]
+                """;
+        try (var b = backend(unsatFair)) {
+            assertEquals(OptionalInt.empty(), b.proveNoInfiniteTrace(4));
+            List<InductionResult> results = b.checkAssertionsByKInduction(6);
+            assertEquals(2, results.size());
+            assertEquals(results.get(0).toString(), InductionStatus.VACUOUS, results.get(0).status());
+            assertEquals(results.get(1).toString(), InductionStatus.VACUOUS, results.get(1).status());
+        }
+    }
+
+    @Test public void monitorLatchesAreIncludedInSimplePathEquality() throws Exception {
+        // Model alternates `0 -> 1 -> 0 -> 1 -> ...`.
+        // Assertion `!(x = 1 && previous (x = 0 && once (x = 1)))` holds at t = 0, 1, 2 and fails at t = 3.
+        // Every Step(2) path reaching the violation has x(0)=1, x(1)=0, x(2)=1 (repeating model state x=1
+        // with distinct monitor latch values). Dropping monitor latches from SimplePath would falsely prove
+        // the assertion at k=2; keeping them certifies the counterexample at step 3.
+        String model = """
+                x -> integer
+                [ x = 0 || x = 1 ]
+                [ initially x = 0 ]
+                [ G (x = 0 => X (x = 1)) ]
+                [ G (x = 1 => X (x = 0)) ]
+                assert [ !(x = 1 && previous (x = 0 && once (x = 1))) ]
+                """;
+        InductionResult plain2 = plainCheck(model, 0, 2);
+        assertEquals("Must not falsely prove at k=2 via model-only SimplePath",
+                InductionStatus.INCONCLUSIVE, plain2.status());
+        try (var b = backend(model)) {
+            InductionResult r = b.checkAssertionsByKInduction(5).getFirst();
+            assertEquals(r.toString(), InductionStatus.COUNTEREXAMPLE, r.status());
+            assertEquals(3, r.depth());
+            assertNotNull(r.witness());
+        }
+    }
+
+    @Test public void encodingTimeoutPreservesAlreadyDecidedResults() throws Exception {
+        // Assertion 0 is proved at k=1 in a few milliseconds; assertion 1 requires unwinding up to depth 200
+        // and exceeds the tight encoding budget. Assertion 0 must keep PROVED rather than being wiped.
+        String model = """
+                x -> integer
+                [ initially x = 0 ]
+                [ G (let old = x.dref in X (x = old + 1)) ]
+                assert [ G (x >= 0) ]
+                assert [ x < 200 ]
+                """;
+        var input = ToIr.toIr(model, ToIr.LetMode.CAPTURE);
+        assertEquals(input.messages().toString(), List.of(), input.messages());
+        Z3Options opts = new Z3Options(Map.of(), null, null, 15000, 0, 10000, true, false, 256, 2)
+                .withEncodingTimeoutMillis(250);
+        try (var b = new Z3Backend(input, opts)) {
+            List<InductionResult> results = b.checkAssertionsByKInduction(200, 2);
+            assertEquals(2, results.size());
+            assertEquals(results.get(0).toString(), InductionStatus.PROVED, results.get(0).status());
+            assertEquals(results.get(1).toString(), InductionStatus.INCONCLUSIVE, results.get(1).status());
         }
     }
 }

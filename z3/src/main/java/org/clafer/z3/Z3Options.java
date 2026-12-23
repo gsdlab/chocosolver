@@ -56,4 +56,24 @@ public record Z3Options(Map<String, Long> scopes, BigInteger minInt, BigInteger 
         if (minInt != null && maxInt != null && minInt.compareTo(maxInt) > 0)
             throw new IllegalArgumentException("The integer lower bound exceeds the upper bound");
     }
+
+    public Z3Options withScopes(Map<String, Long> newScopes) {
+        return new Z3Options(newScopes, minInt, maxInt, timeoutMillis, resourceLimit, maxSlots, useUids, addTypes,
+                maxImprovementSteps, traceLength, temporalObjectives, encodingTimeoutMillis, chocoText, kInductionDepth);
+    }
+
+    public Z3Options withTraceLength(int newTraceLength) {
+        return new Z3Options(scopes, minInt, maxInt, timeoutMillis, resourceLimit, maxSlots, useUids, addTypes,
+                maxImprovementSteps, newTraceLength, temporalObjectives, encodingTimeoutMillis, chocoText, kInductionDepth);
+    }
+
+    public Z3Options withEncodingTimeoutMillis(int newEncodingTimeoutMillis) {
+        return new Z3Options(scopes, minInt, maxInt, timeoutMillis, resourceLimit, maxSlots, useUids, addTypes,
+                maxImprovementSteps, traceLength, temporalObjectives, newEncodingTimeoutMillis, chocoText, kInductionDepth);
+    }
+
+    public Z3Options withKInductionDepth(int newKInductionDepth) {
+        return new Z3Options(scopes, minInt, maxInt, timeoutMillis, resourceLimit, maxSlots, useUids, addTypes,
+                maxImprovementSteps, traceLength, temporalObjectives, encodingTimeoutMillis, chocoText, newKInductionDepth);
+    }
 }

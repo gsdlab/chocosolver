@@ -14,7 +14,8 @@ public final class Z3Backend implements Backend, AutoCloseable {
     public enum AssertionStatus { HOLDS, COUNTEREXAMPLE, UNDEFINED }
     public record AssertionResult(Ir.Assertion assertion, AssertionStatus status, Solution witness) {}
     public enum InductionStatus {
-        PROVED, COUNTEREXAMPLE, UNDEFINED, UNCONFIRMED_COUNTEREXAMPLE, UNCONFIRMED_UNDEFINED, INCONCLUSIVE
+        PROVED, VACUOUS, COUNTEREXAMPLE, UNDEFINED,
+        UNCONFIRMED_COUNTEREXAMPLE, UNCONFIRMED_UNDEFINED, INCONCLUSIVE
     }
     public record InductionResult(Ir.Assertion assertion, InductionStatus status, int depth,
             Solution.Trace witness, List<ClaferModel> prefixStates, String detail) {}
@@ -384,6 +385,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
         for (InductionResult result : checkAssertionsByKInduction(line, maxDepth, Math.max(10, maxDepth))) {
             io.out().println(input.files().format(new Diagnostic(result.assertion().span(), switch (result.status()) {
                 case PROVED -> "Assertion proved for all infinite traces within the scopes (k=" + result.depth() + "; " + result.detail() + ").";
+                case VACUOUS -> "Assertion holds vacuously: the model has no infinite traces (" + result.detail() + ").";
                 case COUNTEREXAMPLE -> "Assertion has a certified infinite-trace counterexample (" + result.detail() + ").";
                 case UNDEFINED -> "Assertion is undefined in a certified admissible trace (" + result.detail() + ").";
                 case UNCONFIRMED_COUNTEREXAMPLE -> "Assertion failed at step " + result.depth() + " (unconfirmed: " + result.detail() + ").";
@@ -403,8 +405,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
                     Map<String, Long> scopes = new LinkedHashMap<>(options.scopes());
                     scopes.put(words.get(1), Long.parseLong(words.get(2)));
                     Z3Options previous = options;
-                    options = new Z3Options(scopes, options.minInt(), options.maxInt(), options.timeoutMillis(),
-                            options.resourceLimit(), options.maxSlots(), options.useUids(), options.addTypes(), options.maxImprovementSteps(), options.traceLength(), options.temporalObjectives(), options.encodingTimeoutMillis(), options.chocoText(), options.kInductionDepth());
+                    options = options.withScopes(scopes);
                     try { reload(); } catch (Exception e) { options = previous; throw e; }
                 } else io.out().println("Usage: scope [UID N]");
             }
@@ -415,8 +416,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
                     int length = Integer.parseInt(words.get(1));
                     if (length < 1) throw new IllegalArgumentException("Trace length must be positive");
                     Z3Options previous = options;
-                    options = new Z3Options(options.scopes(), options.minInt(), options.maxInt(), options.timeoutMillis(),
-                            options.resourceLimit(), options.maxSlots(), options.useUids(), options.addTypes(), options.maxImprovementSteps(), length, options.temporalObjectives(), options.encodingTimeoutMillis(), options.chocoText(), options.kInductionDepth());
+                    options = options.withTraceLength(length);
                     try { reload(); } catch (Exception e) { options = previous; throw e; }
                     io.out().println("Maximum trace length = " + length);
                 }

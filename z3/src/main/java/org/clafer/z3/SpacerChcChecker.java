@@ -32,8 +32,6 @@ import org.clafer.z3.SlotAllocator.Slot;
  * (e.g. IEEE floating-point or strings) never claim a proof or a certified counterexample.
  */
 final class SpacerChcChecker {
-    private static final int DEFAULT_SPACER_TIMEOUT_MS = 5000;
-
     private final ToIr.Result source;
     private final Ir.Model core;
     private final GuardedLowering lowering;
@@ -55,11 +53,6 @@ final class SpacerChcChecker {
      * Attempts to prove {@code assertion}'s {@code defined} (if {@code checkDefined}) or
      * {@code truth} property invariant over all infinite runs via Z3 Spacer CHC.
      *
-     * @param strengtheningAssertions assertions whose compiled monitors are already proved
-     *                                invariant over all infinite runs (optional, may be empty)
-     * @param strengtheningDefined    whether to also strengthen with {@code assertion}'s own
-     *                                already-proved {@code defined} monitor (used in Truth phase)
-     * @param houdiniLemmas           already-proved 1-inductive state-local lemmas
      * @return {@code true} iff Spacer conclusively proved {@code Bad} unreachable ({@code UNSAT});
      *         {@code false} otherwise (SAT, UNKNOWN, unsupported theory, or timeout/rlimit)
      */
@@ -70,9 +63,6 @@ final class SpacerChcChecker {
         try (Context ctx = new Context()) {
             NumericEncoding numeric = new NumericEncoding(ctx, source.scopes().orElseThrow().decimalDigits());
             TemporalTester tester = new TemporalTester(ctx, source, core, lowering, numeric, options, 1, false, low, high);
-
-            // Fast slot-sort gate: Spacer operates cleanly on Bool / Int / Real.
-            if (!slotsEligibleForSpacer(tester.frames.getFirst())) return false;
 
             SafetyAssertionCompiler compiler = new SafetyAssertionCompiler(tester);
             Map<Ir.Assertion, CompiledAssertion> cache = new IdentityHashMap<>();
@@ -94,151 +84,175 @@ final class SpacerChcChecker {
                 }
             }
 
-            // Ensure prevFrame0 and its clauses are materialized before building the state vector.
-            boolean hasCapturedPrev = tester.usesCapturedPrevious();
-            if (hasCapturedPrev) tester.ensurePrevFrame0();
-
-            List<Expr<?>> vars0 = new ArrayList<>();
-            List<Expr<?>> vars1 = new ArrayList<>();
-            List<BoolExpr> transEqs = new ArrayList<>();
-
-            // 1. Current frame slots (static slots share the same constant across 0 and 1,
-            //    preserving their exact value into Inv(vars1) with zero extra variables).
-            SlotAllocator f0 = tester.frames.get(0);
-            SlotAllocator f1 = tester.frames.get(1);
-            for (int i = 0; i < f0.slots.size(); i++) {
-                Slot s0 = f0.slots.get(i), s1 = f1.slots.get(i);
-                vars0.add(s0.alive());
-                vars1.add(s0.alive().equals(s1.alive()) ? s0.alive() : s1.alive());
-                if (s0.reference() != null) {
-                    vars0.add(s0.reference());
-                    vars1.add(s0.reference().equals(s1.reference()) ? s0.reference() : s1.reference());
-                }
-            }
-
-            // 2. Model temporal-tester and T1 everAlive latches.
-            for (BoolExpr[] latch : tester.allLatches()) {
-                vars0.add(latch[0]);
-                vars1.add(latch[1]);
-            }
-
-            // 3. Target and strengthening monitor latches.
+            List<Expr<?>> extraVars0 = new ArrayList<>();
+            List<Expr<?>> extraVars1 = new ArrayList<>();
             for (BoolExpr[] latch : target.latches()) {
-                vars0.add(latch[0]);
-                vars1.add(latch[1]);
+                extraVars0.add(latch[0]);
+                extraVars1.add(latch[1]);
             }
             for (Monitor em : extraMonitors) {
                 for (BoolExpr[] latch : em.latches()) {
-                    vars0.add(latch[0]);
-                    vars1.add(latch[1]);
+                    extraVars0.add(latch[0]);
+                    extraVars1.add(latch[1]);
                 }
             }
 
-            // 4. Captured-previous 1-step Markov history (hasPrev, prevSlots).
-            BoolExpr hp0 = null;
-            if (hasCapturedPrev) {
-                hp0 = tester.ensureHasPrev0();
-                BoolExpr hp1 = ctx.mkBoolConst("chcHasPrev@1");
-                vars0.add(hp0);
-                vars1.add(hp1);
-                transEqs.add(hp1);
-                SlotAllocator prev0 = tester.ensurePrevFrame0();
-                for (int i = 0; i < prev0.slots.size(); i++) {
-                    Slot ps0 = prev0.slots.get(i), cs0 = f0.slots.get(i);
-                    if (ps0.alive().equals(cs0.alive()) && Objects.equals(ps0.reference(), cs0.reference())) continue;
-                    vars0.add(ps0.alive());
-                    vars1.add(cs0.alive());
-                    if (ps0.reference() != null) {
-                        vars0.add(ps0.reference());
-                        vars1.add(cs0.reference());
-                    }
-                }
-            }
+            List<BoolExpr> extraInit = new ArrayList<>(target.initClauses());
+            for (Monitor em : extraMonitors) extraInit.addAll(em.initClauses());
 
-            // Collect 1-step transition body (holds on every consecutive pair (pi(t), pi(t+1))).
-            List<BoolExpr> transClauses = new ArrayList<>();
-            transClauses.addAll(tester.stateClauses());
-            transClauses.addAll(tester.stepClauses());
-            transClauses.addAll(tester.outClauses(0));
-            transClauses.addAll(tester.outClauses(1));
-            transClauses.addAll(target.stateClauses());
-            transClauses.addAll(target.stepClauses());
+            SlotAllocator f0 = tester.frames.get(0);
+            SlotAllocator f1 = tester.frames.get(1);
+            List<BoolExpr> extraTrans = new ArrayList<>();
+            extraTrans.addAll(target.stateClauses());
+            extraTrans.addAll(target.stepClauses());
             for (Monitor em : extraMonitors) {
-                transClauses.addAll(em.stateClauses());
-                transClauses.addAll(em.stepClauses());
-                transClauses.add(em.holds()[0]);
-                transClauses.add(em.holds()[1]);
+                extraTrans.addAll(em.stateClauses());
+                extraTrans.addAll(em.stepClauses());
+                extraTrans.add(em.holds()[0]);
+                extraTrans.add(em.holds()[1]);
             }
             for (LemmaTemplate lemma : houdiniLemmas) {
-                transClauses.add(lemma.instantiate(ctx, f0));
-                transClauses.add(lemma.instantiate(ctx, f1));
+                extraTrans.add(lemma.instantiate(ctx, f0));
+                extraTrans.add(lemma.instantiate(ctx, f1));
             }
-            transClauses.addAll(transEqs);
 
-            // Collect initial clauses (holds on (pi(0), pi(1)) of every infinite run).
-            List<BoolExpr> initClauses = new ArrayList<>();
-            initClauses.addAll(tester.initClauses());
-            initClauses.addAll(target.initClauses());
-            for (Monitor em : extraMonitors) initClauses.addAll(em.initClauses());
-            if (hp0 != null) initClauses.add(tester.not1(hp0));
-            initClauses.addAll(transClauses);
-
-            BoolExpr initBody = tester.all(initClauses);
-            BoolExpr transBody = tester.all(transClauses);
             BoolExpr bad0 = tester.not1(target.holds()[0]);
             BoolExpr bad1 = target.oneStepEdge() ? tester.not1(target.holds()[1]) : null;
+            return solveReachability(tester, extraVars0, extraVars1, extraInit, extraTrans, bad0, bad1, "", options);
+        } catch (Z3Exception | UnsupportedModel e) {
+            return false;
+        }
+    }
 
-            // Validate every clause stays strictly within Spacer's supported Bool/Int/Real fragment.
-            Set<Expr<?>> checked = new HashSet<>();
-            if (!checkFormulaEligible(initBody, checked) || !checkFormulaEligible(transBody, checked)
-                    || !checkFormulaEligible(bad0, checked)
-                    || (bad1 != null && !checkFormulaEligible(bad1, checked))) {
-                return false;
+    /**
+     * Shared CHC/Spacer reachability solver used by both {@link SpacerChcChecker} and
+     * {@link L2SChecker}. Encodes {@code tester} (at {@code horizon = 1, anchoredAtInit = false})
+     * plus the caller's auxiliary state variables and clauses as Horn rules and returns
+     * {@code true} iff Z3 Spacer proves {@code Bad} unreachable ({@code UNSAT}).
+     * Propagates {@link Z3Backend.Inconclusive} when {@link EncodingBudget} expires.
+     */
+    static boolean solveReachability(
+            TemporalTester tester,
+            List<Expr<?>> extraVars0,
+            List<Expr<?>> extraVars1,
+            List<BoolExpr> extraInit,
+            List<BoolExpr> extraTrans,
+            BoolExpr bad0,
+            BoolExpr bad1,
+            String prefix,
+            Z3Options options) {
+        Context ctx = tester.ctx;
+        if (!slotsEligibleForSpacer(tester.frames.getFirst())) return false;
+
+        boolean hasCapturedPrev = tester.usesCapturedPrevious();
+        if (hasCapturedPrev) tester.ensurePrevFrame0();
+
+        List<Expr<?>> vars0 = new ArrayList<>();
+        List<Expr<?>> vars1 = new ArrayList<>();
+        List<BoolExpr> transEqs = new ArrayList<>();
+
+        // 1. Base slots (static slots share the same constant across frames 0 and 1).
+        SlotAllocator f0 = tester.frames.get(0);
+        SlotAllocator f1 = tester.frames.get(1);
+        for (int i = 0; i < f0.slots.size(); i++) {
+            Slot s0 = f0.slots.get(i), s1 = f1.slots.get(i);
+            vars0.add(s0.alive());
+            vars1.add(s0.alive().equals(s1.alive()) ? s0.alive() : s1.alive());
+            if (s0.reference() != null) {
+                vars0.add(s0.reference());
+                vars1.add(s0.reference().equals(s1.reference()) ? s0.reference() : s1.reference());
             }
-            for (Expr<?> v : vars0) if (!checkFormulaEligible(v, checked)) return false;
-            for (Expr<?> v : vars1) if (!checkFormulaEligible(v, checked)) return false;
+        }
 
-            Sort[] sorts = new Sort[vars0.size()];
-            for (int i = 0; i < vars0.size(); i++) sorts[i] = vars0.get(i).getSort();
-            FuncDecl<BoolSort> inv = ctx.mkFuncDecl("Inv", sorts, ctx.mkBoolSort());
-            FuncDecl<BoolSort> bad = ctx.mkFuncDecl("Bad", new Sort[0], ctx.mkBoolSort());
+        // 2. Registered model and assertion temporal-tester latches.
+        for (BoolExpr[] latch : tester.allLatches()) {
+            vars0.add(latch[0]);
+            vars1.add(latch[1]);
+        }
 
-            Fixedpoint fp = ctx.mkFixedpoint();
-            Params params = ctx.mkParams();
-            params.add("engine", "spacer");
-            params.add("spacer.global", true);
-            long timeout = options.timeoutMillis() > 0 ? options.timeoutMillis() : DEFAULT_SPACER_TIMEOUT_MS;
-            params.add("timeout", (int) Math.min(Integer.MAX_VALUE, timeout));
-            if (options.resourceLimit() > 0) params.add("rlimit", options.resourceLimit());
-            fp.setParameters(params);
-            fp.registerRelation(inv);
-            fp.registerRelation(bad);
-
-            Expr<?>[] arr0 = vars0.toArray(Expr<?>[]::new);
-            Expr<?>[] arr1 = vars1.toArray(Expr<?>[]::new);
-            BoolExpr inv0 = (BoolExpr) inv.apply(arr0);
-            BoolExpr inv1 = (BoolExpr) inv.apply(arr1);
-            BoolExpr badApp = (BoolExpr) bad.apply();
-
-            // Rule 1: Init01(V0, V1, E) => Inv(V0)
-            fp.addRule(quantifyRule(ctx, ctx.mkImplies(initBody, inv0), inv, bad), ctx.mkSymbol("init"));
-
-            // Rule 2: Inv(V0) /\ Trans(V0, V1, E) => Inv(V1)
-            fp.addRule(quantifyRule(ctx, ctx.mkImplies(tester.and2(inv0, transBody), inv1), inv, bad), ctx.mkSymbol("step"));
-
-            // Rule 3a: Inv(V0) /\ ~holds[0] => Bad
-            fp.addRule(quantifyRule(ctx, ctx.mkImplies(tester.and2(inv0, bad0), badApp), inv, bad), ctx.mkSymbol("bad0"));
-
-            // Rule 3b (1-step relational edge monitors): Inv(V0) /\ Trans(V0, V1, E) /\ ~holds[1] => Bad
-            if (bad1 != null) {
-                fp.addRule(quantifyRule(ctx, ctx.mkImplies(tester.and2(inv0, tester.and2(transBody, bad1)), badApp), inv, bad),
-                        ctx.mkSymbol("bad1"));
+        // 3. Captured-previous 1-step Markov history (hasPrev, prevSlots).
+        BoolExpr hp0 = null;
+        if (hasCapturedPrev) {
+            hp0 = tester.ensureHasPrev0();
+            BoolExpr hp1 = ctx.mkBoolConst(prefix + "chcHasPrev@1");
+            vars0.add(hp0);
+            vars1.add(hp1);
+            transEqs.add(hp1);
+            SlotAllocator prev0 = tester.ensurePrevFrame0();
+            for (int i = 0; i < prev0.slots.size(); i++) {
+                Slot ps0 = prev0.slots.get(i), cs0 = f0.slots.get(i);
+                if (ps0.alive().equals(cs0.alive()) && Objects.equals(ps0.reference(), cs0.reference())) continue;
+                vars0.add(ps0.alive());
+                vars1.add(cs0.alive());
+                if (ps0.reference() != null) {
+                    vars0.add(ps0.reference());
+                    vars1.add(cs0.reference());
+                }
             }
+        }
 
-            EncodingBudget.check();
-            Status status = fp.query(badApp);
-            return status == Status.UNSATISFIABLE;
-        } catch (Z3Exception | UnsupportedModel | Z3Backend.Inconclusive e) {
+        // 4. Caller-supplied auxiliary state variables (safety monitors or l2s shadow state).
+        vars0.addAll(extraVars0);
+        vars1.addAll(extraVars1);
+
+        List<BoolExpr> transClauses = new ArrayList<>();
+        transClauses.addAll(tester.stateClauses());
+        transClauses.addAll(tester.stepClauses());
+        transClauses.addAll(tester.outClauses(0));
+        transClauses.addAll(tester.outClauses(1));
+        transClauses.addAll(extraTrans);
+        transClauses.addAll(transEqs);
+
+        List<BoolExpr> initClauses = new ArrayList<>();
+        initClauses.addAll(tester.initClauses());
+        initClauses.addAll(extraInit);
+        if (hp0 != null) initClauses.add(tester.not1(hp0));
+        initClauses.addAll(transClauses);
+
+        BoolExpr initBody = tester.all(initClauses);
+        BoolExpr transBody = tester.all(transClauses);
+
+        // Validate every clause stays strictly within Spacer's supported Bool/Int/Real fragment.
+        Set<Expr<?>> checked = new HashSet<>();
+        if (!checkFormulaEligible(initBody, checked) || !checkFormulaEligible(transBody, checked)
+                || !checkFormulaEligible(bad0, checked)
+                || (bad1 != null && !checkFormulaEligible(bad1, checked))) {
+            return false;
+        }
+        for (Expr<?> v : vars0) if (!checkFormulaEligible(v, checked)) return false;
+        for (Expr<?> v : vars1) if (!checkFormulaEligible(v, checked)) return false;
+
+        Sort[] sorts = new Sort[vars0.size()];
+        for (int i = 0; i < vars0.size(); i++) sorts[i] = vars0.get(i).getSort();
+        FuncDecl<BoolSort> inv = ctx.mkFuncDecl(prefix + "Inv", sorts, ctx.mkBoolSort());
+        FuncDecl<BoolSort> bad = ctx.mkFuncDecl(prefix + "Bad", new Sort[0], ctx.mkBoolSort());
+
+        Fixedpoint fp = ctx.mkFixedpoint();
+        Params params = ctx.mkParams();
+        params.add("engine", "spacer");
+        params.add("spacer.global", true);
+        params.add("timeout", TemporalTester.effectiveTimeoutMillis(options, TemporalTester.DEFAULT_SPACER_TIMEOUT_MS, 0));
+        if (options.resourceLimit() > 0) params.add("rlimit", options.resourceLimit());
+        fp.setParameters(params);
+        fp.registerRelation(inv);
+        fp.registerRelation(bad);
+
+        BoolExpr inv0 = (BoolExpr) inv.apply(vars0.toArray(Expr<?>[]::new));
+        BoolExpr inv1 = (BoolExpr) inv.apply(vars1.toArray(Expr<?>[]::new));
+        BoolExpr badApp = (BoolExpr) bad.apply();
+
+        fp.addRule(quantifyRule(ctx, ctx.mkImplies(initBody, inv0), inv, bad), ctx.mkSymbol(prefix + "init"));
+        fp.addRule(quantifyRule(ctx, ctx.mkImplies(tester.and2(inv0, transBody), inv1), inv, bad), ctx.mkSymbol(prefix + "step"));
+        fp.addRule(quantifyRule(ctx, ctx.mkImplies(tester.and2(inv0, bad0), badApp), inv, bad), ctx.mkSymbol(prefix + "bad0"));
+        if (bad1 != null) {
+            fp.addRule(quantifyRule(ctx, ctx.mkImplies(tester.and2(inv0, tester.and2(transBody, bad1)), badApp), inv, bad),
+                    ctx.mkSymbol(prefix + "bad1"));
+        }
+
+        EncodingBudget.check();
+        try {
+            return fp.query(badApp) == Status.UNSATISFIABLE;
+        } catch (Z3Exception e) {
             return false;
         }
     }

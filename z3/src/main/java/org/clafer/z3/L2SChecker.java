@@ -1,7 +1,6 @@
 package org.clafer.z3;
 
 import com.microsoft.z3.*;
-import com.microsoft.z3.enumerations.Z3_decl_kind;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.*;
@@ -12,22 +11,22 @@ import org.clafer.z3.SlotAllocator.Slot;
 import org.clafer.z3.TemporalTester.FramePair;
 
 /**
- * Full-LTL liveness-to-safety (Biere {@code l2s}, FMICS 2002) verifier over Clafer's exact
+ * Full-LTL liveness-to-safety (Biere {@code l2s}, FMICS 2002) verifier over Clafer's
  * fair Pnueli–Zaks temporal testers ({@link TemporalTester#fairnessSignals()}).
  *
- * <p>Implements the Phase 0 soundness boundary ({@code finite_l2s_sound} vs.
- * {@code l2s_unsound_on_infinite_state} in {@code clafer-semantics}):
+ * <p>Implements the soundness boundary formalized in {@code clafer-semantics}
+ * ({@code finite_buchi_l2s_sound} vs. {@code l2s_unsound_on_infinite_state}):
  * <ul>
- *   <li><b>Finite-state models</b> (all slots are object/boolean, or discrete {@code integer}/
- *       {@code decimal} slots proved bounded by explicit endpoints or 1-inductive bounds —
- *       never {@code real}, {@code double}, {@code string}, or unbounded integers): proves full
- *       LTL assertions ({@code F}, {@code U}, {@code G F}, {@code F G}, {@code -->>}, arbitrary
- *       Boolean/quantifier combinations) and fairness-dependent safety properties by proving
- *       {@code ~BadLasso} via {@code l2s} k-induction with {@code SimplePath} and Z3 Spacer CHC,
- *       or certifies a fair infinite lasso counterexample whenever {@code BadLasso} is reachable.</li>
- *   <li><b>Infinite-state models:</b> NEVER uses {@code l2s} to claim {@code PROVED}
- *       (except via {@code NoInitPath} when no infinite run exists at all); uses {@code l2s}
- *       bounded search strictly to discover and certify genuine fair lasso counterexamples.</li>
+ *   <li><b>Finite-state models</b> (object/boolean slots, or discrete {@code integer}/
+ *       {@code decimal} slots proved bounded by explicit endpoints or 1-inductive box bounds —
+ *       excluding {@code real}, {@code double}, {@code string}, and unbounded integers): proves
+ *       full LTL assertions ({@code F}, {@code U}, {@code G F}, {@code F G}, {@code -->>}) and
+ *       fairness-dependent safety properties by proving {@code ~BadLasso} via {@code l2s}
+ *       k-induction with {@code SimplePath} and Z3 Spacer CHC, or certifies a fair infinite lasso
+ *       counterexample whenever {@code BadLasso} is reachable.</li>
+ *   <li><b>Infinite-state models:</b> {@code l2s} is not used to claim {@code PROVED}
+ *       (except emptiness via {@code NoInitPath}); bounded {@code l2s} search is used only to
+ *       find and certify fair lasso counterexamples.</li>
  * </ul>
  */
 final class L2SChecker {
@@ -35,7 +34,6 @@ final class L2SChecker {
 
     record Result(Outcome outcome, int depth, Solution.Trace certifiedTrace, String detail) {}
 
-    private static final int DEFAULT_SPACER_TIMEOUT_MS = 5000;
     private static final int PRE_SPACER_K_CAP = 6;
 
     private final ToIr.Result source;
@@ -46,6 +44,7 @@ final class L2SChecker {
     private final BigInteger high;
     private final Sugarer.Naming naming;
     private Boolean cachedFiniteState;
+    private Boolean cachedModelHasNoFairRun;
 
     L2SChecker(ToIr.Result source, Ir.Model core, GuardedLowering lowering,
             Z3Options options, BigInteger low, BigInteger high, Sugarer.Naming naming) {
@@ -109,20 +108,20 @@ final class L2SChecker {
             BigInteger decHi = decRange[1];
 
             // Verify the simultaneous box bound holds at Base(0) AND is 1-inductive at Step(1).
-            Solver initSolver = newSolver(ctx);
+            Solver initSolver = TemporalTester.newSolver(ctx, options);
             probe.assertModel(initSolver);
             BoolExpr box0 = boxBound(ctx, f0, unboundedIntSlots, intLo, intHi, decimalSlots, decLo, decHi);
             initSolver.add(probe.not1(box0));
-            if (checkSat(initSolver)) return false;
+            if (TemporalTester.checkSat(initSolver, options)) return false;
 
             TemporalTester step = new TemporalTester(ctx, source, core, lowering, numeric, options, 1, false, low, high);
-            Solver stepSolver = newSolver(ctx);
+            Solver stepSolver = TemporalTester.newSolver(ctx, options);
             step.assertModel(stepSolver);
             BoolExpr stepBox0 = boxBound(ctx, step.frames.get(0), unboundedIntSlots, intLo, intHi, decimalSlots, decLo, decHi);
             BoolExpr stepBox1 = boxBound(ctx, step.frames.get(1), unboundedIntSlots, intLo, intHi, decimalSlots, decLo, decHi);
             stepSolver.add(stepBox0);
             stepSolver.add(step.not1(stepBox1));
-            return !checkSat(stepSolver);
+            return !TemporalTester.checkSat(stepSolver, options);
         } catch (UnsupportedModel | Z3Backend.Inconclusive | Z3Exception e) {
             return false;
         }
@@ -177,14 +176,30 @@ final class L2SChecker {
     }
 
     /**
+     * Checks whether the base model itself has no fair infinite trace (cached per model).
+     * Only attempts a proof on provably finite-state models; returns {@code false} if a fair
+     * lasso exists or if the model is infinite-state / inconclusive.
+     */
+    boolean modelHasNoFairRun(int maxDepth) {
+        if (cachedModelHasNoFairRun != null) return cachedModelHasNoFairRun;
+        if (!isProvablyFiniteState()) {
+            cachedModelHasNoFairRun = false;
+            return false;
+        }
+        Result res = checkInternal(null, false, maxDepth);
+        cachedModelHasNoFairRun = res.outcome() == Outcome.PROVED || res.outcome() == Outcome.VACUOUS_NO_RUN;
+        return cachedModelHasNoFairRun;
+    }
+
+    /**
      * Checks {@code assertion}'s {@code defined} (if {@code checkDefined}) or {@code truth}
      * property under exact Büchi fairness via Biere {@code l2s}.
-     *
-     * <p>If {@code !isProvablyFiniteState()}, only fair-lasso counterexample search (and
-     * {@code NoInitPath} emptiness detection) is permitted; proofs via {@code l2s} are strictly
-     * gated to provably finite-state models.
      */
     Result check(Ir.Assertion assertion, boolean checkDefined, int maxDepth) {
+        return checkInternal(assertion, checkDefined, maxDepth);
+    }
+
+    private Result checkInternal(Ir.Assertion assertion, boolean checkDefined, int maxDepth) {
         if (maxDepth < 1) throw new IllegalArgumentException("maxDepth must be at least 1");
         boolean finite = isProvablyFiniteState();
         int spacerTriggerK = Math.min(maxDepth, PRE_SPACER_K_CAP);
@@ -193,32 +208,32 @@ final class L2SChecker {
             // 1. Check NoInitPath(0) before entering l2s loop.
             try (Context ctx = new Context()) {
                 L2SProduct p0 = buildProduct(ctx, assertion, checkDefined, 0, true);
-                Solver s0 = newSolver(ctx);
+                Solver s0 = TemporalTester.newSolver(ctx, options);
                 p0.assertInto(s0);
-                if (!checkSat(s0)) {
+                if (!TemporalTester.checkSat(s0, options)) {
                     return new Result(Outcome.VACUOUS_NO_RUN, 0, null,
                             "model has no infinite trace (NoInitPath at horizon 0)");
                 }
             }
 
             // 2. Iteratively run l2s Base(k) (always sound for certifying fair lassos) and,
-            //    ONLY on provably finite-state models, l2s SimplePath Step(k) + Spacer CHC.
+            //    only on provably finite-state models, l2s SimplePath Step(k) + Spacer CHC.
             for (int k = 1; k <= maxDepth; k++) {
                 EncodingBudget.check();
 
                 // 2a. Base(k): check NoInitPath(k) and search for a fair violating lasso of length <= k.
                 try (Context ctx = new Context()) {
                     L2SProduct base = buildProduct(ctx, assertion, checkDefined, k, true);
-                    Solver solver = newSolver(ctx);
+                    Solver solver = TemporalTester.newSolver(ctx, options);
                     base.assertInto(solver);
-                    if (!checkSat(solver)) {
+                    if (!TemporalTester.checkSat(solver, options)) {
                         return new Result(Outcome.VACUOUS_NO_RUN, k, null,
                                 "model has no infinite trace (NoInitPath at horizon " + k + ")");
                     }
                     List<BoolExpr> hits = new ArrayList<>(k);
                     for (int m = 1; m <= k; m++) hits.add(base.badLasso[m]);
                     solver.add(base.tester.any(hits));
-                    if (checkSat(solver)) {
+                    if (TemporalTester.checkSat(solver, options)) {
                         Model model = solver.getModel();
                         int hitStep = earliestTrue(model, base.badLasso, 1, k);
                         Solution.Trace certified = base.decodeFairLasso(model, hitStep, naming);
@@ -232,19 +247,18 @@ final class L2SChecker {
                 if (finite) {
                     try (Context ctx = new Context()) {
                         L2SProduct step = buildProduct(ctx, assertion, checkDefined, k, false);
-                        Solver solver = newSolver(ctx);
+                        Solver solver = TemporalTester.newSolver(ctx, options);
                         step.assertInto(solver);
                         solver.add(step.simplePath(k));
                         for (int t = 0; t < k; t++) solver.add(step.tester.not1(step.badLasso[t]));
                         solver.add(step.badLasso[k]);
-                        if (!checkSat(solver)) {
+                        if (!TemporalTester.checkSat(solver, options)) {
                             return new Result(Outcome.PROVED, k, null,
                                     "proved by finite-state l2s k-induction (k=" + k + ")");
                         }
                     }
 
-                    // 2c. Finite-state only: escalate to Spacer CHC on l2s product at spacerTriggerK
-                    //     so long cycles prove in milliseconds without deep unrolling.
+                    // 2c. Finite-state only: escalate to Spacer CHC on l2s product at spacerTriggerK.
                     if (k == spacerTriggerK && tryProveBySpacer(assertion, checkDefined)) {
                         return new Result(Outcome.PROVED, k, null,
                                 "proved by finite-state l2s Z3 Spacer CHC (IC3/PDR)");
@@ -269,119 +283,22 @@ final class L2SChecker {
 
     /**
      * Finite-state only: encodes {@link L2SProduct} at {@code horizon = 1, anchoredAtInit = false}
-     * as Constrained Horn Clauses and runs Z3 Spacer to prove {@code ~BadLasso} invariant.
+     * via the shared {@link SpacerChcChecker#solveReachability} engine.
      */
     private boolean tryProveBySpacer(Ir.Assertion assertion, boolean checkDefined) {
         EncodingBudget.check();
         try (Context ctx = new Context()) {
             L2SProduct prod = buildProduct(ctx, assertion, checkDefined, 1, false);
-            TemporalTester tester = prod.tester;
-            if (!slotsEligibleForSpacer(tester.frames.getFirst())) return false;
-
-            boolean hasCapturedPrev = tester.usesCapturedPrevious();
-            if (hasCapturedPrev) tester.ensurePrevFrame0();
-
-            List<Expr<?>> vars0 = new ArrayList<>();
-            List<Expr<?>> vars1 = new ArrayList<>();
-            List<BoolExpr> transEqs = new ArrayList<>();
-
-            // 1. Base slots (static slots share the same constant across 0 and 1).
-            SlotAllocator f0 = tester.frames.get(0);
-            SlotAllocator f1 = tester.frames.get(1);
-            for (int i = 0; i < f0.slots.size(); i++) {
-                Slot s0 = f0.slots.get(i), s1 = f1.slots.get(i);
-                vars0.add(s0.alive());
-                vars1.add(s0.alive().equals(s1.alive()) ? s0.alive() : s1.alive());
-                if (s0.reference() != null) {
-                    vars0.add(s0.reference());
-                    vars1.add(s0.reference().equals(s1.reference()) ? s0.reference() : s1.reference());
-                }
-            }
-
-            // 2. Base model + assertion tester latches.
-            for (BoolExpr[] latch : tester.allLatches()) {
-                vars0.add(latch[0]);
-                vars1.add(latch[1]);
-            }
-
-            // 3. Captured-previous 1-step Markov history.
-            BoolExpr hp0 = null;
-            if (hasCapturedPrev) {
-                hp0 = tester.ensureHasPrev0();
-                BoolExpr hp1 = ctx.mkBoolConst("l2sChcHasPrev@1");
-                vars0.add(hp0);
-                vars1.add(hp1);
-                transEqs.add(hp1);
-                SlotAllocator prev0 = tester.ensurePrevFrame0();
-                for (int i = 0; i < prev0.slots.size(); i++) {
-                    Slot ps0 = prev0.slots.get(i), cs0 = f0.slots.get(i);
-                    if (ps0.alive().equals(cs0.alive()) && Objects.equals(ps0.reference(), cs0.reference())) continue;
-                    vars0.add(ps0.alive());
-                    vars1.add(cs0.alive());
-                    if (ps0.reference() != null) {
-                        vars0.add(ps0.reference());
-                        vars1.add(cs0.reference());
-                    }
-                }
-            }
-
-            // 4. l2s monitor + shadow savedState variables.
-            prod.appendL2SStateVars(vars0, vars1);
-
-            List<BoolExpr> transClauses = new ArrayList<>();
-            transClauses.addAll(tester.stateClauses());
-            transClauses.addAll(tester.stepClauses());
-            transClauses.addAll(tester.outClauses(0));
-            transClauses.addAll(tester.outClauses(1));
-            transClauses.addAll(prod.l2sStateClauses);
-            transClauses.addAll(prod.l2sStepClauses);
-            transClauses.addAll(transEqs);
-
-            List<BoolExpr> initClauses = new ArrayList<>();
-            initClauses.addAll(tester.initClauses());
-            initClauses.addAll(prod.l2sInitClauses);
-            if (hp0 != null) initClauses.add(tester.not1(hp0));
-            initClauses.addAll(transClauses);
-
-            BoolExpr initBody = tester.all(initClauses);
-            BoolExpr transBody = tester.all(transClauses);
-            BoolExpr bad0 = prod.badLasso[0];
-
-            Set<Expr<?>> checked = new HashSet<>();
-            if (!checkFormulaEligible(initBody, checked) || !checkFormulaEligible(transBody, checked)
-                    || !checkFormulaEligible(bad0, checked)) {
-                return false;
-            }
-            for (Expr<?> v : vars0) if (!checkFormulaEligible(v, checked)) return false;
-            for (Expr<?> v : vars1) if (!checkFormulaEligible(v, checked)) return false;
-
-            Sort[] sorts = new Sort[vars0.size()];
-            for (int i = 0; i < vars0.size(); i++) sorts[i] = vars0.get(i).getSort();
-            FuncDecl<BoolSort> inv = ctx.mkFuncDecl("L2SInv", sorts, ctx.mkBoolSort());
-            FuncDecl<BoolSort> bad = ctx.mkFuncDecl("L2SBad", new Sort[0], ctx.mkBoolSort());
-
-            Fixedpoint fp = ctx.mkFixedpoint();
-            Params params = ctx.mkParams();
-            params.add("engine", "spacer");
-            params.add("spacer.global", true);
-            long timeout = options.timeoutMillis() > 0 ? options.timeoutMillis() : DEFAULT_SPACER_TIMEOUT_MS;
-            params.add("timeout", (int) Math.min(Integer.MAX_VALUE, timeout));
-            if (options.resourceLimit() > 0) params.add("rlimit", options.resourceLimit());
-            fp.setParameters(params);
-            fp.registerRelation(inv);
-            fp.registerRelation(bad);
-
-            BoolExpr inv0 = (BoolExpr) inv.apply(vars0.toArray(Expr<?>[]::new));
-            BoolExpr inv1 = (BoolExpr) inv.apply(vars1.toArray(Expr<?>[]::new));
-            BoolExpr badApp = (BoolExpr) bad.apply();
-
-            fp.addRule(quantifyRule(ctx, ctx.mkImplies(initBody, inv0), inv, bad), ctx.mkSymbol("l2s_init"));
-            fp.addRule(quantifyRule(ctx, ctx.mkImplies(tester.and2(inv0, transBody), inv1), inv, bad), ctx.mkSymbol("l2s_step"));
-            fp.addRule(quantifyRule(ctx, ctx.mkImplies(tester.and2(inv0, bad0), badApp), inv, bad), ctx.mkSymbol("l2s_bad"));
-
-            EncodingBudget.check();
-            return fp.query(badApp) == Status.UNSATISFIABLE;
-        } catch (Z3Exception | UnsupportedModel | Z3Backend.Inconclusive e) {
+            List<Expr<?>> l2sVars0 = new ArrayList<>();
+            List<Expr<?>> l2sVars1 = new ArrayList<>();
+            prod.appendL2SStateVars(l2sVars0, l2sVars1);
+            List<BoolExpr> l2sTrans = new ArrayList<>(prod.l2sStateClauses.size() + prod.l2sStepClauses.size());
+            l2sTrans.addAll(prod.l2sStateClauses);
+            l2sTrans.addAll(prod.l2sStepClauses);
+            return SpacerChcChecker.solveReachability(
+                    prod.tester, l2sVars0, l2sVars1, prod.l2sInitClauses, l2sTrans,
+                    prod.badLasso[0], null, "l2s_", options);
+        } catch (Z3Exception | UnsupportedModel e) {
             return false;
         }
     }
@@ -393,79 +310,11 @@ final class L2SChecker {
         return new L2SProduct(tester, assertion, checkDefined);
     }
 
-    private Solver newSolver(Context ctx) {
-        Solver solver = ctx.mkSolver();
-        Params params = ctx.mkParams();
-        params.add("timeout", options.timeoutMillis());
-        params.add("rlimit", options.resourceLimit());
-        solver.setParameters(params);
-        return solver;
-    }
-
-    private boolean checkSat(Solver solver) {
-        Status status = solver.check();
-        String reason = solver.getReasonUnknown();
-        if (status == Status.UNKNOWN && reason.toLowerCase(Locale.ROOT).contains("timeout")) {
-            throw new Z3Backend.Inconclusive("UNKNOWN: " + reason + " (solver-check timeout=" + options.timeoutMillis()
-                    + " ms). Raise --timeout (milliseconds) to allow more time per check.");
-        }
-        return Z3Backend.isSat(status, reason);
-    }
-
     private static int earliestTrue(Model model, BoolExpr[] arr, int from, int to) {
         for (int t = from; t <= to; t++) {
             if (model.eval(arr[t], true).isTrue()) return t;
         }
         return to;
-    }
-
-    private static boolean slotsEligibleForSpacer(SlotAllocator f0) {
-        for (Slot s : f0.slots) {
-            if (s.reference() == null) continue;
-            if (s.kind() == Kind.DOUBLE || s.kind() == Kind.STRING) return false;
-        }
-        return true;
-    }
-
-    private static boolean checkFormulaEligible(Expr<?> root, Set<Expr<?>> visited) {
-        Deque<Expr<?>> stack = new ArrayDeque<>();
-        stack.push(root);
-        while (!stack.isEmpty()) {
-            Expr<?> e = stack.pop();
-            if (!visited.add(e)) continue;
-            if (e.isQuantifier()) return false;
-            Sort sort = e.getSort();
-            if (!(sort instanceof BoolSort || sort instanceof IntSort || sort instanceof RealSort)) return false;
-            if (e.isApp()) {
-                FuncDecl<?> decl = e.getFuncDecl();
-                if (decl.getDeclKind() == Z3_decl_kind.Z3_OP_UNINTERPRETED && e.getNumArgs() > 0) return false;
-                for (Expr<?> arg : e.getArgs()) stack.push(arg);
-            }
-        }
-        return true;
-    }
-
-    private static BoolExpr quantifyRule(Context ctx, BoolExpr rule,
-            FuncDecl<BoolSort> inv, FuncDecl<BoolSort> bad) {
-        LinkedHashSet<Expr<?>> constants = new LinkedHashSet<>();
-        Set<Expr<?>> visited = new HashSet<>();
-        Deque<Expr<?>> stack = new ArrayDeque<>();
-        stack.push(rule);
-        while (!stack.isEmpty()) {
-            Expr<?> e = stack.pop();
-            if (!visited.add(e)) continue;
-            if (e.isApp()) {
-                FuncDecl<?> decl = e.getFuncDecl();
-                if (!decl.equals(inv) && !decl.equals(bad)
-                        && decl.getDeclKind() == Z3_decl_kind.Z3_OP_UNINTERPRETED
-                        && e.getNumArgs() == 0) {
-                    constants.add(e);
-                }
-                for (Expr<?> arg : e.getArgs()) stack.push(arg);
-            }
-        }
-        if (constants.isEmpty()) return rule;
-        return ctx.mkForall(constants.toArray(Expr<?>[]::new), rule, 0, null, null, null, null);
     }
 
     // ------------------------------------------------------------------
@@ -498,26 +347,31 @@ final class L2SChecker {
             this.ctx = tester.ctx;
             this.horizon = tester.horizon;
 
-            // Compile the assertion on the SAME TemporalTester so all its temporal testers
-            // and exact Büchi fairness obligations join tester.allLatches() and tester.fairnessSignals().
-            TemporalEncoding.Attached attached = TemporalEncoding.attached(assertion);
             SlotAllocator first = tester.frames.getFirst();
-            List<Slot> contexts = attached.type() == null
-                    ? List.of(first.root)
-                    : first.extent(first.declarations.get(attached.type()));
-
-            List<List<BoolExpr>> violByFrame = new ArrayList<>(horizon + 1);
-            for (int t = 0; t <= horizon; t++) violByFrame.add(new ArrayList<>());
-            for (Slot self : contexts) {
-                FramePair fp = tester.compileFormula(attached.body(), self.id(), Map.of(), true, false);
-                BoolExpr[] prop = checkDefined ? fp.defined() : fp.truth();
-                for (int t = 0; t <= horizon; t++) {
-                    BoolExpr present = tester.slotAlive(self.id(), t);
-                    violByFrame.get(t).add(tester.and2(present, tester.not1(prop[t])));
-                }
-            }
             BoolExpr[] viol = new BoolExpr[horizon + 1];
-            for (int t = 0; t <= horizon; t++) viol[t] = tester.any(violByFrame.get(t));
+            if (assertion == null) {
+                // Model-only fairness feasibility check: any fair lasso witnesses non-vacuity.
+                for (int t = 0; t <= horizon; t++) viol[t] = ctx.mkTrue();
+            } else {
+                // Compile the assertion on the same TemporalTester so all its temporal testers
+                // and Büchi fairness obligations join tester.allLatches() and tester.fairnessSignals().
+                TemporalEncoding.Attached attached = TemporalEncoding.attached(assertion);
+                List<Slot> contexts = attached.type() == null
+                        ? List.of(first.root)
+                        : first.extent(first.declarations.get(attached.type()));
+
+                List<List<BoolExpr>> violByFrame = new ArrayList<>(horizon + 1);
+                for (int t = 0; t <= horizon; t++) violByFrame.add(new ArrayList<>());
+                for (Slot self : contexts) {
+                    FramePair fp = tester.compileFormula(attached.body(), self.id(), Map.of(), true, false);
+                    BoolExpr[] prop = checkDefined ? fp.defined() : fp.truth();
+                    for (int t = 0; t <= horizon; t++) {
+                        BoolExpr present = tester.slotAlive(self.id(), t);
+                        violByFrame.get(t).add(tester.and2(present, tester.not1(prop[t])));
+                    }
+                }
+                for (int t = 0; t <= horizon; t++) viol[t] = tester.any(violByFrame.get(t));
+            }
 
             this.hasCapturedPrev = tester.usesCapturedPrevious();
             if (hasCapturedPrev && !tester.anchoredAtInit) tester.ensurePrevFrame0();

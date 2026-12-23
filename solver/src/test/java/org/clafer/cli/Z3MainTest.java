@@ -32,6 +32,12 @@ public class Z3MainTest {
         Run badDepth = z3(counter, "--z3-k-induction", "0", "-v");
         assertNotEquals(0, badDepth.status());
         badDepth.contains("--z3-k-induction depth must be positive");
+        Run missingV = z3(counter, "--z3-k-induction", "5");
+        assertNotEquals(0, missingV.status());
+        missingV.contains("--z3-k-induction requires -v");
+        Path vacuous = model("A ?\n[ initially some A ]\n[ G (some A => X (1 = 0)) ]\nassert [ 1 = 0 ]\n");
+        z3(vacuous, "--z3-k-induction", "5", "-v").success()
+                .contains("Assertion holds vacuously: the model has no infinite traces");
     }
 
     @Test public void explicitTemporalPoliciesAndFloatingAggregatesReachTheCli() throws Exception {

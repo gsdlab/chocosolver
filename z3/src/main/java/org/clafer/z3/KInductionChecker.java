@@ -23,7 +23,7 @@ import org.clafer.z3.Z3Backend.InductionStatus;
  *       BMC through {@code maxDepth} yet require non-template inductive invariants.</li>
  * </ul>
  *
- * <p>Implements the Phase 0 soundness contract in {@code clafer-semantics}:
+ * <p>Implements the soundness contract in {@code clafer-semantics}:
  * <ul>
  *   <li>Splits strict {@code Defined} and signed {@code Truth} checks
  *       ({@code kInduction_proves_assertion_split}), strengthening {@code Truth} with already-proved
@@ -31,12 +31,13 @@ import org.clafer.z3.Z3Backend.InductionStatus;
  *   <li>Uses observational simple paths ({@code SimpleStepObs} / {@code ObsCongruence}) that
  *       canonicalize absent-slot reference values and track captured-{@code previous} history.</li>
  *   <li>Detects multi-step model/scenario impossibility via {@code NoInitPath k}
- *       ({@code compiled_scenario_impossible}).</li>
- *   <li>Handles declarative dead ends via sound forward-viability lookahead and never reports
- *       an unextended finite BMC hit as a certified infinite-trace counterexample; certified
- *       {@code COUNTEREXAMPLE} / {@code UNDEFINED} results require both
- *       {@link TemporalTester#exactSafetyModel} ({@code IsPositiveSafety}) and an actual
- *       {@code LassoSuffix} witness ({@code compiled_bmc_certifies_counterexample}).</li>
+ *       ({@code compiled_scenario_impossible}) and unsatisfiable finite-state model fairness via
+ *       {@link L2SChecker#modelHasNoFairRun}, reporting {@link InductionStatus#VACUOUS} rather
+ *       than conflating vacuous proofs with non-vacuous ones.</li>
+ *   <li>Handles declarative dead ends via forward-viability lookahead; certified
+ *       {@code COUNTEREXAMPLE} / {@code UNDEFINED} results require either
+ *       {@link TemporalTester#exactSafetyModel} ({@code IsPositiveSafety}) with a
+ *       {@code LassoSuffix} witness or a fair {@code l2s} Büchi lasso.</li>
  * </ul>
  */
 final class KInductionChecker {
@@ -130,172 +131,210 @@ final class KInductionChecker {
         String[] truthUnsupported = new String[n];
         boolean[] defEdge = new boolean[n];
         boolean[] truthEdge = new boolean[n];
-        boolean modelExactSafety;
+        boolean modelExactSafety = true;
+        PhaseResult[] defResults = new PhaseResult[n];
+        PhaseResult[] truthResults = new PhaseResult[n];
+        String[] l2sInconclusiveNote = new String[n];
+        String budgetError = null;
+        boolean modelVacuousFairness = false;
 
         try (var budget = EncodingBudget.start(options.encodingTimeoutMillis())) {
-            // Preflight classification at horizon 1 so unsupported constructs fail fast & cleanly.
-            try (Context ctx = new Context()) {
-                TemporalTester preflight = buildTester(ctx, 1, true);
-                modelExactSafety = preflight.exactSafetyModel;
-                SafetyAssertionCompiler compiler = new SafetyAssertionCompiler(preflight);
-                for (int i = 0; i < n; i++) {
-                    CompiledAssertion compiled = compiler.compile(assertions.get(i));
-                    defUnsupported[i] = compiled.definedUnsupported();
-                    truthUnsupported[i] = compiled.truthUnsupported();
-                    defEdge[i] = compiled.defined() != null && compiled.defined().oneStepEdge();
-                    truthEdge[i] = compiled.truth() != null && compiled.truth().oneStepEdge();
-                }
-            } catch (UnsupportedModel u) {
-                List<InductionResult> out = new ArrayList<>(n);
-                String msg = "unsupported construct for k-induction: " + u.getMessage();
-                for (Ir.Assertion a : assertions)
-                    out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, 0, null, List.of(), msg));
-                return List.copyOf(out);
-            }
-
-            HoudiniCache houdiniCache = new HoudiniCache();
-            L2SChecker l2s = null;
-            List<Ir.Assertion> provedDefined = new ArrayList<>();
-            List<Ir.Assertion> provedTruth = new ArrayList<>();
-            PhaseResult[] defResults = new PhaseResult[n];
-            PhaseResult[] truthResults = new PhaseResult[n];
-
-            // Phase A: Strict Definedness across all supported assertions.
-            List<Integer> activeDef = new ArrayList<>();
-            for (int i = 0; i < n; i++) if (defUnsupported[i] == null) activeDef.add(i);
-            runPhase(assertions, activeDef, true, defEdge, provedDefined, provedTruth,
-                    houdiniCache, maxDepth, maxSuffixLength, defResults);
-
-            // Phase A l2s escalation: handle definedness for assertions outside deterministic safety
-            // duality or unconfirmed/inconclusive definedness under models with dropped fairness.
-            if (strengtheningEnabled) {
-                for (int i = 0; i < n; i++) {
-                    boolean needsL2sDef = defUnsupported[i] != null
-                            || (!modelExactSafety && defResults[i] != null
-                                && (defResults[i].outcome() == PhaseOutcome.UNCONFIRMED_FAIL
-                                    || defResults[i].outcome() == PhaseOutcome.INCONCLUSIVE));
-                    if (!needsL2sDef) continue;
-                    if (l2s == null) l2s = new L2SChecker(source, core, lowering, options, low, high, naming);
-                    L2SChecker.Result lr = l2s.check(assertions.get(i), true, maxDepth);
-                    if (lr.outcome() == L2SChecker.Outcome.PROVED) {
-                        defResults[i] = new PhaseResult(PhaseOutcome.PROVED, lr.depth(), null, List.of(), lr.detail());
-                        defUnsupported[i] = null;
-                        provedDefined.add(assertions.get(i));
-                    } else if (lr.outcome() == L2SChecker.Outcome.VACUOUS_NO_RUN) {
-                        defResults[i] = new PhaseResult(PhaseOutcome.VACUOUS_NO_RUN, lr.depth(), null, List.of(), lr.detail());
-                        defUnsupported[i] = null;
-                    } else if (lr.outcome() == L2SChecker.Outcome.CERTIFIED_FAIL) {
-                        defResults[i] = new PhaseResult(PhaseOutcome.CERTIFIED_FAIL, lr.depth(),
-                                lr.certifiedTrace(), List.of(), lr.detail());
-                        defUnsupported[i] = null;
+            try {
+                // Preflight classification at horizon 1 so unsupported constructs fail fast & cleanly.
+                try (Context ctx = new Context()) {
+                    TemporalTester preflight = buildTester(ctx, 1, true);
+                    modelExactSafety = preflight.exactSafetyModel;
+                    SafetyAssertionCompiler compiler = new SafetyAssertionCompiler(preflight);
+                    for (int i = 0; i < n; i++) {
+                        CompiledAssertion compiled = compiler.compile(assertions.get(i));
+                        defUnsupported[i] = compiled.definedUnsupported();
+                        truthUnsupported[i] = compiled.truthUnsupported();
+                        defEdge[i] = compiled.defined() != null && compiled.defined().oneStepEdge();
+                        truthEdge[i] = compiled.truth() != null && compiled.truth().oneStepEdge();
                     }
+                } catch (UnsupportedModel u) {
+                    List<InductionResult> out = new ArrayList<>(n);
+                    String msg = "unsupported construct for k-induction: " + u.getMessage();
+                    for (Ir.Assertion a : assertions)
+                        out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, 0, null, List.of(), msg));
+                    return List.copyOf(out);
                 }
-            }
 
-            // Phase B: Signed Truth across all assertions whose Definedness was proved.
-            List<Integer> activeTruth = new ArrayList<>();
-            for (int i = 0; i < n; i++) {
-                if (defResults[i] != null && defResults[i].outcome() == PhaseOutcome.PROVED
-                        && truthUnsupported[i] == null) {
-                    activeTruth.add(i);
-                }
-            }
-            runPhase(assertions, activeTruth, false, truthEdge, provedDefined, provedTruth,
-                    houdiniCache, maxDepth, maxSuffixLength, truthResults);
+                HoudiniCache houdiniCache = new HoudiniCache();
+                L2SChecker l2s = null;
+                List<Ir.Assertion> provedDefined = new ArrayList<>();
+                List<Ir.Assertion> provedTruth = new ArrayList<>();
 
-            // Phase B l2s escalation: full LTL / liveness assertions (F, U, G F, F G, -->>, etc.)
-            // and fairness-dependent safety properties when the model contains dropped Büchi fairness.
-            String[] l2sInconclusiveNote = new String[n];
-            if (strengtheningEnabled) {
-                for (int i = 0; i < n; i++) {
-                    if (defResults[i] == null || defResults[i].outcome() != PhaseOutcome.PROVED) continue;
-                    boolean needsL2sTruth = truthUnsupported[i] != null
-                            || (!modelExactSafety && truthResults[i] != null
-                                && (truthResults[i].outcome() == PhaseOutcome.UNCONFIRMED_FAIL
-                                    || truthResults[i].outcome() == PhaseOutcome.INCONCLUSIVE));
-                    if (!needsL2sTruth) continue;
-                    if (l2s == null) l2s = new L2SChecker(source, core, lowering, options, low, high, naming);
-                    L2SChecker.Result lr = l2s.check(assertions.get(i), false, maxDepth);
-                    switch (lr.outcome()) {
-                        case PROVED -> {
-                            truthResults[i] = new PhaseResult(PhaseOutcome.PROVED, lr.depth(), null, List.of(), lr.detail());
-                            truthUnsupported[i] = null;
-                        }
-                        case VACUOUS_NO_RUN -> {
-                            truthResults[i] = new PhaseResult(PhaseOutcome.VACUOUS_NO_RUN, lr.depth(), null, List.of(), lr.detail());
-                            truthUnsupported[i] = null;
-                        }
-                        case CERTIFIED_FAIL -> {
-                            truthResults[i] = new PhaseResult(PhaseOutcome.CERTIFIED_FAIL, lr.depth(),
+                // Stage A: Strict Definedness across all supported assertions.
+                List<Integer> activeDef = new ArrayList<>();
+                for (int i = 0; i < n; i++) if (defUnsupported[i] == null) activeDef.add(i);
+                runPhase(assertions, activeDef, true, defEdge, provedDefined, provedTruth,
+                        houdiniCache, maxDepth, maxSuffixLength, defResults);
+
+                // Stage A l2s escalation: handle definedness for assertions outside deterministic safety
+                // duality or unconfirmed/inconclusive definedness under models with dropped fairness.
+                if (strengtheningEnabled) {
+                    for (int i = 0; i < n; i++) {
+                        EncodingBudget.check();
+                        boolean needsL2sDef = defUnsupported[i] != null
+                                || (!modelExactSafety && defResults[i] != null
+                                    && (defResults[i].outcome() == PhaseOutcome.UNCONFIRMED_FAIL
+                                        || defResults[i].outcome() == PhaseOutcome.INCONCLUSIVE));
+                        if (!needsL2sDef) continue;
+                        if (l2s == null) l2s = new L2SChecker(source, core, lowering, options, low, high, naming);
+                        L2SChecker.Result lr = l2s.check(assertions.get(i), true, maxDepth);
+                        if (lr.outcome() == L2SChecker.Outcome.PROVED) {
+                            defResults[i] = new PhaseResult(PhaseOutcome.PROVED, lr.depth(), null, List.of(), lr.detail());
+                            defUnsupported[i] = null;
+                            provedDefined.add(assertions.get(i));
+                        } else if (lr.outcome() == L2SChecker.Outcome.VACUOUS_NO_RUN) {
+                            defResults[i] = new PhaseResult(PhaseOutcome.VACUOUS_NO_RUN, lr.depth(), null, List.of(), lr.detail());
+                            defUnsupported[i] = null;
+                        } else if (lr.outcome() == L2SChecker.Outcome.CERTIFIED_FAIL) {
+                            defResults[i] = new PhaseResult(PhaseOutcome.CERTIFIED_FAIL, lr.depth(),
                                     lr.certifiedTrace(), List.of(), lr.detail());
-                            truthUnsupported[i] = null;
+                            defUnsupported[i] = null;
                         }
-                        case INCONCLUSIVE -> l2sInconclusiveNote[i] = lr.detail();
                     }
                 }
-            }
 
-            // Assemble per-assertion results preserving original order and Phase 1 status semantics.
-            List<InductionResult> out = new ArrayList<>(n);
-            for (int i = 0; i < n; i++) {
-                Ir.Assertion a = assertions.get(i);
+                // Stage B: Signed Truth across all assertions whose Definedness was proved.
+                List<Integer> activeTruth = new ArrayList<>();
+                for (int i = 0; i < n; i++) {
+                    if (defResults[i] != null && defResults[i].outcome() == PhaseOutcome.PROVED
+                            && truthUnsupported[i] == null) {
+                        activeTruth.add(i);
+                    }
+                }
+                runPhase(assertions, activeTruth, false, truthEdge, provedDefined, provedTruth,
+                        houdiniCache, maxDepth, maxSuffixLength, truthResults);
+
+                // Stage B l2s escalation: full LTL / liveness assertions (F, U, G F, F G, -->>)
+                // and fairness-dependent safety properties when the model contains dropped Büchi fairness.
+                if (strengtheningEnabled) {
+                    for (int i = 0; i < n; i++) {
+                        EncodingBudget.check();
+                        if (defResults[i] == null || defResults[i].outcome() != PhaseOutcome.PROVED) continue;
+                        boolean needsL2sTruth = truthUnsupported[i] != null
+                                || (!modelExactSafety && truthResults[i] != null
+                                    && (truthResults[i].outcome() == PhaseOutcome.UNCONFIRMED_FAIL
+                                        || truthResults[i].outcome() == PhaseOutcome.INCONCLUSIVE));
+                        if (!needsL2sTruth) continue;
+                        if (l2s == null) l2s = new L2SChecker(source, core, lowering, options, low, high, naming);
+                        L2SChecker.Result lr = l2s.check(assertions.get(i), false, maxDepth);
+                        switch (lr.outcome()) {
+                            case PROVED -> {
+                                truthResults[i] = new PhaseResult(PhaseOutcome.PROVED, lr.depth(), null, List.of(), lr.detail());
+                                truthUnsupported[i] = null;
+                            }
+                            case VACUOUS_NO_RUN -> {
+                                truthResults[i] = new PhaseResult(PhaseOutcome.VACUOUS_NO_RUN, lr.depth(), null, List.of(), lr.detail());
+                                truthUnsupported[i] = null;
+                            }
+                            case CERTIFIED_FAIL -> {
+                                truthResults[i] = new PhaseResult(PhaseOutcome.CERTIFIED_FAIL, lr.depth(),
+                                        lr.certifiedTrace(), List.of(), lr.detail());
+                                truthUnsupported[i] = null;
+                            }
+                            case INCONCLUSIVE -> l2sInconclusiveNote[i] = lr.detail();
+                        }
+                    }
+                }
+
+                // If any assertion was proved on a model with fairness constraints, check once
+                // whether the model itself has any fair infinite trace so vacuous proofs are surfaced.
+                if (strengtheningEnabled && !modelExactSafety) {
+                    boolean anyProved = false;
+                    for (int i = 0; i < n; i++) {
+                        if (defResults[i] != null && defResults[i].outcome() == PhaseOutcome.PROVED
+                                && truthResults[i] != null && truthResults[i].outcome() == PhaseOutcome.PROVED) {
+                            anyProved = true;
+                            break;
+                        }
+                    }
+                    if (anyProved) {
+                        if (l2s == null) l2s = new L2SChecker(source, core, lowering, options, low, high, naming);
+                        modelVacuousFairness = l2s.modelHasNoFairRun(maxDepth);
+                    }
+                }
+            } catch (Z3Backend.Inconclusive inc) {
+                // Preserve every assertion already decided before the timeout; only undecided entries
+                // fall back to INCONCLUSIVE below.
+                budgetError = inc.getMessage();
+            }
+        }
+
+        // Assemble per-assertion results preserving original order and all already-decided outcomes.
+        List<InductionResult> out = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            Ir.Assertion a = assertions.get(i);
+            PhaseResult defRes = defResults[i];
+            if (defRes == null) {
                 if (defUnsupported[i] != null) {
                     out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, 0, null, List.of(),
                             "definedness check unsupported: " + defUnsupported[i]));
+                } else {
+                    out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, 0, null, List.of(),
+                            budgetError != null ? budgetError : "definedness check did not complete"));
+                }
+                continue;
+            }
+            switch (defRes.outcome()) {
+                case VACUOUS_NO_RUN -> {
+                    out.add(new InductionResult(a, InductionStatus.VACUOUS, defRes.depth(), null, List.of(),
+                            defRes.detail()));
                     continue;
                 }
-                PhaseResult defRes = defResults[i];
-                switch (defRes.outcome()) {
-                    case VACUOUS_NO_RUN -> {
-                        out.add(new InductionResult(a, InductionStatus.PROVED, defRes.depth(), null, List.of(),
-                                defRes.detail()));
-                        continue;
-                    }
-                    case CERTIFIED_FAIL -> {
-                        out.add(new InductionResult(a, InductionStatus.UNDEFINED, defRes.depth(),
-                                defRes.certifiedTrace(), List.of(), defRes.detail()));
-                        continue;
-                    }
-                    case UNCONFIRMED_FAIL -> {
-                        out.add(new InductionResult(a, InductionStatus.UNCONFIRMED_UNDEFINED, defRes.depth(),
-                                null, defRes.prefixStates(), defRes.detail()));
-                        continue;
-                    }
-                    case INCONCLUSIVE -> {
-                        out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, defRes.depth(), null, List.of(),
-                                "definedness inconclusive: " + defRes.detail()));
-                        continue;
-                    }
-                    case PROVED -> { /* proceed to Truth */ }
+                case CERTIFIED_FAIL -> {
+                    out.add(new InductionResult(a, InductionStatus.UNDEFINED, defRes.depth(),
+                            defRes.certifiedTrace(), List.of(), defRes.detail()));
+                    continue;
                 }
+                case UNCONFIRMED_FAIL -> {
+                    out.add(new InductionResult(a, InductionStatus.UNCONFIRMED_UNDEFINED, defRes.depth(),
+                            null, defRes.prefixStates(), defRes.detail()));
+                    continue;
+                }
+                case INCONCLUSIVE -> {
+                    out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, defRes.depth(), null, List.of(),
+                            "definedness inconclusive: " + defRes.detail()));
+                    continue;
+                }
+                case PROVED -> { /* proceed to Truth */ }
+            }
+            PhaseResult truthRes = truthResults[i];
+            if (truthRes == null) {
                 if (truthUnsupported[i] != null) {
-                    String extra = l2sInconclusiveNote[i] != null ? "; " + l2sInconclusiveNote[i] : "";
+                    String extra = l2sInconclusiveNote[i] != null ? "; " + l2sInconclusiveNote[i]
+                            : (budgetError != null ? "; " + budgetError : "");
                     out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, defRes.depth(), null, List.of(),
                             "definedness proved (k=" + defRes.depth() + "), but " + truthUnsupported[i] + extra));
-                    continue;
+                } else {
+                    out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, defRes.depth(), null, List.of(),
+                            "definedness proved (k=" + defRes.depth() + "), but "
+                                    + (budgetError != null ? budgetError : "truth check did not complete")));
                 }
-                PhaseResult truthRes = truthResults[i];
-                out.add(switch (truthRes.outcome()) {
-                    case PROVED -> new InductionResult(a, InductionStatus.PROVED,
-                            Math.max(defRes.depth(), truthRes.depth()), null, List.of(),
-                            "definedness " + defRes.detail() + ", truth " + truthRes.detail());
-                    case VACUOUS_NO_RUN -> new InductionResult(a, InductionStatus.PROVED,
-                            truthRes.depth(), null, List.of(), truthRes.detail());
-                    case CERTIFIED_FAIL -> new InductionResult(a, InductionStatus.COUNTEREXAMPLE,
-                            truthRes.depth(), truthRes.certifiedTrace(), List.of(), truthRes.detail());
-                    case UNCONFIRMED_FAIL -> new InductionResult(a, InductionStatus.UNCONFIRMED_COUNTEREXAMPLE,
-                            truthRes.depth(), null, truthRes.prefixStates(), truthRes.detail());
-                    case INCONCLUSIVE -> new InductionResult(a, InductionStatus.INCONCLUSIVE,
-                            truthRes.depth(), null, List.of(), truthRes.detail());
-                });
+                continue;
             }
-            return List.copyOf(out);
-        } catch (Z3Backend.Inconclusive inc) {
-            List<InductionResult> out = new ArrayList<>(n);
-            for (Ir.Assertion a : assertions)
-                out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, 0, null, List.of(), inc.getMessage()));
-            return List.copyOf(out);
+            out.add(switch (truthRes.outcome()) {
+                case PROVED -> modelVacuousFairness
+                        ? new InductionResult(a, InductionStatus.VACUOUS,
+                                Math.max(defRes.depth(), truthRes.depth()), null, List.of(),
+                                "model has no fair infinite trace (proved by finite-state l2s)")
+                        : new InductionResult(a, InductionStatus.PROVED,
+                                Math.max(defRes.depth(), truthRes.depth()), null, List.of(),
+                                "definedness " + defRes.detail() + ", truth " + truthRes.detail());
+                case VACUOUS_NO_RUN -> new InductionResult(a, InductionStatus.VACUOUS,
+                        truthRes.depth(), null, List.of(), truthRes.detail());
+                case CERTIFIED_FAIL -> new InductionResult(a, InductionStatus.COUNTEREXAMPLE,
+                        truthRes.depth(), truthRes.certifiedTrace(), List.of(), truthRes.detail());
+                case UNCONFIRMED_FAIL -> new InductionResult(a, InductionStatus.UNCONFIRMED_COUNTEREXAMPLE,
+                        truthRes.depth(), null, truthRes.prefixStates(), truthRes.detail());
+                case INCONCLUSIVE -> new InductionResult(a, InductionStatus.INCONCLUSIVE,
+                        truthRes.depth(), null, List.of(), truthRes.detail());
+            });
         }
+        return List.copyOf(out);
     }
 
     private void runPhase(
@@ -696,21 +735,10 @@ final class KInductionChecker {
     }
 
     private Solver newSolver(Context ctx) {
-        Solver solver = ctx.mkSolver();
-        Params params = ctx.mkParams();
-        params.add("timeout", options.timeoutMillis());
-        params.add("rlimit", options.resourceLimit());
-        solver.setParameters(params);
-        return solver;
+        return TemporalTester.newSolver(ctx, options);
     }
 
     private boolean checkSat(Solver solver) {
-        Status status = solver.check();
-        String reason = solver.getReasonUnknown();
-        if (status == Status.UNKNOWN && reason.toLowerCase(Locale.ROOT).contains("timeout")) {
-            throw new Z3Backend.Inconclusive("UNKNOWN: " + reason + " (solver-check timeout=" + options.timeoutMillis()
-                    + " ms). Raise --timeout (milliseconds) to allow more time per check.");
-        }
-        return Z3Backend.isSat(status, reason);
+        return TemporalTester.checkSat(solver, options);
     }
 }

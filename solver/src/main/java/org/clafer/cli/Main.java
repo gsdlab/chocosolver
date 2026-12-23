@@ -87,7 +87,7 @@ public class Main
                 accepts("z3-temporal-objectives", "Explicit temporal objective policy: initial or worst.").withRequiredArg();
                 accepts("z3-encoding-timeout", "Cooperative Z3 encoding timeout in milliseconds (default: unlimited).")
                     .withRequiredArg().ofType(Integer.class);
-                accepts("z3-k-induction", "Check temporal assertions via unbounded k-induction up to depth MAX_K (default 20; requires --backend z3).")
+                accepts("z3-k-induction", "Check temporal assertions via unbounded k-induction up to depth MAX_K (default 20; requires --backend z3 and -v).")
                     .withOptionalArg().ofType(Integer.class).defaultsTo(20).describedAs("MAX_K");
                 acceptsAll( java.util.List.of( "useuids", "u" ), "Name the instances by the UIDs of their clafers and their numbers (e.g., Car__name$1), as claferIG's --useuids." );
                 accepts( "v", "Run in validation mode; checks all assertions." );
@@ -199,6 +199,10 @@ public class Main
                 || options.has("z3-max-slots") || options.has("z3-enumerate-all")
                 || options.has("z3-k-induction"))) {
             usageError("--timeout and --z3-* options require the Z3 backend");
+            return;
+        }
+        if (options.has("z3-k-induction") && !options.has("v")) {
+            usageError("--z3-k-induction requires -v (assertion validation)");
             return;
         }
         Optional<ToIr.Result> temporal = backend.equals("auto") || backend.equals("choco")
