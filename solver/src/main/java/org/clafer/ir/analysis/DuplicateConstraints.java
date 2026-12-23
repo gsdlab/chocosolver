@@ -71,10 +71,8 @@ public class DuplicateConstraints {
                         }
                         break;
                     case LessThanEqual:
-                        if (notEqual.remove(pair)) {
+                        if (notEqual.remove(pair) || notEqual.remove(converse)) {
                             lessThan.add(pair);
-                        } else if (notEqual.remove(converse)) {
-                            lessThan.add(converse);
                         } else if (lessThanEqual.remove(converse)) {
                             equal.add(pair);
                         } else if (!equal.contains(pair)
