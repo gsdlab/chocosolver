@@ -1806,7 +1806,13 @@ public class AstCompiler {
         }
 
         private IrExpr visit(AstMod ast) {
-            return mod(asInt(compile(ast.dividend())), asInt(compile(ast.divisor())));
+            IrIntExpr dividend = asInt(compile(ast.dividend()));
+            IrIntExpr divisor = asInt(compile(ast.divisor()));
+            IrBoolVar member = memberships.get(thisType)[thisId];
+            // As for division, the remainder need not be defined where its
+            // constraint's context does not exist.
+            return mod(dividend, divisor.getDomain().contains(0)
+                    ? ternary(member, divisor, One) : divisor);
         }
 
         private IrIntExpr concatRefs(AstSetExpr set, Monoid<IrIntExpr> monoid) {
