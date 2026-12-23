@@ -196,6 +196,7 @@ final class ParetoSearch {
     /** Conservative eligibility: arbitrary Boolean combinations of linear integer/real arithmetic. */
     private static boolean linear(List<Expr<?>> roots) {
         Set<Integer> seen = new HashSet<>();
+        Map<Integer, Boolean> constants = new HashMap<>();
         Deque<Expr<?>> pending = new ArrayDeque<>(roots);
         while (!pending.isEmpty()) {
             Expr<?> e = pending.pop();
@@ -214,15 +215,63 @@ final class ParetoSearch {
             switch (kind) {
                 case Z3_OP_MUL -> {
                     int variables = 0;
-                    for (Expr<?> arg : args) if (!arg.isNumeral() && ++variables > 1) return false;
+                    for (Expr<?> arg : args) if (!constant(arg, constants) && ++variables > 1) return false;
                 }
                 case Z3_OP_DIV, Z3_OP_IDIV -> {
-                    if (args.length != 2 || !args[1].isNumeral()) return false;
+                    if (args.length != 2 || !constant(args[1], constants)) return false;
                 }
                 default -> { }
             }
             Collections.addAll(pending, args);
         }
         return true;
+    }
+
+    private static boolean constant(Expr<?> root, Map<Integer, Boolean> memo) {
+        Boolean known = memo.get(root.getId());
+        if (known != null) return known;
+        Deque<Expr<?>> stack = new ArrayDeque<>();
+        Set<Integer> expanded = new HashSet<>();
+        stack.push(root);
+        while (!stack.isEmpty()) {
+            Expr<?> e = stack.peek();
+            int id = e.getId();
+            if (memo.containsKey(id)) { stack.pop(); continue; }
+            if ((memo.size() & 255) == 0) EncodingBudget.check();
+            if (e.isNumeral() || e.isTrue() || e.isFalse()) {
+                memo.put(id, true);
+                stack.pop();
+                continue;
+            }
+            if (!(e instanceof BoolExpr || e instanceof ArithExpr<?>) || e instanceof Quantifier) {
+                memo.put(id, false);
+                stack.pop();
+                continue;
+            }
+            var kind = e.getFuncDecl().getDeclKind();
+            Expr<?>[] args = e.getArgs();
+            if (args.length == 0) {
+                memo.put(id, false);
+                stack.pop();
+                continue;
+            }
+            switch (kind) {
+                case Z3_OP_UNINTERPRETED, Z3_OP_POWER, Z3_OP_MOD, Z3_OP_REM -> {
+                    memo.put(id, false);
+                    stack.pop();
+                    continue;
+                }
+                default -> { }
+            }
+            if (expanded.add(id)) {
+                for (Expr<?> arg : args) if (!memo.containsKey(arg.getId())) stack.push(arg);
+            } else {
+                boolean all = true;
+                for (Expr<?> arg : args) if (!Boolean.TRUE.equals(memo.get(arg.getId()))) { all = false; break; }
+                memo.put(id, all);
+                stack.pop();
+            }
+        }
+        return Boolean.TRUE.equals(memo.get(root.getId()));
     }
 }
