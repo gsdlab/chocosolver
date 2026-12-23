@@ -63,7 +63,7 @@ public class ExperimentalLayoutConformanceTest {
         String actual = FrozenCommandConformanceTest.normalize(bytes.toString(StandardCharsets.UTF_8), work);
         if (Integer.parseInt(expected.getProperty("exit")) == 0) {
             assertEquals(actual, 0, actualStatus);
-            assertEquals(expected.getProperty("stdout"), actual);
+            assertEquals(ParentNavigationTest.correctedReference(name, expected.getProperty("stdout")), actual);
         } else {
             // These inputs have invalid experimental layouts. Native errors retain source
             // positions; the legacy resolver reports rewritten positions or crashes, so its

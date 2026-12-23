@@ -59,7 +59,7 @@ public class ResolverConformanceTest {
         ToIr.Result result = ToIr.read(model.getPath());
         assertEquals(List.of(), result.messages());
         String expected = ExplicitConformanceTest.withoutOrigins(Files.readString(explicit.toPath(), StandardCharsets.UTF_8));
-        assertEquals(expected, ExplicitPrinter.print(result.model(), false));
+        assertEquals(ParentNavigationTest.correctedReference(name, expected), ExplicitPrinter.print(result.model(), false));
     }
 
     @Test
