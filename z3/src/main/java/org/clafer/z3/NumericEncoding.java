@@ -133,6 +133,10 @@ final class NumericEncoding {
     }
 
     private IntExpr abs(IntExpr x) {
+        if (x instanceof IntNum n) {
+            BigInteger v = n.getBigInteger();
+            return v.signum() < 0 ? ctx.mkInt(v.negate().toString()) : n;
+        }
         return (IntExpr) ctx.mkITE(ctx.mkLt(x, ctx.mkInt(0)), ctx.mkUnaryMinus(x), x);
     }
 

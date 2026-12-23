@@ -280,6 +280,90 @@ rejects trace bounds above 1000 and history expansions above 10000 positions per
 loop, in addition to `maxSlots`; it never silently reduces a requested bound.
 Solver timeouts apply to checks, not Java encoding construction.
 
+## Unbounded safety verification (k-induction)
+
+```sh
+clafersg --backend z3 --z3-k-induction 20 --file counter.cfr -v
+clafersg --backend z3 --file counter.cfr --repl   # then type: ki 20
+```
+
+Bounded lasso checking (`--tl N`) proves assertions only up to trace length `N`
+and misses diverging infinite-state traces (such as an unbounded counter
+`x := 0`, `x' = x + 1`). `--z3-k-induction [MAX_K]` (default `MAX_K = 20`;
+requires `--backend z3` and `-v`), the REPL `ki [MAX_K]` command, and the Java
+API methods `Z3Backend.checkAssertionsByKInduction(...)` and
+`Z3Backend.proveNoInfiniteTrace(maxDepth)` run SMV-style k-induction over all
+infinite traces (`t : Nat`) within the non-primitive identity scopes while
+keeping primitive domains (`integer`, `decimal`, `real`, `double`, `string`)
+unbounded unless explicitly bounded.
+
+The verifier follows the soundness contract formalized in
+[`clafer-semantics`](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-k-induction.md):
+
+- **T1 trace-wide scopes:** non-primitive declaration scopes are tracked across
+  unbounded time with a monotone `everAlive` history latch; primitive domains
+  are not finitely scoped by identity bounds.
+- **Compositional temporal testers:** model constraints compile into 1-step
+  Pnueli–Zaks temporal testers. Dropping Büchi fairness while keeping all 1-step
+  tester equations is sound for safety proofs (including under `not`, `no`,
+  `one`, and `lone`) and exact without fairness on the `IsPositiveSafety`
+  fragment. Finite object captures cross arbitrary temporal operators;
+  frame-dependent primitive/set captures (such as
+  `let old = x.dref in X (x = old + 1)`) are supported at 1-step depth, while
+  general unbounded freeze-LTL reports `INCONCLUSIVE`.
+- **Deterministic safety monitors & split checks:** past-only and safety future
+  assertions (`G`, `!F`, `X`, `W`, `!U`, `finally`, guarded implications,
+  conjunctions, and 1-step relational `let`/`all` + `X`) dualize
+  deterministically to past invariants preserving T2 parent-lifetime
+  cancellation. Strict `Defined` is checked separately before signed `Truth`.
+- **Invariant strengthening & CHC/IC3 escalation:**
+  - *Simultaneous k-induction:* all checked assertions in a model are solved
+    together using Houdini subset shrinking, so mutually inductive assertions
+    strengthen one another while false assertions are cleanly peeled off and
+    reported individually.
+  - *Lightweight candidate invariant synthesis:* when plain `k = 1` does not
+    immediately close, a 1-inductive template Houdini pass synthesizes sound
+    state-local bounds, pairwise numeric relations, and mode-presence invariants
+    (e.g., discovering `x >= 0` to prove `y >= 0` under `y' = y + x`).
+  - *Z3 Spacer CHC (IC3/PDR) fallback:* assertions over `Bool`/`Int`/`Decimal`/
+    `Real` that pass BMC through `MAX_K` without a k-inductive proof escalate to
+    Z3's built-in `Fixedpoint` (`engine=spacer`, `spacer.global=true`) over the
+    same 1-step temporal-tester transition system, synthesizing linear
+    invariants (such as `y >= 2 * x` across mode switches).
+- **Full LTL & liveness-to-safety (`l2s`):**
+  - Every future fixpoint temporal tester (`G`, `W`, `F`, `U`, plus strict
+    `Defined` latches) emits its T2 parent-lifetime Büchi fairness signal.
+  - For liveness assertions (`F`, `U`, `G F`, `F G`, `-->>`, arbitrary PLTL
+    combinations) and fairness-dependent safety assertions on models with
+    dropped fairness, `L2SChecker` applies Biere's liveness-to-safety
+    transformation (`saved` loop snapshot + generalized Büchi `seenFair` +
+    `seenViol`) and solves `~BadLasso` via `l2s` k-induction and Z3 Spacer CHC.
+  - **Finite-state proof boundary (`finite_buchi_l2s_sound`):** `l2s` proofs
+    (`PROVED`) are gated to provably finite-state models (pure object/boolean
+    models, explicitly `--minint`/`--maxint`-bounded integers, or discrete
+    `integer`/`decimal` slots proved bounded by 1-induction; dense `real`,
+    `double`, `string`, and unbounded integers are not treated as finite). On
+    infinite-state models, `l2s` is used only to find and certify fair lasso
+    counterexamples and otherwise reports `INCONCLUSIVE`.
+- **Outcomes (`Z3Backend.InductionStatus`):**
+  - `PROVED`: holds for all infinite traces within the identity scopes (by
+    observational-congruence simple-path k-induction at depth `k`, strengthened
+    with simultaneous/Houdini lemmas, by Z3 Spacer CHC/IC3, or by finite-state
+    `l2s` for full LTL/liveness).
+  - `VACUOUS`: holds vacuously because the model has no infinite trace
+    (`NoInitPath`) or no fair infinite trace (proved by finite-state `l2s`).
+  - `COUNTEREXAMPLE` / `UNDEFINED`: certified infinite-trace `Solution.Trace`
+    witness backed either by an `IsPositiveSafety` lasso suffix or a fair `l2s`
+    Büchi lasso satisfying every model fairness constraint.
+  - `UNCONFIRMED_COUNTEREXAMPLE` / `UNCONFIRMED_UNDEFINED`: finite BMC prefix
+    violating the property when no infinite lasso suffix could be certified
+    (e.g., diverging non-lasso infinite-state counter); kept distinct from
+    certified traces.
+  - `INCONCLUSIVE`: depth budget reached, Z3 `UNKNOWN`/timeout, infinite-state
+    liveness assertion without a lasso counterexample, or construct outside the
+    supported fragment. Earlier decided assertions are preserved when an
+    encoding timeout occurs later in a multi-assertion run.
+
 ## Encoding and supported static fragment
 
 `SlotAllocator` gives each concrete candidate identity a fixed parent. Every
