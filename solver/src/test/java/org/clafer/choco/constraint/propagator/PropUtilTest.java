@@ -111,6 +111,23 @@ public class PropUtilTest {
     }
 
     @Test
+    public void testIntersectionAndUnionSize() {
+        Model model = new Model();
+        for (int i = 0; i < 100; i++) {
+            SetVar s1 = randSetVar("s1" + i, model);
+            SetVar s2 = randSetVar("s2" + i, model);
+
+            TIntSet intersection = new TIntHashSet(s1.getUB().toArray());
+            intersection.retainAll(s2.getUB().toArray());
+            assertEquals(intersection.size(), PropUtil.intersectionSize(s1.getUB(), s2.getUB()));
+
+            TIntSet union = new TIntHashSet(s1.getLB().toArray());
+            union.addAll(s2.getLB().toArray());
+            assertEquals(union.size(), PropUtil.unionSize(s1.getLB(), s2.getLB()));
+        }
+    }
+
+    @Test
     public void testIsDomSubsetDom() {
         Model model = new Model();
         for (int i = 0; i < 100; i++) {
