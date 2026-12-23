@@ -11,6 +11,35 @@ import static org.junit.Assert.*;
 
 /** Launch the public CLI, including its failure status and interactive input. */
 public class Z3MainTest {
+    @Test public void kInductionCliAndReplFlags() throws Exception {
+        Path counter = model("""
+                x -> integer
+                [ initially x = 0 ]
+                [ G (let old = x.dref in X (x = old + 1)) ]
+                assert [ G (x >= 0) ]
+                assert [ x < 3 ]
+                """);
+        z3(counter, "--z3-k-induction", "10", "-v").success()
+                .contains("Assertion proved for all infinite traces within the scopes (k=1")
+                .contains("Assertion failed at step 3 (unconfirmed:");
+        z3(counter, "--z3-k-induction", "-v").success()
+                .contains("Assertion proved for all infinite traces within the scopes (k=1");
+        run("ki 5\nq\n", "--backend", "z3", "--file", counter.toString(), "--repl").success()
+                .contains("Assertion proved for all infinite traces within the scopes (k=1");
+        Run wrongBackend = run("", "--backend", "alloy", "--z3-k-induction", "5", "--file", counter.toString(), "-v");
+        assertNotEquals(0, wrongBackend.status());
+        wrongBackend.contains("require the Z3 backend");
+        Run badDepth = z3(counter, "--z3-k-induction", "0", "-v");
+        assertNotEquals(0, badDepth.status());
+        badDepth.contains("--z3-k-induction depth must be positive");
+        Run missingV = z3(counter, "--z3-k-induction", "5");
+        assertNotEquals(0, missingV.status());
+        missingV.contains("--z3-k-induction requires -v");
+        Path vacuous = model("A ?\n[ initially some A ]\n[ G (some A => X (1 = 0)) ]\nassert [ 1 = 0 ]\n");
+        z3(vacuous, "--z3-k-induction", "5", "-v").success()
+                .contains("Assertion holds vacuously: the model has no infinite traces");
+    }
+
     @Test public void explicitTemporalPoliciesAndFloatingAggregatesReachTheCli() throws Exception {
         Path file = model("x -> integer\n[ initially x = 1 ]\n[ X G x = 2 ]\n<< minimize x >>\n");
         for (String policy : List.of("initial", "worst"))

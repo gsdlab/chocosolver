@@ -9,13 +9,24 @@ import org.clafer.z3.SlotAllocator.Slot;
 /** The structural clauses and attached constraints, each with Clafer provenance. */
 final class StructuralEncoder {
     private final SolverSession session;
+    private final java.util.function.Consumer<BoolExpr> sink;
     private final Context ctx;
     private final SlotAllocator slots;
     private final ExpressionEncoder expressions;
 
     StructuralEncoder(SolverSession session, SlotAllocator slots, ExpressionEncoder expressions) {
         this.session = session;
+        this.sink = null;
         ctx = session.context;
+        this.slots = slots;
+        this.expressions = expressions;
+    }
+
+    StructuralEncoder(Context ctx, SlotAllocator slots, ExpressionEncoder expressions,
+            java.util.function.Consumer<BoolExpr> sink) {
+        this.session = null;
+        this.sink = sink;
+        this.ctx = ctx;
         this.slots = slots;
         this.expressions = expressions;
     }
@@ -194,6 +205,11 @@ final class StructuralEncoder {
     }
 
     private void track(BoolExpr clause, Ir.ClaferDecl d, String description) {
+        if (sink != null) {
+            EncodingBudget.check();
+            if (!clause.isTrue()) sink.accept(clause);
+            return;
+        }
         session.track(clause, d.span(), d.origin(), description);
     }
 

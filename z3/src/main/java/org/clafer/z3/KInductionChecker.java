@@ -1,0 +1,744 @@
+package org.clafer.z3;
+
+import com.microsoft.z3.*;
+import java.math.BigInteger;
+import java.util.*;
+import org.clafer.frontend.*;
+import org.clafer.ig.*;
+import org.clafer.z3.CandidateInvariantSynthesizer.LemmaTemplate;
+import org.clafer.z3.SafetyAssertionCompiler.CompiledAssertion;
+import org.clafer.z3.SafetyAssertionCompiler.Monitor;
+import org.clafer.z3.Z3Backend.InductionResult;
+import org.clafer.z3.Z3Backend.InductionStatus;
+
+/**
+ * SMV/Kind 2-style unbounded k-induction engine over Clafer's Z3 symbolic transition system
+ * ({@link TemporalTester} + {@link SafetyAssertionCompiler}), strengthened with:
+ * <ul>
+ *   <li><b>Simultaneous k-induction</b> across all model assertions (Houdini subset fixpoint so
+ *       mutually inductive assertions prove each other without being poisoned by false assertions),</li>
+ *   <li><b>Lightweight 1-inductive candidate invariant synthesis</b> ({@link CandidateInvariantSynthesizer})
+ *       triggered lazily when plain {@code k = 1} does not immediately prove, and</li>
+ *   <li><b>Z3 Spacer CHC (IC3/PDR) fallback</b> ({@link SpacerChcChecker}) for assertions that pass
+ *       BMC through {@code maxDepth} yet require non-template inductive invariants.</li>
+ * </ul>
+ *
+ * <p>Implements the soundness contract in {@code clafer-semantics}:
+ * <ul>
+ *   <li>Splits strict {@code Defined} and signed {@code Truth} checks
+ *       ({@code kInduction_proves_assertion_split}), strengthening {@code Truth} with already-proved
+ *       {@code Defined} and proved lemmas ({@code kInduction_strengthened}).</li>
+ *   <li>Uses observational simple paths ({@code SimpleStepObs} / {@code ObsCongruence}) that
+ *       canonicalize absent-slot reference values and track captured-{@code previous} history.</li>
+ *   <li>Detects multi-step model/scenario impossibility via {@code NoInitPath k}
+ *       ({@code compiled_scenario_impossible}) and unsatisfiable finite-state model fairness via
+ *       {@link L2SChecker#modelHasNoFairRun}, reporting {@link InductionStatus#VACUOUS} rather
+ *       than conflating vacuous proofs with non-vacuous ones.</li>
+ *   <li>Handles declarative dead ends via forward-viability lookahead; certified
+ *       {@code COUNTEREXAMPLE} / {@code UNDEFINED} results require either
+ *       {@link TemporalTester#exactSafetyModel} ({@code IsPositiveSafety}) with a
+ *       {@code LassoSuffix} witness or a fair {@code l2s} Büchi lasso.</li>
+ * </ul>
+ */
+final class KInductionChecker {
+    private enum PhaseOutcome { PROVED, VACUOUS_NO_RUN, CERTIFIED_FAIL, UNCONFIRMED_FAIL, INCONCLUSIVE }
+
+    private record PhaseResult(
+            PhaseOutcome outcome,
+            int depth,
+            Solution.Trace certifiedTrace,
+            List<ClaferModel> prefixStates,
+            String detail) {}
+
+    private final class HoudiniCache {
+        private List<LemmaTemplate> lemmas;
+
+        boolean hasRun() { return lemmas != null; }
+        List<LemmaTemplate> current() { return lemmas == null ? List.of() : lemmas; }
+
+        List<LemmaTemplate> synthesizeIfNeeded() {
+            if (lemmas == null) {
+                lemmas = new CandidateInvariantSynthesizer(source, core, lowering, options, low, high).synthesize();
+            }
+            return lemmas;
+        }
+    }
+
+    private final ToIr.Result source;
+    private final Ir.Model core;
+    private final GuardedLowering lowering;
+    private final Z3Options options;
+    private final BigInteger low;
+    private final BigInteger high;
+    private final Sugarer.Naming naming;
+    private final boolean strengtheningEnabled;
+
+    KInductionChecker(ToIr.Result source, Ir.Model core, GuardedLowering lowering,
+            Z3Options options, BigInteger low, BigInteger high, Sugarer.Naming naming) {
+        this(source, core, lowering, options, low, high, naming, true);
+    }
+
+    KInductionChecker(ToIr.Result source, Ir.Model core, GuardedLowering lowering,
+            Z3Options options, BigInteger low, BigInteger high, Sugarer.Naming naming,
+            boolean strengtheningEnabled) {
+        this.source = source;
+        this.core = core;
+        this.lowering = lowering;
+        this.options = options;
+        this.low = low;
+        this.high = high;
+        this.naming = naming;
+        this.strengtheningEnabled = strengtheningEnabled;
+    }
+
+    /**
+     * Checks {@code NoInitPath k} for {@code k = 0 .. maxDepth}. Returns the smallest horizon
+     * {@code k} with no initial path of length {@code k} (proving no infinite trace satisfies
+     * the model), or {@link OptionalInt#empty()} if an initial path exists at every depth up to
+     * {@code maxDepth}.
+     */
+    OptionalInt proveNoInfiniteTrace(int maxDepth) {
+        if (maxDepth < 0) throw new IllegalArgumentException("maxDepth must be nonnegative");
+        try (var budget = EncodingBudget.start(options.encodingTimeoutMillis())) {
+            for (int k = 0; k <= maxDepth; k++) {
+                try (Context ctx = new Context()) {
+                    TemporalTester tester = buildTester(ctx, k, true);
+                    Solver solver = newSolver(ctx);
+                    tester.assertModel(solver);
+                    if (!checkSat(solver)) return OptionalInt.of(k);
+                }
+            }
+            return OptionalInt.empty();
+        }
+    }
+
+    InductionResult checkAssertion(Ir.Assertion assertion, int maxDepth, int maxSuffixLength) {
+        return checkAssertions(List.of(assertion), maxDepth, maxSuffixLength).getFirst();
+    }
+
+    /**
+     * Checks all given assertions together, sharing proved definedness/truth invariants,
+     * simultaneous k-induction (mutual lemmas), Houdini 1-inductive candidate invariants,
+     * and Z3 Spacer CHC escalation.
+     */
+    List<InductionResult> checkAssertions(List<Ir.Assertion> assertions, int maxDepth, int maxSuffixLength) {
+        if (maxDepth < 1) throw new IllegalArgumentException("k-induction maxDepth must be at least 1");
+        if (maxSuffixLength < 0) throw new IllegalArgumentException("maxSuffixLength must be nonnegative");
+        if (assertions.isEmpty()) return List.of();
+
+        int n = assertions.size();
+        String[] defUnsupported = new String[n];
+        String[] truthUnsupported = new String[n];
+        boolean[] defEdge = new boolean[n];
+        boolean[] truthEdge = new boolean[n];
+        boolean modelExactSafety = true;
+        PhaseResult[] defResults = new PhaseResult[n];
+        PhaseResult[] truthResults = new PhaseResult[n];
+        String[] l2sInconclusiveNote = new String[n];
+        String budgetError = null;
+        boolean modelVacuousFairness = false;
+
+        try (var budget = EncodingBudget.start(options.encodingTimeoutMillis())) {
+            try {
+                // Preflight classification at horizon 1 so unsupported constructs fail fast & cleanly.
+                try (Context ctx = new Context()) {
+                    TemporalTester preflight = buildTester(ctx, 1, true);
+                    modelExactSafety = preflight.exactSafetyModel;
+                    SafetyAssertionCompiler compiler = new SafetyAssertionCompiler(preflight);
+                    for (int i = 0; i < n; i++) {
+                        CompiledAssertion compiled = compiler.compile(assertions.get(i));
+                        defUnsupported[i] = compiled.definedUnsupported();
+                        truthUnsupported[i] = compiled.truthUnsupported();
+                        defEdge[i] = compiled.defined() != null && compiled.defined().oneStepEdge();
+                        truthEdge[i] = compiled.truth() != null && compiled.truth().oneStepEdge();
+                    }
+                } catch (UnsupportedModel u) {
+                    List<InductionResult> out = new ArrayList<>(n);
+                    String msg = "unsupported construct for k-induction: " + u.getMessage();
+                    for (Ir.Assertion a : assertions)
+                        out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, 0, null, List.of(), msg));
+                    return List.copyOf(out);
+                }
+
+                HoudiniCache houdiniCache = new HoudiniCache();
+                L2SChecker l2s = null;
+                List<Ir.Assertion> provedDefined = new ArrayList<>();
+                List<Ir.Assertion> provedTruth = new ArrayList<>();
+
+                // Stage A: Strict Definedness across all supported assertions.
+                List<Integer> activeDef = new ArrayList<>();
+                for (int i = 0; i < n; i++) if (defUnsupported[i] == null) activeDef.add(i);
+                runPhase(assertions, activeDef, true, defEdge, provedDefined, provedTruth,
+                        houdiniCache, maxDepth, maxSuffixLength, defResults);
+
+                // Stage A l2s escalation: handle definedness for assertions outside deterministic safety
+                // duality or unconfirmed/inconclusive definedness under models with dropped fairness.
+                if (strengtheningEnabled) {
+                    for (int i = 0; i < n; i++) {
+                        EncodingBudget.check();
+                        boolean needsL2sDef = defUnsupported[i] != null
+                                || (!modelExactSafety && defResults[i] != null
+                                    && (defResults[i].outcome() == PhaseOutcome.UNCONFIRMED_FAIL
+                                        || defResults[i].outcome() == PhaseOutcome.INCONCLUSIVE));
+                        if (!needsL2sDef) continue;
+                        if (l2s == null) l2s = new L2SChecker(source, core, lowering, options, low, high, naming);
+                        L2SChecker.Result lr = l2s.check(assertions.get(i), true, maxDepth);
+                        if (lr.outcome() == L2SChecker.Outcome.PROVED) {
+                            defResults[i] = new PhaseResult(PhaseOutcome.PROVED, lr.depth(), null, List.of(), lr.detail());
+                            defUnsupported[i] = null;
+                            provedDefined.add(assertions.get(i));
+                        } else if (lr.outcome() == L2SChecker.Outcome.VACUOUS_NO_RUN) {
+                            defResults[i] = new PhaseResult(PhaseOutcome.VACUOUS_NO_RUN, lr.depth(), null, List.of(), lr.detail());
+                            defUnsupported[i] = null;
+                        } else if (lr.outcome() == L2SChecker.Outcome.CERTIFIED_FAIL) {
+                            defResults[i] = new PhaseResult(PhaseOutcome.CERTIFIED_FAIL, lr.depth(),
+                                    lr.certifiedTrace(), List.of(), lr.detail());
+                            defUnsupported[i] = null;
+                        }
+                    }
+                }
+
+                // Stage B: Signed Truth across all assertions whose Definedness was proved.
+                List<Integer> activeTruth = new ArrayList<>();
+                for (int i = 0; i < n; i++) {
+                    if (defResults[i] != null && defResults[i].outcome() == PhaseOutcome.PROVED
+                            && truthUnsupported[i] == null) {
+                        activeTruth.add(i);
+                    }
+                }
+                runPhase(assertions, activeTruth, false, truthEdge, provedDefined, provedTruth,
+                        houdiniCache, maxDepth, maxSuffixLength, truthResults);
+
+                // Stage B l2s escalation: full LTL / liveness assertions (F, U, G F, F G, -->>)
+                // and fairness-dependent safety properties when the model contains dropped Büchi fairness.
+                if (strengtheningEnabled) {
+                    for (int i = 0; i < n; i++) {
+                        EncodingBudget.check();
+                        if (defResults[i] == null || defResults[i].outcome() != PhaseOutcome.PROVED) continue;
+                        boolean needsL2sTruth = truthUnsupported[i] != null
+                                || (!modelExactSafety && truthResults[i] != null
+                                    && (truthResults[i].outcome() == PhaseOutcome.UNCONFIRMED_FAIL
+                                        || truthResults[i].outcome() == PhaseOutcome.INCONCLUSIVE));
+                        if (!needsL2sTruth) continue;
+                        if (l2s == null) l2s = new L2SChecker(source, core, lowering, options, low, high, naming);
+                        L2SChecker.Result lr = l2s.check(assertions.get(i), false, maxDepth);
+                        switch (lr.outcome()) {
+                            case PROVED -> {
+                                truthResults[i] = new PhaseResult(PhaseOutcome.PROVED, lr.depth(), null, List.of(), lr.detail());
+                                truthUnsupported[i] = null;
+                            }
+                            case VACUOUS_NO_RUN -> {
+                                truthResults[i] = new PhaseResult(PhaseOutcome.VACUOUS_NO_RUN, lr.depth(), null, List.of(), lr.detail());
+                                truthUnsupported[i] = null;
+                            }
+                            case CERTIFIED_FAIL -> {
+                                truthResults[i] = new PhaseResult(PhaseOutcome.CERTIFIED_FAIL, lr.depth(),
+                                        lr.certifiedTrace(), List.of(), lr.detail());
+                                truthUnsupported[i] = null;
+                            }
+                            case INCONCLUSIVE -> l2sInconclusiveNote[i] = lr.detail();
+                        }
+                    }
+                }
+
+                // If any assertion was proved on a model with fairness constraints, check once
+                // whether the model itself has any fair infinite trace so vacuous proofs are surfaced.
+                if (strengtheningEnabled && !modelExactSafety) {
+                    boolean anyProved = false;
+                    for (int i = 0; i < n; i++) {
+                        if (defResults[i] != null && defResults[i].outcome() == PhaseOutcome.PROVED
+                                && truthResults[i] != null && truthResults[i].outcome() == PhaseOutcome.PROVED) {
+                            anyProved = true;
+                            break;
+                        }
+                    }
+                    if (anyProved) {
+                        if (l2s == null) l2s = new L2SChecker(source, core, lowering, options, low, high, naming);
+                        modelVacuousFairness = l2s.modelHasNoFairRun(maxDepth);
+                    }
+                }
+            } catch (Z3Backend.Inconclusive inc) {
+                // Preserve every assertion already decided before the timeout; only undecided entries
+                // fall back to INCONCLUSIVE below.
+                budgetError = inc.getMessage();
+            }
+        }
+
+        // Assemble per-assertion results preserving original order and all already-decided outcomes.
+        List<InductionResult> out = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            Ir.Assertion a = assertions.get(i);
+            PhaseResult defRes = defResults[i];
+            if (defRes == null) {
+                if (defUnsupported[i] != null) {
+                    out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, 0, null, List.of(),
+                            "definedness check unsupported: " + defUnsupported[i]));
+                } else {
+                    out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, 0, null, List.of(),
+                            budgetError != null ? budgetError : "definedness check did not complete"));
+                }
+                continue;
+            }
+            switch (defRes.outcome()) {
+                case VACUOUS_NO_RUN -> {
+                    out.add(new InductionResult(a, InductionStatus.VACUOUS, defRes.depth(), null, List.of(),
+                            defRes.detail()));
+                    continue;
+                }
+                case CERTIFIED_FAIL -> {
+                    out.add(new InductionResult(a, InductionStatus.UNDEFINED, defRes.depth(),
+                            defRes.certifiedTrace(), List.of(), defRes.detail()));
+                    continue;
+                }
+                case UNCONFIRMED_FAIL -> {
+                    out.add(new InductionResult(a, InductionStatus.UNCONFIRMED_UNDEFINED, defRes.depth(),
+                            null, defRes.prefixStates(), defRes.detail()));
+                    continue;
+                }
+                case INCONCLUSIVE -> {
+                    out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, defRes.depth(), null, List.of(),
+                            "definedness inconclusive: " + defRes.detail()));
+                    continue;
+                }
+                case PROVED -> { /* proceed to Truth */ }
+            }
+            PhaseResult truthRes = truthResults[i];
+            if (truthRes == null) {
+                if (truthUnsupported[i] != null) {
+                    String extra = l2sInconclusiveNote[i] != null ? "; " + l2sInconclusiveNote[i]
+                            : (budgetError != null ? "; " + budgetError : "");
+                    out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, defRes.depth(), null, List.of(),
+                            "definedness proved (k=" + defRes.depth() + "), but " + truthUnsupported[i] + extra));
+                } else {
+                    out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, defRes.depth(), null, List.of(),
+                            "definedness proved (k=" + defRes.depth() + "), but "
+                                    + (budgetError != null ? budgetError : "truth check did not complete")));
+                }
+                continue;
+            }
+            out.add(switch (truthRes.outcome()) {
+                case PROVED -> modelVacuousFairness
+                        ? new InductionResult(a, InductionStatus.VACUOUS,
+                                Math.max(defRes.depth(), truthRes.depth()), null, List.of(),
+                                "model has no fair infinite trace (proved by finite-state l2s)")
+                        : new InductionResult(a, InductionStatus.PROVED,
+                                Math.max(defRes.depth(), truthRes.depth()), null, List.of(),
+                                "definedness " + defRes.detail() + ", truth " + truthRes.detail());
+                case VACUOUS_NO_RUN -> new InductionResult(a, InductionStatus.VACUOUS,
+                        truthRes.depth(), null, List.of(), truthRes.detail());
+                case CERTIFIED_FAIL -> new InductionResult(a, InductionStatus.COUNTEREXAMPLE,
+                        truthRes.depth(), truthRes.certifiedTrace(), List.of(), truthRes.detail());
+                case UNCONFIRMED_FAIL -> new InductionResult(a, InductionStatus.UNCONFIRMED_COUNTEREXAMPLE,
+                        truthRes.depth(), null, truthRes.prefixStates(), truthRes.detail());
+                case INCONCLUSIVE -> new InductionResult(a, InductionStatus.INCONCLUSIVE,
+                        truthRes.depth(), null, List.of(), truthRes.detail());
+            });
+        }
+        return List.copyOf(out);
+    }
+
+    private void runPhase(
+            List<Ir.Assertion> assertions,
+            List<Integer> activeIndices,
+            boolean checkDefined,
+            boolean[] isOneStepEdge,
+            List<Ir.Assertion> provedDefined,
+            List<Ir.Assertion> provedTruth,
+            HoudiniCache houdiniCache,
+            int maxDepth,
+            int maxSuffixLength,
+            PhaseResult[] outResults) {
+        if (activeIndices.isEmpty()) return;
+
+        List<Integer> pending = new ArrayList<>(activeIndices);
+        int[] lookahead = new int[assertions.size()];
+        String[] inconclusiveDetail = new String[assertions.size()];
+
+        for (int k = 0; k <= maxDepth && !pending.isEmpty(); k++) {
+            EncodingBudget.check();
+
+            // 1. Base(k) check for each pending assertion.
+            Iterator<Integer> it = pending.iterator();
+            while (it.hasNext()) {
+                int idx = it.next();
+                if (k == 0 && isOneStepEdge[idx]) continue;
+                try {
+                    PhaseResult baseOutcome = checkBase(assertions.get(idx), checkDefined, k, lookahead, idx, maxSuffixLength);
+                    if (baseOutcome != null) {
+                        outResults[idx] = baseOutcome;
+                        it.remove();
+                        if (baseOutcome.outcome() == PhaseOutcome.VACUOUS_NO_RUN) {
+                            // NoInitPath proves no infinite trace exists for the model as a whole.
+                            while (it.hasNext()) {
+                                int rem = it.next();
+                                outResults[rem] = baseOutcome;
+                                it.remove();
+                            }
+                            for (int p : pending) outResults[p] = baseOutcome;
+                            pending.clear();
+                            return;
+                        }
+                    }
+                } catch (Z3Backend.Inconclusive inc) {
+                    outResults[idx] = new PhaseResult(PhaseOutcome.INCONCLUSIVE, k, null, List.of(), inc.getMessage());
+                    it.remove();
+                }
+            }
+
+            if (k == 0 || pending.isEmpty()) continue;
+
+            // 2. Simultaneous Step(k) with Houdini subset shrinking.
+            List<Integer> provedAtK = runSimultaneousStep(assertions, pending, checkDefined, isOneStepEdge,
+                    lookahead, k, provedDefined, provedTruth, houdiniCache.current(), inconclusiveDetail);
+            recordProved(assertions, pending, provedAtK, checkDefined, lookahead, k,
+                    provedDefined, provedTruth, houdiniCache.current().size(), provedAtK.size() > 1, outResults);
+
+            // 3. Lazy Houdini 1-inductive invariant synthesis right after k = 1 if anything stays pending.
+            if (strengtheningEnabled && k == 1 && !pending.isEmpty() && !houdiniCache.hasRun()) {
+                List<LemmaTemplate> lemmas = houdiniCache.synthesizeIfNeeded();
+                if (!lemmas.isEmpty()) {
+                    List<Integer> provedWithHoudini = runSimultaneousStep(assertions, pending, checkDefined,
+                            isOneStepEdge, lookahead, 1, provedDefined, provedTruth, lemmas, inconclusiveDetail);
+                    recordProved(assertions, pending, provedWithHoudini, checkDefined, lookahead, 1,
+                            provedDefined, provedTruth, lemmas.size(), provedWithHoudini.size() > 1, outResults);
+                }
+            }
+        }
+
+        // 4. Spacer CHC (IC3/PDR) escalation for assertions that passed Base through maxDepth.
+        if (strengtheningEnabled && !pending.isEmpty()) {
+            SpacerChcChecker spacer = new SpacerChcChecker(source, core, lowering, options, low, high);
+            boolean progress = true;
+            while (progress && !pending.isEmpty()) {
+                progress = false;
+                Iterator<Integer> it = pending.iterator();
+                while (it.hasNext()) {
+                    int idx = it.next();
+                    EncodingBudget.check();
+                    Ir.Assertion a = assertions.get(idx);
+                    if (spacer.tryProve(a, checkDefined, provedDefined, provedTruth, houdiniCache.current())) {
+                        outResults[idx] = new PhaseResult(PhaseOutcome.PROVED, maxDepth, null, List.of(),
+                                "proved by Z3 Spacer CHC (IC3/PDR)");
+                        if (checkDefined) provedDefined.add(a);
+                        else provedTruth.add(a);
+                        it.remove();
+                        progress = true;
+                    }
+                }
+            }
+        }
+
+        // 5. Finalize remaining assertions as INCONCLUSIVE.
+        for (int idx : pending) {
+            String detail = inconclusiveDetail[idx] != null ? inconclusiveDetail[idx]
+                    : "reached maximum k-induction depth " + maxDepth + " without proof or counterexample";
+            outResults[idx] = new PhaseResult(PhaseOutcome.INCONCLUSIVE, maxDepth, null, List.of(), detail);
+        }
+    }
+
+    private void recordProved(
+            List<Ir.Assertion> assertions,
+            List<Integer> pending,
+            List<Integer> provedNow,
+            boolean checkDefined,
+            int[] lookahead,
+            int k,
+            List<Ir.Assertion> provedDefined,
+            List<Ir.Assertion> provedTruth,
+            int houdiniCount,
+            boolean simultaneous,
+            PhaseResult[] outResults) {
+        if (provedNow.isEmpty()) return;
+        for (int idx : provedNow) {
+            List<String> notes = new ArrayList<>();
+            if (lookahead[idx] > 0) notes.add("dead-end lookahead=" + lookahead[idx]);
+            if (simultaneous) notes.add("simultaneous");
+            if (houdiniCount > 0) notes.add(houdiniCount + " synthesized invariant(s)");
+            String detail = notes.isEmpty() ? "k=" + k : "k=" + k + " (" + String.join(", ", notes) + ")";
+            outResults[idx] = new PhaseResult(PhaseOutcome.PROVED, k, null, List.of(), detail);
+            if (checkDefined) provedDefined.add(assertions.get(idx));
+            else provedTruth.add(assertions.get(idx));
+        }
+        pending.removeAll(provedNow);
+    }
+
+    /**
+     * Checks {@code NoInitPath(k + lookahead)} and {@code Base(k, lookahead)} for a single
+     * assertion. Returns {@code null} iff {@code Base(k)} passed (possibly after raising
+     * {@code lookahead[idx]} to prune dead-end failing prefixes), or a final {@link PhaseResult}
+     * on {@code VACUOUS_NO_RUN}, {@code CERTIFIED_FAIL}, or {@code UNCONFIRMED_FAIL}.
+     */
+    private PhaseResult checkBase(Ir.Assertion assertion, boolean checkDefined, int k,
+            int[] lookahead, int idx, int maxSuffixLength) {
+        int baseHorizon = k + lookahead[idx];
+        try (Context ctx = new Context()) {
+            TemporalTester tester = buildTester(ctx, baseHorizon, true);
+            CompiledAssertion compiled = new SafetyAssertionCompiler(tester).compile(assertion);
+            Monitor monitor = checkDefined ? compiled.defined() : compiled.truth();
+
+            Solver solver = newSolver(ctx);
+            tester.assertModel(solver);
+            monitor.assertInto(solver, true);
+
+            // First verify at least one initial path of length baseHorizon exists (NoInitPath).
+            if (!checkSat(solver)) {
+                return new PhaseResult(PhaseOutcome.VACUOUS_NO_RUN, baseHorizon, null, List.of(),
+                        "model has no infinite trace (NoInitPath at horizon " + baseHorizon + ")");
+            }
+
+            // Base obligation: check whether any step m in [0 .. k] violates monitor.holds[m].
+            List<BoolExpr> violations = new ArrayList<>();
+            for (int m = 0; m <= k; m++) violations.add(tester.not1(monitor.holds()[m]));
+            solver.push();
+            solver.add(tester.any(violations));
+            boolean baseFailed = checkSat(solver);
+            if (!baseFailed) {
+                solver.pop();
+                return null;
+            }
+
+            Model witnessModel = solver.getModel();
+            int failStep = earliestFailure(witnessModel, monitor.holds(), 0, k);
+            List<ClaferModel> prefix = Sugarer.sugarStates(naming, tester.decodePrefix(witnessModel, failStep));
+            boolean exactSafety = tester.exactSafetyModel;
+            solver.pop();
+
+            // Try to certify an infinite lasso suffix when the model is IsPositiveSafety.
+            if (exactSafety) {
+                Solution.Trace certified = tryCertifyLasso(assertion, checkDefined, failStep, maxSuffixLength);
+                if (certified != null) {
+                    return new PhaseResult(PhaseOutcome.CERTIFIED_FAIL, failStep, certified, List.of(),
+                            "certified infinite lasso counterexample violating property at step " + failStep);
+                }
+            }
+
+            // Check whether the failing prefix is actually a dead end that cannot extend forward.
+            int deadEndLookahead = findDeadEndLookahead(assertion, checkDefined, k, lookahead[idx], maxSuffixLength);
+            if (deadEndLookahead >= 0) {
+                lookahead[idx] = deadEndLookahead;
+                if (isNoInitPath(k + lookahead[idx])) {
+                    return new PhaseResult(PhaseOutcome.VACUOUS_NO_RUN, k + lookahead[idx], null, List.of(),
+                            "model has no infinite trace (NoInitPath at horizon " + (k + lookahead[idx]) + ")");
+                }
+                return null;
+            }
+
+            String reason = exactSafety
+                    ? "violated at step " + failStep + "; no lasso suffix found within "
+                            + maxSuffixLength + " step(s) to certify an infinite extension"
+                    : "violated at step " + failStep
+                            + " in safety over-approximation (model contains liveness/fairness constraints)";
+            return new PhaseResult(PhaseOutcome.UNCONFIRMED_FAIL, failStep, null, prefix, reason);
+        }
+    }
+
+    /**
+     * Houdini-style simultaneous inductive step at depth {@code k}: returns the maximal subset
+     * {@code S' <= pending} whose conjunction is simultaneously {@code k}-inductive under
+     * {@code provedDefined}, {@code provedTruth} (in Truth phase), and {@code houdiniLemmas}.
+     */
+    private List<Integer> runSimultaneousStep(
+            List<Ir.Assertion> assertions,
+            List<Integer> pending,
+            boolean checkDefined,
+            boolean[] isOneStepEdge,
+            int[] lookahead,
+            int k,
+            List<Ir.Assertion> provedDefined,
+            List<Ir.Assertion> provedTruth,
+            List<LemmaTemplate> houdiniLemmas,
+            String[] inconclusiveDetail) {
+        List<Integer> group = new ArrayList<>(pending);
+        while (!group.isEmpty()) {
+            EncodingBudget.check();
+            int commonLookahead = 0;
+            boolean anyEdge = false;
+            for (int idx : group) {
+                if (lookahead[idx] > commonLookahead) commonLookahead = lookahead[idx];
+                if (isOneStepEdge[idx]) anyEdge = true;
+            }
+            int stepHorizon = k + commonLookahead;
+            List<Integer> failed = new ArrayList<>();
+
+            try (Context ctx = new Context()) {
+                TemporalTester tester = buildTester(ctx, stepHorizon, false);
+                SafetyAssertionCompiler compiler = new SafetyAssertionCompiler(tester);
+                Map<Ir.Assertion, CompiledAssertion> cache = new IdentityHashMap<>();
+
+                Solver solver = newSolver(ctx);
+                tester.assertModel(solver);
+                List<BoolExpr[]> extraLatches = new ArrayList<>();
+
+                // Strengthening 1: Houdini 1-inductive state-local lemmas (zero extra latches).
+                for (LemmaTemplate lemma : houdiniLemmas) {
+                    for (int t = 0; t <= stepHorizon; t++)
+                        solver.add(lemma.instantiate(ctx, tester.frames.get(t)));
+                }
+
+                // Strengthening 2: Already-proved Definedness monitors.
+                for (Ir.Assertion a : provedDefined) {
+                    CompiledAssertion ca = cache.computeIfAbsent(a, compiler::compile);
+                    Monitor dm = ca.defined();
+                    if (dm == null) continue;
+                    dm.assertInto(solver, false);
+                    extraLatches.addAll(dm.latches());
+                    for (int t = 0; t <= stepHorizon; t++) solver.add(dm.holds()[t]);
+                }
+
+                // Strengthening 3: Already-proved Truth monitors (in Truth phase only).
+                if (!checkDefined) {
+                    for (Ir.Assertion a : provedTruth) {
+                        CompiledAssertion ca = cache.computeIfAbsent(a, compiler::compile);
+                        Monitor tm = ca.truth();
+                        if (tm == null) continue;
+                        tm.assertInto(solver, false);
+                        extraLatches.addAll(tm.latches());
+                        for (int t = 0; t <= stepHorizon; t++) solver.add(tm.holds()[t]);
+                    }
+                }
+
+                // Active candidate group monitors.
+                List<Monitor> groupMonitors = new ArrayList<>(group.size());
+                for (int idx : group) {
+                    CompiledAssertion ca = cache.computeIfAbsent(assertions.get(idx), compiler::compile);
+                    Monitor m = checkDefined ? ca.defined() : ca.truth();
+                    m.assertInto(solver, false);
+                    extraLatches.addAll(m.latches());
+                    groupMonitors.add(m);
+                }
+
+                // Observational simple path over 0..k (or 0..k-1 if any active monitor is 1-step edge).
+                int simpleEnd = anyEdge ? k - 1 : k;
+                if (simpleEnd > 0) solver.add(tester.simplePath(simpleEnd, extraLatches));
+
+                // Simultaneous inductive hypothesis: every monitor in `group` holds on 0 .. k - 1.
+                for (Monitor m : groupMonitors) {
+                    for (int t = 0; t < k; t++) solver.add(m.holds()[t]);
+                }
+
+                // Check each candidate in `group` at step k.
+                for (int g = 0; g < group.size(); g++) {
+                    int idx = group.get(g);
+                    solver.push();
+                    try {
+                        solver.add(tester.not1(groupMonitors.get(g).holds()[k]));
+                        if (checkSat(solver)) failed.add(idx);
+                    } catch (Z3Backend.Inconclusive inc) {
+                        inconclusiveDetail[idx] = inc.getMessage();
+                        failed.add(idx);
+                    } finally {
+                        solver.pop();
+                    }
+                }
+            }
+
+            if (failed.isEmpty()) return group;
+            group.removeAll(failed);
+        }
+        return List.of();
+    }
+
+    /**
+     * Searches for a certified infinite {@code LassoSuffix} violating the monitor at {@code failStep}:
+     * builds {@code 0 .. L + 1} with {@code L = failStep + extra} ({@code extra = 0 .. maxSuffixLength}),
+     * enforces {@code out} on {@code 0 .. L}, requires {@code ¬holds[failStep]}, and requires a back-edge
+     * {@code sameObservableState(L + 1, loop)} for some {@code loop ∈ [0 .. L]}.
+     */
+    private Solution.Trace tryCertifyLasso(Ir.Assertion assertion, boolean checkDefined,
+            int failStep, int maxSuffixLength) {
+        for (int extra = 0; extra <= maxSuffixLength; extra++) {
+            EncodingBudget.check();
+            int lastState = failStep + extra;
+            int horizon = lastState + 1;
+            try (Context ctx = new Context()) {
+                TemporalTester tester = buildTester(ctx, horizon, true);
+                if (!tester.exactSafetyModel) return null;
+                CompiledAssertion compiled = new SafetyAssertionCompiler(tester).compile(assertion);
+                Monitor monitor = checkDefined ? compiled.defined() : compiled.truth();
+
+                Solver solver = newSolver(ctx);
+                tester.assertModelUpTo(solver, lastState);
+                monitor.assertInto(solver, true);
+                solver.add(tester.not1(monitor.holds()[failStep]));
+
+                List<BoolExpr> loopChoices = new ArrayList<>(lastState + 1);
+                BoolExpr[] loopVars = new BoolExpr[lastState + 1];
+                for (int loop = 0; loop <= lastState; loop++) {
+                    loopVars[loop] = ctx.mkBoolConst("lassoLoop!" + loop);
+                    BoolExpr backEdge = tester.sameObservableState(horizon, loop, monitor.latches());
+                    solver.add(ctx.mkImplies(loopVars[loop], backEdge));
+                    loopChoices.add(loopVars[loop]);
+                }
+                solver.add(tester.any(loopChoices));
+
+                if (checkSat(solver)) {
+                    Model model = solver.getModel();
+                    int chosenLoop = 0;
+                    for (int loop = 0; loop <= lastState; loop++) {
+                        if (model.eval(loopVars[loop], true).isTrue()) { chosenLoop = loop; break; }
+                    }
+                    List<ClaferModel> rawStates = tester.decodePrefix(model, lastState);
+                    return new Solution.Trace(Sugarer.sugarStates(naming, rawStates), chosenLoop);
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Checks whether every failing prefix at depth {@code k} hits a dead end within
+     * {@code currentLookahead + 1 .. currentLookahead + maxSuffixLength} forward steps.
+     * Returns the smallest lookahead eliminating all failing prefixes, or {@code -1} if a
+     * failing prefix still extends through the entire lookahead probe.
+     */
+    private int findDeadEndLookahead(Ir.Assertion assertion, boolean checkDefined,
+            int k, int currentLookahead, int maxSuffixLength) {
+        int maxProbe = Math.max(1, maxSuffixLength);
+        for (int delta = 1; delta <= maxProbe; delta++) {
+            EncodingBudget.check();
+            int probeLookahead = currentLookahead + delta;
+            try (Context ctx = new Context()) {
+                TemporalTester tester = buildTester(ctx, k + probeLookahead, true);
+                CompiledAssertion compiled = new SafetyAssertionCompiler(tester).compile(assertion);
+                Monitor monitor = checkDefined ? compiled.defined() : compiled.truth();
+                Solver solver = newSolver(ctx);
+                tester.assertModel(solver);
+                monitor.assertInto(solver, true);
+                List<BoolExpr> violations = new ArrayList<>();
+                for (int m = 0; m <= k; m++) violations.add(tester.not1(monitor.holds()[m]));
+                solver.add(tester.any(violations));
+                if (!checkSat(solver)) return probeLookahead;
+            }
+        }
+        return -1;
+    }
+
+    private boolean isNoInitPath(int horizon) {
+        try (Context ctx = new Context()) {
+            TemporalTester tester = buildTester(ctx, horizon, true);
+            Solver solver = newSolver(ctx);
+            tester.assertModel(solver);
+            return !checkSat(solver);
+        }
+    }
+
+    private int earliestFailure(Model model, BoolExpr[] holds, int minK, int k) {
+        for (int m = minK; m <= k; m++) {
+            if (model.eval(holds[m], true).isFalse()) return m;
+        }
+        return k;
+    }
+
+    private TemporalTester buildTester(Context ctx, int horizon, boolean anchoredAtInit) {
+        NumericEncoding numeric = new NumericEncoding(ctx, source.scopes().orElseThrow().decimalDigits());
+        return new TemporalTester(ctx, source, core, lowering, numeric, options, horizon, anchoredAtInit, low, high);
+    }
+
+    private Solver newSolver(Context ctx) {
+        return TemporalTester.newSolver(ctx, options);
+    }
+
+    private boolean checkSat(Solver solver) {
+        return TemporalTester.checkSat(solver, options);
+    }
+}
