@@ -13,6 +13,11 @@ public final class Z3Backend implements Backend, AutoCloseable {
     public record CoreItem(SourceSpan span, Optional<Ir.Origin> origin, String description) {}
     public enum AssertionStatus { HOLDS, COUNTEREXAMPLE, UNDEFINED }
     public record AssertionResult(Ir.Assertion assertion, AssertionStatus status, Solution witness) {}
+    public enum InductionStatus {
+        PROVED, COUNTEREXAMPLE, UNDEFINED, UNCONFIRMED_COUNTEREXAMPLE, UNCONFIRMED_UNDEFINED, INCONCLUSIVE
+    }
+    public record InductionResult(Ir.Assertion assertion, InductionStatus status, int depth,
+            Solution.Trace witness, List<ClaferModel> prefixStates, String detail) {}
     public static final class Inconclusive extends IllegalStateException {
         public Inconclusive(String reason) { super("Z3 search is inconclusive: " + reason); }
     }
@@ -22,6 +27,9 @@ public final class Z3Backend implements Backend, AutoCloseable {
     private Z3Options options;
     private ToIr.Result input;
     private Ir.Model core;
+    private GuardedLowering lowering;
+    private BigInteger intLow;
+    private BigInteger intHigh;
     private SolverSession session;
     private SlotAllocator slots;
     private ExpressionEncoder expressions;
@@ -91,7 +99,8 @@ public final class Z3Backend implements Backend, AutoCloseable {
                     : new ParetoSearch(fresh, freshDecoder, evaluator, allocated, lowered.objectives());
             EncodingBudget.check();
             if (session != null) session.close();
-            session = fresh; input = next; core = lowered; slots = allocated; expressions = evaluator;
+            session = fresh; input = next; core = lowered; this.lowering = lowering; intLow = low; intHigh = high;
+            slots = allocated; expressions = evaluator;
             decoder = freshDecoder; optimization = freshOptimization; temporal = freshTemporal;
             Map<String, Sugarer.ClaferInfo> names = new LinkedHashMap<>();
             infos = new LinkedHashMap<>(JsonGenerator.infos(input.names().clafers()));
@@ -255,6 +264,47 @@ public final class Z3Backend implements Backend, AutoCloseable {
         return checkAssertions(null);
     }
 
+    /**
+     * Unbounded k-induction safety verification over all infinite traces (within the non-primitive
+     * identity scopes, keeping primitive domains unbounded unless explicitly bounded).
+     */
+    public List<InductionResult> checkAssertionsByKInduction() {
+        int depth = options.kInductionDepth() > 0 ? options.kInductionDepth() : 20;
+        return checkAssertionsByKInduction(depth, Math.max(10, depth));
+    }
+
+    public List<InductionResult> checkAssertionsByKInduction(int maxDepth) {
+        return checkAssertionsByKInduction(maxDepth, Math.max(10, maxDepth));
+    }
+
+    public List<InductionResult> checkAssertionsByKInduction(int maxDepth, int maxSuffixLength) {
+        return checkAssertionsByKInduction(null, maxDepth, maxSuffixLength);
+    }
+
+    private List<InductionResult> checkAssertionsByKInduction(Integer line, int maxDepth, int maxSuffixLength) {
+        open();
+        if (temporal == null) throw new IllegalStateException("k-induction requires a temporal model");
+        List<Ir.Assertion> targets = new ArrayList<>();
+        for (Ir.Assertion assertion : core.assertions()) {
+            if (line != null && assertion.span().line() != line) continue;
+            targets.add(assertion);
+        }
+        return new KInductionChecker(input, core, lowering, options, intLow, intHigh, naming)
+                .checkAssertions(targets, maxDepth, maxSuffixLength);
+    }
+
+    /**
+     * Checks {@code NoInitPath k} for {@code k = 0 .. maxDepth}. Returns the smallest horizon
+     * {@code k} with no initial path of length {@code k} (proving no infinite trace satisfies
+     * the model), or {@link OptionalInt#empty()} if paths exist through {@code maxDepth}.
+     */
+    public OptionalInt proveNoInfiniteTrace(int maxDepth) {
+        open();
+        if (temporal == null) throw new IllegalStateException("k-induction requires a temporal model");
+        return new KInductionChecker(input, core, lowering, options, intLow, intHigh, naming)
+                .proveNoInfiniteTrace(maxDepth);
+    }
+
     private List<AssertionResult> checkAssertions(Integer line) {
         open();
         List<AssertionResult> results = new ArrayList<>();
@@ -290,7 +340,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
     public Map<String, Long> scopes() { open(); return Collections.unmodifiableMap(slots.scopes); }
     @Override public boolean isDynamic() { return temporal != null; }
     @Override public String prompt() { return "\nZ3> "; }
-    @Override public String help() { return "next, check, scope [UID N], r (reload), unsatCore, fork STATE, config, tl N, quit\n"; }
+    @Override public String help() { return "next, check, ki [MAX_K], scope [UID N], r (reload), unsatCore, fork STATE, config, tl N, quit\n"; }
     @Override public void start(Repl.Io io) { io.out().println("Z3 " + (isDynamic() ? "temporal" : "static") + " backend; type help for commands."); }
     @Override public Shown next(Repl.Io io) {
         Solution solution = nextSolution();
@@ -316,6 +366,10 @@ public final class Z3Backend implements Backend, AutoCloseable {
         return trace == null ? null : new Shown(trace, null);
     }
     @Override public void check(Repl.Io io, Integer line, Repl.Displayer display) {
+        if (isDynamic() && options.kInductionDepth() > 0) {
+            checkKInduction(io, line, options.kInductionDepth(), display);
+            return;
+        }
         for (AssertionResult result : checkAssertions(line)) {
             io.out().println(input.files().format(new Diagnostic(result.assertion().span(), switch (result.status()) {
                 case HOLDS -> "Assertion holds within the scopes" + (isDynamic() ? " and maximum trace length." : ".");
@@ -323,6 +377,20 @@ public final class Z3Backend implements Backend, AutoCloseable {
                 case UNDEFINED -> "Assertion is undefined in an admissible " + (isDynamic() ? "trace." : "instance.");
             })));
             if (result.witness() != null) display.display(new Shown(result.witness(), null));
+        }
+    }
+
+    private void checkKInduction(Repl.Io io, Integer line, int maxDepth, Repl.Displayer display) {
+        for (InductionResult result : checkAssertionsByKInduction(line, maxDepth, Math.max(10, maxDepth))) {
+            io.out().println(input.files().format(new Diagnostic(result.assertion().span(), switch (result.status()) {
+                case PROVED -> "Assertion proved for all infinite traces within the scopes (k=" + result.depth() + "; " + result.detail() + ").";
+                case COUNTEREXAMPLE -> "Assertion has a certified infinite-trace counterexample (" + result.detail() + ").";
+                case UNDEFINED -> "Assertion is undefined in a certified admissible trace (" + result.detail() + ").";
+                case UNCONFIRMED_COUNTEREXAMPLE -> "Assertion failed at step " + result.depth() + " (unconfirmed: " + result.detail() + ").";
+                case UNCONFIRMED_UNDEFINED -> "Assertion is undefined at step " + result.depth() + " (unconfirmed: " + result.detail() + ").";
+                case INCONCLUSIVE -> "Assertion is inconclusive by k-induction (" + result.detail() + ").";
+            })));
+            if (result.witness() != null && display != null) display.display(new Shown(result.witness(), null));
         }
     }
     @Override public boolean command(Repl.Io io, String input, List<String> words, Repl.Context context) throws Exception {
@@ -336,7 +404,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
                     scopes.put(words.get(1), Long.parseLong(words.get(2)));
                     Z3Options previous = options;
                     options = new Z3Options(scopes, options.minInt(), options.maxInt(), options.timeoutMillis(),
-                            options.resourceLimit(), options.maxSlots(), options.useUids(), options.addTypes(), options.maxImprovementSteps(), options.traceLength(), options.temporalObjectives(), options.encodingTimeoutMillis(), options.chocoText());
+                            options.resourceLimit(), options.maxSlots(), options.useUids(), options.addTypes(), options.maxImprovementSteps(), options.traceLength(), options.temporalObjectives(), options.encodingTimeoutMillis(), options.chocoText(), options.kInductionDepth());
                     try { reload(); } catch (Exception e) { options = previous; throw e; }
                 } else io.out().println("Usage: scope [UID N]");
             }
@@ -348,9 +416,19 @@ public final class Z3Backend implements Backend, AutoCloseable {
                     if (length < 1) throw new IllegalArgumentException("Trace length must be positive");
                     Z3Options previous = options;
                     options = new Z3Options(options.scopes(), options.minInt(), options.maxInt(), options.timeoutMillis(),
-                            options.resourceLimit(), options.maxSlots(), options.useUids(), options.addTypes(), options.maxImprovementSteps(), length, options.temporalObjectives(), options.encodingTimeoutMillis(), options.chocoText());
+                            options.resourceLimit(), options.maxSlots(), options.useUids(), options.addTypes(), options.maxImprovementSteps(), length, options.temporalObjectives(), options.encodingTimeoutMillis(), options.chocoText(), options.kInductionDepth());
                     try { reload(); } catch (Exception e) { options = previous; throw e; }
                     io.out().println("Maximum trace length = " + length);
+                }
+            }
+            case "ki", "kinduction" -> {
+                if (!isDynamic()) io.out().println("kinduction requires a temporal model.");
+                else if (words.size() > 2) io.out().println("Usage: ki [MAX_K]");
+                else {
+                    int maxK = words.size() == 2 ? Integer.parseInt(words.get(1))
+                            : options.kInductionDepth() > 0 ? options.kInductionDepth() : 20;
+                    if (maxK < 1) throw new IllegalArgumentException("k-induction depth must be positive");
+                    checkKInduction(io, null, maxK, shown -> io.out().println(show(number(context), shown)));
                 }
             }
             case "u", "unsatCore" -> {
