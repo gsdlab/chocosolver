@@ -137,7 +137,8 @@ public class LinearEquation {
     }
 
     public boolean subsumes(LinearEquation other) {
-        if (left.getVariableSet().equals(other.left.getVariableSet())
+        if (left.arity() > 0
+                && left.getVariableSet().equals(other.left.getVariableSet())
                 && Op.LessThanEqual.equals(other.getOp())) {
             Rational scale = left.getCoefficients()[0].div(other.left.getCoefficients()[0]);
             return left.equals(other.left.mul(scale))
