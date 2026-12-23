@@ -48,20 +48,11 @@ public class Z3EnumerationRegressionTest {
     @Test(timeout = 15000) public void highFanInIncomingReferencesKeepPrimitiveSymmetryBreaking() throws Exception {
         String indexed = "B 8\n  pos -> integer\n[ B.pos = 0, 1, 2, 3, 4, 5, 6, 7 ]\nR ->> B 20\n[ one R.dref ]\n[ all r : R | r.pos = 0 ]\n";
         assertEquals(1, count(indexed));
-        // Soundness with >16 incoming references, optional flags, and unconstrained values:
-        // B 3 with pos in {0, 1} (multiset of size 3: 4 multisets) and tag ? on each B.
-        // For {0,0,0} or {1,1,1}: 4 tag counts (0..3) each = 8.
-        // For {0,0,1} or {0,1,1}: 3 tag counts on the pair * 2 on the singleton = 6 each = 12.
-        // Plus one single target chosen by R ->> B 20 (all pointing to the same B):
-        // distinguish by (pos, tag) of the pointed-to B!
-        // Total non-isomorphic configurations:
-        //   {0,0,0} / {1,1,1}: tag count 0 (1 target), 1 (2 targets), 2 (2 targets), 3 (1 target) => 6 * 2 = 12
-        //   {0,0,1} / {0,1,1}: pair has 0,1,2 tags (1,2,1 distinct pair-types), singleton has 2 tags =>
-        //     distinct (pair_tags, single_tag) target choices:
-        //       pair=0 (1 pair-type) + single (1) = 2 targets * 2 single_tags = 4
-        //       pair=1 (2 pair-types) + single (1) = 3 targets * 2 single_tags = 6
-        //       pair=2 (1 pair-type) + single (1) = 2 targets * 2 single_tags = 4
-        //     => 14 * 2 = 28. Grand total = 12 + 28 = 40.
+        // Soundness with >16 incoming references, optional flags and unconstrained values.
+        // Each B has one of 4 types (pos in {0, 1}, tag present or not), and all 20 R
+        // point to the same B, so an instance is a multiset of 3 types plus the type of
+        // the target. Multisets with 1, 2 and 3 distinct types number 4, 12 and 4, hence
+        // 4 * 1 + 12 * 2 + 4 * 3 = 40 non-isomorphic instances.
         String mixed = "B 3\n  pos -> integer\n  [ pos >= 0 && pos <= 1 ]\n  tag ?\nR ->> B 20\n[ one R.dref ]\n";
         assertEquals(40, count(mixed));
     }
