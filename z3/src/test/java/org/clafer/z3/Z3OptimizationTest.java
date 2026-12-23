@@ -203,6 +203,65 @@ public class Z3OptimizationTest {
         }
     }
 
+    @Test public void linearConstantCoefficientsAndDivisorsUseNativeOptimize() throws Exception {
+        var options = new Z3Options(Map.of(), null, null, 0, 0, 10000, false, false, 0);
+        // 32-bit signed addition overflow with wrap * 2^32 (multiplied by constant)
+        String addOverflow = """
+                a -> integer
+                b -> integer
+                wrap -> integer
+                out32 -> integer
+                [ a >= 0 && a <= 2147483647 ]
+                [ b >= 0 && b <= 2147483647 ]
+                [ wrap >= -1 && wrap <= 1 ]
+                [ out32 = a + b - wrap * 4294967296 ]
+                [ out32 >= -2147483648 && out32 <= 2147483647 ]
+                [ out32 != a + b ]
+                << minimize a >>
+                """;
+        try (var b = new Z3Backend(ToIr.toIr(addOverflow), options)) {
+            assertNotNull(b.nextInstance());
+            assertEquals(1L, integer(b.objectiveValues().getFirst()));
+            assertNull(b.nextInstance());
+        }
+        // Negative constant factor and constant integer division
+        String negAndDiv = """
+                x -> integer
+                y -> integer
+                [ x >= 0 && x <= 1000000000 ]
+                [ y >= 0 && y <= 1000000000 ]
+                [ (-3) * x + y / 2 <= -1500000000 ]
+                << minimize x >>
+                """;
+        try (var b = new Z3Backend(ToIr.toIr(negAndDiv), options)) {
+            assertNotNull(b.nextInstance());
+            assertEquals(500000000L, integer(b.objectiveValues().getFirst()));
+        }
+        // Decimal multiplication by a constant
+        String decLinear = """
+                x -> decimal
+                [ x >= 0.00 && x <= 1000000.00 && x * 2.50 >= 250000.00 ]
+                << minimize x >>
+                """;
+        try (var b = new Z3Backend(ToIr.toIr(decLinear), options)) {
+            assertNotNull(b.nextInstance());
+            assertEquals(new DecimalValue(new BigDecimal("100000.00")), b.objectiveValues().getFirst());
+            assertNull(b.nextInstance());
+        }
+        // Compound constant factor and constant remainder
+        String compoundAndMod = """
+                x -> integer
+                [ x >= 1000000 && x <= 2000000000 ]
+                [ (1 + 2) * x >= 3000000000 && x % 2 = 1 ]
+                << minimize x >>
+                """;
+        try (var b = new Z3Backend(ToIr.toIr(compoundAndMod), options)) {
+            assertNotNull(b.nextInstance());
+            assertEquals(1000000001L, integer(b.objectiveValues().getFirst()));
+            assertNull(b.nextInstance());
+        }
+    }
+
     @Test public void floatingPointObjectivesAreRejectedBeforeSearch() {
         assertThrows(UnsupportedModel.class, () -> backend("x -> double\n<< minimize x >>\n"));
     }
