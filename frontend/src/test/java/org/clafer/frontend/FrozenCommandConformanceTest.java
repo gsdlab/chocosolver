@@ -102,7 +102,7 @@ public class FrozenCommandConformanceTest {
                 reference = reference.replaceAll("\\((alive_\\w+)\\)", "$1");
                 actual = actual.replaceAll("\\((alive_\\w+)\\)", "$1");
             }
-            assertEquals(suffix, reference, actual);
+            assertEquals(suffix, ParentNavigationTest.correctedReference(name, reference), actual);
         }
     }
 

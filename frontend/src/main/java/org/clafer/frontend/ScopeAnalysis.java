@@ -554,6 +554,11 @@ final class ScopeAnalysis {
         }
         for (Resolver.D d : q.decls()) {
             List<String> path = dropThisAndParent(unfoldJoins(d.body()));
+            // This heuristic needs a declared clafer's cardinality at each step.
+            // Relations such as parent are not declarations, as in countOf above.
+            if (!path.stream().allMatch(upperCardsMap::containsKey)) {
+                continue;
+            }
             long minScope = d.disj() ? d.locals().size() : 1;
             insertAll(analysis, path, assign(path, minScope));
         }

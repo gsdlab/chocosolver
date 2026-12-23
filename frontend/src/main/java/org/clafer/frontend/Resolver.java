@@ -20,7 +20,7 @@ import org.clafer.frontend.Symbols.Interval;
  * a port of its function of the same name:
  * <ol>
  * <li>the desugarer ({@code Desugarer.hs}: {@code desugarExp},
- * {@code desugarPath}, {@code reduceNav}, {@code desugarLet});</li>
+ * {@code desugarPath}, {@code desugarLet});</li>
  * <li>the name resolver ({@code ResolverName.hs});</li>
  * <li>the type checker ({@code ResolverType.hs}, {@code TypeSystem.hs}),
  * which tries the alternatives of each node in the compiler's order and keeps
@@ -877,7 +877,7 @@ final class Resolver {
     private E dop(String op, List<Syntax.Exp> exps) {
         List<P> mapped = exps.stream().map(this::desugarExp).toList();
         if (op.equals("ifthenelse")) {
-            return new Fun(op, List.of(desugarPath(mapped.get(0)), reducePExp(mapped.get(1)), reducePExp(mapped.get(2))));
+            return new Fun(op, List.of(desugarPath(mapped.get(0)), mapped.get(1), mapped.get(2)));
         }
         boolean trans = op.equals("!") || LogBinOps.contains(op) || LtlUnOps.contains(op) || isRichTemporal(op);
         return new Fun(op, trans ? mapped.stream().map(this::desugarPath).toList() : mapped);
@@ -922,45 +922,13 @@ final class Resolver {
         } else {
             result = p.exp();
         }
-        return reducePExp(new P(p.type(), p.span(), result));
+        // Keep child.parent navigation: it filters out parents whose child set is empty.
+        // Names and effective cardinalities are not resolved at this stage (#148).
+        return new P(p.type(), p.span(), result);
     }
 
     private static boolean isSetExp(E e) {
         return e instanceof Id || e instanceof Fun f && SetBinOps.contains(f.op());
-    }
-
-    static P reducePExp(P p) {
-        return p.withExp(reduceIExp(p.exp()));
-    }
-
-    private static E reduceIExp(E e) {
-        return switch (e) {
-            case LetE l -> new LetE(l.local(), reducePExp(l.value()), reducePExp(l.body()), l.formula());
-            case Q q -> new Q(q.quant(), q.decls(), reducePExp(q.body()));
-            case Fun f when f.op().equals(".") -> reduceNav(f);
-            case Fun f -> new Fun(f.op(), f.args().stream().map(Resolver::reducePExp).toList());
-            default -> e;
-        };
-    }
-
-    private static E reduceNav(E x) {
-        if (x instanceof Fun f && f.args().size() >= 2 && f.args().get(0).exp() instanceof Fun inner
-                && inner.args().size() >= 2) {
-            P pexp0 = inner.args().get(0);
-            P pexp = inner.args().get(1);
-            P pPexp = f.args().get(1);
-            if (f.op().equals(".") && isId(pPexp, "parent") && isClaferName(pexp)) {
-                return reduceNav(pexp0.exp());
-            }
-            List<P> args = new ArrayList<>(f.args());
-            args.set(0, args.get(0).withExp(reduceIExp(inner)));
-            return new Fun(f.op(), args);
-        }
-        return x;
-    }
-
-    private static boolean isClaferName(P p) {
-        return p.exp() instanceof Id i && !SpecialNames.contains(i.id()) && !PrimitiveTypes.contains(i.id());
     }
 
     // ----------------------------------------------------------------------
@@ -1278,8 +1246,8 @@ final class Resolver {
     private Nav resolveNav(Env env, P pexp0, boolean isFirst) {
         SourceSpan pos = pexp0.span();
         E x = pexp0.exp();
-        if (x instanceof LetE || x instanceof Fun f && f.op().equals("++") && f.args().size() == 2) {
-            // A union's navigation context is its common type, not either operand alone.
+        if (x instanceof LetE || x instanceof Fun f && (f.op().equals("++") || f.op().equals("ifthenelse"))) {
+            // The navigation context of a union or conditional is its common type, not one operand's.
             P resolved = resolvePExp(env, pexp0);
             return new Nav(resolved, bindingPath(resolveTPExp(typeContext(env), resolved).getFirst().type()));
         }
