@@ -424,9 +424,20 @@ final class ExpressionEncoder {
             for (Term t : terms) result = ctx.mkITE(t.active(), (Expr) t.value(), (Expr) result);
             return new Scalar(value.kind(), result, ctx.mkAnd(value.defined(), ctx.mkEq(cardinality(value), ctx.mkInt(1))));
         }
-        for (Term t : terms) result = ctx.mkAdd((ArithExpr) result,
-                (ArithExpr) ctx.mkITE(t.active(), (Expr) t.value(), (Expr) numbers.zero(value.kind())));
-        return new Scalar(value.kind(), result, value.defined());
+        if (terms.isEmpty()) return new Scalar(value.kind(), result, value.defined());
+        if (terms.size() == 1) {
+            Term t = terms.getFirst();
+            Expr<?> expr = t.active().isTrue() ? t.value()
+                    : ctx.mkITE(t.active(), (Expr) t.value(), (Expr) result);
+            return new Scalar(value.kind(), expr, value.defined());
+        }
+        ArithExpr<?>[] addends = new ArithExpr[terms.size()];
+        for (int i = 0; i < terms.size(); i++) {
+            Term t = terms.get(i);
+            addends[i] = t.active().isTrue() ? (ArithExpr<?>) t.value()
+                    : (ArithExpr<?>) ctx.mkITE(t.active(), (Expr) t.value(), (Expr) result);
+        }
+        return new Scalar(value.kind(), ctx.mkAdd(addends), value.defined());
     }
 
     private Value unary(Unary e, Environment env, boolean relation) {
