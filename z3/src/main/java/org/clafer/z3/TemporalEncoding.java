@@ -63,6 +63,37 @@ final class TemporalEncoding {
             BoolExpr[] pair = interpret(attached.body(), attached.type());
             assertions.add(new Assertion(assertion, pair[0], pair[1]));
         }
+        if (!fixedIdentities) encodeSiblingSlotOrder();
+    }
+
+    /**
+     * Canonicalize sibling slot allocation across a temporal trace: for any two
+     * sibling slots of the same concrete declaration under the same parent, the
+     * second slot cannot appear before the first has appeared in at least one
+     * state. Search-only (added to {@code session.enumeration}): assertions and
+     * unsat cores keep the unrestricted identity space.
+     */
+    private void encodeSiblingSlotOrder() {
+        SlotAllocator first = frames.getFirst();
+        Map<Integer, List<Slot>> byParent = new LinkedHashMap<>();
+        for (Slot slot : first.slots)
+            byParent.computeIfAbsent(slot.parent().id(), ignored -> new ArrayList<>()).add(slot);
+        for (List<Slot> siblings : byParent.values()) {
+            Map<Ir.ClaferDecl, Slot> previous = new IdentityHashMap<>();
+            for (Slot slot : siblings) {
+                Slot before = previous.put(slot.declaration(), slot);
+                if (before == null) continue;
+                List<BoolExpr> seenBefore = new ArrayList<>(frames.size());
+                for (int t = 0; t < frames.size(); t++) {
+                    BoolExpr prevAlive = frames.get(t).slots.get(before.id() - 1).alive();
+                    BoolExpr currAlive = frames.get(t).slots.get(slot.id() - 1).alive();
+                    if (!seenBefore.contains(prevAlive)) seenBefore.add(prevAlive);
+                    BoolExpr appeared = seenBefore.size() == 1 ? seenBefore.getFirst()
+                            : ctx.mkOr(seenBefore.toArray(BoolExpr[]::new));
+                    session.enumeration.add(ctx.mkImplies(currAlive, appeared));
+                }
+            }
+        }
     }
 
     private static void staticNames(Ir.Node node, Set<String> names) {
