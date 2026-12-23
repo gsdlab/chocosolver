@@ -4,7 +4,7 @@
     <parent>
         <groupId>org.clafer</groupId>
         <artifactId>org.clafer</artifactId>
-        <version>0.6.1</version>
+        <version>0.6.2</version>
     </parent>
     <artifactId>clafer-z3</artifactId>
     <name>clafer-z3</name>

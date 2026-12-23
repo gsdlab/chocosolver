@@ -47,7 +47,7 @@ from the repository root:
 ```sh
 mvn -pl frontend -am -DskipTests package
 python3 ci/temporal_semantics.py \
-  --jar frontend/target/clafer-frontend-0.6.1-jar-with-dependencies.jar \
+  --jar frontend/target/clafer-frontend-0.6.2-jar-with-dependencies.jar \
   --nuxmv /path/to/nuXmv --keep target/temporal-semantics
 ```
 
