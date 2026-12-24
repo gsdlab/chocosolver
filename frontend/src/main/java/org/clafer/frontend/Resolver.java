@@ -2187,11 +2187,13 @@ final class Resolver {
 
     private static final Set<String> Comparisons = Set.of("<", ">", "<=", ">=");
     private static final Set<String> Arithmetic = Set.of("-", "*", "/", "%");
+    private static final Set<String> IntersectOps = Set.of("=", "!=", "in", "not in", "--", "**", "<:", ":>");
 
     private List<Alt> binary(Ctx cx, P p, Fun f) {
         SourceSpan pos = p.span();
         String op = f.op();
         List<Alt> out = new ArrayList<>();
+        Alt hintedErr = null;
         for (P a1 : resolveTPExp(cx, f.args().get(0))) {
             for (P a2 : resolveTPExp(cx, f.args().get(1))) {
                 Type t1 = a1.type();
@@ -2224,13 +2226,173 @@ final class Resolver {
                 } catch (Drop d) {
                     continue;
                 }
-                out.add(result == null ? err : typed(p, result, new Fun(op, List.of(a1, a2))));
+                if (result == null) {
+                    if (hintedErr == null && IntersectOps.contains(op)) {
+                        String hint = decimalDoubleHint(a1, a2);
+                        if (hint != null) {
+                            hintedErr = Alt.err(pos, msg + "\n" + hint);
+                        }
+                    }
+                    out.add(err);
+                } else {
+                    out.add(typed(p, result, new Fun(op, List.of(a1, a2))));
+                }
             }
+        }
+        if (hintedErr != null && out.stream().noneMatch(a -> a.ok() != null)) {
+            return List.of(hintedErr);
         }
         List<Alt> sorted = new ArrayList<>(out);
         sorted.sort(java.util.Comparator.comparingInt((Alt a) -> a.ok() == null ? Integer.MAX_VALUE : viaClafer(a.ok().exp()))
                 .thenComparingInt(a -> a.ok() == null ? Integer.MAX_VALUE : comparesReferences(a.ok().exp())));
         return sorted;
+    }
+
+    private static String decimalDoubleHint(P a1, P a2) {
+        String hint = decimalDoubleHintDirected(a1, a2);
+        return hint != null ? hint : decimalDoubleHintDirected(a2, a1);
+    }
+
+    private static String decimalDoubleHintDirected(P refSide, P valSide) {
+        if (!(refSide.type() instanceof TMap m) || valSide.type() instanceof TMap) {
+            return null;
+        }
+        Type target = m.ta();
+        Type valType = valSide.type();
+        if (target == Prim.TDouble) {
+            if (valType == Prim.TDecimal) {
+                String exact = decimalLiteral(valSide);
+                if (exact != null) {
+                    return "Hint: fixed-point literal '" + exact + "' has type 'decimal', whereas 'double' literals"
+                            + " require scientific notation (e.g., '" + exact + "e0').";
+                }
+                String nested = firstDecimalLiteral(valSide);
+                if (nested != null) {
+                    return "Hint: fixed-point literals such as '" + nested + "' have type 'decimal', whereas 'double'"
+                            + " literals require scientific notation (e.g., '" + nested + "e0').";
+                }
+                return "Hint: 'decimal' and 'double' are distinct types; fixed-point literals (e.g., '10.0') have type"
+                        + " 'decimal', whereas 'double' literals require scientific notation (e.g., '10.0e0').";
+            }
+            if (valType == Prim.TReal && !containsRealLeaf(valSide)) {
+                String lit = firstDecimalLiteral(valSide);
+                if (lit != null) {
+                    return "Hint: fixed-point literal '" + lit + "' has type 'decimal', so combining it with 'double'"
+                            + " yields 'real'; 'double' literals require scientific notation (e.g., '" + lit + "e0').";
+                }
+            }
+        } else if (target == Prim.TDecimal) {
+            if (valType == Prim.TDouble) {
+                Double d = firstDoubleLiteralValue(valSide);
+                if (d != null) {
+                    return "Hint: scientific-notation literals have type 'double', whereas 'decimal' literals omit"
+                            + " the exponent (e.g., '" + decimalExample(d) + "').";
+                }
+                return "Hint: 'double' and 'decimal' are distinct types; scientific-notation literals (e.g., '1.0e1')"
+                        + " have type 'double', whereas 'decimal' literals omit the exponent (e.g., '10.0').";
+            }
+            if (valType == Prim.TReal && !containsRealLeaf(valSide)) {
+                Double d = firstDoubleLiteralValue(valSide);
+                if (d != null) {
+                    return "Hint: scientific-notation literals have type 'double', so combining one with 'decimal'"
+                            + " yields 'real'; 'decimal' literals omit the exponent (e.g., '" + decimalExample(d) + "').";
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String decimalLiteral(P p) {
+        if (p.exp() instanceof DecimalE d) {
+            return d.text();
+        }
+        if (p.exp() instanceof Fun f && f.op().equals("-") && f.args().size() == 1
+                && f.args().get(0).exp() instanceof DecimalE d) {
+            return "-" + d.text();
+        }
+        return null;
+    }
+
+    private static String firstDecimalLiteral(P p) {
+        String lit = decimalLiteral(p);
+        if (lit != null) {
+            return lit;
+        }
+        if (p.exp() instanceof Fun f) {
+            int start = f.op().equals("ifthenelse") ? 1 : 0;
+            for (int i = start; i < f.args().size(); i++) {
+                String found = firstDecimalLiteral(f.args().get(i));
+                if (found != null) {
+                    return found;
+                }
+            }
+        } else if (p.exp() instanceof LetE l) {
+            String found = firstDecimalLiteral(l.value());
+            return found != null ? found : firstDecimalLiteral(l.body());
+        }
+        return null;
+    }
+
+    private static Double doubleLiteralValue(P p) {
+        if (p.exp() instanceof DoubleE d) {
+            return d.value();
+        }
+        if (p.exp() instanceof Fun f && f.op().equals("-") && f.args().size() == 1
+                && f.args().get(0).exp() instanceof DoubleE d) {
+            return -d.value();
+        }
+        return null;
+    }
+
+    private static Double firstDoubleLiteralValue(P p) {
+        Double v = doubleLiteralValue(p);
+        if (v != null) {
+            return v;
+        }
+        if (p.exp() instanceof Fun f) {
+            int start = f.op().equals("ifthenelse") ? 1 : 0;
+            for (int i = start; i < f.args().size(); i++) {
+                Double found = firstDoubleLiteralValue(f.args().get(i));
+                if (found != null) {
+                    return found;
+                }
+            }
+        } else if (p.exp() instanceof LetE l) {
+            Double found = firstDoubleLiteralValue(l.value());
+            return found != null ? found : firstDoubleLiteralValue(l.body());
+        }
+        return null;
+    }
+
+    private static boolean containsRealLeaf(P p) {
+        if (p.exp() instanceof Id) {
+            return p.type() != null && is(p.type(), Prim.TReal);
+        }
+        if (p.exp() instanceof Fun f) {
+            if (f.op().equals(".")) {
+                return p.type() != null && is(p.type(), Prim.TReal);
+            }
+            int start = f.op().equals("ifthenelse") ? 1 : 0;
+            for (int i = start; i < f.args().size(); i++) {
+                if (containsRealLeaf(f.args().get(i))) {
+                    return true;
+                }
+            }
+        } else if (p.exp() instanceof LetE l) {
+            return containsRealLeaf(l.value()) || containsRealLeaf(l.body());
+        }
+        return false;
+    }
+
+    static String decimalExample(double value) {
+        if (!Double.isFinite(value)) {
+            return "10.0";
+        }
+        String plain = BigDecimal.valueOf(value).toPlainString();
+        if (!plain.contains(".")) {
+            plain += ".0";
+        }
+        return plain.length() <= 16 ? plain : "10.0";
     }
 
     /**

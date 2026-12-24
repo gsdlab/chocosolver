@@ -3,6 +3,7 @@ package org.clafer.frontend;
 import java.util.List;
 import java.util.stream.Collectors;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 /**
@@ -225,5 +226,21 @@ public class SymbolsTest {
                 errors("A\n  2..3 c\n    d\n"));
         assertEquals(List.of("2:3: Duplicate name: b"), errors("a\n  b\n  b\n"));
         assertEquals(List.of("1:6: Name resolver: 'B' not found"), errors("a -> B\n"));
+    }
+
+    @Test
+    public void testDecimalDoubleLiteralTargetSubtypingHint() {
+        List<String> dblWithDec = errors("abstract A -> double\na : A -> 10.0\n");
+        assertEquals(1, dblWithDec.size());
+        assertTrue(dblWithDec.getFirst(), dblWithDec.getFirst().contains("Improper target subtyping for clafer 'a'"));
+        assertTrue(dblWithDec.getFirst(), dblWithDec.getFirst().contains("'10.0e0'"));
+
+        List<String> decWithDbl = errors("abstract A -> decimal\na : A -> 1.0e1\n");
+        assertEquals(1, decWithDbl.size());
+        assertTrue(decWithDbl.getFirst(), decWithDbl.getFirst().contains("Improper target subtyping for clafer 'a'"));
+        assertTrue(decWithDbl.getFirst(), decWithDbl.getFirst().contains("'10.0'"));
+
+        assertEquals(List.of("2:1: Improper target subtyping for clafer 'a'"),
+                errors("abstract A -> double\na : A -> decimal\n"));
     }
 }

@@ -41,6 +41,75 @@ public class ResolverTest {
         assertTrue(diagnostics.getFirst(), diagnostics.getFirst().contains("Set union requires non-Boolean operands"));
     }
 
+    @Test
+    public void doubleReferenceWithDecimalLiteralExplainsScientificNotation() {
+        for (String source : List.of(
+                "val -> double\n[ val = 10.0 ]\n",
+                "val -> double\n[ 10.0 = val ]\n",
+                "val -> double\n[ val != 10.0 ]\n",
+                "val -> double = 10.0\n",
+                "val -> double := 10.0\n")) {
+            List<String> diagnostics = errors(source);
+            assertEquals(source, 1, diagnostics.size());
+            String msg = diagnostics.getFirst();
+            assertTrue(msg, msg.contains("TDouble"));
+            assertTrue(msg, msg.contains("TDecimal"));
+            assertTrue(msg, msg.contains("scientific notation"));
+            assertTrue(msg, msg.contains("'10.0e0'"));
+        }
+
+        List<String> neg = errors("val -> double\n[ val = -10.0 ]\n");
+        assertEquals(1, neg.size());
+        assertTrue(neg.getFirst(), neg.getFirst().contains("'-10.0e0'"));
+
+        List<String> inSet = errors("val -> double\n[ val in (1.0, 2.0) ]\n");
+        assertEquals(1, inSet.size());
+        assertTrue(inSet.getFirst(), inSet.getFirst().contains("'1.0e0'"));
+
+        List<String> mixedArith = errors("a -> double\nb -> double\n[ a = b + 1.0 ]\n");
+        assertEquals(1, mixedArith.size());
+        assertTrue(mixedArith.getFirst(), mixedArith.getFirst().contains("yields 'real'"));
+        assertTrue(mixedArith.getFirst(), mixedArith.getFirst().contains("'1.0e0'"));
+
+        assertEquals(List.of(), errors("val -> double\n[ val = 10.0e0 ]\n"));
+        assertEquals(List.of(), errors("a -> double\nb -> double\n[ a = b + 1.0e0 ]\n"));
+    }
+
+    @Test
+    public void decimalReferenceWithDoubleLiteralExplainsFixedPointNotation() {
+        for (String source : List.of(
+                "val -> decimal\n[ val = 1.0e1 ]\n",
+                "val -> decimal\n[ 1.0e1 = val ]\n",
+                "val -> decimal = 1.0e1\n",
+                "val -> decimal\n[ val in (1.0e1, 2.0e1) ]\n")) {
+            List<String> diagnostics = errors(source);
+            assertEquals(source, 1, diagnostics.size());
+            String msg = diagnostics.getFirst();
+            assertTrue(msg, msg.contains("TDecimal"));
+            assertTrue(msg, msg.contains("TDouble"));
+            assertTrue(msg, msg.contains("scientific-notation"));
+            assertTrue(msg, msg.contains("'10.0'"));
+        }
+
+        List<String> neg = errors("val -> decimal\n[ val = -1.0e1 ]\n");
+        assertEquals(1, neg.size());
+        assertTrue(neg.getFirst(), neg.getFirst().contains("'-10.0'"));
+
+        List<String> mixedArith = errors("a -> decimal\nb -> decimal\n[ a = b + 1.0e0 ]\n");
+        assertEquals(1, mixedArith.size());
+        assertTrue(mixedArith.getFirst(), mixedArith.getFirst().contains("yields 'real'"));
+        assertTrue(mixedArith.getFirst(), mixedArith.getFirst().contains("'1.0'"));
+
+        assertEquals(List.of(), errors("val -> decimal\n[ val = 10.0 ]\n"));
+    }
+
+    @Test
+    public void realOperandDoesNotEmitSpuriousDecimalLiteralHint() {
+        List<String> diagnostics = errors("a -> double\nr -> real\n[ a = r + 1.0 ]\n");
+        assertEquals(1, diagnostics.size());
+        assertTrue(diagnostics.getFirst(), !diagnostics.getFirst().contains("Hint:"));
+    }
+
     private static List<String> errors(String source) {
         return ToIr.toIr(source).diagnostics().stream().map(Diagnostic::toString).toList();
     }
