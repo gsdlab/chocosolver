@@ -106,6 +106,28 @@ public class ConstraintQuickTest extends Suite {
         return model;
     }
 
+    private static String withSeed(String message, long seed) {
+        String suffix = "(seed=" + seed + ", -D" + TestUtil.SEED_PROPERTY + "=" + seed + ")";
+        return message == null || message.isEmpty() ? suffix : message + " " + suffix;
+    }
+
+    private static Throwable attachSeed(Throwable failure, long seed) {
+        if (failure instanceof AssumptionViolatedException
+                || failure instanceof VirtualMachineError) {
+            return failure;
+        }
+        if (failure instanceof AssertionError) {
+            return new AssertionError(withSeed(failure.getMessage(), seed), failure);
+        }
+        if (failure instanceof Error) {
+            return new Error(withSeed(failure.getMessage(), seed), failure);
+        }
+        if (failure instanceof RuntimeException) {
+            return new RuntimeException(withSeed(failure.getMessage(), seed), failure);
+        }
+        return new Exception(withSeed(failure.getMessage(), seed), failure);
+    }
+
     public static Object[] $(Object arg1) {
         return new Object[]{arg1};
     }
@@ -152,13 +174,18 @@ public class ConstraintQuickTest extends Suite {
 
         @Override
         public void evaluate() throws Throwable {
-            Sample sample = testMethod.getAnnotation(Sample.class);
-            int n = sample == null ? 10 : sample.value();
-            for (int i = 0; i < n; i++) {
-                evaluate(true);
-            }
-            for (int i = 0; i < n; i++) {
-                evaluate(false);
+            long seed = TestUtil.reseed();
+            try {
+                Sample sample = testMethod.getAnnotation(Sample.class);
+                int n = sample == null ? 10 : sample.value();
+                for (int i = 0; i < n; i++) {
+                    evaluate(true);
+                }
+                for (int i = 0; i < n; i++) {
+                    evaluate(false);
+                }
+            } catch (Throwable failure) {
+                throw attachSeed(failure, seed);
             }
         }
 
@@ -232,13 +259,18 @@ public class ConstraintQuickTest extends Suite {
 
         @Override
         public void evaluate() throws Throwable {
-            Sample sample = testMethod.getAnnotation(Sample.class);
-            int n = sample == null ? 10 : sample.value();
-            for (int i = 0; i < n; i++) {
-                evaluate(true);
-            }
-            for (int i = 0; i < n; i++) {
-                evaluate(false);
+            long seed = TestUtil.reseed();
+            try {
+                Sample sample = testMethod.getAnnotation(Sample.class);
+                int n = sample == null ? 10 : sample.value();
+                for (int i = 0; i < n; i++) {
+                    evaluate(true);
+                }
+                for (int i = 0; i < n; i++) {
+                    evaluate(false);
+                }
+            } catch (Throwable failure) {
+                throw attachSeed(failure, seed);
             }
         }
 

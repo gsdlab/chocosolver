@@ -3,6 +3,7 @@ package org.clafer.choco.constraint;
 import org.chocosolver.solver.Model;
 import org.chocosolver.solver.constraints.Constraint;
 import org.chocosolver.solver.variables.SetVar;
+import static org.chocosolver.solver.variables.Var.dom;
 import static org.chocosolver.solver.variables.Var.env;
 import static org.chocosolver.solver.variables.Var.ker;
 import static org.clafer.choco.constraint.ConstraintQuickTest.$;
@@ -34,6 +35,15 @@ public class SetEqualTest {
          */
         return $(model.setVar("s1", ker(), env(-1, 0, 1, 2)),
                 model.setVar("s2", ker(), env(-2, -1, 0, 1)));
+    }
+
+    @Input(solutions = 0)
+    public Object testKernelUnionExceedsCardinality(Model model) {
+        SetVar s1 = model.setVar("s1", ker(3, 4), env(1, 2, 3, 4));
+        s1.setCard(model.intVar("|s1|", dom(2, 3)));
+        SetVar s2 = model.setVar("s2", ker(1, 2, 3), env(-4, -3, 1, 2, 3, 4));
+        s2.setCard(model.intVar("|s2|", dom(3, 4)));
+        return $(s1, s2);
     }
 
     @Check
