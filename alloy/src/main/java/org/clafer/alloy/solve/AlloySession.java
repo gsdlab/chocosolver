@@ -8,25 +8,25 @@ import edu.mit.csail.sdg.alloy4.Pos;
 import edu.mit.csail.sdg.alloy4.SafeList;
 import edu.mit.csail.sdg.ast.Command;
 import edu.mit.csail.sdg.ast.CommandScope;
-import edu.mit.csail.sdg.ast.Decl;
 import edu.mit.csail.sdg.ast.Expr;
-import edu.mit.csail.sdg.ast.ExprConstant;
-import edu.mit.csail.sdg.ast.ExprList;
-import edu.mit.csail.sdg.ast.ExprQt;
 import edu.mit.csail.sdg.ast.Func;
 import edu.mit.csail.sdg.ast.Sig;
 import edu.mit.csail.sdg.parser.CompModule;
 import edu.mit.csail.sdg.parser.CompUtil;
 import edu.mit.csail.sdg.translator.A4Options;
 import edu.mit.csail.sdg.translator.A4Solution;
-import edu.mit.csail.sdg.translator.A4Tuple;
 import edu.mit.csail.sdg.translator.A4TupleSet;
+import edu.mit.csail.sdg.translator.AlloySymmetryBridge;
+import edu.mit.csail.sdg.translator.AlloySymmetryBridge.AtomRef;
+import edu.mit.csail.sdg.translator.AlloySymmetryBridge.Observable;
+import edu.mit.csail.sdg.translator.AlloySymmetryBridge.SymmetryMetadata;
+import edu.mit.csail.sdg.translator.AlloySymmetryBridge.TraceSpec;
+import edu.mit.csail.sdg.translator.AlloySymmetryBridge.TupleRef;
 import edu.mit.csail.sdg.translator.TranslateAlloyToKodkod;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -113,9 +113,14 @@ public final class AlloySession {
     // In a dynamic model, the traces given so far are excluded from the next solutions, and the
     // configurations given so far from the next configuration. The next trace is solved for
     // when it is asked for, after the trace shown last.
-    private Expr givenTraces = ExprConstant.TRUE;
-    private Expr givenConfigurations = ExprConstant.TRUE;
-    // Only the latest displayed solution is kept pending. Convert it to a formula
+    private List<TraceSpec> givenTraces = new ArrayList<>();
+    private List<TraceSpec> givenConfigurations = new ArrayList<>();
+    // Optional Clafer containment metadata enabling Kodkod-level symmetry breaking.
+    private SymmetryMetadata symmetryMetadata;
+    private boolean symmetryBreakingEnabled = true;
+    private boolean constraintsMutated;
+    private boolean resolvedWithSymmetry;
+    // Only the latest displayed solution is kept pending. Convert it to a snapshot
     // before advancing, so a long `next` session does not retain every solver state.
     private A4Solution pendingConfiguration;
     private A4Solution shown;
@@ -158,12 +163,23 @@ public final class AlloySession {
      * @throws Err the errors of the model
      */
     public Loaded load(String model) throws Err {
+        return load(model, null);
+    }
+
+    /**
+     * Parses the model with optional Clafer containment metadata for sound
+     * Kodkod-level symmetry breaking.
+     */
+    Loaded load(String model, SymmetryMetadata symmetryMetadata) throws Err {
         world = CompUtil.parseEverything_fromString(rep, model);
         sigs = world.getAllSigs();
         Util.splitFacts(world.getAllReachableSigs());
         dynamic = isDynamic(sigs);
         command = world.getAllCommands().get(0);
         modelFile = command.pos.filename;
+        this.symmetryMetadata = symmetryMetadata;
+        this.constraintsMutated = false;
+        this.resolvedWithSymmetry = false;
         List<SigInfo> infos = new ArrayList<>();
         for (Sig sig : sigs) {
             CommandScope scope = command.getScope(sig);
@@ -172,6 +188,15 @@ public final class AlloySession {
                     scope == null ? OptionalInt.empty() : OptionalInt.of(scope.startingScope)));
         }
         return new Loaded(infos, command.overall);
+    }
+
+    /** Enables or disables Clafer symmetry breaking (used by soundness tests). */
+    void setSymmetryBreakingEnabled(boolean enabled) {
+        this.symmetryBreakingEnabled = enabled;
+    }
+
+    private SymmetryMetadata activeSymmetry() {
+        return symmetryBreakingEnabled && !constraintsMutated ? symmetryMetadata : null;
     }
 
     /**
@@ -188,8 +213,8 @@ public final class AlloySession {
     public void resolve() throws Err {
         rep.minimizedBefore = 0;
         rep.minimizedAfter = 0;
-        givenTraces = ExprConstant.TRUE;
-        givenConfigurations = ExprConstant.TRUE;
+        givenTraces = new ArrayList<>();
+        givenConfigurations = new ArrayList<>();
         pendingConfiguration = null;
         shown = null;
         stale = false;
@@ -201,8 +226,10 @@ public final class AlloySession {
         if (useFastInitialSolver()) {
             resolveOptions = withoutCore(resolveOptions);
         }
-        ans = TranslateAlloyToKodkod.execute_command(rep, world.getAllReachableSigs(),
-                prepareCommand(command), resolveOptions);
+        SymmetryMetadata sym = activeSymmetry();
+        resolvedWithSymmetry = sym != null;
+        ans = AlloySymmetryBridge.execute(rep, world.getAllReachableSigs(),
+                prepareCommand(command), resolveOptions, sym, List.of());
         resolved = ans;
     }
 
@@ -220,8 +247,8 @@ public final class AlloySession {
                 // of the length it found first, or none at all, depending on the model. Instead,
                 // the next trace is solved for, without the traces given so far. The reporter of
                 // the model stays as it is, since no more traces is not an unsat core of the model.
-                ans = TranslateAlloyToKodkod.execute_command(new Reporter(), world.getAllReachableSigs(),
-                        prepareCommand(command.change(command.formula.and(givenTraces))), withoutCore(options));
+                ans = AlloySymmetryBridge.execute(new Reporter(), world.getAllReachableSigs(),
+                        prepareCommand(command), withoutCore(options), activeSymmetry(), givenTraces);
             } else {
                 A4Solution nextAns = ans.next();
                 // AlloyIG quits here: the static model has no more instances
@@ -240,7 +267,7 @@ public final class AlloySession {
         String xml = toXml(ans);
         if (dynamic) {
             List<Sig.Field> fields = stateFields(world.getAllReachableSigs());
-            givenTraces = givenTraces.and(sameStates(ans, visible(fields, fields), ans.getTraceLength(), true).not());
+            givenTraces.add(captureTrace(ans, fields, fields, ans.getTraceLength(), true, false, true));
         }
         pendingConfiguration = ans;
         shown = ans;
@@ -272,12 +299,16 @@ public final class AlloySession {
         if ((dynamic || !fork) && shown != null) {
             List<Sig.Field> fields = stateFields(world.getAllReachableSigs());
             flushPendingConfiguration(fields);
-            Expr formula = fork
-                    ? sameStates(shown, visible(fields, fields), forkState, false)
-                    : givenConfigurations;
-            other = TranslateAlloyToKodkod.execute_command(new Reporter(), world.getAllReachableSigs(),
-                    prepareCommand(command.change(command.formula.and(givenTraces).and(formula))),
-                    withoutCore(dynamic ? options : withoutSkolems(options)));
+            List<TraceSpec> specs = new ArrayList<>(givenTraces.size() + (fork ? 1 : givenConfigurations.size()));
+            specs.addAll(givenTraces);
+            if (fork) {
+                specs.add(captureTrace(shown, fields, fields, forkState, false, true, true));
+            } else {
+                specs.addAll(givenConfigurations);
+            }
+            other = AlloySymmetryBridge.execute(new Reporter(), world.getAllReachableSigs(),
+                    prepareCommand(command), withoutCore(dynamic ? options : withoutSkolems(options)),
+                    activeSymmetry(), specs);
         }
         if (other == null || !other.satisfiable()) {
             return Optional.empty();
@@ -286,7 +317,7 @@ public final class AlloySession {
         List<Sig.Field> fields = stateFields(world.getAllReachableSigs());
         shown = other;
         if (dynamic) {
-            givenTraces = givenTraces.and(sameStates(other, visible(fields, fields), other.getTraceLength(), true).not());
+            givenTraces.add(captureTrace(other, fields, fields, other.getTraceLength(), true, false, true));
         }
         pendingConfiguration = other;
         ans = other;
@@ -306,11 +337,11 @@ public final class AlloySession {
         for (Command a : world.getAllCommands()) {
             if (a.check && a.label.equals(assertion)) {
                 Command c = command;
-                counterexample = TranslateAlloyToKodkod.execute_command(new Reporter(), world.getAllReachableSigs(),
+                counterexample = AlloySymmetryBridge.execute(new Reporter(), world.getAllReachableSigs(),
                         prepareCommand(new Command(a.pos, a.nameExpr, a.label, true, c.overall, c.bitwidth, c.maxseq,
                                 c.minprefix, c.maxprefix, a.expects, c.scope, c.additionalExactScopes,
                                 a.commandKeyword, a.formula, a.parent)),
-                        checkOptions);
+                        checkOptions, activeSymmetry(), List.of());
             }
         }
         return counterexample != null && counterexample.satisfiable()
@@ -376,7 +407,8 @@ public final class AlloySession {
     public void saveState() {
         state = Util.saveState(sigs, new StateExtra(rep.minimizedBefore, rep.minimizedAfter, ans, resolved,
                 resolvedCommand, proverResolved, proverCoreMinimization, command,
-                givenTraces, givenConfigurations, pendingConfiguration, shown, stale, exhausted));
+                List.copyOf(givenTraces), List.copyOf(givenConfigurations),
+                constraintsMutated, resolvedWithSymmetry, pendingConfiguration, shown, stale, exhausted));
     }
 
     /**
@@ -392,8 +424,10 @@ public final class AlloySession {
         proverResolved = extra.proverResolved();
         proverCoreMinimization = extra.proverCoreMinimization();
         command = extra.command();
-        givenTraces = extra.givenTraces();
-        givenConfigurations = extra.givenConfigurations();
+        givenTraces = new ArrayList<>(extra.givenTraces());
+        givenConfigurations = new ArrayList<>(extra.givenConfigurations());
+        constraintsMutated = extra.constraintsMutated();
+        resolvedWithSymmetry = extra.resolvedWithSymmetry();
         pendingConfiguration = extra.pendingConfiguration();
         shown = extra.shown();
         stale = extra.stale();
@@ -419,6 +453,7 @@ public final class AlloySession {
         } else {
             command = newCommand;
         }
+        constraintsMutated = true;
     }
 
     /**
@@ -437,7 +472,7 @@ public final class AlloySession {
             A4Solution coreSol = resolved;
             if (proverResolved != null && proverCoreMinimization == options.coreMinimization) {
                 coreSol = proverResolved;
-            } else if (useFastInitialSolver()) {
+            } else if (useFastInitialSolver() || resolvedWithSymmetry) {
                 Reporter coreRep = new Reporter();
                 A4Options coreOptions = dynamic ? options : withoutSkolems(options);
                 coreSol = TranslateAlloyToKodkod.execute_command(coreRep, world.getAllReachableSigs(),
@@ -607,7 +642,8 @@ public final class AlloySession {
     // ----------------------------------------------------------------------
     private record StateExtra(int minimizedBefore, int minimizedAfter, A4Solution answer, A4Solution resolved,
             Command resolvedCommand, A4Solution proverResolved, int proverCoreMinimization,
-            Command command, Expr givenTraces, Expr givenConfigurations, A4Solution pendingConfiguration,
+            Command command, List<TraceSpec> givenTraces, List<TraceSpec> givenConfigurations,
+            boolean constraintsMutated, boolean resolvedWithSymmetry, A4Solution pendingConfiguration,
             A4Solution shown, boolean stale, boolean exhausted) {
     }
 
@@ -615,10 +651,11 @@ public final class AlloySession {
         if (pendingConfiguration == null) {
             return;
         }
-        List<? extends Expr> configFields = dynamic
-                ? visible(staticFields(fields), fields)
-                : structure(world.getAllReachableSigs());
-        givenConfigurations = givenConfigurations.and(sameStates(pendingConfiguration, configFields, 1, false).not());
+        if (dynamic) {
+            givenConfigurations.add(captureTrace(pendingConfiguration, staticFields(fields), fields, 1, false, false, false));
+        } else {
+            givenConfigurations.add(captureStaticStructure(pendingConfiguration, world.getAllReachableSigs()));
+        }
         pendingConfiguration = null;
     }
 
@@ -699,33 +736,6 @@ public final class AlloySession {
         return visible;
     }
 
-    // The expression applied n times.
-    private static Expr repeat(Expr e, int n, boolean prime) {
-        for (int i = 0; i < n; i++) {
-            e = prime ? e.prime() : e.after();
-        }
-        return e;
-    }
-
-    private record AtomVar(Decl decl, Sig.PrimSig sig) {
-    }
-
-    // The expression of an atom: the sig of a one sig, a number, or a variable for the atom.
-    private static Expr atom(String label, Sig.PrimSig sig, Map<String, AtomVar> vars) throws Err {
-        if (sig.isOne != null) {
-            return sig;
-        }
-        if (sig.builtin) {
-            return ExprConstant.makeNUMBER(Integer.parseInt(label));
-        }
-        AtomVar var = vars.get(label);
-        if (var == null) {
-            var = new AtomVar(sig.oneOf("atom" + vars.size()), sig);
-            vars.put(label, var);
-        }
-        return var.decl().get();
-    }
-
     // The relations of a configuration of a dynamic model, which do not change over time.
     private static List<Sig.Field> staticFields(List<Sig.Field> fields) {
         List<Sig.Field> statics = new ArrayList<>();
@@ -737,97 +747,62 @@ public final class AlloySession {
         return statics;
     }
 
-    // The relations of a configuration of a static model: its structure, which clafers there
-    // are, without the values of its references. A top-level clafer has no parent relation,
-    // so the sigs say which clafers there are.
-    private static List<Expr> structure(Iterable<Sig> sigs) {
-        List<Expr> structure = new ArrayList<>();
+    private static TraceSpec captureTrace(A4Solution ans, List<Sig.Field> fields, List<Sig.Field> all,
+            int count, boolean withLoop, boolean positive, boolean fullTrace) throws Err {
+        List<Expr> evalExprs = visible(fields, all);
+        boolean hasContainment = all.stream().anyMatch(f -> f.label.startsWith("r_"));
+        List<Observable> observables = new ArrayList<>(fields.size());
+        for (Sig.Field field : fields) {
+            observables.add(new Observable.FieldObs(field, hasContainment && field.label.endsWith("_ref")));
+        }
+        return captureSnapshot(ans, observables, evalExprs, count, withLoop, positive, fullTrace);
+    }
+
+    private static TraceSpec captureStaticStructure(A4Solution ans, Iterable<Sig> sigs) throws Err {
+        List<Observable> observables = new ArrayList<>();
+        List<Expr> evalExprs = new ArrayList<>();
         for (Sig sig : sigs) {
             if (!sig.builtin && sig.isAbstract == null) {
-                structure.add(sig);
+                observables.add(new Observable.SigObs(sig));
+                evalExprs.add(sig);
             }
             for (Sig.Field field : sig.getFields()) {
                 if (field.label.startsWith("r_")) {
-                    structure.add(field);
+                    observables.add(new Observable.FieldObs(field, false));
+                    evalExprs.add(field);
                 }
             }
         }
-        return structure;
+        return captureSnapshot(ans, observables, evalExprs, 1, false, false, false);
     }
 
-    private static Expr andAll(List<Expr> conjuncts) {
-        if (conjuncts.isEmpty()) {
-            return ExprConstant.TRUE;
-        }
-        if (conjuncts.size() == 1) {
-            return conjuncts.get(0);
-        }
-        return ExprList.make(Pos.UNKNOWN, Pos.UNKNOWN, ExprList.Op.AND, conjuncts);
-    }
-
-    // Some distinct atoms make the given relations in the first states of the trace equal to those
-    // of the given trace, up to a renaming of its atoms; with the loop, from the loop state, the
-    // trace repeats the loop, so that it is the given trace.
-    private static Expr sameStates(A4Solution ans, List<? extends Expr> fields, int count, boolean withLoop)
-            throws Err {
-        Map<String, AtomVar> vars = new LinkedHashMap<>();
-        // an instance of a static model has no trace, but it is one state
+    private static TraceSpec captureSnapshot(A4Solution ans, List<Observable> observables, List<? extends Expr> evalExprs,
+            int count, boolean withLoop, boolean positive, boolean fullTrace) throws Err {
         int length = Math.max(ans.getTraceLength(), 1);
         int loop = ans.getLoopState();
-        Expr trace = ExprConstant.TRUE;
-        for (int s = Math.min(count, length) - 1; s >= 0; s--) {
-            List<Expr> stateConjuncts = new ArrayList<>(fields.size());
-            for (Expr field : fields) {
-                Expr value = null;
-                for (A4Tuple tuple : (A4TupleSet) ans.eval(field, s)) {
-                    Expr t = null;
-                    for (int i = 0; i < tuple.arity(); i++) {
-                        Expr a = atom(tuple.atom(i), tuple.sig(i), vars);
-                        t = t == null ? a : t.product(a);
+        int states = Math.min(count, length);
+        List<List<List<TupleRef>>> stateTuples = new ArrayList<>(observables.size());
+        for (int i = 0; i < observables.size(); i++) {
+            Expr expr = evalExprs.get(i);
+            List<List<TupleRef>> perState = new ArrayList<>(states);
+            for (int s = 0; s < states; s++) {
+                A4TupleSet ts = (A4TupleSet) ans.eval(expr, s);
+                kodkod.instance.TupleSet kts = ts.debugGetKodkodTupleset();
+                List<TupleRef> tuples = new ArrayList<>(kts.size());
+                for (kodkod.instance.Tuple tuple : kts) {
+                    int arity = tuple.arity();
+                    List<AtomRef> atoms = new ArrayList<>(arity);
+                    for (int k = 0; k < arity; k++) {
+                        Object rawAtom = tuple.atom(k);
+                        atoms.add(new AtomRef(rawAtom, ans.atom2sig(rawAtom)));
                     }
-                    value = value == null ? t : value.plus(t);
+                    tuples.add(new TupleRef(atoms));
                 }
-                stateConjuncts.add(value == null ? field.no() : field.equal(value));
+                perState.add(tuples);
             }
-            Expr st = andAll(stateConjuncts);
-            trace = s == Math.min(count, length) - 1 ? st : st.and(trace.after());
+            stateTuples.add(perState);
         }
-        if (withLoop) {
-            List<Expr> periodicConjuncts = new ArrayList<>(fields.size());
-            for (Expr field : fields) {
-                periodicConjuncts.add(field.equal(repeat(field, length - loop, true)));
-            }
-            trace = trace.and(repeat(andAll(periodicConjuncts).always(), loop, false));
-        }
-        List<AtomVar> atomVars = new ArrayList<>(vars.values());
-        List<Decl> decls = new ArrayList<>(atomVars.size());
-        Map<Sig.PrimSig, List<AtomVar>> byTopSig = new java.util.IdentityHashMap<>();
-        for (AtomVar v : atomVars) {
-            decls.add(v.decl());
-            Sig.PrimSig top = v.sig();
-            while (!top.isTopLevel()) {
-                top = top.parent;
-            }
-            byTopSig.computeIfAbsent(top, k -> new ArrayList<>()).add(v);
-        }
-        List<Expr> distinct = new ArrayList<>();
-        for (List<AtomVar> group : byTopSig.values()) {
-            for (int i = 0; i < group.size(); i++) {
-                AtomVar vi = group.get(i);
-                for (int j = i + 1; j < group.size(); j++) {
-                    AtomVar vj = group.get(j);
-                    if (vi.sig() == vj.sig() || vi.sig().isSameOrDescendentOf(vj.sig())
-                            || vj.sig().isSameOrDescendentOf(vi.sig())) {
-                        distinct.add(vi.decl().get().equal(vj.decl().get()).not());
-                    }
-                }
-            }
-        }
-        if (!distinct.isEmpty()) {
-            distinct.add(trace);
-            trace = andAll(distinct);
-        }
-        return decls.isEmpty() ? trace : ExprQt.Op.SOME.make(Pos.UNKNOWN, Pos.UNKNOWN, decls, trace);
+        return new TraceSpec(observables, stateTuples, length, loop, withLoop, positive, fullTrace);
     }
 
     // The command with the given bounds of the trace length.
