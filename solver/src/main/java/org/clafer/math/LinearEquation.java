@@ -136,15 +136,49 @@ public class LinearEquation {
         }
     }
 
+    /**
+     * Tests whether this equation logically subsumes {@code other}, so that
+     * {@code other} can be dropped from a {@link LinearSystem} without
+     * weakening it. Only non-zero-arity equations with matching variable sets
+     * and {@link Op#LessThanEqual} on {@code other} are considered. For an
+     * equality, subsumption compares right-hand sides according to the scale
+     * sign; for two inequalities, it requires a positive scale factor and a
+     * strictly tighter right-hand side so that no inequality subsumes itself,
+     * an equivalent scaled copy, or a contradictory opposite-direction
+     * inequality.
+     *
+     * @param other the candidate redundant equation
+     * @return {@code true} iff this equation subsumes {@code other}
+     */
     public boolean subsumes(LinearEquation other) {
-        if (left.arity() > 0
-                && left.getVariableSet().equals(other.left.getVariableSet())
-                && Op.LessThanEqual.equals(other.getOp())) {
-            Rational scale = left.getCoefficients()[0].div(other.left.getCoefficients()[0]);
-            return left.equals(other.left.mul(scale))
-                    && right.isLessThan(other.right.mul(scale));
+        if (left.arity() == 0
+                || !left.getVariableSet().equals(other.left.getVariableSet())
+                || !Op.LessThanEqual.equals(other.getOp())) {
+            return false;
         }
-        return false;
+        Rational otherCoeff = other.left.getCoefficient(left.getVariables()[0]);
+        if (otherCoeff == null || otherCoeff.isZero()) {
+            return false;
+        }
+        Rational scale = left.getCoefficients()[0].div(otherCoeff);
+        switch (op) {
+            case Equal:
+                if (scale.isPositive()) {
+                    return left.equals(other.left.mul(scale))
+                            && right.compareTo(other.right.mul(scale)) <= 0;
+                }
+                if (scale.isNegative()) {
+                    return left.equals(other.left.mul(scale))
+                            && right.compareTo(other.right.mul(scale)) >= 0;
+                }
+                return false;
+            case LessThanEqual:
+                return scale.isPositive()
+                        && left.equals(other.left.mul(scale))
+                        && right.isLessThan(other.right.mul(scale));
+            default:
+                throw new IllegalStateException();
+        }
     }
 
     @Override

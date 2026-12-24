@@ -1,8 +1,12 @@
 package org.clafer.math;
 
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 import org.clafer.common.Util;
 import static org.clafer.math.LinearEquation.equal;
 import static org.clafer.math.LinearEquation.greaterThanEqual;
+import static org.clafer.math.LinearEquation.lessThan;
 import static org.clafer.math.LinearEquation.lessThanEqual;
 import static org.clafer.math.LinearFunctionBuilder.constant;
 import static org.clafer.math.LinearFunctionBuilder.term;
@@ -278,5 +282,44 @@ public class LinearSystemTest {
                 eq.getOp() == LinearEquation.Op.Equal
                         ? lhs.equals(eq.getRight())
                         : lhs.compareTo(eq.getRight()) <= 0);
+    }
+
+    @Test
+    public void testDominantEliminationPreservesContradictoryInequalities() {
+        Variable a = new Variable("a", 0, 2);
+        Variable b = new Variable("b", 0, 2);
+        LinearEquation aLtB = lessThan(term(a), term(b));
+        LinearEquation bLeA = lessThanEqual(term(b), term(a));
+
+        LinearSystem reduced = new LinearSystem(aLtB, bLeA).dominantElimination();
+
+        assertEquals(Set.of(aLtB, bLeA), new HashSet<>(Arrays.asList(reduced.getEquations())));
+    }
+
+    @Test
+    public void testDominantEliminationPreservesContradictoryEqualityAndInequality() {
+        Variable a = new Variable("a", 0, 2);
+        Variable b = new Variable("b", 0, 2);
+        Variable c = new Variable("c", 0, 2);
+        LinearEquation eq = equal(term(a).plusTerm(b), term(c).plusConstant(1));
+        LinearEquation contra = greaterThanEqual(term(a).plusTerm(b), term(c).plusConstant(2));
+        LinearEquation implied = greaterThanEqual(term(a).plusTerm(b), term(c));
+
+        LinearSystem reduced = new LinearSystem(eq, contra, implied).dominantElimination();
+
+        assertEquals(Set.of(eq, contra), new HashSet<>(Arrays.asList(reduced.getEquations())));
+    }
+
+    @Test
+    public void testDominantEliminationPreservesContradictoryScaledInequalities() {
+        Variable a = new Variable("a", 0, 5);
+        Variable b = new Variable("b", 0, 5);
+        LinearEquation tighter = lessThanEqual(term(a).plusTerm(new Rational(-1), b), constant(-2));
+        LinearEquation looser = lessThanEqual(term(a).plusTerm(new Rational(-1), b), constant(0));
+        LinearEquation contra = lessThanEqual(term(b).plusTerm(new Rational(-1), a), constant(1));
+
+        LinearSystem reduced = new LinearSystem(tighter, looser, contra).dominantElimination();
+
+        assertEquals(Set.of(tighter, contra), new HashSet<>(Arrays.asList(reduced.getEquations())));
     }
 }
