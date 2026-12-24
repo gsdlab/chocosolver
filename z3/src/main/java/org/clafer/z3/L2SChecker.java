@@ -97,34 +97,196 @@ final class L2SChecker {
             }
             if (unboundedIntSlots.isEmpty() && decimalSlots.isEmpty()) return true;
 
-            // Collect concrete literal min/max bounds for discrete integer / scaled-decimal slots.
-            BigInteger[] intRange = new BigInteger[]{BigInteger.ZERO, BigInteger.ZERO};
-            BigInteger[] decRange = new BigInteger[]{BigInteger.ZERO, BigInteger.ZERO};
-            collectNumericLiteralRanges(core, Math.toIntExact(digits), intRange, decRange);
+            // Collect concrete literal bounds ONLY from model declarations and constraints
+            // (never from assertions or objectives, so unrelated assertions cannot affect
+            // whether the base model is provably finite-state).
+            TreeSet<BigInteger> intLits = new TreeSet<>();
+            TreeSet<BigInteger> decLits = new TreeSet<>();
+            intLits.add(BigInteger.ZERO);
+            decLits.add(BigInteger.ZERO);
+            int scale = Math.toIntExact(digits);
+            for (Ir.Element element : core.elements()) collectNumericLiterals(element, scale, intLits, decLits);
 
-            BigInteger intLo = low != null ? low : intRange[0];
-            BigInteger intHi = high != null ? high : intRange[1];
-            BigInteger decLo = decRange[0];
-            BigInteger decHi = decRange[1];
+            BigInteger intLo = low != null ? low : intLits.first();
+            BigInteger intHi = high != null ? high : intLits.last();
+            BigInteger decLo = decLits.first();
+            BigInteger decHi = decLits.last();
 
-            // Verify the simultaneous box bound holds at Base(0) AND is 1-inductive at Step(1).
-            Solver initSolver = TemporalTester.newSolver(ctx, options);
-            probe.assertModel(initSolver);
-            BoolExpr box0 = boxBound(ctx, f0, unboundedIntSlots, intLo, intHi, decimalSlots, decLo, decHi);
-            initSolver.add(probe.not1(box0));
-            if (TemporalTester.checkSat(initSolver, options)) return false;
+            // Fast path: verify the simultaneous global box bound holds at Base(0) AND is 1-inductive at Step(1).
+            if (verifyGlobalBox(ctx, probe, numeric, unboundedIntSlots, intLo, intHi, decimalSlots, decLo, decHi)) {
+                return true;
+            }
 
-            TemporalTester step = new TemporalTester(ctx, source, core, lowering, numeric, options, 1, false, low, high);
-            Solver stepSolver = TemporalTester.newSolver(ctx, options);
-            step.assertModel(stepSolver);
-            BoolExpr stepBox0 = boxBound(ctx, step.frames.get(0), unboundedIntSlots, intLo, intHi, decimalSlots, decLo, decHi);
-            BoolExpr stepBox1 = boxBound(ctx, step.frames.get(1), unboundedIntSlots, intLo, intHi, decimalSlots, decLo, decHi);
-            stepSolver.add(stepBox0);
-            stepSolver.add(step.not1(stepBox1));
-            return !TemporalTester.checkSat(stepSolver, options);
+            // Fallback: per-slot 1-inductive Houdini bound tightening over model literals, so one variable's
+            // larger model constant (e.g. `limit := 10`) does not break another bounded counter (`0..3`).
+            return verifyPerSlotBounds(ctx, probe, numeric, unboundedIntSlots, intLits, decimalSlots, decLits);
         } catch (UnsupportedModel | Z3Backend.Inconclusive | Z3Exception e) {
             return false;
         }
+    }
+
+    private boolean verifyGlobalBox(Context ctx, TemporalTester probe, NumericEncoding numeric,
+            List<Integer> unboundedIntSlots, BigInteger intLo, BigInteger intHi,
+            List<Integer> decimalSlots, BigInteger decLo, BigInteger decHi) {
+        Solver initSolver = TemporalTester.newSolver(ctx, options);
+        probe.assertModel(initSolver);
+        BoolExpr box0 = boxBound(ctx, probe.frames.getFirst(), unboundedIntSlots, intLo, intHi, decimalSlots, decLo, decHi);
+        initSolver.add(probe.not1(box0));
+        if (TemporalTester.checkSat(initSolver, options)) return false;
+
+        TemporalTester step = new TemporalTester(ctx, source, core, lowering, numeric, options, 1, false, low, high);
+        Solver stepSolver = TemporalTester.newSolver(ctx, options);
+        step.assertModel(stepSolver);
+        BoolExpr stepBox0 = boxBound(ctx, step.frames.get(0), unboundedIntSlots, intLo, intHi, decimalSlots, decLo, decHi);
+        BoolExpr stepBox1 = boxBound(ctx, step.frames.get(1), unboundedIntSlots, intLo, intHi, decimalSlots, decLo, decHi);
+        stepSolver.add(stepBox0);
+        stepSolver.add(step.not1(stepBox1));
+        return !TemporalTester.checkSat(stepSolver, options);
+    }
+
+    private record SlotBoundCandidate(int slotIdx, boolean isLower, BigInteger value) {
+        BoolExpr instantiate(Context ctx, SlotAllocator frame) {
+            Slot s = frame.slots.get(slotIdx);
+            IntExpr ref = (IntExpr) s.reference();
+            IntExpr bound = ctx.mkInt(value.toString());
+            return ctx.mkImplies(s.alive(), isLower ? ctx.mkGe(ref, bound) : ctx.mkLe(ref, bound));
+        }
+    }
+
+    private boolean verifyPerSlotBounds(Context ctx, TemporalTester probe, NumericEncoding numeric,
+            List<Integer> unboundedIntSlots, TreeSet<BigInteger> intLits,
+            List<Integer> decimalSlots, TreeSet<BigInteger> decLits) {
+        final int maxSlots = 16;
+        final int maxLits = 16;
+        if (unboundedIntSlots.size() + decimalSlots.size() > maxSlots) return false;
+        List<BigInteger> intValues = boundedDistinct(intLits, maxLits);
+        List<BigInteger> decValues = boundedDistinct(decLits, maxLits);
+
+        List<SlotBoundCandidate> candidates = new ArrayList<>();
+        for (int idx : unboundedIntSlots) {
+            if (low == null) for (BigInteger v : intValues) candidates.add(new SlotBoundCandidate(idx, true, v));
+            if (high == null) for (BigInteger v : intValues) candidates.add(new SlotBoundCandidate(idx, false, v));
+        }
+        for (int idx : decimalSlots) {
+            for (BigInteger v : decValues) {
+                candidates.add(new SlotBoundCandidate(idx, true, v));
+                candidates.add(new SlotBoundCandidate(idx, false, v));
+            }
+        }
+        if (candidates.isEmpty()) return false;
+
+        // Prune at Base(0).
+        List<SlotBoundCandidate> active = new ArrayList<>(candidates);
+        Solver initSolver = TemporalTester.newSolver(ctx, options,
+                TemporalTester.MAX_HOUDINI_TIMEOUT_MS, TemporalTester.MAX_HOUDINI_TIMEOUT_MS);
+        probe.assertModel(initSolver);
+        SlotAllocator f0 = probe.frames.getFirst();
+        List<BoolExpr> exprs = new ArrayList<>(active.size());
+        for (SlotBoundCandidate c : active) exprs.add(c.instantiate(ctx, f0));
+        while (!active.isEmpty()) {
+            EncodingBudget.check();
+            List<BoolExpr> negs = new ArrayList<>(active.size());
+            for (BoolExpr e : exprs) negs.add(probe.not1(e));
+            initSolver.push();
+            try {
+                initSolver.add(probe.any(negs));
+                if (!TemporalTester.checkSat(initSolver, options,
+                        TemporalTester.MAX_HOUDINI_TIMEOUT_MS, TemporalTester.MAX_HOUDINI_TIMEOUT_MS)) break;
+                Model model = initSolver.getModel();
+                List<SlotBoundCandidate> nextActive = new ArrayList<>(active.size());
+                List<BoolExpr> nextExprs = new ArrayList<>(exprs.size());
+                int removed = 0;
+                for (int i = 0; i < active.size(); i++) {
+                    if (model.eval(exprs.get(i), true).isTrue()) {
+                        nextActive.add(active.get(i));
+                        nextExprs.add(exprs.get(i));
+                    } else {
+                        removed++;
+                    }
+                }
+                if (removed == 0) return false;
+                active = nextActive;
+                exprs = nextExprs;
+            } finally {
+                initSolver.pop();
+            }
+        }
+        if (!allSlotsBounded(active, unboundedIntSlots, decimalSlots)) return false;
+
+        // Houdini Step(1) fixpoint.
+        TemporalTester step = new TemporalTester(ctx, source, core, lowering, numeric, options, 1, false, low, high);
+        Solver stepSolver = TemporalTester.newSolver(ctx, options,
+                TemporalTester.MAX_HOUDINI_TIMEOUT_MS, TemporalTester.MAX_HOUDINI_TIMEOUT_MS);
+        step.assertModel(stepSolver);
+        SlotAllocator s0 = step.frames.get(0), s1 = step.frames.get(1);
+        List<BoolExpr> exprs0 = new ArrayList<>(active.size());
+        List<BoolExpr> exprs1 = new ArrayList<>(active.size());
+        for (SlotBoundCandidate c : active) {
+            exprs0.add(c.instantiate(ctx, s0));
+            exprs1.add(c.instantiate(ctx, s1));
+        }
+        while (!active.isEmpty()) {
+            EncodingBudget.check();
+            List<BoolExpr> negs1 = new ArrayList<>(active.size());
+            for (BoolExpr e : exprs1) negs1.add(step.not1(e));
+            stepSolver.push();
+            try {
+                for (BoolExpr e : exprs0) stepSolver.add(e);
+                stepSolver.add(step.any(negs1));
+                if (!TemporalTester.checkSat(stepSolver, options,
+                        TemporalTester.MAX_HOUDINI_TIMEOUT_MS, TemporalTester.MAX_HOUDINI_TIMEOUT_MS)) break;
+                Model model = stepSolver.getModel();
+                List<SlotBoundCandidate> nextActive = new ArrayList<>(active.size());
+                List<BoolExpr> next0 = new ArrayList<>(exprs0.size());
+                List<BoolExpr> next1 = new ArrayList<>(exprs1.size());
+                int removed = 0;
+                for (int i = 0; i < active.size(); i++) {
+                    if (model.eval(exprs1.get(i), true).isTrue()) {
+                        nextActive.add(active.get(i));
+                        next0.add(exprs0.get(i));
+                        next1.add(exprs1.get(i));
+                    } else {
+                        removed++;
+                    }
+                }
+                if (removed == 0) return false;
+                active = nextActive;
+                exprs0 = next0;
+                exprs1 = next1;
+                if (!allSlotsBounded(active, unboundedIntSlots, decimalSlots)) return false;
+            } finally {
+                stepSolver.pop();
+            }
+        }
+        return allSlotsBounded(active, unboundedIntSlots, decimalSlots);
+    }
+
+    private boolean allSlotsBounded(List<SlotBoundCandidate> active,
+            List<Integer> unboundedIntSlots, List<Integer> decimalSlots) {
+        Set<Integer> hasLower = new HashSet<>();
+        Set<Integer> hasUpper = new HashSet<>();
+        for (SlotBoundCandidate c : active) {
+            if (c.isLower()) hasLower.add(c.slotIdx());
+            else hasUpper.add(c.slotIdx());
+        }
+        for (int idx : unboundedIntSlots) {
+            if (low == null && !hasLower.contains(idx)) return false;
+            if (high == null && !hasUpper.contains(idx)) return false;
+        }
+        for (int idx : decimalSlots) {
+            if (!hasLower.contains(idx) || !hasUpper.contains(idx)) return false;
+        }
+        return true;
+    }
+
+    private static List<BigInteger> boundedDistinct(TreeSet<BigInteger> sorted, int limit) {
+        if (sorted.size() <= limit) return new ArrayList<>(sorted);
+        List<BigInteger> all = new ArrayList<>(sorted);
+        List<BigInteger> out = new ArrayList<>(limit);
+        int half = limit / 2;
+        out.addAll(all.subList(0, half));
+        out.addAll(all.subList(all.size() - (limit - half), all.size()));
+        return out;
     }
 
     private static BoolExpr boxBound(Context ctx, SlotAllocator frame,
@@ -148,31 +310,31 @@ final class L2SChecker {
         return bounds.isEmpty() ? ctx.mkTrue() : ctx.mkAnd(bounds.toArray(BoolExpr[]::new));
     }
 
-    private static void collectNumericLiteralRanges(Ir.Node node, int decimalDigits,
-            BigInteger[] intRange, BigInteger[] decRange) {
+    private static void collectNumericLiterals(Ir.Node node, int decimalDigits,
+            Set<BigInteger> intLits, Set<BigInteger> decLits) {
         if (node instanceof Ir.IntLit lit) {
             BigInteger v = BigInteger.valueOf(lit.value());
-            if (v.compareTo(intRange[0]) < 0) intRange[0] = v;
-            if (v.compareTo(intRange[1]) > 0) intRange[1] = v;
-            BigInteger scaled = BigDecimal.valueOf(lit.value()).movePointRight(decimalDigits).toBigIntegerExact();
-            if (scaled.compareTo(decRange[0]) < 0) decRange[0] = scaled;
-            if (scaled.compareTo(decRange[1]) > 0) decRange[1] = scaled;
-        } else if (node instanceof Ir.DecimalLit lit) {
-            BigInteger scaled = new BigDecimal(lit.text()).movePointRight(decimalDigits).toBigIntegerExact();
-            if (scaled.compareTo(decRange[0]) < 0) decRange[0] = scaled;
-            if (scaled.compareTo(decRange[1]) > 0) decRange[1] = scaled;
-        } else if (node instanceof Ir.Unary u && u.op() == Ir.UnaryOp.MINUS) {
+            intLits.add(v);
+            decLits.add(BigDecimal.valueOf(lit.value()).movePointRight(decimalDigits).toBigIntegerExact());
+            return;
+        }
+        if (node instanceof Ir.DecimalLit lit) {
+            decLits.add(new BigDecimal(lit.text()).movePointRight(decimalDigits).toBigIntegerExact());
+            return;
+        }
+        if (node instanceof Ir.Unary u && u.op() == Ir.UnaryOp.MINUS) {
             if (u.arg() instanceof Ir.IntLit lit) {
                 BigInteger v = BigInteger.valueOf(lit.value()).negate();
-                if (v.compareTo(intRange[0]) < 0) intRange[0] = v;
-                if (v.compareTo(intRange[1]) > 0) intRange[1] = v;
-            } else if (u.arg() instanceof Ir.DecimalLit lit) {
-                BigInteger scaled = new BigDecimal(lit.text()).movePointRight(decimalDigits).toBigIntegerExact().negate();
-                if (scaled.compareTo(decRange[0]) < 0) decRange[0] = scaled;
-                if (scaled.compareTo(decRange[1]) > 0) decRange[1] = scaled;
+                intLits.add(v);
+                decLits.add(BigDecimal.valueOf(lit.value()).movePointRight(decimalDigits).toBigIntegerExact().negate());
+                return;
+            }
+            if (u.arg() instanceof Ir.DecimalLit lit) {
+                decLits.add(new BigDecimal(lit.text()).movePointRight(decimalDigits).toBigIntegerExact().negate());
+                return;
             }
         }
-        for (Ir.Node child : Core.children(node)) collectNumericLiteralRanges(child, decimalDigits, intRange, decRange);
+        for (Ir.Node child : Core.children(node)) collectNumericLiterals(child, decimalDigits, intLits, decLits);
     }
 
     /**

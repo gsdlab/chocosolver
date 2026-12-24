@@ -173,7 +173,7 @@ final class CandidateInvariantSynthesizer {
     private List<BigInteger> collectSmallIntConstants() {
         LinkedHashSet<BigInteger> vals = new LinkedHashSet<>();
         vals.add(BigInteger.ZERO);
-        collectIntLits(core, vals);
+        for (Ir.Element element : core.elements()) collectIntLits(element, vals);
         List<BigInteger> out = new ArrayList<>(vals);
         if (out.size() > 1 + MAX_MODEL_INT_CONSTANTS) {
             return out.subList(0, 1 + MAX_MODEL_INT_CONSTANTS);
@@ -188,6 +188,11 @@ final class CandidateInvariantSynthesizer {
             if (v.abs().compareTo(BigInteger.valueOf(1000)) <= 0) out.add(v);
             return;
         }
+        if (node instanceof Ir.Unary u && u.op() == Ir.UnaryOp.MINUS && u.arg() instanceof Ir.IntLit lit) {
+            BigInteger v = BigInteger.valueOf(lit.value()).negate();
+            if (v.abs().compareTo(BigInteger.valueOf(1000)) <= 0) out.add(v);
+            return;
+        }
         for (Ir.Node child : Core.children(node)) {
             collectIntLits(child, out);
             if (out.size() >= 1 + MAX_MODEL_INT_CONSTANTS) return;
@@ -199,7 +204,8 @@ final class CandidateInvariantSynthesizer {
         try (Context ctx = new Context()) {
             NumericEncoding numeric = new NumericEncoding(ctx, source.scopes().orElseThrow().decimalDigits());
             TemporalTester tester = new TemporalTester(ctx, source, core, lowering, numeric, options, 0, true, low, high);
-            Solver solver = TemporalTester.newSolver(ctx, options, 2000, 2000);
+            Solver solver = TemporalTester.newSolver(ctx, options,
+                    TemporalTester.MAX_HOUDINI_TIMEOUT_MS, TemporalTester.MAX_HOUDINI_TIMEOUT_MS);
             tester.assertModel(solver);
 
             SlotAllocator f0 = tester.frames.getFirst();
@@ -213,7 +219,8 @@ final class CandidateInvariantSynthesizer {
                 solver.push();
                 try {
                     solver.add(tester.any(negs));
-                    if (!TemporalTester.checkSat(solver, options)) return active;
+                    if (!TemporalTester.checkSat(solver, options,
+                            TemporalTester.MAX_HOUDINI_TIMEOUT_MS, TemporalTester.MAX_HOUDINI_TIMEOUT_MS)) return active;
                     Model model = solver.getModel();
                     List<LemmaTemplate> nextActive = new ArrayList<>(active.size());
                     List<BoolExpr> nextExprs = new ArrayList<>(exprs.size());
@@ -242,7 +249,8 @@ final class CandidateInvariantSynthesizer {
         try (Context ctx = new Context()) {
             NumericEncoding numeric = new NumericEncoding(ctx, source.scopes().orElseThrow().decimalDigits());
             TemporalTester tester = new TemporalTester(ctx, source, core, lowering, numeric, options, 1, false, low, high);
-            Solver solver = TemporalTester.newSolver(ctx, options, 2000, 2000);
+            Solver solver = TemporalTester.newSolver(ctx, options,
+                    TemporalTester.MAX_HOUDINI_TIMEOUT_MS, TemporalTester.MAX_HOUDINI_TIMEOUT_MS);
             tester.assertModel(solver);
 
             SlotAllocator f0 = tester.frames.get(0);
@@ -262,7 +270,8 @@ final class CandidateInvariantSynthesizer {
                 try {
                     for (BoolExpr e : exprs0) solver.add(e);
                     solver.add(tester.any(negs1));
-                    if (!TemporalTester.checkSat(solver, options)) return active;
+                    if (!TemporalTester.checkSat(solver, options,
+                            TemporalTester.MAX_HOUDINI_TIMEOUT_MS, TemporalTester.MAX_HOUDINI_TIMEOUT_MS)) return active;
                     Model model = solver.getModel();
                     List<LemmaTemplate> nextActive = new ArrayList<>(active.size());
                     List<BoolExpr> nextExprs0 = new ArrayList<>(exprs0.size());

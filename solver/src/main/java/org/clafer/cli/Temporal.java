@@ -78,7 +78,7 @@ final class Temporal {
     }
 
     /** Explicit Alloy selection for static or temporal models, including assertion validation. */
-    static void runSelected(File file, OptionSet options, PrintStream out) throws Exception {
+    static int runSelected(File file, OptionSet options, PrintStream out) throws Exception {
         if (!file.getName().endsWith(".cfr") || options.has("haskell-frontend") || Utils.isExplicitModel(file, options))
             throw new IllegalArgumentException("--backend alloy requires a rich .cfr model and the Java frontend");
         ToIr.Result ir = load(file, options);
@@ -87,13 +87,14 @@ final class Temporal {
             AlloyBackend backend = backend(file, ir, options);
             try {
                 backend.prepare();
-                backend.check(new Repl.Io(null, out, System.err), null, shown -> out.println(options.has("json")
+                return backend.checkStatus(new Repl.Io(null, out, System.err), null, shown -> out.println(options.has("json")
                         ? JsonGenerator.solutionJSON(shown.solution(), backend::jsonInfo)
                         : options.has("dot") ? SolutionView.solutionDot(shown.solution()) : SolutionView.showSolution(1, shown.solution())));
             } finally { backend.quit(); }
         } else if (options.has("all")) All.runTemporal(file, ir, options);
         else if (options.has("repl")) runREPL(file, ir, options);
         else runNormal(file, ir, options, out);
+        return 0;
     }
 
     static AlloyBackend backend(File file, ToIr.Result first, OptionSet options) throws Exception {
