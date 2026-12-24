@@ -225,14 +225,20 @@ public class PropUtil {
     }
 
     public static int intersectionSize(ISet s1, ISet s2) {
-        ISetIterator iter = s1.iterator();
+        ISet small = s1.size() <= s2.size() ? s1 : s2;
+        ISet large = small == s1 ? s2 : s1;
+        ISetIterator iter = small.iterator();
         int count = 0;
         while (iter.hasNext()) {
-            if (s2.contains(iter.nextInt())) {
+            if (large.contains(iter.nextInt())) {
                 count++;
             }
         }
         return count;
+    }
+
+    public static int unionSize(ISet s1, ISet s2) {
+        return s1.size() + (s2.size() - intersectionSize(s1, s2));
     }
 
     /**

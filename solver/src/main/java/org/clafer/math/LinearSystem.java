@@ -32,6 +32,10 @@ public class LinearSystem {
 
     private static final int MAX_FOURIER_MOTZKIN_STEPS = 10_000;
 
+    private static final LinearEquation Contradiction
+            = new LinearEquation(new LinearFunction(Rational.Zero), Equal, Rational.One, false);
+    private static final LinearSystem Unsatisfiable = new LinearSystem(Contradiction);
+
     private final LinearEquation[] equations;
 
     public LinearSystem(Collection<LinearEquation> equations) {
@@ -46,7 +50,19 @@ public class LinearSystem {
         return equations;
     }
 
+    public boolean isUnsatisfiable() {
+        for (LinearEquation equation : equations) {
+            if (equation.isEntailed().isFalse()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public LinearSystem addEquations(LinearEquation[] equations) {
+        if (isUnsatisfiable()) {
+            return Unsatisfiable;
+        }
         if (equations.length == 0) {
             return this;
         }
@@ -57,6 +73,9 @@ public class LinearSystem {
     }
 
     public LinearSystem addEquations(Collection<LinearEquation> equations) {
+        if (isUnsatisfiable()) {
+            return Unsatisfiable;
+        }
         if (equations.isEmpty()) {
             return this;
         }
@@ -77,9 +96,22 @@ public class LinearSystem {
         if (equations.length == 0) {
             return this;
         }
+        List<LinearEquation> unknownEquations = new ArrayList<>(equations.length);
+        for (LinearEquation equation : equations) {
+            BoolDomain entailed = equation.isEntailed();
+            if (entailed.isFalse()) {
+                return Unsatisfiable;
+            }
+            if (entailed.isUnknown()) {
+                unknownEquations.add(equation);
+            }
+        }
+        if (unknownEquations.isEmpty()) {
+            return new LinearSystem();
+        }
         Set<Variable> variables = new HashSet<>();
         int numSlack = 0;
-        for (LinearEquation equation : equations) {
+        for (LinearEquation equation : unknownEquations) {
             if (equation.getOp().equals(Op.LessThanEqual)) {
                 numSlack++;
             }
@@ -94,11 +126,11 @@ public class LinearSystem {
             variableIds.put(variable, id++);
         }
         int slack = 0;
-        MatrixBuilder matrix = new MatrixBuilder(equations.length, id);
-        Rational[] column = new Rational[equations.length];
+        MatrixBuilder matrix = new MatrixBuilder(unknownEquations.size(), id);
+        Rational[] column = new Rational[unknownEquations.size()];
 
         for (int i = 0; i < matrix.numberOfRows(); i++) {
-            LinearEquation equation = equations[i];
+            LinearEquation equation = unknownEquations.get(i);
             if (equation.getOp().equals(Op.LessThanEqual)) {
                 matrix.set(i, slack++, Rational.One);
             }
@@ -117,15 +149,17 @@ public class LinearSystem {
         Matrix p = a.addColumns(Matrix.identity(a.numberOfRows())).gaussJordanElimination()
                 .subColumns(a.numberOfColumns());
 
-        Set<LinearEquation> optimize = new LinkedHashSet<>(equations.length);
+        Set<LinearEquation> optimize = new LinkedHashSet<>(unknownEquations.size());
         for (TIntObjectMap<Rational> row : p.multiply(a.addColumns(b)).getRows()) {
             LinearEquation equation = toEquation(row, id + 1, variableOrder);
             if (equation != null) {
                 BoolDomain entailed = equation.isEntailed();
+                if (entailed.isFalse()) {
+                    return Unsatisfiable;
+                }
                 if (entailed.isUnknown()) {
                     optimize.add(equation);
                 }
-                // TODO: if entailed.isFalse
             }
         }
         return new LinearSystem(optimize);
@@ -183,7 +217,19 @@ public class LinearSystem {
         if (equations.length == 0) {
             return this;
         }
-        List<LinearEquation> pool = new ArrayList<>(Arrays.asList(equations));
+        List<LinearEquation> pool = new ArrayList<>(equations.length);
+        for (LinearEquation equation : equations) {
+            BoolDomain entailed = equation.isEntailed();
+            if (entailed.isFalse()) {
+                return Unsatisfiable;
+            }
+            if (entailed.isUnknown()) {
+                pool.add(equation);
+            }
+        }
+        if (pool.isEmpty()) {
+            return new LinearSystem();
+        }
 
         HashSet<Variable> touched = new HashSet<>();
         do {
@@ -197,7 +243,9 @@ public class LinearSystem {
                 if (containsAny(touched, equation.getVariables())) {
                     continue;
                 }
-                if (Equal.equals(equation.getOp()) && equation.getVariables().length <= 2) {
+                if (Equal.equals(equation.getOp())
+                        && equation.getVariables().length >= 1
+                        && equation.getVariables().length <= 2) {
                     LinearFunction function = equation.getLeft();
                     // Find the variable with the coefficient closest to zero.
                     // Tie break 1: The variable with less occurrences.
@@ -233,7 +281,11 @@ public class LinearSystem {
                     for (int j = 0; j < assignmentKeys.size(); j++) {
                         equation = equation.replace(assignmentKeys.get(j), assignmentValues.get(j));
                     }
-                    if (equation.isEntailed().isTrue()) {
+                    BoolDomain entailed = equation.isEntailed();
+                    if (entailed.isFalse()) {
+                        return Unsatisfiable;
+                    }
+                    if (entailed.isTrue()) {
                         listIter.remove();
                     } else {
                         listIter.set(equation);
@@ -403,6 +455,13 @@ public class LinearSystem {
         Map<Variable, TObjectIntMap<LinearEquation>> negativeOccurrences = new LinkedHashMap<>();
 
         for (LinearEquation equation : equations) {
+            BoolDomain entailed = equation.isEntailed();
+            if (entailed.isFalse()) {
+                return Unsatisfiable;
+            }
+            if (entailed.isTrue()) {
+                continue;
+            }
             switch (equation.getOp()) {
                 case Equal:
                     LinearFunction left = equation.getLeft();
@@ -483,10 +542,12 @@ public class LinearSystem {
                                             a0.mul(bk.minus()).add(b0.mul(ak)));
                                     assert !newEquation.getVariableSet().contains(variable);
                                     BoolDomain entailed = newEquation.isEntailed();
+                                    if (entailed.isFalse()) {
+                                        return Unsatisfiable;
+                                    }
                                     if (entailed.isUnknown()) {
                                         changed |= cost(newEquation, bestLowBound, bestHighBound, positiveOccurrences, negativeOccurrences);
                                     }
-                                    // TODO: if entailed.isFalse
                                 } catch (ArithmeticException e) {
                                     // Derived coefficients exceeded long precision; skip this redundant combination.
                                 }
@@ -519,6 +580,13 @@ public class LinearSystem {
         }
         Set<LinearEquation> newEquations = new LinkedHashSet<>(equations.length);
         for (LinearEquation equation : equations) {
+            BoolDomain entailed = equation.isEntailed();
+            if (entailed.isFalse()) {
+                return Unsatisfiable;
+            }
+            if (entailed.isTrue()) {
+                continue;
+            }
             switch (equation.getOp()) {
                 case LessThanEqual:
                     LinearFunction left = equation.getLeft();
@@ -546,6 +614,9 @@ public class LinearSystem {
     public LinearSystem dominantElimination() {
         if (equations.length == 0) {
             return this;
+        }
+        if (isUnsatisfiable()) {
+            return Unsatisfiable;
         }
         Set<LinearEquation> optimize = new LinkedHashSet<>(Arrays.asList(equations));
         for (LinearEquation equation : equations) {
