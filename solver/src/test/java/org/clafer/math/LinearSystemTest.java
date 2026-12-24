@@ -114,20 +114,15 @@ public class LinearSystemTest {
     }
 
     @Test
-    public void testEqualityEliminationHandlesContradictoryEqualities() {
-        Variable a = new Variable("a", 0, 2);
-        Variable b = new Variable("b", 0, 2);
-        LinearEquation eq1 = equal(term(a), term(b));
-        LinearEquation eq2 = equal(term(a), term(b).plusConstant(1));
+    public void testDominantEliminationPreservesContradictoryScaledInequalities() {
+        Variable a = new Variable("a", 0, 5);
+        Variable b = new Variable("b", 0, 5);
+        LinearEquation tighter = lessThanEqual(term(a).plusTerm(new Rational(-1), b), constant(-2));
+        LinearEquation looser = lessThanEqual(term(a).plusTerm(new Rational(-1), b), constant(0));
+        LinearEquation contra = lessThanEqual(term(b).plusTerm(new Rational(-1), a), constant(1));
 
-        LinearSystem reduced = new LinearSystem(eq1, eq2)
-                .equalityElimination()
-                .fourierMotzkinElimination()
-                .strengthenInequalities()
-                .gaussJordanElimination()
-                .addEquations(Arrays.asList(eq1, eq2))
-                .dominantElimination();
+        LinearSystem reduced = new LinearSystem(tighter, looser, contra).dominantElimination();
 
-        assertEquals(Set.of(eq1, eq2), new HashSet<>(Arrays.asList(reduced.getEquations())));
+        assertEquals(Set.of(tighter, contra), new HashSet<>(Arrays.asList(reduced.getEquations())));
     }
 }

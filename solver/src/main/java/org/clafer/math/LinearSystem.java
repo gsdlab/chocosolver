@@ -195,8 +195,7 @@ public class LinearSystem {
                 if (containsAny(touched, equation.getVariables())) {
                     continue;
                 }
-                int arity = equation.getVariables().length;
-                if (Equal.equals(equation.getOp()) && arity > 0 && arity <= 2) {
+                if (Equal.equals(equation.getOp()) && equation.getVariables().length <= 2) {
                     LinearFunction function = equation.getLeft();
                     // Find the variable with the coefficient closest to zero.
                     // Tie break 1: The variable with less occurrences.

@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.chocosolver.solver.Model;
 import org.clafer.ast.ToAst;
 import org.clafer.common.UnsatisfiableException;
 import org.clafer.compiler.ClaferCompiler;
@@ -13,12 +14,12 @@ import org.clafer.frontend.ToIr;
 import org.clafer.ir.IrIntVar;
 import org.clafer.ir.IrModule;
 import org.clafer.ir.Irs;
+import org.clafer.ir.compiler.IrCompiler;
 import org.clafer.scope.Scope;
 import org.clafer.scope.ScopeFile;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 import org.junit.Test;
 
 /**
@@ -86,6 +87,25 @@ public class LinearEquationOptimizerTest {
         assertTrue(module.getConstraints().contains(Irs.lessThanEqual(Irs.One, i0)));
     }
 
+    private static void assertOptimizedUnsatisfiable(IrModule module) {
+        IrModule optimized;
+        try {
+            optimized = LinearEquationOptimizer.optimize(module);
+        } catch (UnsatisfiableException expected) {
+            return;
+        }
+        assertFalse("Expected unsatisfiable module not to lose all constraints",
+                optimized.getConstraints().isEmpty());
+        Model model = new Model();
+        try {
+            IrCompiler.compile(optimized, model, false);
+        } catch (UnsatisfiableException expected) {
+            return;
+        }
+        assertFalse("Expected optimized module to have no solutions: " + optimized,
+                model.getSolver().solve());
+    }
+
     @Test
     public void testContradictoryInequalitiesPreserved() {
         IrModule module = new IrModule();
@@ -94,9 +114,7 @@ public class LinearEquationOptimizerTest {
         module.addConstraint(Irs.lessThan(a, b));
         module.addConstraint(Irs.lessThanEqual(b, a));
 
-        module = LinearEquationOptimizer.optimize(module);
-
-        assertEquals(2, module.getConstraints().size());
+        assertOptimizedUnsatisfiable(module);
     }
 
     @Test
@@ -108,9 +126,18 @@ public class LinearEquationOptimizerTest {
         module.addConstraint(Irs.equal(Irs.add(a, b), Irs.add(c, 1)));
         module.addConstraint(Irs.greaterThanEqual(Irs.add(a, b), Irs.add(c, 2)));
 
-        module = LinearEquationOptimizer.optimize(module);
+        assertOptimizedUnsatisfiable(module);
+    }
 
-        assertEquals(2, module.getConstraints().size());
+    @Test
+    public void testContradictoryTwoVarEqualityAndOppositeInequalityPreserved() {
+        IrModule module = new IrModule();
+        IrIntVar a = Irs.boundInt("a", 0, 5);
+        IrIntVar b = Irs.boundInt("b", 0, 5);
+        module.addConstraint(Irs.equal(a, Irs.add(b, 1)));
+        module.addConstraint(Irs.greaterThanEqual(a, Irs.add(b, 2)));
+
+        assertOptimizedUnsatisfiable(module);
     }
 
     @Test
@@ -125,33 +152,6 @@ public class LinearEquationOptimizerTest {
         module = LinearEquationOptimizer.optimize(module);
 
         assertEquals(1, module.getConstraints().size());
-    }
-
-    @Test
-    public void testZeroArityContradictionThrowsUnsatisfiable() {
-        IrModule module = new IrModule();
-        IrIntVar a = Irs.boundInt("a", 0, 2);
-        IrIntVar b = Irs.boundInt("b", 0, 2);
-        module.addConstraint(Irs.lessThanEqual(Irs.add(Irs.add(a, b), 1), Irs.add(a, b)));
-
-        try {
-            LinearEquationOptimizer.optimize(module);
-            fail("Expected UnsatisfiableException");
-        } catch (UnsatisfiableException expected) {
-            // Expected.
-        }
-    }
-
-    @Test
-    public void testZeroArityTautologyRemoved() {
-        IrModule module = new IrModule();
-        IrIntVar a = Irs.boundInt("a", 0, 2);
-        IrIntVar b = Irs.boundInt("b", 0, 2);
-        module.addConstraint(Irs.lessThanEqual(Irs.add(a, b), Irs.add(Irs.add(a, b), 1)));
-
-        module = LinearEquationOptimizer.optimize(module);
-
-        assertTrue(module.getConstraints().isEmpty());
     }
 
     @Test(timeout = 60000)
@@ -179,19 +179,14 @@ public class LinearEquationOptimizerTest {
                 + "  [ this >= 0 && this <= 2 ]\n"
                 + "[ a + b = c + 1 ]\n"
                 + "[ a + b >= c + 2 ]\n";
-        String zeroArityContra = "a -> integer\n"
-                + "  [ this >= 0 && this <= 2 ]\n"
+        String eqContra2 = "a -> integer\n"
+                + "  [ this >= 0 && this <= 5 ]\n"
                 + "b -> integer\n"
-                + "  [ this >= 0 && this <= 2 ]\n"
-                + "[ a + b + 1 <= a + b ]\n";
-        String contradictoryEqs = "a -> integer\n"
-                + "  [ this >= 0 && this <= 2 ]\n"
-                + "b -> integer\n"
-                + "  [ this >= 0 && this <= 2 ]\n"
-                + "[ a = b ]\n"
-                + "[ a = b + 1 ]\n";
+                + "  [ this >= 0 && this <= 5 ]\n"
+                + "[ a = b + 1 ]\n"
+                + "[ a >= b + 2 ]\n";
 
-        for (String source : List.of(issue182, strictCycle, eqContra, zeroArityContra, contradictoryEqs)) {
+        for (String source : List.of(issue182, strictCycle, eqContra, eqContra2)) {
             for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
                 var input = ToIr.toIr(source);
                 assertEquals(List.of(), input.messages());

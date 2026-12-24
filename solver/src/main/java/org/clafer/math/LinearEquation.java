@@ -139,23 +139,22 @@ public class LinearEquation {
     /**
      * Tests whether this equation logically subsumes {@code other}, so that
      * {@code other} can be dropped from a {@link LinearSystem} without
-     * weakening it. Only {@link Op#LessThanEqual} equations can be subsumed.
-     * For two inequalities, subsumption requires a positive scale factor and a
-     * strictly tighter right-hand side so that no inequality subsumes itself or
-     * a contradictory opposite-direction inequality.
+     * weakening it. Only non-zero-arity equations with matching variable sets
+     * and {@link Op#LessThanEqual} on {@code other} are considered. For an
+     * equality, subsumption compares right-hand sides according to the scale
+     * sign; for two inequalities, it requires a positive scale factor and a
+     * strictly tighter right-hand side so that no inequality subsumes itself,
+     * an equivalent scaled copy, or a contradictory opposite-direction
+     * inequality.
      *
      * @param other the candidate redundant equation
      * @return {@code true} iff this equation subsumes {@code other}
      */
     public boolean subsumes(LinearEquation other) {
-        if (!left.getVariableSet().equals(other.left.getVariableSet())
+        if (left.arity() == 0
+                || !left.getVariableSet().equals(other.left.getVariableSet())
                 || !Op.LessThanEqual.equals(other.getOp())) {
             return false;
-        }
-        if (left.arity() == 0) {
-            return Op.Equal.equals(op)
-                    ? right.compareTo(other.right) <= 0
-                    : right.isLessThan(other.right);
         }
         Rational otherCoeff = other.left.getCoefficient(left.getVariables()[0]);
         if (otherCoeff == null || otherCoeff.isZero()) {
