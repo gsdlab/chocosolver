@@ -367,21 +367,34 @@ public final class Z3Backend implements Backend, AutoCloseable {
         return trace == null ? null : new Shown(trace, null);
     }
     @Override public void check(Repl.Io io, Integer line, Repl.Displayer display) {
+        checkStatus(io, line, display);
+    }
+
+    /**
+     * Checks assertions (using k-induction when configured on a temporal model) and returns a
+     * validation exit code: {@code 0} when all assertions hold/are proved (or none exist),
+     * {@code 2} when any assertion fails or is undefined (including unconfirmed failure prefixes),
+     * or {@code 3} when no assertion failed but at least one is inconclusive.
+     */
+    public int checkStatus(Repl.Io io, Integer line, Repl.Displayer display) {
         if (isDynamic() && options.kInductionDepth() > 0) {
-            checkKInduction(io, line, options.kInductionDepth(), display);
-            return;
+            return checkKInduction(io, line, options.kInductionDepth(), display);
         }
+        int status = 0;
         for (AssertionResult result : checkAssertions(line)) {
             io.out().println(input.files().format(new Diagnostic(result.assertion().span(), switch (result.status()) {
                 case HOLDS -> "Assertion holds within the scopes" + (isDynamic() ? " and maximum trace length." : ".");
                 case COUNTEREXAMPLE -> "Assertion has a counterexample.";
                 case UNDEFINED -> "Assertion is undefined in an admissible " + (isDynamic() ? "trace." : "instance.");
             })));
+            if (result.status() != AssertionStatus.HOLDS) status = 2;
             if (result.witness() != null) display.display(new Shown(result.witness(), null));
         }
+        return status;
     }
 
-    private void checkKInduction(Repl.Io io, Integer line, int maxDepth, Repl.Displayer display) {
+    private int checkKInduction(Repl.Io io, Integer line, int maxDepth, Repl.Displayer display) {
+        int status = 0;
         for (InductionResult result : checkAssertionsByKInduction(line, maxDepth, Math.max(10, maxDepth))) {
             io.out().println(input.files().format(new Diagnostic(result.assertion().span(), switch (result.status()) {
                 case PROVED -> "Assertion proved for all infinite traces within the scopes (k=" + result.depth() + "; " + result.detail() + ").";
@@ -392,8 +405,14 @@ public final class Z3Backend implements Backend, AutoCloseable {
                 case UNCONFIRMED_UNDEFINED -> "Assertion is undefined at step " + result.depth() + " (unconfirmed: " + result.detail() + ").";
                 case INCONCLUSIVE -> "Assertion is inconclusive by k-induction (" + result.detail() + ").";
             })));
+            switch (result.status()) {
+                case PROVED, VACUOUS -> {}
+                case COUNTEREXAMPLE, UNDEFINED, UNCONFIRMED_COUNTEREXAMPLE, UNCONFIRMED_UNDEFINED -> status = 2;
+                case INCONCLUSIVE -> { if (status == 0) status = 3; }
+            }
             if (result.witness() != null && display != null) display.display(new Shown(result.witness(), null));
         }
+        return status;
     }
     @Override public boolean command(Repl.Io io, String input, List<String> words, Repl.Context context) throws Exception {
         if (words.isEmpty()) return false;

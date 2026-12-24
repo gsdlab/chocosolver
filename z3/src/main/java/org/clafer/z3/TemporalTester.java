@@ -45,6 +45,7 @@ final class TemporalTester {
         T guardDefined(T leftNeg, T leftPos, T right, T combined);
     }
 
+    static final int DEFAULT_KINDUCTION_TIMEOUT_MS = 10000;
     static final int DEFAULT_SPACER_TIMEOUT_MS = 5000;
     static final int MAX_HOUDINI_TIMEOUT_MS = 2000;
     private record TesterKey(int expId, int selfId, Map<String, ConstBinding> locals, boolean positive) {}
@@ -1026,7 +1027,7 @@ final class TemporalTester {
     }
 
     static Solver newSolver(Context ctx, Z3Options options) {
-        return newSolver(ctx, options, 0, 0);
+        return newSolver(ctx, options, DEFAULT_KINDUCTION_TIMEOUT_MS, 0);
     }
 
     static Solver newSolver(Context ctx, Z3Options options, int defaultTimeoutMs, int maxCapMs) {
@@ -1040,10 +1041,15 @@ final class TemporalTester {
     }
 
     static boolean checkSat(Solver solver, Z3Options options) {
+        return checkSat(solver, options, DEFAULT_KINDUCTION_TIMEOUT_MS, 0);
+    }
+
+    static boolean checkSat(Solver solver, Z3Options options, int defaultTimeoutMs, int maxCapMs) {
         Status status = solver.check();
         String reason = solver.getReasonUnknown();
         if (status == Status.UNKNOWN && reason.toLowerCase(Locale.ROOT).contains("timeout")) {
-            throw new Z3Backend.Inconclusive("UNKNOWN: " + reason + " (solver-check timeout=" + options.timeoutMillis()
+            int effective = effectiveTimeoutMillis(options, defaultTimeoutMs, maxCapMs);
+            throw new Z3Backend.Inconclusive("UNKNOWN: " + reason + " (solver-check timeout=" + effective
                     + " ms). Raise --timeout (milliseconds) to allow more time per check.");
         }
         return Z3Backend.isSat(status, reason);

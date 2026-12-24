@@ -197,6 +197,9 @@ Option                                  Description
                                           claferIG's --diff.
 --dot                                   Show the solutions as Graphviz graphs, and save them to
                                           <model>.<n>.dot with --all, as claferIG's --dot.
+--exit-code                             With -v, exit with 2 if any assertion fails or is
+                                          undefined, 3 if inconclusive (k-induction), or 0 if all
+                                          hold.
 --explicit                              The .cfr model is an explicit model (as 'clafer -m
                                           clafer' prints it): read it directly, without the
                                           Clafer compiler. A model whose first line is '//#
@@ -242,10 +245,12 @@ Option                                  Description
                                           options.
 --time                                  Time how long it takes to find all instances.
 --timeout <Integer>                     Z3 timeout per solver check, in milliseconds (optimization
-                                          defaults to 10000).
+                                          and k-induction default to 10000).
 --tl <Integer>                          Maximum trace length for Alloy temporal models or
                                           --backend z3 (default: source value or 10).
 --z3-encoding-timeout <Integer>         Cooperative Z3 construction deadline in milliseconds.
+--z3-k-induction [Integer: MAX_K]       Check temporal assertions via unbounded k-induction up to
+                                          depth MAX_K (default: 20; requires --backend z3 and -v).
 --z3-temporal-objectives <policy>       Explicit initial or worst temporal objective policy.
 --z3-improvement-limit <Integer>        Maximum guided Pareto improvements per vector (default: 256).
 --z3-max-slots <Integer>                Maximum Z3 candidate slots (default: 10000).
@@ -258,7 +263,7 @@ Option                                  Description
 
 The CLI supports four modes of operation:
 
-* `-v` - validation mode,
+* `-v` - validation mode (add `--exit-code` to return `0` if all assertions hold/are proved, `2` if any fails or is undefined, `3` if inconclusive, and `1` on errors),
 * `--repl` - interactive mode,
 * `-moo` - batch multi-objective optimization mode, and
 * (default) batch instance generation mode.
