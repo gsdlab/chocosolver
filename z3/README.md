@@ -352,7 +352,16 @@ The verifier follows the soundness contract formalized in
   - `PROVED`: holds for all infinite traces within the identity scopes (by
     observational-congruence simple-path k-induction at depth `k`, strengthened
     with simultaneous/Houdini lemmas, by Z3 Spacer CHC/IC3, or by finite-state
-    `l2s` for full LTL/liveness).
+    `l2s` for full LTL/liveness). Whenever no assertion already established
+    emptiness or a certified trace, k-induction checks whether the model itself
+    admits an infinite trace (a certified lasso, or a certified fair lasso when
+    the model has fairness constraints) or is empty (`VACUOUS`, applied
+    uniformly to every non-certified assertion in the run, even when no
+    assertion was proved). When neither a certified model trace nor emptiness
+    can be established (for example, on an infinite-state model with no lasso,
+    or when the check runs out of depth or time),
+    `InductionResult.traceEstablished()` is `false` and the CLI/REPL appends
+    `; it was not established that the model has an infinite trace.`
   - `VACUOUS`: holds vacuously because the model has no infinite trace
     (`NoInitPath`) or no fair infinite trace (proved by finite-state `l2s`).
   - `COUNTEREXAMPLE` / `UNDEFINED`: certified infinite-trace `Solution.Trace`
@@ -374,9 +383,11 @@ The verifier follows the soundness contract formalized in
   - By default, `clafersg -v` exits with `0` even when assertions fail or are
     inconclusive. Pass `--exit-code` with `-v` (supported on Choco, Alloy, and
     Z3) for script/CI status codes: `0` when all assertions hold or are proved
-    (or none exist), `2` when any assertion fails or is undefined (including
-    unconfirmed failure prefixes), `3` when no assertion failed but at least one
-    is inconclusive, and `1` for CLI, compilation, or solver errors.
+    (including `VACUOUS` proofs and `PROVED` assertions where model trace
+    existence was not established, or when no assertions exist), `2` when any
+    assertion fails or is undefined (including unconfirmed failure prefixes),
+    `3` when no assertion failed but at least one is inconclusive, and `1` for
+    CLI, compilation, or solver errors.
 
 ## Encoding and supported static fragment
 

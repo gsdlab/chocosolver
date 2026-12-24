@@ -6,6 +6,8 @@ import java.util.*;
 import org.clafer.frontend.*;
 import org.clafer.ig.*;
 import org.clafer.z3.CandidateInvariantSynthesizer.LemmaTemplate;
+import org.clafer.z3.L2SChecker.FeasibilityResult;
+import org.clafer.z3.L2SChecker.ModelFeasibility;
 import org.clafer.z3.SafetyAssertionCompiler.CompiledAssertion;
 import org.clafer.z3.SafetyAssertionCompiler.Monitor;
 import org.clafer.z3.Z3Backend.InductionResult;
@@ -31,9 +33,10 @@ import org.clafer.z3.Z3Backend.InductionStatus;
  *   <li>Uses observational simple paths ({@code SimpleStepObs} / {@code ObsCongruence}) that
  *       canonicalize absent-slot reference values and track captured-{@code previous} history.</li>
  *   <li>Detects multi-step model/scenario impossibility via {@code NoInitPath k}
- *       ({@code compiled_scenario_impossible}) and unsatisfiable finite-state model fairness via
- *       {@link L2SChecker#modelHasNoFairRun}, reporting {@link InductionStatus#VACUOUS} rather
- *       than conflating vacuous proofs with non-vacuous ones.</li>
+ *       ({@code compiled_scenario_impossible}) and finite-state {@code l2s} emptiness via
+ *       {@link L2SChecker#checkModelFeasibility}, reporting {@link InductionStatus#VACUOUS} when
+ *       emptiness is proved and marking {@link InductionResult#traceEstablished()} {@code false}
+ *       whenever neither a certified infinite model trace nor emptiness could be established.</li>
  *   <li>Handles declarative dead ends via forward-viability lookahead; certified
  *       {@code COUNTEREXAMPLE} / {@code UNDEFINED} results require either
  *       {@link TemporalTester#exactSafetyModel} ({@code IsPositiveSafety}) with a
@@ -136,7 +139,8 @@ final class KInductionChecker {
         PhaseResult[] truthResults = new PhaseResult[n];
         String[] l2sInconclusiveNote = new String[n];
         String budgetError = null;
-        boolean modelVacuousFairness = false;
+        FeasibilityResult modelFeasibility = FeasibilityResult.unknown(0,
+                "model trace existence was not established");
 
         try (var budget = EncodingBudget.start(options.encodingTimeoutMillis())) {
             try {
@@ -241,20 +245,21 @@ final class KInductionChecker {
                     }
                 }
 
-                // If any assertion was proved on a model with fairness constraints, check once
-                // whether the model itself has any fair infinite trace so vacuous proofs are surfaced.
-                if (strengtheningEnabled && !modelExactSafety) {
-                    boolean anyProved = false;
-                    for (int i = 0; i < n; i++) {
-                        if (defResults[i] != null && defResults[i].outcome() == PhaseOutcome.PROVED
-                                && truthResults[i] != null && truthResults[i].outcome() == PhaseOutcome.PROVED) {
-                            anyProved = true;
-                            break;
-                        }
-                    }
-                    if (anyProved) {
+                // Determine whether the model itself has an infinite trace whenever no assertion
+                // already established emptiness (NoInitPath) or a certified trace. Running this
+                // even when no assertion was proved keeps VACUOUS outcomes independent of which
+                // other assertions are in the file and distinguishes certified non-vacuity from
+                // undecided trace existence.
+                FeasibilityResult existing = inferFeasibilityFromPhases(defResults, truthResults);
+                if (existing != null) {
+                    modelFeasibility = existing;
+                } else {
+                    int feasibilityDepth = Math.max(maxDepth, maxSuffixLength);
+                    if (modelExactSafety) {
+                        modelFeasibility = checkSafetyModelFeasibility(feasibilityDepth, l2s);
+                    } else if (strengtheningEnabled) {
                         if (l2s == null) l2s = new L2SChecker(source, core, lowering, options, low, high, naming);
-                        modelVacuousFairness = l2s.modelHasNoFairRun(maxDepth);
+                        modelFeasibility = l2s.checkModelFeasibility(feasibilityDepth);
                     }
                 }
             } catch (Z3Backend.Inconclusive inc) {
@@ -264,77 +269,189 @@ final class KInductionChecker {
             }
         }
 
+        if (modelFeasibility.status() == ModelFeasibility.UNKNOWN) {
+            FeasibilityResult existing = inferFeasibilityFromPhases(defResults, truthResults);
+            if (existing != null) modelFeasibility = existing;
+        }
+        boolean modelVacuous = modelFeasibility.status() == ModelFeasibility.NO_RUN;
+        boolean modelTraceEstablished = modelFeasibility.status() == ModelFeasibility.HAS_RUN;
+
         // Assemble per-assertion results preserving original order and all already-decided outcomes.
         List<InductionResult> out = new ArrayList<>(n);
         for (int i = 0; i < n; i++) {
             Ir.Assertion a = assertions.get(i);
             PhaseResult defRes = defResults[i];
             if (defRes == null) {
-                if (defUnsupported[i] != null) {
+                if (modelVacuous) {
+                    out.add(new InductionResult(a, InductionStatus.VACUOUS, modelFeasibility.depth(),
+                            null, List.of(), modelFeasibility.detail(), false));
+                } else if (defUnsupported[i] != null) {
                     out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, 0, null, List.of(),
-                            "definedness check unsupported: " + defUnsupported[i]));
+                            "definedness check unsupported: " + defUnsupported[i], modelTraceEstablished));
                 } else {
                     out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, 0, null, List.of(),
-                            budgetError != null ? budgetError : "definedness check did not complete"));
+                            budgetError != null ? budgetError : "definedness check did not complete",
+                            modelTraceEstablished));
                 }
                 continue;
             }
             switch (defRes.outcome()) {
                 case VACUOUS_NO_RUN -> {
                     out.add(new InductionResult(a, InductionStatus.VACUOUS, defRes.depth(), null, List.of(),
-                            defRes.detail()));
+                            defRes.detail(), false));
                     continue;
                 }
                 case CERTIFIED_FAIL -> {
                     out.add(new InductionResult(a, InductionStatus.UNDEFINED, defRes.depth(),
-                            defRes.certifiedTrace(), List.of(), defRes.detail()));
+                            defRes.certifiedTrace(), List.of(), defRes.detail(), true));
                     continue;
                 }
                 case UNCONFIRMED_FAIL -> {
-                    out.add(new InductionResult(a, InductionStatus.UNCONFIRMED_UNDEFINED, defRes.depth(),
-                            null, defRes.prefixStates(), defRes.detail()));
+                    if (modelVacuous) {
+                        out.add(new InductionResult(a, InductionStatus.VACUOUS, modelFeasibility.depth(),
+                                null, List.of(), modelFeasibility.detail(), false));
+                    } else {
+                        out.add(new InductionResult(a, InductionStatus.UNCONFIRMED_UNDEFINED, defRes.depth(),
+                                null, defRes.prefixStates(), defRes.detail(), modelTraceEstablished));
+                    }
                     continue;
                 }
                 case INCONCLUSIVE -> {
-                    out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, defRes.depth(), null, List.of(),
-                            "definedness inconclusive: " + defRes.detail()));
+                    if (modelVacuous) {
+                        out.add(new InductionResult(a, InductionStatus.VACUOUS, modelFeasibility.depth(),
+                                null, List.of(), modelFeasibility.detail(), false));
+                    } else {
+                        out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, defRes.depth(), null, List.of(),
+                                "definedness inconclusive: " + defRes.detail(), modelTraceEstablished));
+                    }
                     continue;
                 }
                 case PROVED -> { /* proceed to Truth */ }
             }
             PhaseResult truthRes = truthResults[i];
             if (truthRes == null) {
-                if (truthUnsupported[i] != null) {
+                if (modelVacuous) {
+                    out.add(new InductionResult(a, InductionStatus.VACUOUS, modelFeasibility.depth(),
+                            null, List.of(), modelFeasibility.detail(), false));
+                } else if (truthUnsupported[i] != null) {
                     String extra = l2sInconclusiveNote[i] != null ? "; " + l2sInconclusiveNote[i]
                             : (budgetError != null ? "; " + budgetError : "");
                     out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, defRes.depth(), null, List.of(),
-                            "definedness proved (k=" + defRes.depth() + "), but " + truthUnsupported[i] + extra));
+                            "definedness proved (k=" + defRes.depth() + "), but " + truthUnsupported[i] + extra,
+                            modelTraceEstablished));
                 } else {
                     out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, defRes.depth(), null, List.of(),
                             "definedness proved (k=" + defRes.depth() + "), but "
-                                    + (budgetError != null ? budgetError : "truth check did not complete")));
+                                    + (budgetError != null ? budgetError : "truth check did not complete"),
+                            modelTraceEstablished));
                 }
                 continue;
             }
             out.add(switch (truthRes.outcome()) {
-                case PROVED -> modelVacuousFairness
+                case PROVED -> modelVacuous
                         ? new InductionResult(a, InductionStatus.VACUOUS,
-                                Math.max(defRes.depth(), truthRes.depth()), null, List.of(),
-                                "model has no fair infinite trace (proved by finite-state l2s)")
+                                modelFeasibility.depth(), null, List.of(), modelFeasibility.detail(), false)
                         : new InductionResult(a, InductionStatus.PROVED,
                                 Math.max(defRes.depth(), truthRes.depth()), null, List.of(),
-                                "definedness " + defRes.detail() + ", truth " + truthRes.detail());
+                                "definedness " + defRes.detail() + ", truth " + truthRes.detail(),
+                                modelTraceEstablished);
                 case VACUOUS_NO_RUN -> new InductionResult(a, InductionStatus.VACUOUS,
-                        truthRes.depth(), null, List.of(), truthRes.detail());
+                        truthRes.depth(), null, List.of(), truthRes.detail(), false);
                 case CERTIFIED_FAIL -> new InductionResult(a, InductionStatus.COUNTEREXAMPLE,
-                        truthRes.depth(), truthRes.certifiedTrace(), List.of(), truthRes.detail());
-                case UNCONFIRMED_FAIL -> new InductionResult(a, InductionStatus.UNCONFIRMED_COUNTEREXAMPLE,
-                        truthRes.depth(), null, truthRes.prefixStates(), truthRes.detail());
-                case INCONCLUSIVE -> new InductionResult(a, InductionStatus.INCONCLUSIVE,
-                        truthRes.depth(), null, List.of(), truthRes.detail());
+                        truthRes.depth(), truthRes.certifiedTrace(), List.of(), truthRes.detail(), true);
+                case UNCONFIRMED_FAIL -> modelVacuous
+                        ? new InductionResult(a, InductionStatus.VACUOUS,
+                                modelFeasibility.depth(), null, List.of(), modelFeasibility.detail(), false)
+                        : new InductionResult(a, InductionStatus.UNCONFIRMED_COUNTEREXAMPLE,
+                                truthRes.depth(), null, truthRes.prefixStates(), truthRes.detail(),
+                                modelTraceEstablished);
+                case INCONCLUSIVE -> modelVacuous
+                        ? new InductionResult(a, InductionStatus.VACUOUS,
+                                modelFeasibility.depth(), null, List.of(), modelFeasibility.detail(), false)
+                        : new InductionResult(a, InductionStatus.INCONCLUSIVE,
+                                truthRes.depth(), null, List.of(), truthRes.detail(), modelTraceEstablished);
             });
         }
         return List.copyOf(out);
+    }
+
+    private static FeasibilityResult inferFeasibilityFromPhases(PhaseResult[] defResults, PhaseResult[] truthResults) {
+        PhaseResult certified = null;
+        for (int i = 0; i < defResults.length; i++) {
+            for (PhaseResult r : new PhaseResult[]{defResults[i], truthResults[i]}) {
+                if (r == null) continue;
+                if (r.outcome() == PhaseOutcome.VACUOUS_NO_RUN) {
+                    return FeasibilityResult.noRun(r.depth(), r.detail());
+                }
+                if (r.outcome() == PhaseOutcome.CERTIFIED_FAIL && certified == null) {
+                    certified = r;
+                }
+            }
+        }
+        return certified == null ? null
+                : FeasibilityResult.hasRun(certified.depth(), certified.certifiedTrace(), certified.detail());
+    }
+
+    /**
+     * Checks trace existence for an {@code IsPositiveSafety} model ({@code exactSafetyModel == true}):
+     * searches for a certified infinite model lasso or {@code NoInitPath} up to {@code maxDepth},
+     * falling back to finite-state {@code l2s} Spacer CHC for emptiness beyond {@code maxDepth}.
+     * Any timeout or unsupported construct yields {@link ModelFeasibility#UNKNOWN} without discarding
+     * already-proved assertions.
+     */
+    private FeasibilityResult checkSafetyModelFeasibility(int maxDepth, L2SChecker existingL2s) {
+        try {
+            for (int k = 1; k <= maxDepth; k++) {
+                EncodingBudget.check();
+                try (Context ctx = new Context()) {
+                    TemporalTester tester = buildTester(ctx, k, true);
+                    if (!tester.exactSafetyModel) {
+                        if (!strengtheningEnabled) {
+                            return FeasibilityResult.unknown(k,
+                                    "model contains liveness/fairness constraints");
+                        }
+                        L2SChecker l2s = existingL2s != null ? existingL2s
+                                : new L2SChecker(source, core, lowering, options, low, high, naming);
+                        return l2s.checkModelFeasibility(maxDepth);
+                    }
+                    Solver solver = newSolver(ctx);
+                    tester.assertModelUpTo(solver, k - 1);
+
+                    List<BoolExpr> loopChoices = new ArrayList<>(k);
+                    for (int loop = 0; loop < k; loop++) {
+                        loopChoices.add(tester.sameObservableState(k, loop, List.of()));
+                    }
+                    BoolExpr anyLoop = tester.any(loopChoices);
+                    if (!anyLoop.isFalse()) {
+                        solver.push();
+                        solver.add(anyLoop);
+                        if (checkSat(solver)) {
+                            return FeasibilityResult.hasRun(k - 1, null,
+                                    "certified infinite model lasso (cycle closed at step " + k + ")");
+                        }
+                        solver.pop();
+                    }
+
+                    for (BoolExpr c : tester.outClauses(k)) solver.add(c);
+                    if (!checkSat(solver)) {
+                        return FeasibilityResult.noRun(k,
+                                "model has no infinite trace (NoInitPath at horizon " + k + ")");
+                    }
+                }
+            }
+            if (strengtheningEnabled) {
+                L2SChecker l2s = existingL2s != null ? existingL2s
+                        : new L2SChecker(source, core, lowering, options, low, high, naming);
+                if (l2s.tryProveNoModelRunBySpacer()) {
+                    return FeasibilityResult.noRun(maxDepth,
+                            "model has no infinite trace (proved by finite-state l2s)");
+                }
+            }
+            return FeasibilityResult.unknown(maxDepth,
+                    "no certified model lasso found within depth " + maxDepth);
+        } catch (Z3Backend.Inconclusive | UnsupportedModel e) {
+            return FeasibilityResult.unknown(0, e.getMessage());
+        }
     }
 
     private void runPhase(
