@@ -1140,25 +1140,27 @@ public class Z3KInductionTest {
     }
 
     @Test public void encodingTimeoutPreservesAlreadyDecidedResults() throws Exception {
-        // Assertion 0 is proved at k=1 in a few milliseconds; assertion 1 requires unwinding up to depth 200
-        // and exceeds the tight encoding budget. Assertion 0 must keep PROVED rather than being wiped.
+        // Assertion 0 is proved at k=1; assertion 1 requires unwinding up to depth 2000 and exceeds
+        // the encoding budget. Assertion 0 must keep PROVED (with traceEstablished=false because
+        // post-proof feasibility was skipped after budget exhaustion) rather than being wiped.
         String model = """
                 x -> integer
                 [ initially x = 0 ]
                 [ G (let old = x.dref in X (x = old + 1)) ]
                 assert [ G (x >= 0) ]
-                assert [ x < 200 ]
+                assert [ x < 2000 ]
                 """;
         var input = ToIr.toIr(model, ToIr.LetMode.CAPTURE);
         assertEquals(input.messages().toString(), List.of(), input.messages());
         Z3Options opts = new Z3Options(Map.of(), null, null, 15000, 0, 10000, true, false, 256, 2)
-                .withEncodingTimeoutMillis(250);
+                .withEncodingTimeoutMillis(1500);
         try (var b = new Z3Backend(input, opts)) {
-            List<InductionResult> results = b.checkAssertionsByKInduction(200, 2);
+            List<InductionResult> results = b.checkAssertionsByKInduction(2000, 2);
             assertEquals(2, results.size());
             assertEquals(results.get(0).toString(), InductionStatus.PROVED, results.get(0).status());
             assertFalse(results.get(0).toString(), results.get(0).traceEstablished());
             assertEquals(results.get(1).toString(), InductionStatus.INCONCLUSIVE, results.get(1).status());
+            assertTrue(results.get(1).detail(), results.get(1).detail().contains("encoding timeout"));
         }
     }
 
