@@ -6,6 +6,8 @@ import static org.clafer.math.LinearEquation.greaterThanEqual;
 import static org.clafer.math.LinearEquation.lessThanEqual;
 import static org.clafer.math.LinearFunctionBuilder.constant;
 import static org.clafer.math.LinearFunctionBuilder.term;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
@@ -80,5 +82,201 @@ public class LinearSystemTest {
         assertTrue(Util.in(greaterThanEqual(term(totalCost), constant(18)),
                 s.equalityElimination().fourierMotzkinElimination().strengthenInequalities()
                 .gaussJordanElimination().dominantElimination().getEquations()));
+    }
+
+    @Test
+    public void testContradictoryEqualitiesInEqualityElimination() {
+        Variable b = new Variable("b", 0, 2);
+        Variable d = new Variable("d", 0, 2);
+
+        // Exact system from issue #183: b + d = d and b + b = b + 2.
+        LinearEquation eq1 = equal(term(b).plusTerm(d), term(d));
+        LinearEquation eq2 = equal(term(b).plusTerm(b), term(b).plusConstant(2));
+        LinearSystem system = new LinearSystem(eq1, eq2);
+
+        LinearSystem eliminated = system.equalityElimination();
+        assertTrue(eliminated.isUnsatisfiable());
+        assertTrue(eliminated
+                .fourierMotzkinElimination()
+                .strengthenInequalities()
+                .gaussJordanElimination()
+                .addEquations(system.getEquations())
+                .dominantElimination()
+                .isUnsatisfiable());
+    }
+
+    @Test
+    public void testChainedContradictoryEqualitiesInEqualityElimination() {
+        Variable a = new Variable("a", -4, 4);
+        Variable b = new Variable("b", -4, 4);
+        Variable c = new Variable("c", -4, 4);
+
+        LinearSystem system = new LinearSystem(
+                equal(term(a).plusTerm(b), constant(0)),
+                equal(term(b).plusTerm(c), constant(0)),
+                equal(term(a), term(c).plusConstant(2))
+        );
+        assertTrue(system.equalityElimination().isUnsatisfiable());
+    }
+
+    @Test
+    public void testContradictoryInequalityFromEqualityElimination() {
+        Variable b = new Variable("b", 0, 2);
+        Variable d = new Variable("d", 0, 2);
+
+        LinearSystem system = new LinearSystem(
+                equal(term(b).plusTerm(d), term(d)),
+                greaterThanEqual(term(b), constant(2))
+        );
+        assertTrue(system.equalityElimination().isUnsatisfiable());
+    }
+
+    @Test
+    public void testContradictionInFourierMotzkinElimination() {
+        Variable x = new Variable("x", 0, 4);
+        Variable y = new Variable("y", 0, 4);
+
+        LinearSystem system = new LinearSystem(
+                lessThanEqual(term(x).plusTerm(y), constant(1)),
+                greaterThanEqual(term(x).plusTerm(y), constant(3))
+        );
+        assertTrue(system.fourierMotzkinElimination().isUnsatisfiable());
+    }
+
+    @Test
+    public void testContradictionInGaussJordanElimination() {
+        Variable x = new Variable("x", 0, 4);
+        Variable y = new Variable("y", 0, 4);
+        Variable z = new Variable("z", 0, 4);
+        Variable w = new Variable("w", 0, 4);
+
+        // 3+ variable equalities are skipped by equalityElimination and solved by Gauss-Jordan.
+        LinearSystem system = new LinearSystem(
+                equal(term(x).plusTerm(y).plusTerm(z), constant(1)),
+                equal(term(x).plusTerm(y).plusTerm(w), constant(1)),
+                equal(term(x).plusTerm(z).plusTerm(w), constant(1)),
+                equal(term(y).plusTerm(z).plusTerm(w), constant(1)),
+                equal(term(x).plusTerm(y).plusTerm(z).plusTerm(w), constant(3))
+        );
+        assertTrue(system.gaussJordanElimination().isUnsatisfiable());
+    }
+
+    @Test
+    public void testZeroVariableTautologyAndContradictionAcrossAllPasses() {
+        LinearEquation tautEq = equal(constant(0), constant(0));
+        LinearEquation tautLeq = lessThanEqual(constant(0), constant(1));
+        LinearSystem tautology = new LinearSystem(tautEq, tautLeq);
+        assertFalse(tautology.isUnsatisfiable());
+        assertFalse(tautology.equalityElimination().isUnsatisfiable());
+        assertFalse(tautology.fourierMotzkinElimination().isUnsatisfiable());
+        assertFalse(tautology.strengthenInequalities().isUnsatisfiable());
+        assertFalse(tautology.gaussJordanElimination().isUnsatisfiable());
+        assertFalse(tautology.dominantElimination().isUnsatisfiable());
+        assertEquals(0, tautology.equalityElimination().getEquations().length);
+        assertEquals(0, tautology.gaussJordanElimination().getEquations().length);
+
+        LinearEquation falseEq = equal(constant(0), constant(1));
+        LinearEquation falseLeq = lessThanEqual(constant(0), constant(-1));
+        for (LinearEquation contradiction : new LinearEquation[]{falseEq, falseLeq}) {
+            LinearSystem unsat = new LinearSystem(contradiction);
+            assertTrue(unsat.isUnsatisfiable());
+            assertTrue(unsat.equalityElimination().isUnsatisfiable());
+            assertTrue(unsat.fourierMotzkinElimination().isUnsatisfiable());
+            assertTrue(unsat.strengthenInequalities().isUnsatisfiable());
+            assertTrue(unsat.gaussJordanElimination().isUnsatisfiable());
+            assertTrue(unsat.dominantElimination().isUnsatisfiable());
+            assertFalse(contradiction.subsumes(falseLeq));
+            assertFalse(contradiction.subsumes(tautLeq));
+        }
+    }
+
+    @Test(timeout = 5000)
+    public void testIssue184FourierMotzkinTerminates() {
+        Variable a = new Variable("a", 0, 1);
+        Variable b = new Variable("b", 1, 2);
+        Variable c = new Variable("c", 0, 1);
+        Variable d = new Variable("d", 1, 2);
+
+        LinearSystem system = new LinearSystem(
+                lessThanEqual(term(d), term(c).plusTerm(b)),
+                lessThanEqual(term(a).plusConstant(1), term(d)),
+                lessThanEqual(term(c).plusConstant(1), term(d))
+        );
+
+        LinearSystem eliminated = system.fourierMotzkinElimination();
+        assertTrue(eliminated.getEquations().length > 0);
+        // Every derived inequality must hold on all 8 valid integer assignments.
+        for (int va = 0; va <= 1; va++) {
+            for (int vb = 1; vb <= 2; vb++) {
+                for (int vc = 0; vc <= 1; vc++) {
+                    for (int vd = 1; vd <= 2; vd++) {
+                        if (vd <= vc + vb && va + 1 <= vd && vc + 1 <= vd) {
+                            for (LinearEquation eq : eliminated.getEquations()) {
+                                assertHolds(eq, a, va, b, vb, c, vc, d, vd);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test(timeout = 5000)
+    public void testFourierMotzkinTerminatesOnAsymptoticRationalCycle() {
+        // Under unbounded rational bounds, this 4-variable system climbs asymptotically
+        // with growing denominators without converging in finite steps.
+        Variable v0 = new Variable("v0", -1, 2);
+        Variable v1 = new Variable("v1", -1, 2);
+        Variable v2 = new Variable("v2", -2, 1);
+        Variable v3 = new Variable("v3", 1, 6);
+
+        LinearSystem system = new LinearSystem(
+                lessThanEqual(term(new Rational(-3), v3).plusTerm(new Rational(-3), v1).plusTerm(new Rational(3), v2), constant(1)),
+                lessThanEqual(term(new Rational(-1), v0).plusTerm(new Rational(2), v3), constant(3)),
+                lessThanEqual(term(new Rational(-1), v3).plusTerm(new Rational(-1), v1).plusTerm(new Rational(3), v0).plusTerm(new Rational(-2), v2), constant(1)),
+                lessThanEqual(term(new Rational(3), v3).plusTerm(new Rational(-3), v1).plusTerm(new Rational(3), v0).plusTerm(new Rational(-1), v2), constant(1)),
+                lessThanEqual(term(new Rational(-3), v1).plusTerm(new Rational(3), v3), constant(5)),
+                lessThanEqual(term(v0).plusTerm(new Rational(-1), v1).plusTerm(new Rational(-2), v3).plusTerm(new Rational(-2), v2), constant(0)),
+                lessThanEqual(term(v1).plusTerm(new Rational(3), v0).plusTerm(v2), constant(0))
+        );
+
+        LinearSystem eliminated = system.fourierMotzkinElimination();
+        assertTrue(eliminated.getEquations().length > 0);
+    }
+
+    @Test(timeout = 5000)
+    public void testFourierMotzkinRespectsStepLimitAndLargeDomains() {
+        Variable a = new Variable("a", 0, 100_000);
+        Variable b = new Variable("b", 1, 100_000);
+        Variable c = new Variable("c", 0, 100_000);
+        Variable d = new Variable("d", 1, 100_000);
+
+        LinearSystem system = new LinearSystem(
+                lessThanEqual(term(d), term(c).plusTerm(b)),
+                lessThanEqual(term(a).plusConstant(1), term(d)),
+                lessThanEqual(term(c).plusConstant(1), term(d)),
+                lessThanEqual(term(new Rational(2), a), term(new Rational(3), c).plusConstant(1)),
+                lessThanEqual(term(new Rational(3), c), term(new Rational(2), a).plusTerm(b))
+        );
+
+        LinearSystem bounded = system.fourierMotzkinElimination(25);
+        assertTrue(bounded.getEquations().length > 0);
+        LinearSystem full = system.fourierMotzkinElimination();
+        assertTrue(full.getEquations().length > 0);
+    }
+
+    private static void assertHolds(LinearEquation eq,
+            Variable v0, int x0, Variable v1, int x1, Variable v2, int x2, Variable v3, int x3) {
+        Rational lhs = Rational.Zero;
+        Rational[] cs = eq.getLeft().getCoefficients();
+        Variable[] vs = eq.getLeft().getVariables();
+        for (int i = 0; i < cs.length; i++) {
+            int val = vs[i] == v0 ? x0 : vs[i] == v1 ? x1 : vs[i] == v2 ? x2 : x3;
+            lhs = lhs.add(cs[i].mul(val));
+        }
+        assertTrue("Equation " + eq + " failed at (" + x0 + "," + x1 + "," + x2 + "," + x3 + ")",
+                eq.getOp() == LinearEquation.Op.Equal
+                        ? lhs.equals(eq.getRight())
+                        : lhs.compareTo(eq.getRight()) <= 0);
     }
 }

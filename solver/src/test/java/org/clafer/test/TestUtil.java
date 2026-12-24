@@ -41,8 +41,31 @@ import static org.clafer.ir.Irs.string;
  */
 public class TestUtil {
 
+    public static final String SEED_PROPERTY = "clafer.test.seed";
+    private static final Random seedSource = new Random();
     private static final Random rand = new Random();
     private static int varCount = 0;
+
+    public static long reseed() {
+        String configured = System.getProperty(SEED_PROPERTY);
+        long seed;
+        if (configured != null && !configured.isBlank()) {
+            try {
+                seed = Long.parseLong(configured.trim());
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException(
+                        "Invalid " + SEED_PROPERTY + " value: " + configured, e);
+            }
+        } else {
+            seed = seedSource.nextLong();
+        }
+        setSeed(seed);
+        return seed;
+    }
+
+    public static void setSeed(long seed) {
+        rand.setSeed(seed);
+    }
 
     public static Solver randomizeStrategy(Solver solver) {
         List<IntVar> intVars = new ArrayList<>();
