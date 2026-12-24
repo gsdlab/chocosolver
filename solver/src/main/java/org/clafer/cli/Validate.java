@@ -18,13 +18,17 @@ import org.clafer.scope.Scope;
 
 public class Validate {
     public static void runValidate(File inputFile, JavascriptFile javascriptFile, OptionSet options, PrintStream outStream) throws Exception {
+        runValidateStatus(inputFile, javascriptFile, options, outStream);
+    }
+
+    static int runValidateStatus(File inputFile, JavascriptFile javascriptFile, OptionSet options, PrintStream outStream) throws Exception {
         //----------------------------------------
         // Running the model itself(instantiating)
         //----------------------------------------
         Assertion[] assertions = javascriptFile.getAssertions();
             // no assertions means the model is valid
         if (assertions.length == 0)
-            return;
+            return 0;
 
         // handle scopes
         Scope scope = Utils.resolveScopes(inputFile, javascriptFile, options);
@@ -68,5 +72,6 @@ public class Validate {
           System.out.println("No counterexamples found within the scope. All assertions may hold.");
         else
           System.out.println("Generated all " + index + " counterexample(s) within the scope\n");
+        return index > 0 ? 2 : 0;
     }
 }

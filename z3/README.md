@@ -191,9 +191,10 @@ Real optima need not be attained, and a front or a set of ties can be infinite.
 Native bounds alone are insufficient to certify an optimum: see Z3's
 [arithmetic optimization](https://microsoft.github.io/z3guide/docs/optimization/arithmeticaloptimization/)
 and [Pareto priority](https://microsoft.github.io/z3guide/docs/optimization/combiningobjectives/).
-Optimization checks default to a 10-second timeout each, with at most 256 guided
+Optimization and k-induction solver checks default to a 10-second timeout each
+(Spacer CHC defaults to 5 seconds), and optimization allows at most 256 guided
 improvements per vector. Use `--timeout` (milliseconds per solver check) and `--z3-improvement-limit`, or
-`Z3Options`, to adjust those limits. A zero timeout uses this optimization default
+`Z3Options`, to adjust those limits. A zero timeout uses these defaults
 and leaves ordinary feasibility checks without a timeout. Exhausting either limit
 raises `Inconclusive`; it does not claim infeasibility, optimality, or completion.
 An open or unbounded objective may therefore report inconclusive rather than a
@@ -313,7 +314,8 @@ The verifier follows the soundness contract formalized in
   general unbounded freeze-LTL reports `INCONCLUSIVE`.
 - **Deterministic safety monitors & split checks:** past-only and safety future
   assertions (`G`, `!F`, `X`, `W`, `!U`, `finally`, guarded implications,
-  conjunctions, and 1-step relational `let`/`all` + `X`) dualize
+  conjunctions, Boolean combinations of `X`-headed formulas such as
+  `X p => X q` or `X p || X q`, and 1-step relational `let`/`all` + `X`) dualize
   deterministically to past invariants preserving T2 parent-lifetime
   cancellation. Strict `Defined` is checked separately before signed `Truth`.
 - **Invariant strengthening & CHC/IC3 escalation:**
@@ -341,7 +343,8 @@ The verifier follows the soundness contract formalized in
   - **Finite-state proof boundary (`finite_buchi_l2s_sound`):** `l2s` proofs
     (`PROVED`) are gated to provably finite-state models (pure object/boolean
     models, explicitly `--minint`/`--maxint`-bounded integers, or discrete
-    `integer`/`decimal` slots proved bounded by 1-induction; dense `real`,
+    `integer`/`decimal` slots proved bounded by 1-induction from model
+    declarations and constraints alone, independent of assertions; dense `real`,
     `double`, `string`, and unbounded integers are not treated as finite). On
     infinite-state models, `l2s` is used only to find and certify fair lasso
     counterexamples and otherwise reports `INCONCLUSIVE`.
@@ -370,6 +373,17 @@ The verifier follows the soundness contract formalized in
     liveness assertion without a lasso counterexample, or construct outside the
     supported fragment. Earlier decided assertions are preserved when an
     encoding timeout occurs later in a multi-assertion run.
+- **Timeouts and CI exit codes:**
+  - K-induction solver checks default to 10,000 ms each (Spacer CHC to 5,000 ms).
+    On larger models, pass `--timeout MS` (per solver check),
+    `--z3-encoding-timeout MS` (cooperative unrolling/encoding budget), or a
+    smaller `MAX_K` to bound total runtime.
+  - By default, `clafersg -v` exits with `0` even when assertions fail or are
+    inconclusive. Pass `--exit-code` with `-v` (supported on Choco, Alloy, and
+    Z3) for script/CI status codes: `0` when all assertions hold or are proved
+    (or none exist), `2` when any assertion fails or is undefined (including
+    unconfirmed failure prefixes), `3` when no assertion failed but at least one
+    is inconclusive, and `1` for CLI, compilation, or solver errors.
 
 ## Encoding and supported static fragment
 

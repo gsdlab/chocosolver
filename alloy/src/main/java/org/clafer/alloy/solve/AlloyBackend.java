@@ -654,6 +654,14 @@ public final class AlloyBackend implements Backend {
 
     @Override
     public void check(Repl.Io io, Integer line, Repl.Displayer display) throws Exception {
+        checkStatus(io, line, display);
+    }
+
+    /**
+     * Checks assertions and returns a validation exit code: {@code 0} when no counterexample is
+     * found (or there are no assertions), or {@code 2} when any assertion has a counterexample.
+     */
+    public int checkStatus(Repl.Io io, Integer line, Repl.Displayer display) throws Exception {
         ensureGroupCardinalityBitwidth();
         List<String[]> assertions = new ArrayList<>();
         List<ConstraintInfo> infos = new ArrayList<>();
@@ -668,7 +676,7 @@ public final class AlloyBackend implements Backend {
         if (assertions.isEmpty()) {
             io.out().println(line == null ? "The model has no assertions."
                     : "The model has no assertion on line " + line + ".");
-            return;
+            return 0;
         }
         int failed = 0;
         for (int i = 0; i < assertions.size(); i++) {
@@ -684,6 +692,7 @@ public final class AlloyBackend implements Backend {
         String bounds = dynamic ? "the scopes and the maximum trace length" : "the scopes";
         io.out().println(assertions.size() + " assertion(s) checked within " + bounds + ": " + failed
                 + " with a counterexample.");
+        return failed > 0 ? 2 : 0;
     }
 
     // ----------------------------------------------------------------------

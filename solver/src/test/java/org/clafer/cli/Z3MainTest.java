@@ -70,6 +70,78 @@ public class Z3MainTest {
         assertFalse(fairProved.output(), fairProved.output().contains("it was not established"));
     }
 
+    @Test public void kInductionIssue186ModelsAndValidationExitCodes() throws Exception {
+        // --exit-code requires -v.
+        Path next = model("""
+                x -> integer
+                [ initially x = 0 ]
+                [ let old = x.dref in X (x = old + 1) ]
+                assert [ X (x > 0) => X (x >= 0) ]
+                assert [ X (x > 0 => x >= 0) ]
+                """);
+        Run missingV = z3(next, "--exit-code");
+        assertEquals(missingV.output(), 1, missingV.status());
+        missingV.contains("--exit-code requires -v");
+
+        // Issue #186 model 1: both `X p => X q` and `X (p => q)` are proved -> exit code 0 with --exit-code.
+        Run nextRun = z3(next, "--z3-k-induction", "10", "-v", "--exit-code").success();
+        assertEquals(nextRun.output(), 2, nextRun.output().split("Assertion proved for all infinite traces", -1).length - 1);
+
+        // Issue #186 model 2: true `F (count = 3)` is proved alongside false `F (count = 7)` -> exit code 2 with --exit-code, 0 without.
+        Path two = model("""
+                count -> integer := 0
+                  [ let old = this.dref in X (this.dref = (if old = 3 then 0 else old + 1)) ]
+                assert [ F (count = 3) ]
+                assert [ F (count = 7) ]
+                """);
+        z3(two, "--z3-k-induction", "10", "-v").success()
+                .contains("Assertion proved for all infinite traces")
+                .contains("Assertion has a certified infinite-trace counterexample");
+        Run twoFail = z3(two, "--z3-k-induction", "10", "-v", "--exit-code");
+        assertEquals(twoFail.output(), 2, twoFail.status());
+        twoFail.contains("Assertion proved for all infinite traces")
+                .contains("Assertion has a certified infinite-trace counterexample");
+
+        // Inconclusive only -> exit code 3 with --exit-code (and 0 without).
+        Path inconclusive = model("""
+                x -> integer
+                [ initially x = 0 ]
+                [ let old = x.dref in X (x = old + 1) ]
+                assert [ F (x < 0) ]
+                """);
+        z3(inconclusive, "--z3-k-induction", "5", "-v").success().contains("Assertion is inconclusive");
+        Run incExit = z3(inconclusive, "--z3-k-induction", "5", "-v", "--exit-code");
+        assertEquals(incExit.output(), 3, incExit.status());
+        incExit.contains("Assertion is inconclusive");
+
+        // Failure takes precedence over inconclusive -> exit code 2.
+        Path mixedFailAndInc = model("""
+                x -> integer
+                [ initially x = 0 ]
+                [ let old = x.dref in X (x = old + 1) ]
+                assert [ F (x < 0) ]
+                assert [ x < 2 ]
+                """);
+        Run mixedExit = z3(mixedFailAndInc, "--z3-k-induction", "5", "-v", "--exit-code");
+        assertEquals(mixedExit.output(), 2, mixedExit.status());
+
+        // --exit-code across static Z3, Choco, and Alloy backends (0 when all hold, 2 on failure/undefined).
+        Path passingStatic = Files.writeString(temporary.getRoot().toPath().resolve("passing.cfr"),
+                "x -> integer = 1\nassert [ x = 1 ]\n");
+        Path failingStatic = Files.writeString(temporary.getRoot().toPath().resolve("failing.cfr"),
+                "x -> integer = 1\nassert [ x = 2 ]\n");
+        for (String backend : List.of("z3", "choco", "alloy")) {
+            run("", "--backend", backend, "--file", passingStatic.toString(), "-v", "--exit-code").success();
+            Run fail = run("", "--backend", backend, "--file", failingStatic.toString(), "-v", "--exit-code");
+            assertEquals(backend + ": " + fail.output(), 2, fail.status());
+        }
+        Path undefStatic = Files.writeString(temporary.getRoot().toPath().resolve("undef.cfr"),
+                "x -> integer = 0\nassert [ 1 / x = 1 ]\n");
+        Run undefExit = z3(undefStatic, "-v", "--exit-code");
+        assertEquals(undefExit.output(), 2, undefExit.status());
+        undefExit.contains("Assertion is undefined");
+    }
+
     @Test public void explicitTemporalPoliciesAndFloatingAggregatesReachTheCli() throws Exception {
         Path file = model("x -> integer\n[ initially x = 1 ]\n[ X G x = 2 ]\n<< minimize x >>\n");
         for (String policy : List.of("initial", "worst"))
