@@ -47,6 +47,7 @@ public class Main
                 acceptsAll(java.util.List.of("f", "skip-resolver"), "Treat declaration names as UIDs; require unique names without apostrophes.");
                 acceptsAll(java.util.List.of("ss", "scope-strategy"), "Compiler scope analysis: none or simple; overrides file options.")
                         .withRequiredArg().describedAs("none|simple");
+                accepts("exit-code", "With -v, exit with 2 if any assertion fails or is undefined, 3 if inconclusive (k-induction), or 0 if all hold.");
                 accepts( "explicit", "The .cfr model is an explicit model (as 'clafer -m clafer' prints it): read it directly, without the Clafer compiler. A model whose first line is '//# OPTIONS --explicit' is one without this option." );
                 accepts( "haskell-frontend", "Retired: remove this option to compile .cfr with Java." );
                 accepts( "import-root", "Allow only local imports inside DIR (repeatable), as clafer's --import-root." )
@@ -77,7 +78,7 @@ public class Main
                 accepts( "search", "PreferSmallerInstances/PreferLargerInstances/Random" ).withRequiredArg().ofType( ClaferSearchStrategy.class );
                 accepts( "time", "Time how long it takes to find all instances (and print if it is turned on");
                 accepts("tl", "Maximum trace length for Alloy temporal models or --backend z3.").withRequiredArg().ofType(Integer.class);
-                accepts("timeout", "Z3 timeout per solver check, in milliseconds (optimization defaults to 10000).")
+                accepts("timeout", "Z3 timeout per solver check, in milliseconds (optimization and k-induction default to 10000).")
                     .withRequiredArg().ofType(Integer.class);
                 accepts("z3-max-slots", "Maximum Z3 candidate slots (default 10000); raise this or lower scopes for larger models.")
                     .withRequiredArg().ofType(Integer.class);
@@ -201,6 +202,10 @@ public class Main
             usageError("--timeout and --z3-* options require the Z3 backend");
             return;
         }
+        if (options.has("exit-code") && !options.has("v")) {
+            usageError("--exit-code requires -v (assertion validation)");
+            return;
+        }
         if (options.has("z3-k-induction") && !options.has("v")) {
             usageError("--z3-k-induction requires -v (assertion validation)");
             return;
@@ -231,18 +236,20 @@ public class Main
             }
         }
         if (backend.equals("z3") || backend.equals("alloy")) {
+            int validationStatus = 0;
             try (PrintStream output = options.has("output") ? new PrintStream((File) options.valueOf("output")) : null) {
                 PrintStream destination = output == null ? System.out : output;
                 if (backend.equals("z3")) {
                     if (autoZ3) {
                         System.out.println("Solving with Z3 (the static model has real or double values)...");
                     }
-                    Z3Cli.run(inputFile, options, destination);
-                } else Temporal.runSelected(inputFile, options, destination);
+                    validationStatus = Z3Cli.run(inputFile, options, destination);
+                } else validationStatus = Temporal.runSelected(inputFile, options, destination);
             } catch (Exception e) {
                 System.err.println("clafersg: " + e.getMessage());
                 System.exit(1);
             }
+            if (options.has("exit-code") && validationStatus != 0) System.exit(validationStatus);
             return;
         }
         if (backend.equals("choco") && temporal.isPresent()) {
@@ -277,9 +284,10 @@ public class Main
         }
 
         if (temporal.isPresent()) {
+            int validationStatus = 0;
             try {
                 if (options.has("v"))
-                    Temporal.runSelected(inputFile, options, outStream);
+                    validationStatus = Temporal.runSelected(inputFile, options, outStream);
                 else if (options.has("all"))
                     All.runTemporal(inputFile, temporal.get(), options);
                 else if (options.has("repl"))
@@ -292,6 +300,7 @@ public class Main
             } finally {
                 if (outStream != System.out) outStream.close();
             }
+            if (options.has("exit-code") && validationStatus != 0) System.exit(validationStatus);
             return;
         }
 
@@ -333,9 +342,10 @@ public class Main
         // A backend switch must not discard an already-started interactive session.
         boolean[] fallbackAllowed = {backend.equals("auto") && fileName.endsWith(".cfr")
                 && !options.has("haskell-frontend") && !javascriptFile.hasChocoEscapes()};
+        int validationStatus = 0;
         try {
             if (options.has("v"))
-                Validate.runValidate(inputFile, javascriptFile, options, outStream);
+                validationStatus = Validate.runValidateStatus(inputFile, javascriptFile, options, outStream);
             else if (options.has("all"))
                 All.runStatic(inputFile, javascriptFile, options);
             else if (options.has("repl"))
@@ -347,13 +357,18 @@ public class Main
             if (fallbackAllowed[0]) {
                 System.err.println("clafersg: Falling back to Z3 for these integer bounds.");
                 try {
-                    Z3Cli.runFallback(inputFile, options, outStream);
+                    validationStatus = Z3Cli.runFallback(inputFile, options, outStream);
+                    if (outStream != System.out) outStream.close();
+                    if (options.has("exit-code") && validationStatus != 0) System.exit(validationStatus);
                     return;
                 } catch (Exception fallback) {
                     System.err.println("clafersg: " + fallback.getMessage());
                 }
             }
+            if (outStream != System.out) outStream.close();
             System.exit(1);
         }
+        if (outStream != System.out) outStream.close();
+        if (options.has("exit-code") && validationStatus != 0) System.exit(validationStatus);
     }
 }

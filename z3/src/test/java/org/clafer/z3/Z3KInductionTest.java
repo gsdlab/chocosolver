@@ -1160,4 +1160,181 @@ public class Z3KInductionTest {
             assertEquals(results.get(1).toString(), InductionStatus.INCONCLUSIVE, results.get(1).status());
         }
     }
+
+    @Test public void nextLiftingProvesBooleanCombinationsOfNextAndPreservesT2AndDefinedness() throws Exception {
+        // Exact repro from issue #186 plus Boolean, nested, mixed-past, and 1-step relational variants.
+        String nextModel = """
+                x -> integer
+                [ initially x = 0 ]
+                [ let old = x.dref in X (x = old + 1) ]
+                assert [ X (x > 0) => X (x >= 0) ]
+                assert [ X (x > 0 => x >= 0) ]
+                assert [ X (x > 0) || X (x <= 0) ]
+                assert [ !(X (x > 0) && X (x < 0)) ]
+                assert [ X (x > 0) <=> X (x >= 1) ]
+                assert [ X (X (x > 0)) => X (X (x >= 0)) ]
+                assert [ x = 0 && X (x > 0) => X (x >= 0) ]
+                assert [ let old = x.dref in (X (x > old) => X (x >= old)) ]
+                assert [ all old : x.dref | X (x > old) => X (x >= old) ]
+                assert [ G (X (x > 0) => X (x >= 0)) ]
+                assert [ X (x > 0) => X (x > 5) ]
+                """;
+        try (var b = backend(nextModel)) {
+            List<InductionResult> results = b.checkAssertionsByKInduction(10);
+            assertEquals(11, results.size());
+            for (int i = 0; i < 10; i++) {
+                assertEquals("assertion " + i + ": " + results.get(i), InductionStatus.PROVED, results.get(i).status());
+            }
+            assertEquals(results.get(10).toString(), InductionStatus.UNCONFIRMED_COUNTEREXAMPLE, results.get(10).status());
+            assertEquals(1, results.get(10).depth());
+        }
+
+        // Finite-state false `X p => X q` certifies a counterexample at step 1.
+        String finiteFalse = """
+                count -> integer := 0
+                  [ let old = this.dref in X (this.dref = (if old = 3 then 0 else old + 1)) ]
+                assert [ X (count > 0) => X (count > 2) ]
+                """;
+        try (var b = backend(finiteFalse)) {
+            InductionResult r = b.checkAssertionsByKInduction(10).getFirst();
+            assertEquals(r.toString(), InductionStatus.COUNTEREXAMPLE, r.status());
+            assertEquals(1, r.depth());
+            assertNotNull(r.witness());
+        }
+
+        // Strict definedness of `X p => X q` is preserved (division by zero at t=1 is UNDEFINED).
+        String undefinedNext = """
+                x -> integer
+                [ initially x = 0 ]
+                [ G (X (x = 0)) ]
+                assert [ X (x > 0) => X (1 / x > 0) ]
+                """;
+        try (var b = backend(undefinedNext)) {
+            InductionResult r = b.checkAssertionsByKInduction(5).getFirst();
+            assertEquals(r.toString(), InductionStatus.UNDEFINED, r.status());
+            assertEquals(1, r.depth());
+            assertNotNull(r.witness());
+        }
+
+        // T2 parent-lifetime cancellation soundness for `X p => X q` attached to a transient child:
+        // when parent P can survive into t+1, `X (some P) => X (1 = 0)` MUST produce a counterexample;
+        // when parent P always dies on the next step, it is cancelled by T2 and PROVED;
+        // `X (no P) => X (1 = 0)` is always PROVED because parentPresent(C, t+1) implies `some P`.
+        String t2Surviving = """
+                P ?
+                    C ?
+                        assert [ X (some P) => X (1 = 0) ]
+                        assert [ X (no P) => X (1 = 0) ]
+                """;
+        try (var b = backend(t2Surviving)) {
+            List<InductionResult> results = b.checkAssertionsByKInduction(5);
+            assertEquals(results.get(0).toString(), InductionStatus.COUNTEREXAMPLE, results.get(0).status());
+            assertNotNull(results.get(0).witness());
+            assertEquals(results.get(1).toString(), InductionStatus.PROVED, results.get(1).status());
+        }
+
+        String t2Vanishing = """
+                P ?
+                    C ?
+                        assert [ X (some P) => X (1 = 0) ]
+                [ G (some P => X no P) ]
+                """;
+        try (var b = backend(t2Vanishing)) {
+            InductionResult r = b.checkAssertionsByKInduction(5).getFirst();
+            assertEquals(r.toString(), InductionStatus.PROVED, r.status());
+        }
+
+        // Signed-NNF soundness for `if (initially ...) then X ... else X ...` (standalone, disjunctive,
+        // and negated): `initially` cancels in both polarities away from birth, so `c` and `nc` are both
+        // true when `!starts` rather than classical complements; k-induction must agree with bounded Z3.
+        String anchoredConditional = """
+                x -> integer := 0
+                [ G (X (x = 2)) ]
+                assert [ G (if (initially x = 1) then X (x = 1) else X (x = 2)) ]
+                assert [ G (X (x = 9) || (if (initially x = 1) then X (x = 1) else X (x = 2))) ]
+                assert [ G !(if (initially x = 1) then X (x = 2) else X (x = 1)) ]
+                assert [ G (X (x = 9) || !(if (initially x = 1) then X (x = 2) else X (x = 1))) ]
+                assert [ G (if (initially x = 0) then X (x = 1) else X (x = 2)) ]
+                assert [ G !(if (initially x = 1) then X (x = 2) else X (x = 2)) ]
+                """;
+        try (var b = backend(anchoredConditional)) {
+            List<Z3Backend.AssertionResult> bounded = b.checkAssertions();
+            List<InductionResult> ki = b.checkAssertionsByKInduction(5);
+            assertEquals(6, bounded.size());
+            assertEquals(6, ki.size());
+            for (int i = 0; i < 4; i++) {
+                assertEquals("bounded " + i, Z3Backend.AssertionStatus.HOLDS, bounded.get(i).status());
+                assertEquals("ki " + i + ": " + ki.get(i), InductionStatus.PROVED, ki.get(i).status());
+            }
+            for (int i = 4; i < 6; i++) {
+                assertEquals("bounded " + i, Z3Backend.AssertionStatus.COUNTEREXAMPLE, bounded.get(i).status());
+                assertEquals("ki " + i + ": " + ki.get(i), InductionStatus.COUNTEREXAMPLE, ki.get(i).status());
+                assertNotNull(ki.get(i).witness());
+            }
+        }
+    }
+
+    @Test public void l2sFiniteStateCheckIsIndependentOfAssertionsAndSupportsPerSlotBounds() throws Exception {
+        // Exact repro from issue #186: false `F (count = 7)` must not widen the model's finite-state box
+        // and make true `F (count = 3)` inconclusive.
+        String twoAssertions = """
+                count -> integer := 0
+                  [ let old = this.dref in X (this.dref = (if old = 3 then 0 else old + 1)) ]
+                assert [ F (count = 3) ]
+                assert [ F (count = 7) ]
+                assert [ F (count = -50) ]
+                """;
+        try (var b = backend(twoAssertions)) {
+            List<InductionResult> results = b.checkAssertionsByKInduction(10);
+            assertEquals(3, results.size());
+            assertEquals(results.get(0).toString(), InductionStatus.PROVED, results.get(0).status());
+            assertTrue(results.get(0).detail(), results.get(0).detail().contains("l2s"));
+            assertEquals(results.get(1).toString(), InductionStatus.COUNTEREXAMPLE, results.get(1).status());
+            assertNotNull(results.get(1).witness());
+            assertEquals(results.get(2).toString(), InductionStatus.COUNTEREXAMPLE, results.get(2).status());
+            assertNotNull(results.get(2).witness());
+        }
+
+        // Per-slot 1-inductive bounds: an unrelated bounded constant (`limit := 100`) in the model itself
+        // does not prevent proving the model finite-state for `count` cycling in `0..3`.
+        String multiSlotBounded = """
+                count -> integer := 0
+                  [ let old = this.dref in X (this.dref = (if old = 3 then 0 else old + 1)) ]
+                limit -> integer := 100
+                  [ let old = this.dref in X (this.dref = old) ]
+                assert [ F (count = 3) ]
+                assert [ F (count = 7) ]
+                """;
+        try (var b = backend(multiSlotBounded)) {
+            List<InductionResult> results = b.checkAssertionsByKInduction(10);
+            assertEquals(2, results.size());
+            assertEquals(results.get(0).toString(), InductionStatus.PROVED, results.get(0).status());
+            assertTrue(results.get(0).detail(), results.get(0).detail().contains("l2s"));
+            assertEquals(results.get(1).toString(), InductionStatus.COUNTEREXAMPLE, results.get(1).status());
+            assertNotNull(results.get(1).witness());
+        }
+
+        // Soundness control: when another slot genuinely diverges (`tick' = tick + 1`), the model is
+        // infinite-state and false `F (count = 7)` (which has no lasso because `tick` diverges) MUST
+        // remain INCONCLUSIVE and never be falsely proved.
+        String partiallyDiverging = """
+                count -> integer := 0
+                  [ let old = this.dref in X (this.dref = (if old = 3 then 0 else old + 1)) ]
+                tick -> integer := 0
+                  [ let old = this.dref in X (this.dref = old + 1) ]
+                assert [ F (count = 7) ]
+                """;
+        try (var b = backend(partiallyDiverging)) {
+            InductionResult r = b.checkAssertionsByKInduction(6).getFirst();
+            assertEquals(r.toString(), InductionStatus.INCONCLUSIVE, r.status());
+            assertTrue(r.detail(), r.detail().contains("finite-state"));
+        }
+
+        // Default k-induction per-check timeout is 10000 ms when timeoutMillis == 0, and honors explicit --timeout.
+        assertEquals(10000, TemporalTester.effectiveTimeoutMillis(
+                Z3Options.DEFAULT, TemporalTester.DEFAULT_KINDUCTION_TIMEOUT_MS, 0));
+        Z3Options custom = new Z3Options(Map.of(), null, null, 2500, 0, 10000, false, false);
+        assertEquals(2500, TemporalTester.effectiveTimeoutMillis(
+                custom, TemporalTester.DEFAULT_KINDUCTION_TIMEOUT_MS, 0));
+    }
 }
