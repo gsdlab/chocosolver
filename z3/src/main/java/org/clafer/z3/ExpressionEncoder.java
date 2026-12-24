@@ -2,6 +2,7 @@ package org.clafer.z3;
 
 import com.microsoft.z3.*;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.*;
 import java.util.function.Function;
 import org.clafer.frontend.Core;
@@ -14,6 +15,8 @@ import static org.clafer.z3.SlotAllocator.Kind.*;
 import org.clafer.z3.SlotAllocator.Kind;
 import org.clafer.z3.SlotAllocator.Slot;
 import org.clafer.z3.NumericEncoding.Scalar;
+import org.clafer.z3.StaticConstantAnalysis.ConstantValue;
+import org.clafer.z3.StaticConstantAnalysis.FixedRef;
 
 /** Finite guarded tuples. All binders and closure steps expand to quantifier-free formulas. */
 @SuppressWarnings({"rawtypes", "unchecked"})
@@ -45,12 +48,76 @@ final class ExpressionEncoder {
     private ReferenceSetEquality referenceSets;
     private boolean collectingSearchEqualities;
 
-    void beginConstraint() {
+    private enum Polarity {
+        POSITIVE, NEGATIVE, MIXED;
+        Polarity flip() { return this == POSITIVE ? NEGATIVE : this == NEGATIVE ? POSITIVE : MIXED; }
+    }
+    private enum TriBool { TRUE, FALSE, UNKNOWN }
+    private record StaticResult(TriBool value, boolean strengthened) {
+        static final StaticResult UNKNOWN = new StaticResult(TriBool.UNKNOWN, false);
+    }
+    private record SlotAccess(Slot slot, boolean guaranteedLive) {}
+    private record StaticSingleton(ConstantValue value, boolean nonEmpty, boolean usedFact) {}
+
+    private final StaticConstantAnalysis analysis;
+    private final IntNum[] slotIdExprs;
+    private final Map<Expr<?>, Slot> slotByExpr = new IdentityHashMap<>();
+    private final Map<List<Term>, Map<Expr<?>, List<Term>>> relationIndices = new IdentityHashMap<>();
+    private Constraint currentConstraint;
+    private boolean allowFixedRefPruning = true;
+    private boolean usedNonWeakeningPruning;
+    private Polarity currentPolarity = Polarity.POSITIVE;
+    private final List<Slot> knownAlive = new ArrayList<>();
+    private Map<Exp, Boolean> alwaysDefinedCache = new IdentityHashMap<>();
+
+    void analyzeStaticConstants(org.clafer.frontend.Ir.Model model) {
+        if (temporal == null) analysis.analyzeModel(model);
+    }
+    void beginConstraint() { beginConstraint(null, slots.root); }
+    void beginConstraint(Constraint constraint, Slot self) {
         sourceSpans.clear(); extractions.clear(); searchEqualities.clear();
         collectingSearchEqualities = true;
+        currentConstraint = constraint;
+        usedNonWeakeningPruning = false;
+        currentPolarity = Polarity.POSITIVE;
+        knownAlive.clear();
+        if (self != null && !analysis.alwaysAlive(self)) knownAlive.add(self);
+        alwaysDefinedCache = new IdentityHashMap<>();
+    }
+    boolean usedNonWeakeningPruning() { return usedNonWeakeningPruning; }
+    Value evaluateWithoutFixedRefPruning(Exp exp, Environment env) {
+        boolean prevAllow = allowFixedRefPruning;
+        boolean prevCollect = collectingSearchEqualities;
+        Constraint prevConstraint = currentConstraint;
+        Polarity prevPolarity = currentPolarity;
+        boolean prevUsed = usedNonWeakeningPruning;
+        List<Slot> prevAlive = new ArrayList<>(knownAlive);
+        Map<Exp, Boolean> prevCache = alwaysDefinedCache;
+        try {
+            allowFixedRefPruning = false;
+            collectingSearchEqualities = false;
+            currentConstraint = null;
+            currentPolarity = Polarity.POSITIVE;
+            usedNonWeakeningPruning = false;
+            knownAlive.clear();
+            alwaysDefinedCache = new IdentityHashMap<>();
+            return evaluate(exp, env);
+        } finally {
+            allowFixedRefPruning = prevAllow;
+            collectingSearchEqualities = prevCollect;
+            currentConstraint = prevConstraint;
+            currentPolarity = prevPolarity;
+            usedNonWeakeningPruning = prevUsed;
+            knownAlive.clear();
+            knownAlive.addAll(prevAlive);
+            alwaysDefinedCache = prevCache;
+        }
     }
     BoolExpr searchConstraint(Value value, BoolExpr guard) {
         collectingSearchEqualities = false;
+        currentConstraint = null;
+        knownAlive.clear();
+        alwaysDefinedCache = new IdentityHashMap<>();
         BoolExpr original = guard.isTrue() ? truth(value) : ctx.mkImplies(guard, truth(value));
         if (searchEqualities.isEmpty()) return original;
         List<BoolExpr> clauses = new ArrayList<>();
@@ -79,6 +146,37 @@ final class ExpressionEncoder {
 
     ExpressionEncoder(Context ctx, SlotAllocator slots, NumericEncoding numbers, GuardedLowering lowering, TemporalEvaluation temporal) {
         this.ctx = ctx; this.slots = slots; this.numbers = numbers; this.lowering = lowering; this.temporal = temporal;
+        this.slotIdExprs = new IntNum[slots.slots.size() + 1];
+        this.slotIdExprs[0] = ctx.mkInt(0);
+        this.slotByExpr.put(this.slotIdExprs[0], slots.root);
+        for (Slot s : slots.slots) {
+            IntNum idExpr = ctx.mkInt(s.id());
+            this.slotIdExprs[s.id()] = idExpr;
+            this.slotByExpr.put(idExpr, s);
+        }
+        this.analysis = new StaticConstantAnalysis(slots, numbers, lowering);
+    }
+
+    private IntNum slotIdExpr(Slot slot) { return slotIdExprs[slot.id()]; }
+    private Slot slotOf(Expr<?> expr) {
+        Slot fast = slotByExpr.get(expr);
+        if (fast != null) return fast;
+        if (expr instanceof IntNum num) {
+            BigInteger bi = num.getBigInteger();
+            if (bi.signum() >= 0 && bi.bitLength() <= 31) {
+                int id = bi.intValue();
+                if (id == 0) return slots.root;
+                if (id <= slots.slots.size()) return slots.slots.get(id - 1);
+            }
+        }
+        return null;
+    }
+    private IntNum canonicalSlotExpr(IntNum num) {
+        if (slotByExpr.containsKey(num)) return num;
+        BigInteger bi = num.getBigInteger();
+        if (bi.signum() < 0 || bi.bitLength() > 31) return null;
+        int id = bi.intValue();
+        return id < slotIdExprs.length ? slotIdExprs[id] : null;
     }
 
     Value single(Kind kind, Expr<?> value, BoolExpr defined) {
@@ -183,10 +281,10 @@ final class ExpressionEncoder {
 
     private Value identity(Slot slot) {
         Value observed = object(slot);
-        return new Value(observed.types(), List.of(new Term(ctx.mkTrue(), ctx.mkInt(slot.id()))), ctx.mkTrue());
+        return new Value(observed.types(), List.of(new Term(ctx.mkTrue(), slotIdExpr(slot))), ctx.mkTrue());
     }
     Value object(Slot slot) {
-        return new Value(OBJECT, List.of(new Term(slot.alive(), ctx.mkInt(slot.id()))), ctx.mkTrue(),
+        return new Value(OBJECT, List.of(new Term(slot.alive(), slotIdExpr(slot))), ctx.mkTrue(),
                 slot == slots.root ? "root" : slot.declaration().name().text());
     }
     Value evaluate(Exp exp, Environment env) { return evaluate(exp, env, false); }
@@ -194,6 +292,12 @@ final class ExpressionEncoder {
         EncodingBudget.check();
         if (temporal != null && TemporalFormula.formula(exp)) return temporal.evaluate(exp, env);
         return evaluateLocal(exp, env, relation);
+    }
+    private Value evaluateWithPolarity(Exp exp, Environment env, boolean relation, Polarity polarity) {
+        Polarity prev = currentPolarity;
+        currentPolarity = polarity;
+        try { return evaluate(exp, env, relation); }
+        finally { currentPolarity = prev; }
     }
     Value evaluateLocal(Exp exp, Environment env, boolean relation) {
         Value evaluated = switch (exp) {
@@ -205,7 +309,7 @@ final class ExpressionEncoder {
                 if (d == null) throw new UnsupportedModel(e.span(), "name " + e.name());
                 if (relation) yield childRelation(d);
                 yield new Value(OBJECT, slots.extent(d).stream()
-                        .map(s -> new Term(s.alive(), ctx.mkInt(s.id()))).toList(), ctx.mkTrue(), e.name());
+                        .map(s -> new Term(s.alive(), slotIdExpr(s))).toList(), ctx.mkTrue(), e.name());
             }
             case IntLit e -> single(INTEGER, ctx.mkInt(e.value()), ctx.mkTrue());
             case DecimalLit e -> single(DECIMAL, ctx.mkInt(new BigDecimal(e.text())
@@ -214,20 +318,17 @@ final class ExpressionEncoder {
             case StringLit e -> single(STRING, stringLiteral(ctx, Lexer.unescape(e.text())), ctx.mkTrue());
             case NoClafer e -> empty(objectType(null));
             case Join e -> compose(temporal != null && e.left() instanceof This ? identity(env.self())
-                    : evaluate(e.left(), env, relation), evaluate(e.right(), env, true));
-            case Dref e -> dereference(evaluate(e.left(), env, relation), e);
-            case ParentOf e -> parent(temporal != null && e.left() instanceof This ? identity(env.self()) : evaluate(e.left(), env, relation));
+                    : evaluateWithPolarity(e.left(), env, relation, Polarity.MIXED),
+                    evaluateWithPolarity(e.right(), env, true, Polarity.MIXED));
+            case Dref e -> dereference(evaluateWithPolarity(e.left(), env, relation, Polarity.MIXED), e);
+            case ParentOf e -> parent(temporal != null && e.left() instanceof This ? identity(env.self())
+                    : evaluateWithPolarity(e.left(), env, relation, Polarity.MIXED));
             case Unary e -> unary(e, env, relation);
-            case Binary e -> {
-                Value result = evaluate(e.operands().getFirst(), env, relation);
-                for (int i = 1; i < e.operands().size(); i++)
-                    result = binary(e.op(), result, evaluate(e.operands().get(i), env, relation), e);
-                yield result;
-            }
+            case Binary e -> evaluateBinary(e, env, relation);
             case IfThenElse e -> conditional(e, env, relation);
             case Quantified e -> quantified(e, env);
             case QuantifiedSet e -> {
-                Value set = evaluate(e.set(), env);
+                Value set = evaluateWithPolarity(e.set(), env, false, Polarity.MIXED);
                 yield bool(setQuantifierTest(e.quantifier(), set), set.defined());
             }
             case Call e -> e.isLet() ? let(e, env, bound -> evaluate(e.args().get(2), bound, relation))
@@ -246,8 +347,78 @@ final class ExpressionEncoder {
         return evaluated;
     }
 
+    private Value evaluateBinary(Binary e, Environment env, boolean relation) {
+        Polarity saved = currentPolarity;
+        if (temporal == null && !relation) {
+            if (e.op() == BinaryOp.IMPLIES && e.operands().size() == 2) {
+                Exp lhsExp = e.operands().get(0), rhsExp = e.operands().get(1);
+                StaticResult lhsStatic = staticTruth(lhsExp, env, saved.flip(), null);
+                if (lhsStatic.value() == TriBool.FALSE && isAlwaysDefined(rhsExp, env, null)) {
+                    if (lhsStatic.strengthened()) usedNonWeakeningPruning = true;
+                    return bool(ctx.mkTrue(), ctx.mkTrue());
+                }
+                Value lhs = evaluateWithPolarity(lhsExp, env, false, saved.flip());
+                if (truth(lhs).isFalse() && isAlwaysDefined(rhsExp, env, null))
+                    return bool(ctx.mkTrue(), lhs.defined());
+                Value rhs = evaluateWithPolarity(rhsExp, env, false, saved);
+                return binary(BinaryOp.IMPLIES, lhs, rhs, e);
+            }
+            if (e.op() == BinaryOp.AND) {
+                List<Exp> ops = e.operands();
+                for (int i = 0; i < ops.size(); i++) {
+                    StaticResult part = staticTruth(ops.get(i), env, saved, null);
+                    if (part.value() == TriBool.FALSE && allOthersAlwaysDefined(ops, i, env, null)) {
+                        if (part.strengthened()) usedNonWeakeningPruning = true;
+                        return bool(ctx.mkFalse(), ctx.mkTrue());
+                    }
+                }
+                Value result = evaluateWithPolarity(ops.getFirst(), env, false, saved);
+                for (int i = 1; i < ops.size(); i++) {
+                    if (truth(result).isFalse() && allRemainingAlwaysDefined(ops, i, env, null))
+                        return bool(ctx.mkFalse(), result.defined());
+                    result = binary(BinaryOp.AND, result, evaluateWithPolarity(ops.get(i), env, false, saved), e);
+                }
+                return result;
+            }
+            if (e.op() == BinaryOp.OR) {
+                List<Exp> ops = e.operands();
+                for (int i = 0; i < ops.size(); i++) {
+                    StaticResult part = staticTruth(ops.get(i), env, saved, null);
+                    if (part.value() == TriBool.TRUE && allOthersAlwaysDefined(ops, i, env, null)) {
+                        if (part.strengthened()) usedNonWeakeningPruning = true;
+                        return bool(ctx.mkTrue(), ctx.mkTrue());
+                    }
+                }
+                Value result = evaluateWithPolarity(ops.getFirst(), env, false, saved);
+                for (int i = 1; i < ops.size(); i++) {
+                    if (truth(result).isTrue() && allRemainingAlwaysDefined(ops, i, env, null))
+                        return bool(ctx.mkTrue(), result.defined());
+                    result = binary(BinaryOp.OR, result, evaluateWithPolarity(ops.get(i), env, false, saved), e);
+                }
+                return result;
+            }
+        }
+        Polarity childPolarity = (e.op() == BinaryOp.AND || e.op() == BinaryOp.OR) ? saved : Polarity.MIXED;
+        Value result = evaluateWithPolarity(e.operands().getFirst(), env, relation,
+                e.op() == BinaryOp.IMPLIES ? saved.flip() : childPolarity);
+        for (int i = 1; i < e.operands().size(); i++)
+            result = binary(e.op(), result, evaluateWithPolarity(e.operands().get(i), env, relation,
+                    e.op() == BinaryOp.IMPLIES ? saved : childPolarity), e);
+        return result;
+    }
+
+    private Value indexRelation(Value value) {
+        if (value.terms().size() > 1) {
+            Map<Expr<?>, List<Term>> index = new IdentityHashMap<>();
+            for (Term t : value.terms())
+                index.computeIfAbsent(t.tuple().getFirst(), k -> new ArrayList<>(1)).add(t);
+            relationIndices.put(value.terms(), index);
+        }
+        return value;
+    }
+
     private Value childRelation(ClaferDecl child) {
-        return children.computeIfAbsent(child.name().text(), uid -> buildChildRelation(child));
+        return children.computeIfAbsent(child.name().text(), uid -> indexRelation(buildChildRelation(child)));
     }
     private Value buildChildRelation(ClaferDecl child) {
         List<Term> terms = new ArrayList<>();
@@ -255,13 +426,13 @@ final class ExpressionEncoder {
         for (Slot s : slots.extent(child)) {
             Type p = object(s.parent()).types().getFirst();
             parent = parent == null ? p : common(parent, p);
-            terms.add(new Term(s.alive(), List.of(ctx.mkInt(s.parent().id()), ctx.mkInt(s.id()))));
+            terms.add(new Term(s.alive(), List.of(slotIdExpr(s.parent()), slotIdExpr(s))));
         }
         if (parent == null) parent = declaredParents(objectType(child.name().text()));
         return new Value(List.of(parent, objectType(child.name().text())), terms, ctx.mkTrue());
     }
     private Value parentRelation(Type source) {
-        return parents.computeIfAbsent(source, this::buildParentRelation);
+        return parents.computeIfAbsent(source, type -> indexRelation(buildParentRelation(type)));
     }
     private Value buildParentRelation(Type source) {
         List<Term> terms = new ArrayList<>();
@@ -269,7 +440,7 @@ final class ExpressionEncoder {
         for (Slot s : pool(source)) if (s != slots.root) {
             Type t = object(s.parent()).types().getFirst();
             target = target == null ? t : common(target, t);
-            terms.add(new Term(temporal != null ? s.parent().alive() : s.alive(), List.of(ctx.mkInt(s.id()), ctx.mkInt(s.parent().id()))));
+            terms.add(new Term(temporal != null ? s.parent().alive() : s.alive(), List.of(slotIdExpr(s), slotIdExpr(s.parent()))));
         }
         return new Value(List.of(source, target == null ? declaredParents(source) : target), terms, ctx.mkTrue());
     }
@@ -296,7 +467,7 @@ final class ExpressionEncoder {
         return target;
     }
     private Value refRelation(Type source, Node at) {
-        return references.computeIfAbsent(source, type -> buildRefRelation(type, at));
+        return references.computeIfAbsent(source, type -> indexRelation(buildRefRelation(type, at)));
     }
     private Value buildRefRelation(Type source, Node at) {
         Type target = refType(source, at);
@@ -304,7 +475,7 @@ final class ExpressionEncoder {
         List<BoolExpr> domains = new ArrayList<>();
         for (Slot s : pool(source)) if (s.reference() != null) {
             Scalar v = numbers.convert(numbers.scalar(s.kind(), s.reference()), target.kind());
-            out.add(new Term(s.alive(), List.of(ctx.mkInt(s.id()), v.value())));
+            out.add(new Term(s.alive(), List.of(slotIdExpr(s), v.value())));
             if (!v.defined().isTrue()) domains.add(ctx.mkImplies(s.alive(), v.defined()));
         }
         return new Value(List.of(source, target), out, all(domains));
@@ -322,19 +493,34 @@ final class ExpressionEncoder {
         List<Type> types = new ArrayList<>(at.subList(0, at.size() - 1));
         types.addAll(bt.subList(1, bt.size()));
         if (types.isEmpty()) throw new IllegalArgumentException("Join produces a zero-arity relation");
+        Map<Expr<?>, List<Term>> index = relationIndices.get(b.terms());
         List<Term> out = new ArrayList<>();
         for (Term x : a.terms()) {
             if (x.active().isFalse()) continue;
             Expr<?> last = x.tuple().getLast();
-            for (Term y : b.terms()) {
+            List<Term> candidates;
+            if (index != null && last instanceof IntNum num) {
+                IntNum key = canonicalSlotExpr(num);
+                candidates = key == null ? List.of() : index.getOrDefault(key, List.of());
+            } else {
+                candidates = b.terms();
+            }
+            for (Term y : candidates) {
                 if (y.active().isFalse()) continue;
                 Expr<?> first = y.tuple().getFirst();
-                if (last instanceof IntNum && first instanceof IntNum && !last.equals(first)) continue;
+                boolean sameExpr = last == first;
+                if (!sameExpr) {
+                    if (last instanceof IntNum && first instanceof IntNum) {
+                        if (slotByExpr.containsKey(last) && slotByExpr.containsKey(first)) continue;
+                        if (!last.equals(first)) continue;
+                        sameExpr = true;
+                    }
+                }
                 List<Expr<?>> tuple = new ArrayList<>(x.tuple().size() + y.tuple().size() - 2);
                 tuple.addAll(x.tuple().subList(0, x.tuple().size() - 1));
                 tuple.addAll(y.tuple().subList(1, y.tuple().size()));
                 BoolExpr active = and2(x.active(), y.active());
-                if (!last.equals(first)) active = and2(active, ctx.mkEq(last, first));
+                if (!sameExpr && !last.equals(first)) active = and2(active, ctx.mkEq(last, first));
                 if (!active.isFalse()) out.add(new Term(active, tuple));
             }
         }
@@ -360,6 +546,8 @@ final class ExpressionEncoder {
         for (int i = 0; i < a.tuple().size(); i++) {
             Expr<?> x = a.tuple().get(i), y = b.tuple().get(i);
             if (!ieee && x instanceof IntNum && y instanceof IntNum) {
+                if (x == y) continue;
+                if (slotByExpr.containsKey(x) && slotByExpr.containsKey(y)) return ctx.mkFalse();
                 if (!x.equals(y)) return ctx.mkFalse();
                 continue;
             }
@@ -370,6 +558,7 @@ final class ExpressionEncoder {
     List<Term> distinct(Value value) {
         Value compacted = compact(value);
         if (compacted.terms().size() <= 1) return compacted.terms();
+        if (allDistinctSlotIds(compacted.terms())) return compacted.terms();
         List<Term> out = new ArrayList<>(compacted.terms().size());
         for (Term t : compacted.terms()) {
             List<BoolExpr> active = new ArrayList<>(List.of(t.active()));
@@ -380,6 +569,15 @@ final class ExpressionEncoder {
             out.add(new Term(all(active), t.tuple()));
         }
         return out;
+    }
+    private boolean allDistinctSlotIds(List<Term> terms) {
+        Set<Expr<?>> seen = Collections.newSetFromMap(new IdentityHashMap<>(terms.size()));
+        for (Term t : terms) {
+            if (t.tuple().size() != 1) return false;
+            Expr<?> v = t.tuple().getFirst();
+            if (!slotByExpr.containsKey(v) || !seen.add(v)) return false;
+        }
+        return true;
     }
     IntExpr cardinality(Value value) {
         List<Term> terms = distinct(value);
@@ -441,10 +639,18 @@ final class ExpressionEncoder {
     }
 
     private Value unary(Unary e, Environment env, boolean relation) {
-        if (e.op() == UnaryOp.SUM || e.op() == UnaryOp.PRODUCT) return fold(e.arg(), env, e.op() == UnaryOp.PRODUCT, e);
-        if (e.op() == UnaryOp.SUM_VALUES || e.op() == UnaryOp.PRODUCT_VALUES)
-            return foldOccurrences(occurrences(e.arg(), env), e.op() == UnaryOp.PRODUCT_VALUES, e);
-        Value a = evaluate(e.arg(), env, relation);
+        Polarity saved = currentPolarity;
+        if (e.op() == UnaryOp.SUM || e.op() == UnaryOp.PRODUCT) {
+            currentPolarity = Polarity.MIXED;
+            try { return fold(e.arg(), env, e.op() == UnaryOp.PRODUCT, e); }
+            finally { currentPolarity = saved; }
+        }
+        if (e.op() == UnaryOp.SUM_VALUES || e.op() == UnaryOp.PRODUCT_VALUES) {
+            currentPolarity = Polarity.MIXED;
+            try { return foldOccurrences(occurrences(e.arg(), env), e.op() == UnaryOp.PRODUCT_VALUES, e); }
+            finally { currentPolarity = saved; }
+        }
+        Value a = evaluateWithPolarity(e.arg(), env, relation, e.op() == UnaryOp.NOT ? saved.flip() : Polarity.MIXED);
         return switch (e.op()) {
             case NOT -> bool(not1(truth(a)), a.defined());
             case CARD -> single(INTEGER, cardinality(a), a.defined());
@@ -645,7 +851,7 @@ final class ExpressionEncoder {
             case EQ, NE, IN, NOT_IN, UNION, DIFF, INTER: {
                 List<Type> common = common(a, b);
                 a = converted(a, common); b = converted(b, common);
-                domain = ctx.mkAnd(a.defined(), b.defined());
+                domain = and2(a.defined(), b.defined());
                 if (op == BinaryOp.UNION) {
                     List<Term> terms = new ArrayList<>(a.terms()); terms.addAll(b.terms());
                     return compact(new Value(common, terms, domain));
@@ -676,11 +882,11 @@ final class ExpressionEncoder {
                 Scalar x = scalar(a), y = scalar(b);
                 Kind kind = numbers.common(x.kind(), y.kind());
                 x = numbers.convert(x, kind); y = numbers.convert(y, kind);
-                return bool(numbers.compare(op, x.value(), y.value()), ctx.mkAnd(x.defined(), y.defined()));
+                return bool(numbers.compare(op, x.value(), y.value()), and2(x.defined(), y.defined()));
             }
             case ADD: if (a.kind() == STRING && b.kind() == STRING) {
                 Scalar x = scalar(a), y = scalar(b);
-                return single(STRING, ctx.mkConcat(string(x.value()), string(y.value())), ctx.mkAnd(x.defined(), y.defined()));
+                return single(STRING, ctx.mkConcat(string(x.value()), string(y.value())), and2(x.defined(), y.defined()));
             }
             default: break;
         }
@@ -699,9 +905,13 @@ final class ExpressionEncoder {
         return new Value(types, out, ctx.mkAnd(relation.defined(), set.defined()));
     }
     private Value conditional(IfThenElse e, Environment env, boolean relation) {
-        Value condition = evaluate(e.condition(), env), a = evaluate(e.then(), env, relation), b = evaluate(e.otherwise(), env, relation);
+        Polarity saved = currentPolarity;
+        Value condition = evaluateWithPolarity(e.condition(), env, false, Polarity.MIXED);
+        Polarity branchPolarity = relation ? Polarity.MIXED : saved;
+        Value a = evaluateWithPolarity(e.then(), env, relation, branchPolarity);
+        Value b = evaluateWithPolarity(e.otherwise(), env, relation, branchPolarity);
         List<Type> types = common(a, b); a = converted(a, types); b = converted(b, types);
-        BoolExpr domain = ctx.mkAnd(condition.defined(), a.defined(), b.defined());
+        BoolExpr domain = and2(condition.defined(), and2(a.defined(), b.defined()));
         if (a.kind() == BOOLEAN) return temporal != null ? temporal.evaluate(e, env)
                 : bool((BoolExpr) ctx.mkITE(truth(condition), truth(a), truth(b)), domain);
         List<Term> out = new ArrayList<>();
@@ -720,7 +930,7 @@ final class ExpressionEncoder {
         Type type = common(relation.types().getFirst(), relation.types().getLast());
         relation = converted(relation, List.of(type, type));
         List<Term> vertices = new ArrayList<>();
-        if (type.kind() == OBJECT) for (Slot s : pool(type)) vertices.add(new Term(s.alive(), ctx.mkInt(s.id())));
+        if (type.kind() == OBJECT) for (Slot s : pool(type)) vertices.add(new Term(s.alive(), slotIdExpr(s)));
         else {
             if (reflexive) throw new UnsupportedModel(at.span(), "reflexive closure over an unbounded primitive universe");
             for (Term t : relation.terms()) for (Expr<?> v : t.tuple()) vertices.add(new Term(t.active(), v));
@@ -744,7 +954,8 @@ final class ExpressionEncoder {
         return compact(new Value(List.of(type, type), out, relation.defined()));
     }
     private Value connected(Connected e, Environment env) {
-        Value nodes = evaluate(e.nodes(), env), relation = evaluate(e.relation(), env);
+        Value nodes = evaluateWithPolarity(e.nodes(), env, false, Polarity.MIXED);
+        Value relation = evaluateWithPolarity(e.relation(), env, false, Polarity.MIXED);
         // Preserve the explicit IR contract used by AstConnected: directed requires
         // nonempty paths; undirected permits identity paths on a supplied symmetric relation.
         Value reach = closure(relation, !e.directed(), e);
@@ -758,7 +969,7 @@ final class ExpressionEncoder {
         return new Type(kind, kind == OBJECT ? name.text() : null);
     }
     private Value cast(Cast e, Environment env) {
-        Value value = evaluate(e.base(), env);
+        Value value = evaluateWithPolarity(e.base(), env, false, Polarity.MIXED);
         List<Type> types = e.type().stream().map(this::namedType).toList();
         if (types.size() != value.types().size()) throw new UnsupportedModel(e.span(), "cast with different arity");
         if (e.up()) return converted(value, types);
@@ -771,7 +982,7 @@ final class ExpressionEncoder {
                 Expr<?> item = t.tuple().get(i);
                 if (target.kind() == OBJECT) {
                     List<BoolExpr> choices = new ArrayList<>();
-                    for (Slot slot : pool(target)) choices.add(ctx.mkAnd(slot.alive(), ctx.mkEq(item, ctx.mkInt(slot.id()))));
+                    for (Slot slot : pool(target)) choices.add(ctx.mkAnd(slot.alive(), ctx.mkEq(item, slotIdExpr(slot))));
                     guards.add(any(choices)); tuple.add(item);
                 } else {
                     Scalar narrowed = narrow(numbers.scalar(source.kind(), item), target.kind());
@@ -810,7 +1021,7 @@ final class ExpressionEncoder {
                 if (type.kind() == OBJECT) {
                     List<Slot> pool = pool(type);
                     if (index < 0 || index >= pool.size()) throw new UnsupportedModel(e.span(), "constant object index outside the scope");
-                    Slot s = pool.get(index); tuple.add(ctx.mkInt(s.id()));
+                    Slot s = pool.get(index); tuple.add(slotIdExpr(s));
                 } else if (type.kind() == INTEGER) tuple.add(ctx.mkInt(index));
                 else throw new UnsupportedModel(e.span(), "constant table of " + type.kind());
             }
@@ -824,7 +1035,8 @@ final class ExpressionEncoder {
     }
     /** @param counted whether the body may have an aggregate of the bound name, or is itself in one */
     private Value let(Call e, Environment env, boolean counted, Function<Environment, Value> body) {
-        Value captured = evaluate(e.args().get(1), env);
+        Polarity saved = currentPolarity;
+        Value captured = evaluateWithPolarity(e.args().get(1), env, false, Polarity.MIXED);
         Map<String, Value> locals = new HashMap<>(env.locals());
         String name = ((NameExp) e.args().getFirst()).name();
         locals.put(name, new Value(captured.types(), captured.terms(), ctx.mkTrue()));
@@ -832,16 +1044,20 @@ final class ExpressionEncoder {
         BoolExpr defined = captured.defined();
         // The set has equal values once, which an aggregate in the body counts each time.
         if (captured.kind() != OBJECT && captured.kind() != BOOLEAN && counted) {
-            Value occurrences = occurrences(e.args().get(1), env);
+            currentPolarity = Polarity.MIXED;
+            Value occurrences;
+            try { occurrences = occurrences(e.args().get(1), env); }
+            finally { currentPolarity = saved; }
             locals.put(occurrencesOf(name), new Value(occurrences.types(), occurrences.terms(), ctx.mkTrue()));
             defined = and2(defined, occurrences.defined());
         }
+        currentPolarity = saved;
         Value result = body.apply(new Environment(env.self(), locals));
-        return new Value(result.types(), result.terms(), ctx.mkAnd(defined, result.defined()));
+        return new Value(result.types(), result.terms(), and2(defined, result.defined()));
     }
 
     private Value call(Call e, Environment env) {
-        List<Scalar> args = e.args().stream().map(x -> scalar(evaluate(x, env))).toList();
+        List<Scalar> args = e.args().stream().map(x -> scalar(evaluateWithPolarity(x, env, false, Polarity.MIXED))).toList();
         BoolExpr domain = all(args.stream().map(Scalar::defined).toList());
         if (args.size() != 2) throw new UnsupportedModel(e.span(), "string call arity " + args.size());
         Expr<SeqSort<CharSort>> a = string(args.get(0).value()), b = string(args.get(1).value());
@@ -868,42 +1084,382 @@ final class ExpressionEncoder {
         };
     }
     private Value quantified(Quantified e, Environment env) {
-        return quantified(e, env, at -> evaluate(e.body(), at));
+        return quantified(e, env, null);
     }
     Value quantified(Quantified e, Environment env, Function<Environment, Value> body) {
+        boolean staticDirect = body == null && temporal == null;
+        Function<Environment, Value> evaluator = body != null ? body : at -> evaluate(e.body(), at);
+        Polarity savedPolarity = currentPolarity;
+        Polarity bodyPolarity = switch (e.quantifier()) {
+            case ALL, SOME -> savedPolarity;
+            case NO, LONE -> savedPolarity.flip();
+            case ONE -> Polarity.MIXED;
+        };
         List<BoolExpr> hits = new ArrayList<>(), domains = new ArrayList<>(), allBodies = new ArrayList<>();
-        bind(e, 0, 0, env, ctx.mkTrue(), null, new ArrayList<>(), hits, domains, allBodies, body);
+        Environment startEnv = staticDirect ? new Environment(env.self(), new HashMap<>(env.locals())) : env;
+        Map<String, Type> baseLocalTypes = localTypesOf(env);
+        Map<Exp, Boolean> prevCache = null;
+        if (staticDirect) {
+            prevCache = alwaysDefinedCache;
+            alwaysDefinedCache = new IdentityHashMap<>();
+        }
+        try {
+            bind(e, 0, 0, startEnv, ctx.mkTrue(), null, null, null, null, null, 0,
+                    new ArrayList<>(), hits, domains, allBodies, evaluator, staticDirect, bodyPolarity, baseLocalTypes);
+        } finally {
+            currentPolarity = savedPolarity;
+            if (prevCache != null) alwaysDefinedCache = prevCache;
+        }
         BoolExpr result;
         if (e.quantifier() == Quantifier.ALL) result = all(allBodies);
+        else if (e.quantifier() == Quantifier.SOME) result = any(hits);
+        else if (e.quantifier() == Quantifier.NO) result = not1(any(hits));
         else {
             IntExpr count = ctx.mkInt(0);
-            for (BoolExpr hit : hits) count = (IntExpr) ctx.mkAdd(count, (IntExpr) ctx.mkITE(hit, ctx.mkInt(1), ctx.mkInt(0)));
+            for (BoolExpr hit : hits)
+                if (!hit.isFalse()) count = (IntExpr) ctx.mkAdd(count, (IntExpr) ctx.mkITE(hit, ctx.mkInt(1), ctx.mkInt(0)));
             result = countTest(e.quantifier(), count);
         }
         return bool(result, all(domains));
     }
     private void bind(Quantified q, int declaration, int local, Environment env, BoolExpr active,
-            Value capturedDomain, List<Term> chosen, List<BoolExpr> hits, List<BoolExpr> domains, List<BoolExpr> allBodies, Function<Environment, Value> body) {
+            Value capturedDomain, List<Term> domainTerms, boolean[] symPrev, Slot[] termSlots, boolean[] termImpliesAlive,
+            int lastIndex, List<Term> chosen, List<BoolExpr> hits, List<BoolExpr> domains, List<BoolExpr> allBodies,
+            Function<Environment, Value> body, boolean staticDirect, Polarity bodyPolarity, Map<String, Type> localTypes) {
+        EncodingBudget.check();
         if (declaration == q.decls().size()) {
+            if (staticDirect) {
+                StaticResult sr = staticTruth(q.body(), env, bodyPolarity, localTypes);
+                if (sr.value() != TriBool.UNKNOWN) {
+                    if (sr.strengthened()) usedNonWeakeningPruning = true;
+                    if (q.quantifier() == Quantifier.ALL) {
+                        if (sr.value() == TriBool.FALSE) allBodies.add(not1(active));
+                    } else if (sr.value() == TriBool.TRUE && !active.isFalse()) {
+                        hits.add(active);
+                    }
+                    return;
+                }
+            }
+            currentPolarity = bodyPolarity;
             Value evaluated = body.apply(env);
-            hits.add(ctx.mkAnd(active, truth(evaluated))); domains.add(ctx.mkImplies(active, evaluated.defined()));
-            allBodies.add(ctx.mkImplies(active, truth(evaluated))); return;
+            if (q.quantifier() == Quantifier.ALL) {
+                BoolExpr t = truth(evaluated);
+                allBodies.add(active.isTrue() ? t : t.isTrue() ? ctx.mkTrue() : ctx.mkImplies(active, t));
+            } else {
+                BoolExpr hit = and2(active, truth(evaluated));
+                if (!hit.isFalse()) hits.add(hit);
+            }
+            if (!evaluated.defined().isTrue())
+                domains.add(active.isTrue() ? evaluated.defined() : ctx.mkImplies(active, evaluated.defined()));
+            return;
         }
         Decl decl = q.decls().get(declaration);
         if (local == decl.locals().size()) {
-            bind(q, declaration + 1, 0, env, active, null, new ArrayList<>(), hits, domains, allBodies, body); return;
+            bind(q, declaration + 1, 0, env, active, null, null, null, null, null, 0,
+                    new ArrayList<>(), hits, domains, allBodies, body, staticDirect, bodyPolarity, localTypes);
+            return;
         }
-        Value set = capturedDomain == null ? evaluate(decl.set(), env) : capturedDomain;
-        domains.add(ctx.mkImplies(active, set.defined()));
-        for (Term term : distinct(set)) {
-            List<BoolExpr> guards = new ArrayList<>(List.of(active, term.active()));
-            if (decl.disjoint()) for (Term previous : chosen) guards.add(ctx.mkNot(same(previous, term, false)));
-            Map<String, Value> locals = new HashMap<>(env.locals());
-            locals.put(decl.locals().get(local).text(), new Value(set.types(),
-                    List.of(new Term(ctx.mkTrue(), term.tuple())), ctx.mkTrue()));
-            locals.remove(occurrencesOf(decl.locals().get(local).text()));
-            List<Term> next = new ArrayList<>(chosen); next.add(term);
-            bind(q, declaration, local + 1, new Environment(env.self(), locals), all(guards), set, next, hits, domains, allBodies, body);
+        Value set = capturedDomain;
+        Map<String, Type> declLocalTypes = localTypes;
+        if (set == null) {
+            set = evaluateWithPolarity(decl.set(), env, false, Polarity.MIXED);
+            if (!set.defined().isTrue())
+                domains.add(active.isTrue() ? set.defined() : ctx.mkImplies(active, set.defined()));
+            domainTerms = distinct(set);
+            declLocalTypes = new HashMap<>(localTypes);
+            Type elemType = set.types().size() == 1 ? set.types().getFirst() : null;
+            for (Name name : decl.locals()) {
+                if (elemType != null) declLocalTypes.put(name.text(), elemType);
+                else declLocalTypes.remove(name.text());
+            }
+            symPrev = new boolean[decl.locals().size()];
+            Type selfType = selfType(env.self());
+            for (int k = 1; k < decl.locals().size(); k++)
+                symPrev[k] = analysis.isSymmetricPair(q, declaration, decl.locals().get(k - 1).text(),
+                        decl.locals().get(k).text(), selfType, declLocalTypes);
+            if (staticDirect && set.types().size() == 1 && set.kind() == OBJECT) {
+                termSlots = new Slot[domainTerms.size()];
+                termImpliesAlive = new boolean[domainTerms.size()];
+                for (int i = 0; i < domainTerms.size(); i++) {
+                    Term t = domainTerms.get(i);
+                    Slot s = slotOf(t.value());
+                    termSlots[i] = s;
+                    termImpliesAlive[i] = s != null && (analysis.alwaysAlive(s) || impliesSlotAlive(t.active(), s.alive()));
+                }
+            }
         }
+        int start = symPrev[local] ? (decl.disjoint() ? lastIndex + 1 : lastIndex) : 0;
+        String localName = decl.locals().get(local).text();
+        String occName = occurrencesOf(localName);
+        for (int i = start; i < domainTerms.size(); i++) {
+            Term term = domainTerms.get(i);
+            if (term.active().isFalse()) continue;
+            BoolExpr nextActive = and2(active, term.active());
+            if (nextActive.isFalse()) continue;
+            if (decl.disjoint()) {
+                boolean duplicate = false;
+                for (int c = 0; c < chosen.size(); c++) {
+                    Term previous = chosen.get(c);
+                    if (previous == term) { duplicate = true; break; }
+                    BoolExpr eq = same(previous, term, false);
+                    if (eq.isTrue()) { duplicate = true; break; }
+                    if (!eq.isFalse()) nextActive = and2(nextActive, not1(eq));
+                    if (nextActive.isFalse()) { duplicate = true; break; }
+                }
+                if (duplicate) continue;
+            }
+            Value boundVal = new Value(set.types(), List.of(new Term(ctx.mkTrue(), term.tuple())), ctx.mkTrue());
+            chosen.add(term);
+            boolean pushedAlive = termImpliesAlive != null && termImpliesAlive[i] && !analysis.alwaysAlive(termSlots[i]);
+            if (pushedAlive) knownAlive.add(termSlots[i]);
+            if (staticDirect) {
+                Map<String, Value> locals = env.locals();
+                Value prevVal = locals.put(localName, boundVal);
+                Value prevOcc = locals.remove(occName);
+                try {
+                    bind(q, declaration, local + 1, env, nextActive, set, domainTerms, symPrev, termSlots, termImpliesAlive,
+                            i, chosen, hits, domains, allBodies, body, true, bodyPolarity, declLocalTypes);
+                } finally {
+                    if (prevVal == null) locals.remove(localName); else locals.put(localName, prevVal);
+                    if (prevOcc != null) locals.put(occName, prevOcc);
+                    if (pushedAlive) knownAlive.removeLast();
+                    chosen.removeLast();
+                }
+            } else {
+                Map<String, Value> locals = new HashMap<>(env.locals());
+                locals.put(localName, boundVal);
+                locals.remove(occName);
+                try {
+                    bind(q, declaration, local + 1, new Environment(env.self(), locals), nextActive, set, domainTerms,
+                            symPrev, termSlots, termImpliesAlive, i, chosen, hits, domains, allBodies, body,
+                            false, bodyPolarity, declLocalTypes);
+                } finally {
+                    if (pushedAlive) knownAlive.removeLast();
+                    chosen.removeLast();
+                }
+            }
+        }
+    }
+
+    private static boolean impliesSlotAlive(BoolExpr expr, BoolExpr alive) {
+        if (expr.equals(alive)) return true;
+        if (expr.isAnd()) {
+            for (Expr<?> arg : expr.getArgs())
+                if (arg instanceof BoolExpr b && impliesSlotAlive(b, alive)) return true;
+        }
+        return false;
+    }
+
+    private Type selfType(Slot self) {
+        return new Type(OBJECT, self == slots.root ? "root" : self.declaration().name().text());
+    }
+
+    private Map<String, Type> localTypesOf(Environment env) {
+        if (env.locals().isEmpty()) return Map.of();
+        Map<String, Type> out = new HashMap<>(env.locals().size());
+        for (var entry : env.locals().entrySet()) {
+            Value v = entry.getValue();
+            if (v.types().size() == 1) out.put(entry.getKey(), v.types().getFirst());
+        }
+        return out;
+    }
+
+    private boolean isAlwaysDefined(Exp exp, Environment env, Map<String, Type> localTypes) {
+        Map<String, Type> types = localTypes != null ? localTypes : localTypesOf(env);
+        return analysis.isAlwaysDefined(exp, selfType(env.self()), types, alwaysDefinedCache);
+    }
+
+    private boolean allOthersAlwaysDefined(List<Exp> ops, int skipIndex, Environment env, Map<String, Type> localTypes) {
+        Map<String, Type> types = null;
+        for (int i = 0; i < ops.size(); i++) {
+            if (i == skipIndex) continue;
+            if (types == null) types = localTypes != null ? localTypes : localTypesOf(env);
+            if (!analysis.isAlwaysDefined(ops.get(i), selfType(env.self()), types, alwaysDefinedCache)) return false;
+        }
+        return true;
+    }
+
+    private boolean allRemainingAlwaysDefined(List<Exp> ops, int fromIndex, Environment env, Map<String, Type> localTypes) {
+        Map<String, Type> types = null;
+        for (int i = fromIndex; i < ops.size(); i++) {
+            if (types == null) types = localTypes != null ? localTypes : localTypesOf(env);
+            if (!analysis.isAlwaysDefined(ops.get(i), selfType(env.self()), types, alwaysDefinedCache)) return false;
+        }
+        return true;
+    }
+
+    /** Evaluates static constant truth using fixed singleton references, without constructing Z3 ASTs. */
+    private StaticResult staticTruth(Exp exp, Environment env, Polarity pol, Map<String, Type> localTypes) {
+        if (exp instanceof Call c && lowering.markers.contains(c.function()))
+            return staticTruth(c.args().getFirst(), env, pol, localTypes);
+        if (exp instanceof Unary u && u.op() == UnaryOp.NOT) {
+            StaticResult inner = staticTruth(u.arg(), env, pol.flip(), localTypes);
+            if (inner.value() == TriBool.UNKNOWN) return StaticResult.UNKNOWN;
+            return new StaticResult(inner.value() == TriBool.TRUE ? TriBool.FALSE : TriBool.TRUE, inner.strengthened());
+        }
+        if (exp instanceof Binary b) {
+            return switch (b.op()) {
+                case EQ -> staticEquality(b, env, pol);
+                case NE -> {
+                    StaticResult eq = staticEquality(b, env, pol.flip());
+                    if (eq.value() == TriBool.UNKNOWN) yield StaticResult.UNKNOWN;
+                    yield new StaticResult(eq.value() == TriBool.TRUE ? TriBool.FALSE : TriBool.TRUE, eq.strengthened());
+                }
+                case IMPLIES -> {
+                    if (b.operands().size() != 2) yield StaticResult.UNKNOWN;
+                    StaticResult lhs = staticTruth(b.operands().get(0), env, pol.flip(), localTypes);
+                    if (lhs.value() == TriBool.FALSE && isAlwaysDefined(b.operands().get(1), env, localTypes))
+                        yield new StaticResult(TriBool.TRUE, lhs.strengthened());
+                    yield StaticResult.UNKNOWN;
+                }
+                case AND -> {
+                    for (int i = 0; i < b.operands().size(); i++) {
+                        StaticResult part = staticTruth(b.operands().get(i), env, pol, localTypes);
+                        if (part.value() == TriBool.FALSE && allOthersAlwaysDefined(b.operands(), i, env, localTypes))
+                            yield new StaticResult(TriBool.FALSE, part.strengthened());
+                    }
+                    yield StaticResult.UNKNOWN;
+                }
+                case OR -> {
+                    for (int i = 0; i < b.operands().size(); i++) {
+                        StaticResult part = staticTruth(b.operands().get(i), env, pol, localTypes);
+                        if (part.value() == TriBool.TRUE && allOthersAlwaysDefined(b.operands(), i, env, localTypes))
+                            yield new StaticResult(TriBool.TRUE, part.strengthened());
+                    }
+                    yield StaticResult.UNKNOWN;
+                }
+                default -> StaticResult.UNKNOWN;
+            };
+        }
+        return StaticResult.UNKNOWN;
+    }
+
+    private StaticResult staticEquality(Binary b, Environment env, Polarity pol) {
+        if (b.operands().size() != 2) return StaticResult.UNKNOWN;
+        StaticSingleton left = resolveStaticSingleton(b.operands().get(0), env);
+        if (left == null) return StaticResult.UNKNOWN;
+        StaticSingleton right = resolveStaticSingleton(b.operands().get(1), env);
+        if (right == null) return StaticResult.UNKNOWN;
+        if (!compatibleConstantKinds(left.value().kind(), right.value().kind())) return StaticResult.UNKNOWN;
+        boolean same = left.value().sameValue(right.value(), numbers);
+        if (!same && (left.nonEmpty() || right.nonEmpty())) {
+            boolean strengthened = (left.usedFact() || right.usedFact()) && pol != Polarity.NEGATIVE;
+            return new StaticResult(TriBool.FALSE, strengthened);
+        }
+        if (same && left.nonEmpty() && right.nonEmpty()) {
+            boolean strengthened = (left.usedFact() || right.usedFact()) && pol != Polarity.POSITIVE;
+            return new StaticResult(TriBool.TRUE, strengthened);
+        }
+        return StaticResult.UNKNOWN;
+    }
+
+    private static boolean compatibleConstantKinds(Kind a, Kind b) {
+        if (a == b) return true;
+        return (a == INTEGER && b == DECIMAL) || (a == DECIMAL && b == INTEGER);
+    }
+
+    private StaticSingleton resolveStaticSingleton(Exp exp, Environment env) {
+        return switch (exp) {
+            case IntLit e -> new StaticSingleton(new ConstantValue(INTEGER, BigInteger.valueOf(e.value())), true, false);
+            case DecimalLit e -> {
+                ConstantValue cv = analysis.parseDecimal(e.text(), false);
+                yield cv == null ? null : new StaticSingleton(cv, true, false);
+            }
+            case StringLit e -> new StaticSingleton(new ConstantValue(STRING, Lexer.unescape(e.text())), true, false);
+            case Unary u when u.op() == UnaryOp.MINUS -> switch (u.arg()) {
+                case IntLit e -> new StaticSingleton(new ConstantValue(INTEGER, BigInteger.valueOf(e.value()).negate()), true, false);
+                case DecimalLit e -> {
+                    ConstantValue cv = analysis.parseDecimal(e.text(), true);
+                    yield cv == null ? null : new StaticSingleton(cv, true, false);
+                }
+                default -> null;
+            };
+            case Dref d -> {
+                Slot refSlot;
+                boolean parentLive;
+                if (d.left() instanceof Join j && j.right() instanceof NameExp child && !env.locals().containsKey(child.name())) {
+                    SlotAccess parent = resolveSlotAccess(j.left(), env);
+                    if (parent == null) yield null;
+                    refSlot = analysis.uniqueChild(parent.slot(), child.name());
+                    parentLive = parent.guaranteedLive();
+                } else {
+                    SlotAccess access = resolveSlotAccess(d.left(), env);
+                    if (access == null) yield null;
+                    refSlot = access.slot();
+                    parentLive = access.guaranteedLive();
+                }
+                if (refSlot == null || refSlot.reference() == null) yield null;
+                FixedRef ref = analysis.fixedRef(refSlot, currentConstraint, allowFixedRefPruning);
+                if (ref == null || !analysis.isKnownAlive(ref.guard(), knownAlive)) yield null;
+                boolean nonEmpty = parentLive && (analysis.isKnownAlive(refSlot, knownAlive) || ref.mustBeAlive());
+                yield new StaticSingleton(ref.target(), nonEmpty, true);
+            }
+            case NameExp e -> {
+                Value local = env.locals().get(e.name());
+                if (local != null && local.types().size() == 1 && local.terms().size() == 1) {
+                    Term t = local.terms().getFirst();
+                    if ((local.kind() == INTEGER || local.kind() == DECIMAL)
+                            && t.active().isTrue() && t.value() instanceof IntNum num) {
+                        yield new StaticSingleton(new ConstantValue(local.kind(), num.getBigInteger()), true, false);
+                    }
+                }
+                SlotAccess access = resolveSlotAccess(exp, env);
+                yield access == null ? null : new StaticSingleton(new ConstantValue(OBJECT, access.slot().id()), access.guaranteedLive(), false);
+            }
+            case This ignored -> {
+                SlotAccess access = resolveSlotAccess(exp, env);
+                yield access == null ? null : new StaticSingleton(new ConstantValue(OBJECT, access.slot().id()), access.guaranteedLive(), false);
+            }
+            case Join ignored -> {
+                SlotAccess access = resolveSlotAccess(exp, env);
+                yield access == null ? null : new StaticSingleton(new ConstantValue(OBJECT, access.slot().id()), access.guaranteedLive(), false);
+            }
+            case ParentOf ignored -> {
+                SlotAccess access = resolveSlotAccess(exp, env);
+                yield access == null ? null : new StaticSingleton(new ConstantValue(OBJECT, access.slot().id()), access.guaranteedLive(), false);
+            }
+            default -> null;
+        };
+    }
+
+    private SlotAccess resolveSlotAccess(Exp exp, Environment env) {
+        return switch (exp) {
+            case This ignored -> new SlotAccess(env.self(), analysis.isKnownAlive(env.self(), knownAlive));
+            case NameExp e -> {
+                Value local = env.locals().get(e.name());
+                if (local != null) {
+                    if (local.types().size() != 1 || local.kind() != OBJECT || local.terms().size() != 1) yield null;
+                    Term t = local.terms().getFirst();
+                    Slot s = slotOf(t.value());
+                    if (s == null) yield null;
+                    boolean live = t.active().isTrue()
+                            || (t.active().equals(s.alive()) && analysis.isKnownAlive(s, knownAlive));
+                    yield new SlotAccess(s, live);
+                }
+                if (e.name().equals("root")) yield new SlotAccess(slots.root, true);
+                ClaferDecl d = slots.declarations.get(e.name());
+                if (d == null) yield null;
+                List<Slot> extent = slots.extent(d);
+                if (extent.size() != 1) yield null;
+                Slot s = extent.getFirst();
+                yield new SlotAccess(s, analysis.isKnownAlive(s, knownAlive));
+            }
+            case ParentOf e -> {
+                SlotAccess inner = resolveSlotAccess(e.left(), env);
+                if (inner == null || inner.slot() == slots.root) yield null;
+                boolean live = inner.guaranteedLive() && analysis.isKnownAlive(inner.slot(), knownAlive);
+                yield new SlotAccess(inner.slot().parent(), live);
+            }
+            case Join e -> {
+                if (!(e.right() instanceof NameExp child) || env.locals().containsKey(child.name())) yield null;
+                SlotAccess parent = resolveSlotAccess(e.left(), env);
+                if (parent == null) yield null;
+                Slot c = analysis.uniqueChild(parent.slot(), child.name());
+                if (c == null) yield null;
+                boolean live = parent.guaranteedLive() && analysis.isKnownAlive(c, knownAlive);
+                yield new SlotAccess(c, live);
+            }
+            default -> null;
+        };
     }
 }

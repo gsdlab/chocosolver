@@ -6,18 +6,20 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 import org.clafer.frontend.Ir;
 import org.clafer.frontend.SourceSpan;
 
 /** Owns all native objects and keeps enumeration separate from assertion checking. */
 final class SolverSession implements AutoCloseable {
-    private record Tracked(String name, BoolExpr condition) {}
+    private record Tracked(String name, BoolExpr condition, Supplier<BoolExpr> coreCondition) {}
     final Context context = new Context();
     final Solver enumeration = context.mkSolver();
     final Z3Options options;
     private Solver base;
     private final List<Tracked> tracked = new ArrayList<>();
     private final Map<String, Z3Backend.CoreItem> sources = new LinkedHashMap<>();
+    private boolean hasLazyCoreConditions;
 
     SolverSession(Z3Options options) {
         this.options = options;
@@ -60,11 +62,21 @@ final class SolverSession implements AutoCloseable {
 
     /** A canonical search restriction may replace a clause; checks and cores keep the original. */
     void track(BoolExpr condition, BoolExpr searchCondition, SourceSpan span, Optional<Ir.Origin> origin, String description) {
+        track(condition, searchCondition, null, span, origin, description);
+    }
+
+    /**
+     * Tracks a clause with an optional lazy unpruned condition used only when extracting unsat cores
+     * after a non-weakening constant-reference simplification.
+     */
+    void track(BoolExpr condition, BoolExpr searchCondition, Supplier<BoolExpr> coreCondition,
+            SourceSpan span, Optional<Ir.Origin> origin, String description) {
         EncodingBudget.check();
         if (condition.isTrue()) return;
         String name = "constraint!" + sources.size();
         sources.put(name, new Z3Backend.CoreItem(span, origin, description));
-        tracked.add(new Tracked(name, condition));
+        tracked.add(new Tracked(name, condition, coreCondition));
+        if (coreCondition != null) hasLazyCoreConditions = true;
         if (base != null) base.assertAndTrack(condition, context.mkBoolConst(name));
         enumeration.add(searchCondition);
     }
@@ -89,8 +101,17 @@ final class SolverSession implements AutoCloseable {
     List<Z3Backend.CoreItem> unsatCore() {
         Solver b = base();
         if (sat(b)) return List.of();
+        Solver coreSolver = b;
+        if (hasLazyCoreConditions) {
+            coreSolver = context.mkSolver();
+            coreSolver.setParameters(solverParameters());
+            for (Tracked t : tracked)
+                coreSolver.assertAndTrack(t.coreCondition() != null ? t.coreCondition().get() : t.condition(),
+                        context.mkBoolConst(t.name()));
+            if (sat(coreSolver)) return List.of();
+        }
         List<Z3Backend.CoreItem> out = new ArrayList<>();
-        for (BoolExpr label : b.getUnsatCore()) out.add(sources.get(label.toString()));
+        for (BoolExpr label : coreSolver.getUnsatCore()) out.add(sources.get(label.toString()));
         return List.copyOf(out);
     }
 

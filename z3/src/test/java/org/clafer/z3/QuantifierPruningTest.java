@@ -1,0 +1,641 @@
+package org.clafer.z3;
+
+import com.microsoft.z3.*;
+import java.util.*;
+import org.clafer.frontend.*;
+import org.clafer.ig.ClaferModel.BigIntValue;
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public class QuantifierPruningTest {
+
+    private Z3Backend backend(String source) throws Exception {
+        ToIr.Result input = ToIr.toIr(source);
+        assertEquals(input.messages().toString(), List.of(), input.messages());
+        return new Z3Backend(input);
+    }
+
+    private void sat(String source) throws Exception {
+        try (var b = backend(source)) { assertNotNull(b.nextInstance()); }
+    }
+
+    private void unsat(String source) throws Exception {
+        try (var b = backend(source)) { assertNull(b.nextInstance()); }
+    }
+
+    private int countInstances(String source, int limit) throws Exception {
+        int count = 0;
+        try (var b = backend(source)) {
+            while (count < limit && b.nextInstance() != null) count++;
+        }
+        return count;
+    }
+
+    /** Counts top-level conjuncts produced when encoding the final top-level constraint. */
+    private int countQuantifiedConjuncts(String source) {
+        ToIr.Result input = ToIr.toIr(source);
+        assertEquals(input.messages().toString(), List.of(), input.messages());
+        var lowering = new GuardedLowering();
+        var model = lowering.lower(input);
+        Ir.Constraint lastConstraint = null;
+        for (Ir.Element e : model.elements()) if (e instanceof Ir.Constraint c) lastConstraint = c;
+        assertNotNull("expected a top-level constraint", lastConstraint);
+        try (var session = new SolverSession(Z3Options.DEFAULT)) {
+            var slots = new SlotAllocator(session.context, model, input.scopes().orElseThrow(), Z3Options.DEFAULT);
+            var expressions = new ExpressionEncoder(session.context, slots,
+                    new NumericEncoding(session.context, input.scopes().orElseThrow().decimalDigits()), lowering);
+            expressions.analyzeStaticConstants(model);
+            expressions.beginConstraint(lastConstraint, slots.root);
+            var value = expressions.evaluate(lastConstraint.exp(), new ExpressionEncoder.Environment(slots.root, Map.of()));
+            return countAndLeaves(expressions.truth(value));
+        }
+    }
+
+    private int countAndLeaves(BoolExpr expr) {
+        if (expr.isTrue()) return 0;
+        if (expr.isAnd()) {
+            int total = 0;
+            for (Expr<?> arg : expr.getArgs()) total += countAndLeaves((BoolExpr) arg);
+            return total;
+        }
+        return 1;
+    }
+
+    @Test public void prunesDistinctFixedSingletonReferencesAndSymmetricPairs() throws Exception {
+        // 100 ops across 10 machines (10 per machine): 9,900 ordered pairs reduce to 10 * C(10, 2) = 450.
+        StringBuilder sb = new StringBuilder();
+        sb.append("//# OPTIONS --minint=0 --maxint=200\n");
+        sb.append("abstract Machine\n");
+        for (int m = 0; m < 10; m++) sb.append("m").append(m).append(" : Machine\n");
+        sb.append("abstract Op\n  machine -> Machine\n  start -> integer\n  duration -> integer\n");
+        sb.append("  [ start >= 0 && start + duration <= 200 ]\n");
+        for (int j = 0; j < 10; j++) {
+            sb.append("Job").append(j).append("\n");
+            for (int s = 0; s < 10; s++) {
+                int machine = (j + s) % 10;
+                sb.append("  s").append(s).append(" : Op\n");
+                sb.append("    [ machine = m").append(machine).append(" && duration = 5");
+                if (s > 0) sb.append(" && start >= s").append(s - 1).append(".start + s").append(s - 1).append(".duration");
+                sb.append(" ]\n");
+            }
+        }
+        sb.append("[ all disj a; b : Op | a.machine = b.machine => (a.start >= b.start + b.duration || b.start >= a.start + a.duration) ]\n");
+        String source = sb.toString();
+
+        assertEquals(450, countQuantifiedConjuncts(source));
+
+        try (var b = backend(source)) {
+            var sol = b.nextInstance();
+            assertNotNull(sol);
+            // Verify non-overlap on every machine in the decoded schedule.
+            Map<String, List<int[]>> intervalsByMachine = new HashMap<>();
+            for (var top : sol.model().topLevel()) {
+                if (!top.uid().startsWith("Job")) continue;
+                for (var op : top.children()) {
+                    String m = null;
+                    int start = -1, dur = -1;
+                    for (var attr : op.children()) {
+                        if (attr.uid().contains("machine")) m = attr.value().toString();
+                        else if (attr.uid().contains("start")) start = ((BigIntValue) attr.value()).value().intValueExact();
+                        else if (attr.uid().contains("duration")) dur = ((BigIntValue) attr.value()).value().intValueExact();
+                    }
+                    assertNotNull(m);
+                    assertTrue(start >= 0 && start + dur <= 200);
+                    intervalsByMachine.computeIfAbsent(m, k -> new ArrayList<>()).add(new int[] { start, start + dur });
+                }
+            }
+            assertEquals(10, intervalsByMachine.size());
+            for (var list : intervalsByMachine.values()) {
+                assertEquals(10, list.size());
+                list.sort(Comparator.comparingInt(a -> a[0]));
+                for (int i = 1; i < list.size(); i++)
+                    assertTrue("overlap detected", list.get(i)[0] >= list.get(i - 1)[1]);
+            }
+        }
+    }
+
+    @Test public void jobShop3x3OptimizationPreservesOptimalMakespan() throws Exception {
+        String source = """
+                //# OPTIONS --minint=0 --maxint=20
+                abstract Machine
+                m0 : Machine
+                m1 : Machine
+                m2 : Machine
+                Schedule
+                  makespan -> integer
+                    [ this >= 1 && this <= 20 ]
+                abstract Op
+                  machine -> Machine
+                  start -> integer
+                  duration -> integer
+                  [ start >= 0 && start + duration <= Schedule.makespan ]
+                Job0
+                  s0 : Op
+                    [ machine = m0 && duration = 3 ]
+                  s1 : Op
+                    [ machine = m1 && duration = 2 && start >= s0.start + s0.duration ]
+                  s2 : Op
+                    [ machine = m2 && duration = 2 && start >= s1.start + s1.duration ]
+                Job1
+                  s0 : Op
+                    [ machine = m0 && duration = 2 ]
+                  s1 : Op
+                    [ machine = m2 && duration = 1 && start >= s0.start + s0.duration ]
+                  s2 : Op
+                    [ machine = m1 && duration = 4 && start >= s1.start + s1.duration ]
+                Job2
+                  s0 : Op
+                    [ machine = m1 && duration = 4 ]
+                  s1 : Op
+                    [ machine = m2 && duration = 3 && start >= s0.start + s0.duration ]
+                [ all disj a; b : Op | a.machine = b.machine => (a.start >= b.start + b.duration || b.start >= a.start + a.duration) ]
+                << minimize Schedule.makespan >>
+                """;
+        try (var b = backend(source)) {
+            var batch = b.nextParetoBatch();
+            assertNotNull(batch);
+            assertEquals(List.of(new BigIntValue(java.math.BigInteger.valueOf(11))), batch.values());
+            assertNotNull(batch.nextInstance());
+        }
+    }
+
+    @Test public void prunesConjunctionDisjunctionStructuralAndPrimitiveFixedRefs() throws Exception {
+        String base = """
+                abstract M
+                m0 : M
+                m1 : M
+                abstract Op
+                  machine -> M
+                  code -> integer
+                  x -> integer
+                a : Op
+                  [ machine = m0 && code = 1 && x = 5 ]
+                b : Op
+                  [ machine = m1 && code = 2 && x = 5 ]
+                """;
+        // Distinct machines: all 0 surviving clauses!
+        assertEquals(0, countQuantifiedConjuncts(base + "[ all disj p; q : Op | p.machine = q.machine => p.x != q.x ]\n"));
+        assertEquals(0, countQuantifiedConjuncts(base + "[ all disj p; q : Op | p.machine != q.machine || p.x != q.x ]\n"));
+        assertEquals(0, countQuantifiedConjuncts(base + "[ all disj p; q : Op | !(p.machine = q.machine) || p.x != q.x ]\n"));
+        assertEquals(0, countQuantifiedConjuncts(base + "[ all disj p; q : Op | (p.machine = q.machine && p.x = q.x) => p.x != q.x ]\n"));
+        assertEquals(0, countQuantifiedConjuncts(base + "[ all disj p; q : Op | p.code = q.code => p.x != q.x ]\n"));
+        assertEquals(0, countQuantifiedConjuncts(base + "[ no disj p; q : Op | p.machine = q.machine && p.x = q.x ]\n"));
+        assertEquals(0, countQuantifiedConjuncts(base + "[ all p : Op | all q : Op | (p != q && p.machine = q.machine) => p.x != q.x ]\n"));
+
+        sat(base + "[ all disj p; q : Op | p.machine = q.machine => p.x != q.x ]\n");
+        sat(base + "[ no disj p; q : Op | p.machine = q.machine && p.x = q.x ]\n");
+        sat(base + "[ lone disj p; q : Op | p.machine = q.machine && p.x = q.x ]\n");
+        unsat(base + "[ some disj p; q : Op | p.machine = q.machine && p.x = q.x ]\n");
+        unsat(base + "[ one disj p; q : Op | p.machine = q.machine && p.x = q.x ]\n");
+
+        // Structural singleton reference refinement (no constraint fixing machine).
+        String structural = """
+                abstract M
+                m0 : M
+                m1 : M
+                abstract Op
+                  machine -> M
+                  x -> integer
+                a : Op
+                  m -> m0
+                  [ machine = m && x = 5 ]
+                b : Op
+                  m -> m1
+                  [ machine = m && x = 5 ]
+                """;
+        sat(structural + "[ all disj p; q : Op | p.machine = q.machine => p.x != q.x ]\n");
+
+        // Direct structural singleton target on the reference itself.
+        String directRefinement = """
+                abstract M
+                m0 : M
+                m1 : M
+                abstract Op -> M
+                  x -> integer
+                a : Op -> m0
+                  [ x = 5 ]
+                b : Op -> m1
+                  [ x = 5 ]
+                [ all disj p; q : Op | p.dref = q.dref => p.x != q.x ]
+                """;
+        assertEquals(0, countQuantifiedConjuncts(directRefinement));
+        sat(directRefinement);
+
+        // Lowered initializer `machine -> M = m0` on concrete clafers.
+        String initialized = """
+                abstract M
+                m0 : M
+                m1 : M
+                abstract Op
+                  x -> integer
+                a : Op
+                  machine -> M = m0
+                  [ x = 5 ]
+                b : Op
+                  machine -> M = m1
+                  [ x = 5 ]
+                [ all disj p; q : Op | p.machine = q.machine => p.x != q.x ]
+                """;
+        // `machine` is a separate clafer per subclass here, test shared inherited `machine` with initializer:
+        String sharedInit = """
+                abstract M
+                m0 : M
+                m1 : M
+                abstract Op
+                  machine -> M
+                  x -> integer
+                a : Op
+                  [ machine = m0 && x = 5 ]
+                b : Op
+                  [ machine = m0 && x = 5 ]
+                c : Op
+                  [ machine = m1 && x = 5 ]
+                [ all disj p; q : Op | p.machine = q.machine => p.x != q.x ]
+                """;
+        assertEquals(1, countQuantifiedConjuncts(sharedInit));
+        unsat(sharedInit);
+        sat(initialized.replace("p.machine = q.machine => p.x != q.x", "p != q"));
+    }
+
+    @Test public void preservesStrictDefinednessOnDeadBranches() throws Exception {
+        String base = """
+                abstract M
+                m0 : M
+                m1 : M
+                abstract Op
+                  machine -> M
+                  x -> integer
+                  optStr -> string ?
+                  optDbl -> double ?
+                a : Op
+                  [ machine = m0 && x = 1 && no optStr && no optDbl ]
+                b : Op
+                  [ machine = m1 && x = 2 && no optStr && no optDbl ]
+                """;
+        // Division by zero inside dead implication/conjunction/disjunction must remain UNDEFINED/UNSAT.
+        for (String formula : List.of(
+                "all disj p; q : Op | p.machine = q.machine => (p.x / 0 = 1)",
+                "all disj p; q : Op | p.machine != q.machine || (p.x / 0 = 1)",
+                "all disj p; q : Op | p.machine = q.machine && (p.x / 0 = 1)",
+                "some disj p; q : Op | p.machine = q.machine && (p.x / 0 = 1)",
+                "no disj p; q : Op | p.machine = q.machine && (p.x / 0 = 1)",
+                "all disj p; q : Op | p.machine = q.machine => (p.optStr + q.optStr = \"ab\")",
+                "all disj p; q : Op | p.machine = q.machine => (p.optDbl < q.optDbl)")) {
+            unsat(base + "[ " + formula + " ]\n");
+            try (var b = backend(base + "assert [ " + formula + " ]\n")) {
+                assertEquals(formula, Z3Backend.AssertionStatus.UNDEFINED,
+                        b.checkAssertions().getFirst().status());
+            }
+        }
+    }
+
+    @Test public void optionalTargetsAndOptionalReferencesAreNotUnsoundlyPruned() throws Exception {
+        // When both targets m0, m1 and references machine are optional and absent,
+        // a.machine = b.machine evaluates to (empty = empty) = true!
+        String optionalTargets = """
+                abstract M
+                m0 : M ?
+                m1 : M ?
+                abstract Op
+                  machine -> M ?
+                  v -> integer
+                a : Op
+                  [ machine = m0 && v = 1 ]
+                b : Op
+                  [ machine = m1 && v = 1 ]
+                [ all disj p; q : Op | p.machine = q.machine => p.v != q.v ]
+                """;
+        // Valid configurations of (m0, m1): (1,1), (1,0), (0,1); (0,0) is FORBIDDEN because empty = empty!
+        assertEquals(3, countInstances(optionalTargets, 10));
+
+        // Optional reference with guarded initializer: both absent => empty = empty => true!
+        String optionalGuarded = """
+                abstract M
+                m0 : M
+                m1 : M
+                abstract Op
+                  machine -> M ?
+                  v -> integer
+                a : Op
+                  [ (some machine) => machine = m0 ]
+                  [ v = 1 ]
+                b : Op
+                  [ (some machine) => machine = m1 ]
+                  [ v = 1 ]
+                [ all disj p; q : Op | p.machine = q.machine => p.v != q.v ]
+                """;
+        // (a.machine, b.machine) can be (present,present), (present,absent), (absent,present), NOT (absent,absent).
+        assertEquals(3, countInstances(optionalGuarded, 10));
+
+        // Optional enclosing container with mandatory m0, m1 inside it: pruning is sound and both absent/present work.
+        String optionalContainer = """
+                Config ?
+                  abstract M
+                  m0 : M
+                  m1 : M
+                  abstract Op
+                    machine -> M
+                    v -> integer
+                  a : Op
+                    [ machine = m0 && v = 1 ]
+                  b : Op
+                    [ machine = m1 && v = 1 ]
+                  [ all disj p; q : Op | p.machine = q.machine => p.v != q.v ]
+                """;
+        assertEquals(2, countInstances(optionalContainer, 10));
+    }
+
+    @Test public void conflictingFixedReferencesRemainUnsatWithValidCore() throws Exception {
+        String source = """
+                abstract M
+                m0 : M
+                m1 : M
+                abstract Op
+                  machine -> M
+                  v -> integer
+                a : Op
+                  [ machine = m0 ]
+                  [ machine = m1 ]
+                b : Op
+                  [ machine = m1 ]
+                [ all disj p; q : Op | p.machine = q.machine => p.v != q.v ]
+                """;
+        try (var b = backend(source)) {
+            assertNull(b.nextInstance());
+            var coreLines = b.unsatCore().stream().map(c -> c.span().line()).toList();
+            assertTrue("expected line 8 in unsat core: " + b.unsatCore(), coreLines.contains(8));
+            assertTrue("expected line 9 in unsat core: " + b.unsatCore(), coreLines.contains(9));
+        }
+    }
+
+    @Test public void unsatCoresPreserveDependenciesForWeakeningAndStrengtheningPruning() throws Exception {
+        // 1. Weakening (all + =>): same-machine collision must still blame both machine assignments and the all-constraint.
+        String sameMachineUnsat = """
+                abstract M
+                m0 : M
+                m1 : M
+                abstract Op
+                  machine -> M
+                  v -> integer
+                a : Op
+                  [ machine = m0 ]
+                  [ v = 1 ]
+                b : Op
+                  [ machine = m0 ]
+                  [ v = 1 ]
+                c : Op
+                  [ machine = m1 ]
+                  [ v = 1 ]
+                [ all disj p; q : Op | p.machine = q.machine => p.v != q.v ]
+                """;
+        try (var b = backend(sameMachineUnsat)) {
+            assertNull(b.nextInstance());
+            var coreLines = b.unsatCore().stream().map(ci -> ci.span().line()).toList();
+            assertTrue("core should include a.machine=m0 (line 8): " + b.unsatCore(), coreLines.contains(8));
+            assertTrue("core should include b.machine=m0 (line 11): " + b.unsatCore(), coreLines.contains(11));
+            assertTrue("core should include quantified constraint (line 16): " + b.unsatCore(), coreLines.contains(16));
+        }
+
+        // 2. Strengthening (some + &&): distinct machines must still blame both machine assignments in unsatCore().
+        String someDistinctUnsat = """
+                abstract M
+                m0 : M
+                m1 : M
+                abstract Op
+                  machine -> M
+                  v -> integer
+                a : Op
+                  [ machine = m0 ]
+                b : Op
+                  [ machine = m1 ]
+                [ some disj p; q : Op | p.machine = q.machine && p.v = q.v ]
+                """;
+        try (var b = backend(someDistinctUnsat)) {
+            assertNull(b.nextInstance());
+            var coreLines = b.unsatCore().stream().map(ci -> ci.span().line()).toList();
+            assertTrue("core should include a.machine=m0 (line 8): " + b.unsatCore(), coreLines.contains(8));
+            assertTrue("core should include b.machine=m1 (line 10): " + b.unsatCore(), coreLines.contains(10));
+            assertTrue("core should include some constraint (line 11): " + b.unsatCore(), coreLines.contains(11));
+        }
+
+        // 3. Strengthening via negated all: !(all disj | p.machine = q.machine => p.v = q.v) when all machines distinct.
+        String negatedAllUnsat = """
+                abstract M
+                m0 : M
+                m1 : M
+                abstract Op
+                  machine -> M
+                  v -> integer
+                a : Op
+                  [ machine = m0 ]
+                b : Op
+                  [ machine = m1 ]
+                [ !(all disj p; q : Op | p.machine = q.machine => p.v = q.v) ]
+                """;
+        try (var b = backend(negatedAllUnsat)) {
+            assertNull(b.nextInstance());
+            var coreLines = b.unsatCore().stream().map(ci -> ci.span().line()).toList();
+            assertTrue("core should include a.machine=m0 (line 8): " + b.unsatCore(), coreLines.contains(8));
+            assertTrue("core should include b.machine=m1 (line 10): " + b.unsatCore(), coreLines.contains(10));
+            assertTrue("core should include negated all constraint (line 11): " + b.unsatCore(), coreLines.contains(11));
+        }
+
+        // 4. Strengthening via structural singleton targets must still report live reference target clauses.
+        String structuralSomeUnsat = """
+                abstract M
+                m0 : M
+                m1 : M
+                abstract Op -> M
+                  v -> integer
+                a : Op -> m0
+                b : Op -> m1
+                [ some disj p; q : Op | p.dref = q.dref && p.v = q.v ]
+                """;
+        try (var b = backend(structuralSomeUnsat)) {
+            assertNull(b.nextInstance());
+            var descriptions = b.unsatCore().stream().map(Z3Backend.CoreItem::description).toList();
+            assertTrue("core should include live reference target: " + b.unsatCore(),
+                    descriptions.contains("live reference target"));
+            assertTrue("core should include constraint: " + b.unsatCore(),
+                    descriptions.contains("constraint"));
+        }
+    }
+
+    @Test public void symmetricDetectionRespectsCountingStringConcatAndAsymmetry() throws Exception {
+        // Counting quantifiers `one` and `lone` count ordered pairs: 2 equal items yield 2 pairs (a,b) and (b,a).
+        String twoEqual = """
+                abstract T
+                  x -> integer
+                a : T
+                  [ x = 1 ]
+                b : T
+                  [ x = 1 ]
+                """;
+        unsat(twoEqual + "[ one disj p; q : T | p.x = q.x ]\n");
+        unsat(twoEqual + "[ lone disj p; q : T | p.x = q.x ]\n");
+        sat(twoEqual + "[ some disj p; q : T | p.x = q.x ]\n");
+        sat(twoEqual + "[ all disj p; q : T | p.x = q.x ]\n");
+
+        // String `+` is concatenation (NOT commutative!).
+        String stringConcat = """
+                abstract T
+                  s -> string
+                a : T
+                  [ s = "a" ]
+                b : T
+                  [ s = "b" ]
+                [ all disj p; q : T | p.s + q.s = "ab" ]
+                """;
+        unsat(stringConcat);
+
+        // Numeric `+` IS commutative: 3 symmetric variables yield 1 triple instead of 6.
+        String numericSum = """
+                abstract T
+                  x -> integer
+                a : T
+                  [ x = 1 ]
+                b : T
+                  [ x = 2 ]
+                c : T
+                  [ x = 3 ]
+                [ all disj p; q; r : T | (p.x + q.x) + r.x = 6 ]
+                """;
+        assertEquals(1, countQuantifiedConjuncts(numericSum));
+        sat(numericSum);
+
+        // Asymmetric inequality must NOT be deduplicated.
+        unsat("abstract T\n  x -> integer\na : T\nb : T\n[ all disj p; q : T | p.x < q.x ]\n");
+
+        // Symmetric converse comparison `p.x <= q.x || p.x >= q.x` IS symmetric (halved from 6 to 3 pairs on 3 items).
+        String converse = """
+                abstract T
+                  x -> integer
+                a : T
+                  [ x = 1 ]
+                b : T
+                  [ x = 2 ]
+                c : T
+                  [ x = 3 ]
+                [ all disj p; q : T | p.x <= q.x || p.x >= q.x ]
+                """;
+        assertEquals(3, countQuantifiedConjuncts(converse));
+        sat(converse);
+
+        // Later declaration (in explicit multi-decl IR) referencing only the first variable breaks symmetry.
+        String asymmetricLaterDecl = """
+                //# OPTIONS --explicit --core
+                abstract 0..* P 0..* {
+                  0..* child -> int 1..1 {}
+                }
+                0..* a : P 1..1 { [this.child.dref = 1] }
+                0..* b : P 1..1 { [this.child.dref = 2] }
+                [all disj p; q : P, c : p.child | c.dref = 1]
+                """;
+        var parsed = ExplicitParser.parse(asymmetricLaterDecl);
+        assertEquals(List.of(), parsed.diagnostics());
+        try (var b = new Z3Backend(new ToIr.Result(parsed.model(), List.of(), List.of(),
+                Optional.of(new Scopes(Map.of("P", 2L, "a", 1L, "b", 1L, "child", 2L), -128, 127, 16, 0)),
+                ModelFiles.of("", asymmetricLaterDecl), Names.None))) {
+            assertNull(b.nextInstance());
+        }
+    }
+
+    @Test public void temporalSymmetricQuantifierPreservesSemantics() throws Exception {
+        String temporal = """
+                //# OPTIONS --tl=2
+                abstract T
+                  x -> integer
+                  [ x >= 0 && x <= 1 ]
+                a : T
+                b : T
+                [ always (all disj p; q : T | p.x != q.x) ]
+                assert [ always (a.x != b.x) ]
+                """;
+        try (var b = backend(temporal)) {
+            assertNotNull(b.nextTrace());
+            assertEquals(Z3Backend.AssertionStatus.HOLDS, b.checkAssertions().getFirst().status());
+        }
+    }
+
+    @Test public void assertionsBenefitFromAndMatchModelFixedReferences() throws Exception {
+        String source = """
+                abstract M
+                m0 : M
+                m1 : M
+                abstract Op
+                  machine -> M
+                  x -> integer
+                a : Op
+                  [ machine = m0 && x = 1 ]
+                b : Op
+                  [ machine = m1 && x = 1 ]
+                c : Op
+                  [ machine = m0 && x = 2 ]
+                assert [ all disj p; q : Op | p.machine = q.machine => p.x != q.x ]
+                assert [ all disj p; q : Op | p.machine = q.machine => p.x = q.x ]
+                assert [ some disj p; q : Op | p.machine = q.machine && p.x != q.x ]
+                assert [ no disj p; q : Op | p.machine = q.machine && p.x = q.x ]
+                """;
+        try (var b = backend(source)) {
+            var statuses = b.checkAssertions().stream().map(Z3Backend.AssertionResult::status).toList();
+            assertEquals(List.of(
+                    Z3Backend.AssertionStatus.HOLDS,
+                    Z3Backend.AssertionStatus.COUNTEREXAMPLE,
+                    Z3Backend.AssertionStatus.HOLDS,
+                    Z3Backend.AssertionStatus.HOLDS), statuses);
+        }
+    }
+
+    @Test public void prunedAndUnprunedEncodingsHaveIdenticalTruthAcrossAllAssignments() {
+        String prefix = """
+                abstract M
+                m0 : M
+                m1 : M
+                abstract Op
+                  machine -> M
+                  v -> integer
+                  [ v >= 0 && v <= 1 ]
+                a : Op ?
+                  [ machine = m0 ]
+                b : Op ?
+                  [ machine = m1 ]
+                c : Op ?
+                  [ machine = m0 ]
+                d : Op ?
+                """;
+        List<String> formulas = List.of(
+                "[ all disj p; q : Op | p.machine = q.machine => p.v != q.v ]",
+                "[ all disj p; q : Op | p.machine != q.machine || p.v != q.v ]",
+                "[ some disj p; q : Op | p.machine = q.machine && p.v != q.v ]",
+                "[ no disj p; q : Op | p.machine = q.machine && p.v = q.v ]",
+                "[ lone disj p; q : Op | p.machine = q.machine && p.v = q.v ]",
+                "[ one disj p; q : Op | p.machine = q.machine && p.v = q.v ]",
+                "[ all p : Op | all q : Op | (p != q && p.machine = q.machine) => p.v != q.v ]");
+        for (String formula : formulas) {
+            ToIr.Result baseInput = ToIr.toIr(prefix);
+            ToIr.Result fullInput = ToIr.toIr(prefix + formula + "\n");
+            assertEquals(List.of(), baseInput.messages());
+            assertEquals(List.of(), fullInput.messages());
+            var lowering = new GuardedLowering();
+            var baseModel = lowering.lower(baseInput);
+            var fullModel = lowering.lower(fullInput);
+            Ir.Constraint target = null;
+            for (Ir.Element e : fullModel.elements()) if (e instanceof Ir.Constraint c) target = c;
+            assertNotNull(target);
+            try (var session = new SolverSession(Z3Options.DEFAULT)) {
+                var ctx = session.context;
+                var slots = new SlotAllocator(ctx, baseModel, baseInput.scopes().orElseThrow(), Z3Options.DEFAULT);
+                var expressions = new ExpressionEncoder(ctx, slots,
+                        new NumericEncoding(ctx, baseInput.scopes().orElseThrow().decimalDigits()), lowering);
+                // Encode only the base model (structural + Op machine constraints), NOT `target`.
+                new StructuralEncoder(session, slots, expressions).encode(baseModel, null, null);
+                expressions.beginConstraint(target, slots.root);
+                BoolExpr pruned = expressions.truth(expressions.evaluate(target.exp(),
+                        new ExpressionEncoder.Environment(slots.root, Map.of())));
+                BoolExpr unpruned = expressions.truth(expressions.evaluateWithoutFixedRefPruning(target.exp(),
+                        new ExpressionEncoder.Environment(slots.root, Map.of())));
+                assertEquals(formula, Status.UNSATISFIABLE, session.base().check(ctx.mkXor(pruned, unpruned)));
+            }
+        }
+    }
+}
