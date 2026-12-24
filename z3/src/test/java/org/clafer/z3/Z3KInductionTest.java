@@ -1157,7 +1157,246 @@ public class Z3KInductionTest {
             List<InductionResult> results = b.checkAssertionsByKInduction(200, 2);
             assertEquals(2, results.size());
             assertEquals(results.get(0).toString(), InductionStatus.PROVED, results.get(0).status());
+            assertFalse(results.get(0).toString(), results.get(0).traceEstablished());
             assertEquals(results.get(1).toString(), InductionStatus.INCONCLUSIVE, results.get(1).status());
+        }
+    }
+
+    @Test public void undecidedFairModelTraceExistenceWarnsWhileCertifiedLassoAndVacuousStayExact() throws Exception {
+        // Issue #185 reproducer: `b` must occur and must never occur (no trace exists), while `x`
+        // counts up so the model is not provably finite-state. Proof is sound, but trace existence
+        // is undecided -> PROVED with traceEstablished=false (never unqualified non-vacuous PROVED).
+        String vacuousInf = """
+                x -> integer
+                [ initially x = 0 ]
+                [ let old = x.dref in X (x = old + 1) ]
+                b ?
+                [ initially (sometime b) ]
+                [ no b ]
+                assert [ x >= 0 ]
+                """;
+        try (var b = backend(vacuousInf)) {
+            InductionResult r = b.checkAssertionsByKInduction(10).getFirst();
+            assertEquals(r.toString(), InductionStatus.PROVED, r.status());
+            assertFalse("Undecided emptiness must not claim an established model trace", r.traceEstablished());
+        }
+
+        // Same model with explicit integer bounds [0..10] is provably finite-state -> VACUOUS.
+        var boundedInput = ToIr.toIr(vacuousInf, ToIr.LetMode.CAPTURE);
+        assertEquals(boundedInput.messages().toString(), List.of(), boundedInput.messages());
+        try (var b = new Z3Backend(boundedInput, new Z3Options(Map.of(), java.math.BigInteger.ZERO,
+                java.math.BigInteger.valueOf(10), 15000, 0, 10000, true, false, 256, 2))) {
+            InductionResult r = b.checkAssertionsByKInduction(10).getFirst();
+            assertEquals(r.toString(), InductionStatus.VACUOUS, r.status());
+            assertFalse(r.toString(), r.traceEstablished());
+            assertTrue(r.detail(), r.detail().contains("no fair infinite trace"));
+        }
+
+        // Finite-state model without `x` is directly proved VACUOUS.
+        String vacuousFinite = """
+                a ?
+                b ?
+                [ initially (sometime b) ]
+                [ no b ]
+                assert [ some a || no a ]
+                """;
+        try (var b = backend(vacuousFinite)) {
+            InductionResult r = b.checkAssertionsByKInduction(10).getFirst();
+            assertEquals(r.toString(), InductionStatus.VACUOUS, r.status());
+            assertFalse(r.toString(), r.traceEstablished());
+            assertTrue(r.detail(), r.detail().contains("no fair infinite trace"));
+        }
+
+        // Infinite-state fair model WITH a genuine fair lasso (stuttering at x=0 with b present):
+        // certified fair lasso establishes non-vacuity even without finite-state bounds.
+        String infiniteFairWithLasso = """
+                x -> integer
+                [ initially x = 0 ]
+                [ let old = x.dref in (X (x = old) || X (x = old + 1)) ]
+                b ?
+                [ initially (sometime b) ]
+                assert [ x >= 0 ]
+                """;
+        try (var b = backend(infiniteFairWithLasso)) {
+            InductionResult r = b.checkAssertionsByKInduction(10).getFirst();
+            assertEquals(r.toString(), InductionStatus.PROVED, r.status());
+            assertTrue("Certified fair lasso should establish model trace existence", r.traceEstablished());
+        }
+
+        // Depth-limited feasibility on a 4-state fair cycle: at depth (1, 1) the 5-step lasso cannot
+        // close so traceEstablished=false; at depth 6 the fair lasso is certified so traceEstablished=true.
+        String fourCycleFair = """
+                xor Phase
+                    s0
+                    s1
+                    s2
+                    s3
+                [ initially some Phase.s0 ]
+                [ G (some Phase.s0 => X some Phase.s1) ]
+                [ G (some Phase.s1 => X some Phase.s2) ]
+                [ G (some Phase.s2 => X some Phase.s3) ]
+                [ G (some Phase.s3 => X some Phase.s0) ]
+                [ G (F some Phase.s3) ]
+                assert [ some Phase.s0 || some Phase.s1 || some Phase.s2 || some Phase.s3 ]
+                """;
+        try (var b = backend(fourCycleFair)) {
+            InductionResult smallDepth = b.checkAssertionsByKInduction(1, 1).getFirst();
+            assertEquals(smallDepth.toString(), InductionStatus.PROVED, smallDepth.status());
+            assertFalse("Undecided feasibility within depth 1 must not claim established trace",
+                    smallDepth.traceEstablished());
+
+            InductionResult fullDepth = b.checkAssertionsByKInduction(6).getFirst();
+            assertEquals(fullDepth.toString(), InductionStatus.PROVED, fullDepth.status());
+            assertTrue("Certified fair lasso within depth 6 must establish trace",
+                    fullDepth.traceEstablished());
+        }
+
+        // Finite-state fair empty model under tight solver timeout/rlimit must NEVER falsely claim
+        // PROVED with traceEstablished=true (must be VACUOUS, INCONCLUSIVE, or PROVED with
+        // traceEstablished=false), and with normal timeout is proved VACUOUS.
+        String unreachableFair = """
+                x -> integer
+                [ initially x = 0 ]
+                [ x >= 0 && x <= 10 ]
+                [ let ox = x.dref in (if ox < 5 then X (x = ox + 1) else X (x = ox)) ]
+                b ?
+                [ some b <=> x = 8 ]
+                [ initially (sometime b) ]
+                assert [ x >= 0 ]
+                """;
+        var unreachInput = ToIr.toIr(unreachableFair, ToIr.LetMode.CAPTURE);
+        assertEquals(unreachInput.messages().toString(), List.of(), unreachInput.messages());
+        try (var b = new Z3Backend(unreachInput, new Z3Options(Map.of(), null, null, 1, 0, 10000, true, false, 256, 2))) {
+            InductionResult tight = b.checkAssertionsByKInduction(10).getFirst();
+            assertFalse("Empty model under tight timeout must never claim established trace: " + tight,
+                    tight.traceEstablished());
+        }
+        try (var b = backend(unreachableFair)) {
+            InductionResult normal = b.checkAssertionsByKInduction(10).getFirst();
+            assertEquals(normal.toString(), InductionStatus.VACUOUS, normal.status());
+            assertFalse(normal.toString(), normal.traceEstablished());
+        }
+    }
+
+    @Test public void pureSafetyDelayedDeadEndCountdownAndCertifiedLassoDistinguished() throws Exception {
+        // 1. Pure-safety delayed dead end (NoInitPath 3) with a 1-inductive assertion:
+        //    previously reported PROVED at k=1; now detected as VACUOUS via NoInitPath.
+        String delayedDeadEnd = """
+                xor S
+                    a
+                    b
+                    c
+                [ initially some S.a ]
+                [ G (some S.a => X some S.b) ]
+                [ G (some S.b => X some S.c) ]
+                [ G (some S.c => X (1 = 0)) ]
+                assert [ some S.a || some S.b || some S.c ]
+                """;
+        try (var b = backend(delayedDeadEnd)) {
+            InductionResult r = b.checkAssertionsByKInduction(5).getFirst();
+            assertEquals(r.toString(), InductionStatus.VACUOUS, r.status());
+            assertEquals(3, r.depth());
+            assertFalse(r.toString(), r.traceEstablished());
+            assertTrue(r.detail(), r.detail().contains("NoInitPath"));
+        }
+
+        // 2. Bounded ascending counter (NoInitPath 6) with 1-inductive assertion `x >= 0`:
+        //    previously reported PROVED at k=1; now detected as VACUOUS.
+        String boundedDeadEnd = """
+                x -> integer
+                [ initially x = 0 ]
+                [ let old = x.dref in X (x = old + 1) ]
+                [ x <= 5 ]
+                assert [ x >= 0 ]
+                """;
+        try (var b = backend(boundedDeadEnd)) {
+            InductionResult r = b.checkAssertionsByKInduction(10).getFirst();
+            assertEquals(r.toString(), InductionStatus.VACUOUS, r.status());
+            assertEquals(6, r.depth());
+            assertFalse(r.toString(), r.traceEstablished());
+        }
+
+        // 3. Well-founded infinite-state countdown (`x >= 0`, `x' = x - 1`): has NO infinite trace
+        //    yet arbitrarily long finite prefixes -> PROVED with traceEstablished=false (warns user).
+        String countdown = """
+                x -> integer
+                [ x >= 0 ]
+                [ let old = x.dref in X (x = old - 1) ]
+                assert [ x >= 0 ]
+                """;
+        try (var b = backend(countdown)) {
+            InductionResult r = b.checkAssertionsByKInduction(6).getFirst();
+            assertEquals(r.toString(), InductionStatus.PROVED, r.status());
+            assertFalse("Countdown has no trace and must not claim traceEstablished", r.traceEstablished());
+        }
+
+        // 4. Pure-safety models WITH a certified lasso (both finite-state and infinite-state stuttering):
+        //    PROVED with traceEstablished=true.
+        String finiteWithLasso = """
+                xor State
+                    initOk
+                    bad
+                [ initially some State.initOk ]
+                [ G (some State.initOk => X some State.initOk) ]
+                assert [ no State.bad ]
+                """;
+        try (var b = backend(finiteWithLasso)) {
+            InductionResult r = b.checkAssertionsByKInduction(1).getFirst();
+            assertEquals(r.toString(), InductionStatus.PROVED, r.status());
+            assertTrue("Certified model lasso must establish trace even when maxDepth=1", r.traceEstablished());
+        }
+
+        String infiniteStutter = """
+                x -> integer
+                [ initially x = 0 ]
+                [ let old = x.dref in (X (x = old) || X (x = old + 1)) ]
+                assert [ x >= 0 ]
+                """;
+        try (var b = backend(infiniteStutter)) {
+            InductionResult r = b.checkAssertionsByKInduction(5).getFirst();
+            assertEquals(r.toString(), InductionStatus.PROVED, r.status());
+            assertTrue(r.toString(), r.traceEstablished());
+        }
+
+        // 5. Multi-assertion batch consistency: if one assertion is proved at k=1 and another hits
+        //    NoInitPath(3), both must report VACUOUS; if another certifies a counterexample, the
+        //    proved assertion inherits traceEstablished=true.
+        String multiVacuous = """
+                xor S
+                    a
+                    b
+                    c
+                [ initially some S.a ]
+                [ G (some S.a => X some S.b) ]
+                [ G (some S.b => X some S.c) ]
+                [ G (some S.c => X (1 = 0)) ]
+                assert [ some S.a || some S.b || some S.c ]
+                assert [ no S.c ]
+                """;
+        try (var b = backend(multiVacuous)) {
+            List<InductionResult> results = b.checkAssertionsByKInduction(5);
+            assertEquals(2, results.size());
+            assertEquals(results.get(0).toString(), InductionStatus.VACUOUS, results.get(0).status());
+            assertEquals(results.get(1).toString(), InductionStatus.VACUOUS, results.get(1).status());
+        }
+
+        String multiCertified = """
+                xor S
+                    a
+                    b
+                [ initially some S.a ]
+                [ G (some S.a => X some S.b) ]
+                [ G (some S.b => X some S.b) ]
+                assert [ some S.a || some S.b ]
+                assert [ no S.b ]
+                """;
+        try (var b = backend(multiCertified)) {
+            List<InductionResult> results = b.checkAssertionsByKInduction(5);
+            assertEquals(2, results.size());
+            assertEquals(results.get(0).toString(), InductionStatus.PROVED, results.get(0).status());
+            assertTrue(results.get(0).toString(), results.get(0).traceEstablished());
+            assertEquals(results.get(1).toString(), InductionStatus.COUNTEREXAMPLE, results.get(1).status());
+            assertTrue(results.get(1).toString(), results.get(1).traceEstablished());
         }
     }
 }

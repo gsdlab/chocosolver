@@ -18,7 +18,13 @@ public final class Z3Backend implements Backend, AutoCloseable {
         UNCONFIRMED_COUNTEREXAMPLE, UNCONFIRMED_UNDEFINED, INCONCLUSIVE
     }
     public record InductionResult(Ir.Assertion assertion, InductionStatus status, int depth,
-            Solution.Trace witness, List<ClaferModel> prefixStates, String detail) {}
+            Solution.Trace witness, List<ClaferModel> prefixStates, String detail, boolean traceEstablished) {
+        public InductionResult(Ir.Assertion assertion, InductionStatus status, int depth,
+                Solution.Trace witness, List<ClaferModel> prefixStates, String detail) {
+            this(assertion, status, depth, witness, prefixStates, detail,
+                    status == InductionStatus.COUNTEREXAMPLE || status == InductionStatus.UNDEFINED);
+        }
+    }
     public static final class Inconclusive extends IllegalStateException {
         public Inconclusive(String reason) { super("Z3 search is inconclusive: " + reason); }
     }
@@ -384,7 +390,8 @@ public final class Z3Backend implements Backend, AutoCloseable {
     private void checkKInduction(Repl.Io io, Integer line, int maxDepth, Repl.Displayer display) {
         for (InductionResult result : checkAssertionsByKInduction(line, maxDepth, Math.max(10, maxDepth))) {
             io.out().println(input.files().format(new Diagnostic(result.assertion().span(), switch (result.status()) {
-                case PROVED -> "Assertion proved for all infinite traces within the scopes (k=" + result.depth() + "; " + result.detail() + ").";
+                case PROVED -> "Assertion proved for all infinite traces within the scopes (k=" + result.depth() + "; " + result.detail() + ")"
+                        + (result.traceEstablished() ? "." : "; it was not established that the model has an infinite trace.");
                 case VACUOUS -> "Assertion holds vacuously: the model has no infinite traces (" + result.detail() + ").";
                 case COUNTEREXAMPLE -> "Assertion has a certified infinite-trace counterexample (" + result.detail() + ").";
                 case UNDEFINED -> "Assertion is undefined in a certified admissible trace (" + result.detail() + ").";

@@ -21,11 +21,14 @@ public class Z3MainTest {
                 """);
         z3(counter, "--z3-k-induction", "10", "-v").success()
                 .contains("Assertion proved for all infinite traces within the scopes (k=1")
+                .contains("it was not established that the model has an infinite trace.")
                 .contains("Assertion failed at step 3 (unconfirmed:");
         z3(counter, "--z3-k-induction", "-v").success()
-                .contains("Assertion proved for all infinite traces within the scopes (k=1");
+                .contains("Assertion proved for all infinite traces within the scopes (k=1")
+                .contains("it was not established that the model has an infinite trace.");
         run("ki 5\nq\n", "--backend", "z3", "--file", counter.toString(), "--repl").success()
-                .contains("Assertion proved for all infinite traces within the scopes (k=1");
+                .contains("Assertion proved for all infinite traces within the scopes (k=1")
+                .contains("it was not established that the model has an infinite trace.");
         Run wrongBackend = run("", "--backend", "alloy", "--z3-k-induction", "5", "--file", counter.toString(), "-v");
         assertNotEquals(0, wrongBackend.status());
         wrongBackend.contains("require the Z3 backend");
@@ -38,6 +41,33 @@ public class Z3MainTest {
         Path vacuous = model("A ?\n[ initially some A ]\n[ G (some A => X (1 = 0)) ]\nassert [ 1 = 0 ]\n");
         z3(vacuous, "--z3-k-induction", "5", "-v").success()
                 .contains("Assertion holds vacuously: the model has no infinite traces");
+
+        // Issue #185: undecided emptiness warns on infinite-state fair model, reports vacuous when
+        // bounded, and keeps the unqualified message when a certified lasso of the model exists.
+        Path vacuousFair = model("""
+                x -> integer
+                [ initially x = 0 ]
+                [ let old = x.dref in X (x = old + 1) ]
+                b ?
+                [ initially (sometime b) ]
+                [ no b ]
+                assert [ x >= 0 ]
+                """);
+        z3(vacuousFair, "--z3-k-induction", "10", "-v").success()
+                .contains("Assertion proved for all infinite traces within the scopes (k=1; definedness k=1, truth k=1); it was not established that the model has an infinite trace.");
+        z3(vacuousFair, "--z3-k-induction", "10", "--minint", "0", "--maxint", "10", "-v").success()
+                .contains("Assertion holds vacuously: the model has no infinite traces (model has no fair infinite trace (proved by finite-state l2s)).");
+        Path fairWithLasso = model("""
+                x -> integer
+                [ initially x = 0 ]
+                [ let old = x.dref in (X (x = old) || X (x = old + 1)) ]
+                b ?
+                [ initially (sometime b) ]
+                assert [ x >= 0 ]
+                """);
+        Run fairProved = z3(fairWithLasso, "--z3-k-induction", "10", "-v").success()
+                .contains("Assertion proved for all infinite traces within the scopes (k=1; definedness k=1, truth k=1).");
+        assertFalse(fairProved.output(), fairProved.output().contains("it was not established"));
     }
 
     @Test public void explicitTemporalPoliciesAndFloatingAggregatesReachTheCli() throws Exception {

@@ -349,7 +349,14 @@ The verifier follows the soundness contract formalized in
   - `PROVED`: holds for all infinite traces within the identity scopes (by
     observational-congruence simple-path k-induction at depth `k`, strengthened
     with simultaneous/Houdini lemmas, by Z3 Spacer CHC/IC3, or by finite-state
-    `l2s` for full LTL/liveness).
+    `l2s` for full LTL/liveness). After a proof, k-induction checks whether the
+    model itself admits an infinite trace (a certified lasso, or a certified fair
+    lasso when the model has fairness constraints) or is empty (`VACUOUS`).
+    When neither a certified model trace nor emptiness can be established (for
+    example, on an infinite-state model with no lasso, or when the check runs
+    out of depth or time), `InductionResult.traceEstablished()` is `false` and
+    the CLI/REPL appends `; it was not established that the model has an
+    infinite trace.`
   - `VACUOUS`: holds vacuously because the model has no infinite trace
     (`NoInitPath`) or no fair infinite trace (proved by finite-state `l2s`).
   - `COUNTEREXAMPLE` / `UNDEFINED`: certified infinite-trace `Solution.Trace`
