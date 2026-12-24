@@ -1,11 +1,16 @@
 package org.clafer.math;
 
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 import org.clafer.common.Util;
 import static org.clafer.math.LinearEquation.equal;
 import static org.clafer.math.LinearEquation.greaterThanEqual;
+import static org.clafer.math.LinearEquation.lessThan;
 import static org.clafer.math.LinearEquation.lessThanEqual;
 import static org.clafer.math.LinearFunctionBuilder.constant;
 import static org.clafer.math.LinearFunctionBuilder.term;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
@@ -80,5 +85,49 @@ public class LinearSystemTest {
         assertTrue(Util.in(greaterThanEqual(term(totalCost), constant(18)),
                 s.equalityElimination().fourierMotzkinElimination().strengthenInequalities()
                 .gaussJordanElimination().dominantElimination().getEquations()));
+    }
+
+    @Test
+    public void testDominantEliminationPreservesContradictoryInequalities() {
+        Variable a = new Variable("a", 0, 2);
+        Variable b = new Variable("b", 0, 2);
+        LinearEquation aLtB = lessThan(term(a), term(b));
+        LinearEquation bLeA = lessThanEqual(term(b), term(a));
+
+        LinearSystem reduced = new LinearSystem(aLtB, bLeA).dominantElimination();
+
+        assertEquals(Set.of(aLtB, bLeA), new HashSet<>(Arrays.asList(reduced.getEquations())));
+    }
+
+    @Test
+    public void testDominantEliminationPreservesContradictoryEqualityAndInequality() {
+        Variable a = new Variable("a", 0, 2);
+        Variable b = new Variable("b", 0, 2);
+        Variable c = new Variable("c", 0, 2);
+        LinearEquation eq = equal(term(a).plusTerm(b), term(c).plusConstant(1));
+        LinearEquation contra = greaterThanEqual(term(a).plusTerm(b), term(c).plusConstant(2));
+        LinearEquation implied = greaterThanEqual(term(a).plusTerm(b), term(c));
+
+        LinearSystem reduced = new LinearSystem(eq, contra, implied).dominantElimination();
+
+        assertEquals(Set.of(eq, contra), new HashSet<>(Arrays.asList(reduced.getEquations())));
+    }
+
+    @Test
+    public void testEqualityEliminationHandlesContradictoryEqualities() {
+        Variable a = new Variable("a", 0, 2);
+        Variable b = new Variable("b", 0, 2);
+        LinearEquation eq1 = equal(term(a), term(b));
+        LinearEquation eq2 = equal(term(a), term(b).plusConstant(1));
+
+        LinearSystem reduced = new LinearSystem(eq1, eq2)
+                .equalityElimination()
+                .fourierMotzkinElimination()
+                .strengthenInequalities()
+                .gaussJordanElimination()
+                .addEquations(Arrays.asList(eq1, eq2))
+                .dominantElimination();
+
+        assertEquals(Set.of(eq1, eq2), new HashSet<>(Arrays.asList(reduced.getEquations())));
     }
 }

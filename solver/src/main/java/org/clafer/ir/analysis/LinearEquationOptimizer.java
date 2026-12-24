@@ -11,6 +11,7 @@ import java.util.stream.Stream;
 import org.clafer.collection.DisjointSets;
 import org.clafer.collection.Either;
 import org.clafer.collection.Triple;
+import org.clafer.common.UnsatisfiableException;
 import org.clafer.common.Util;
 import org.clafer.domain.Domain;
 import org.clafer.domain.Domains;
@@ -236,10 +237,18 @@ public class LinearEquationOptimizer {
         int low = Integer.MAX_VALUE;
         int high = Integer.MIN_VALUE;
         Map<LinearEquation, IrBoolExpr> trace = new HashMap<>();
+        boolean changed = false;
         for (IrBoolExpr constraint : module.getConstraints()) {
             Triple<LinearEquation, Domain, Domain> pair = linearEquation(constraint, map);
             if (pair != null) {
                 LinearEquation equation = pair.getFst();
+                if (equation.getLeft().arity() == 0) {
+                    if (equation.isEntailed().isFalse()) {
+                        throw new UnsatisfiableException();
+                    }
+                    changed = true;
+                    continue;
+                }
                 Domain d1 = pair.getSnd();
                 Domain d2 = pair.getThd();
                 equations.add(equation);
@@ -284,7 +293,7 @@ public class LinearEquationOptimizer {
             }
             return new IrModule().addConstraints(constraints);
         }
-        return module;
+        return changed ? new IrModule().addConstraints(constraints) : module;
     }
 
     public static IrModule optimize(IrModule module) {
