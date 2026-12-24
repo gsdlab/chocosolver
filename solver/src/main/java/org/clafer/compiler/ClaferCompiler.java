@@ -31,6 +31,7 @@ import org.clafer.ast.AstModel;
 import org.clafer.ast.AstRef;
 import org.clafer.ast.AstStringClafer;
 import org.clafer.ast.AstUtil;
+import org.clafer.ast.analysis.Format;
 import org.clafer.ast.analysis.UnsatAnalyzer;
 import org.clafer.ast.compiler.AstCompiler;
 import org.clafer.ast.compiler.AstSolutionMap;
@@ -85,6 +86,16 @@ public class ClaferCompiler {
     private static List<IntVar> getDecisionVars(AstClafer clafer, ClaferSolutionMap map) {
         List<IntVar> vars = new ArrayList<>();
         if (clafer instanceof AstConcreteClafer) {
+            if (Format.TargetGroup.equals(map.getAstSolution().getAnalysis().getFormat(clafer))) {
+                for (IrIntVar parentVar : map.getAstSolution().getParentVars(clafer)) {
+                    Either<Integer, IntVar> var = map.getIrSolution().getVar(parentVar);
+                    if (var.isRight()) {
+                        assert !var.getRight().isInstantiated();
+                        vars.add(var.getRight());
+                    }
+                }
+                return vars;
+            }
             IrIntVar[] siblingBounds = map.getAstSolution().getSiblingBounds(clafer);
             if (siblingBounds == null) {
                 for (IrBoolVar memberVar : map.getAstSolution().getMemberVars(clafer)) {

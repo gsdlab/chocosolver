@@ -29,6 +29,7 @@ import org.clafer.ir.IrAllDifferent;
 import org.clafer.ir.IrAnd;
 import org.clafer.ir.IrArrayEquality;
 import org.clafer.ir.IrArrayToSet;
+import org.clafer.ir.IrBinPacking;
 import org.clafer.ir.IrBoolChannel;
 import org.clafer.ir.IrBoolExpr;
 import org.clafer.ir.IrBoolExprVisitor;
@@ -896,6 +897,19 @@ public class IrCompiler {
                         return compileArithm(addends[0], Arithm.ADD, addends[1], op, right.getLowBound() - add.getOffset());
                     }
                 }
+                if (addends.length >= 2 && IrCompare.Op.LessThanEqual.equals(op)
+                        && !commonSubexpressions.contains(left)) {
+                    if (right.isConstant()) {
+                        long rhs = (long) right.getLowBound() - add.getOffset();
+                        if (rhs >= Integer.MIN_VALUE && rhs <= Integer.MAX_VALUE) {
+                            Pair<int[], IrIntExpr[]> coeffs = getCoefficients(addends);
+                            return _scalar(compile(coeffs.getSnd()), coeffs.getFst(), "<=", (int) rhs);
+                        }
+                    } else if (add.getOffset() == 0 && !(right instanceof IrAdd)) {
+                        Pair<int[], IrIntExpr[]> coeffs = getCoefficients(addends);
+                        return _scalar(compile(coeffs.getSnd()), coeffs.getFst(), "<=", compile(right));
+                    }
+                }
             }
             if (right instanceof IrAdd) {
                 IrAdd add = (IrAdd) right;
@@ -906,6 +920,19 @@ public class IrCompiler {
                 if (addends.length == 2) {
                     if (left.isConstant()) {
                         return compileArithm(left.getLowBound() - add.getOffset(), op, addends[0], Arithm.ADD, addends[1]);
+                    }
+                }
+                if (addends.length >= 2 && IrCompare.Op.LessThanEqual.equals(op)
+                        && !commonSubexpressions.contains(right)) {
+                    if (left.isConstant()) {
+                        long rhs = (long) left.getLowBound() - add.getOffset();
+                        if (rhs >= Integer.MIN_VALUE && rhs <= Integer.MAX_VALUE) {
+                            Pair<int[], IrIntExpr[]> coeffs = getCoefficients(addends);
+                            return _scalar(compile(coeffs.getSnd()), coeffs.getFst(), ">=", (int) rhs);
+                        }
+                    } else if (add.getOffset() == 0 && !(left instanceof IrAdd)) {
+                        Pair<int[], IrIntExpr[]> coeffs = getCoefficients(addends);
+                        return _scalar(compile(coeffs.getSnd()), coeffs.getFst(), ">=", compile(left));
                     }
                 }
             }
@@ -1019,6 +1046,13 @@ public class IrCompiler {
         }
 
         @Override
+        public Constraint visit(IrBinPacking ir, BoolArg a) {
+            IntVar[] itemBins = compile(ir.getItemBins());
+            IntVar[] binLoads = compile(ir.getBinLoads());
+            return model.binPacking(itemBins, ir.getItemSizes(), binLoads, 0);
+        }
+
+        @Override
         public Object visit(IrSortStrings ir, BoolArg a) {
             IntVar[][] strings = new IntVar[ir.getStrings().length][];
             for (int i = 0; i < strings.length; i++) {
@@ -1115,32 +1149,6 @@ public class IrCompiler {
         public Object visit(IrCard ir, IntVar reify) {
             SetVar set = compile(ir.getSet());
             return set.getCard();
-        }
-
-        private Pair<Integer, IrIntExpr> getCoefficient(IrIntExpr e) {
-            if (e instanceof IrMinus) {
-                return new Pair<>(-1, ((IrMinus) e).getExpr());
-            } else if (e instanceof IrMul) {
-                IrMul mul = (IrMul) e;
-                if (mul.getMultiplicand().isConstant()) {
-                    return new Pair<>(mul.getMultiplicand().getLowBound(), mul.getMultiplier());
-                }
-                if (mul.getMultiplier().isConstant()) {
-                    return new Pair<>(mul.getMultiplier().getLowBound(), mul.getMultiplicand());
-                }
-            }
-            return new Pair<>(1, e);
-        }
-
-        private Pair<int[], IrIntExpr[]> getCoefficients(IrIntExpr[] es) {
-            int[] coefficients = new int[es.length];
-            IrIntExpr[] exprs = new IrIntExpr[es.length];
-            for (int i = 0; i < es.length; i++) {
-                Pair<Integer, IrIntExpr> coef = getCoefficient(es[i]);
-                coefficients[i] = coef.getFst();
-                exprs[i] = coef.getSnd();
-            }
-            return new Pair<>(coefficients, exprs);
         }
 
         @Override
@@ -1418,6 +1426,11 @@ public class IrCompiler {
 
         @Override
         public Object visit(IrIntChannel ir, IntVar a) {
+            return compileBool(ir, a);
+        }
+
+        @Override
+        public Object visit(IrBinPacking ir, IntVar a) {
             return compileBool(ir, a);
         }
 
@@ -1751,6 +1764,32 @@ public class IrCompiler {
         return _ifThenElse(antecedent, consequent.reify(), alternative.reify());
     }
 
+    private Pair<Integer, IrIntExpr> getCoefficient(IrIntExpr e) {
+        if (e instanceof IrMinus) {
+            return new Pair<>(-1, ((IrMinus) e).getExpr());
+        } else if (e instanceof IrMul) {
+            IrMul mul = (IrMul) e;
+            if (mul.getMultiplicand().isConstant()) {
+                return new Pair<>(mul.getMultiplicand().getLowBound(), mul.getMultiplier());
+            }
+            if (mul.getMultiplier().isConstant()) {
+                return new Pair<>(mul.getMultiplier().getLowBound(), mul.getMultiplicand());
+            }
+        }
+        return new Pair<>(1, e);
+    }
+
+    private Pair<int[], IrIntExpr[]> getCoefficients(IrIntExpr[] es) {
+        int[] coefficients = new int[es.length];
+        IrIntExpr[] exprs = new IrIntExpr[es.length];
+        for (int i = 0; i < es.length; i++) {
+            Pair<Integer, IrIntExpr> coef = getCoefficient(es[i]);
+            coefficients[i] = coef.getFst();
+            exprs[i] = coef.getSnd();
+        }
+        return new Pair<>(coefficients, exprs);
+    }
+
     private Constraint _sum(IntVar sum, IntVar... vars) {
         for (IntVar var : vars) {
             if (!(var instanceof BoolVar)) {
@@ -1764,7 +1803,29 @@ public class IrCompiler {
         return model.sum(vars, "=", sum);
     }
 
+    private Constraint _sum(IntVar[] vars, String op, IntVar sum) {
+        for (IntVar var : vars) {
+            if (!(var instanceof BoolVar)) {
+                return model.sum(vars, op, sum);
+            }
+        }
+        return model.sum(Arrays.copyOf(vars, vars.length, BoolVar[].class), op, sum);
+    }
+
+    private Constraint _sum(IntVar[] vars, String op, int sum) {
+        for (IntVar var : vars) {
+            if (!(var instanceof BoolVar)) {
+                return model.sum(vars, op, sum);
+            }
+        }
+        return model.sum(Arrays.copyOf(vars, vars.length, BoolVar[].class), op, sum);
+    }
+
     private Constraint _scalar(IntVar sum, int[] coefficients, IntVar[] vars) {
+        return _scalar(vars, coefficients, "=", sum);
+    }
+
+    private Constraint _scalar(IntVar[] vars, int[] coefficients, String op, IntVar sum) {
         boolean allOnes = true;
         for (int coefficient : coefficients) {
             if (coefficient != 1) {
@@ -1773,9 +1834,23 @@ public class IrCompiler {
             }
         }
         if (allOnes) {
-            return _sum(sum, vars);
+            return _sum(vars, op, sum);
         }
-        return model.scalar(vars, coefficients, "=", sum);
+        return model.scalar(vars, coefficients, op, sum);
+    }
+
+    private Constraint _scalar(IntVar[] vars, int[] coefficients, String op, int sum) {
+        boolean allOnes = true;
+        for (int coefficient : coefficients) {
+            if (coefficient != 1) {
+                allOnes = false;
+                break;
+            }
+        }
+        if (allOnes) {
+            return _sum(vars, op, sum);
+        }
+        return model.scalar(vars, coefficients, op, sum);
     }
 
     private Constraint _times(IntVar multiplicand, IntVar multiplier, IntVar product) {

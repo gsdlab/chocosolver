@@ -849,6 +849,43 @@ public class Irs {
         return new IrIntChannel(ints, sets, TrueFalseDomain);
     }
 
+    public static IrBoolExpr binPacking(IrIntExpr[] itemBins, int[] itemSizes, IrIntExpr[] binLoads) {
+        if (itemBins.length != itemSizes.length) {
+            throw new IllegalArgumentException();
+        }
+        if (binLoads.length == 0) {
+            return itemBins.length == 0 ? True : False;
+        }
+        if (itemBins.length == 0) {
+            IrBoolExpr[] zeros = new IrBoolExpr[binLoads.length];
+            for (int i = 0; i < zeros.length; i++) {
+                zeros[i] = equal(binLoads[i], Zero);
+            }
+            return and(zeros);
+        }
+        boolean allConstant = true;
+        int[] constantSums = new int[binLoads.length];
+        for (int i = 0; i < itemBins.length; i++) {
+            if (itemBins[i].isConstant()) {
+                int b = itemBins[i].getLowBound();
+                if (b < 0 || b >= binLoads.length) {
+                    return False;
+                }
+                constantSums[b] += itemSizes[i];
+            } else {
+                allConstant = false;
+            }
+        }
+        if (allConstant) {
+            IrBoolExpr[] eqs = new IrBoolExpr[binLoads.length];
+            for (int b = 0; b < binLoads.length; b++) {
+                eqs[b] = equal(binLoads[b], constantSums[b]);
+            }
+            return and(eqs);
+        }
+        return new IrBinPacking(itemBins, itemSizes, binLoads, TrueFalseDomain);
+    }
+
     public static IrBoolExpr sort(IrIntExpr... array) {
         if (array.length <= 1) {
             return True;
@@ -1868,9 +1905,40 @@ public class Irs {
         }
         IrSetArrayExpr $children = subArray(children, 0, takeEnv.getHighBound() + 1);
 
-        IrIntExpr[] ints = IrUtil.asInts(children);
+        IrIntExpr[] ints = IrUtil.asInts($children);
         if (ints != null) {
             return joinFunction(take, ints, injective ? 1 : null);
+        }
+
+        boolean identityOrEmpty = true;
+        int maxIdentity = -1;
+        int minEmpty = Integer.MAX_VALUE;
+        PrimitiveIterator.OfInt idIter = takeEnv.iterator();
+        while (idIter.hasNext()) {
+            int val = idIter.next();
+            if (val < 0 || val >= $children.length()) {
+                identityOrEmpty = false;
+                break;
+            }
+            IrSetExpr child = get($children, val);
+            if (child.isConstant() && child.getKer().size() == 1 && child.getKer().getLowBound() == val) {
+                if (val > maxIdentity) {
+                    maxIdentity = val;
+                }
+            } else if (child.isConstant() && child.getKer().isEmpty()) {
+                if (val < minEmpty) {
+                    minEmpty = val;
+                }
+            } else {
+                identityOrEmpty = false;
+                break;
+            }
+        }
+        if (identityOrEmpty && maxIdentity < minEmpty) {
+            if (maxIdentity < 0) {
+                return EmptySet;
+            }
+            return minEmpty == Integer.MAX_VALUE ? take : mask(take, 0, maxIdentity + 1);
         }
 
         if (take.isConstant()) {

@@ -23,6 +23,7 @@ import org.clafer.ir.IrAllDifferent;
 import org.clafer.ir.IrAnd;
 import org.clafer.ir.IrArrayEquality;
 import org.clafer.ir.IrArrayToSet;
+import org.clafer.ir.IrBinPacking;
 import org.clafer.ir.IrBoolChannel;
 import org.clafer.ir.IrBoolExpr;
 import org.clafer.ir.IrBoolVar;
@@ -87,6 +88,7 @@ public class FBBT {
         boolDeducers.put(IrAllDifferent.class, new AllDifferentDeducer());
         boolDeducers.put(IrAnd.class, new AndDeducer());
         boolDeducers.put(IrArrayEquality.class, new ArrayEqualityDeducer());
+        boolDeducers.put(IrBinPacking.class, new BinPackingDeducer());
         boolDeducers.put(IrBoolChannel.class, new BoolChannelDeducer());
         boolDeducers.put(IrBoolVar.class, new BoolVarDeducer());
         boolDeducers.put(IrCompare.class, new CompareDeducer());
