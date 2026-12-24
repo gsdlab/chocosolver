@@ -6,6 +6,8 @@ import static org.clafer.math.LinearEquation.greaterThanEqual;
 import static org.clafer.math.LinearEquation.lessThanEqual;
 import static org.clafer.math.LinearFunctionBuilder.constant;
 import static org.clafer.math.LinearFunctionBuilder.term;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
@@ -80,5 +82,111 @@ public class LinearSystemTest {
         assertTrue(Util.in(greaterThanEqual(term(totalCost), constant(18)),
                 s.equalityElimination().fourierMotzkinElimination().strengthenInequalities()
                 .gaussJordanElimination().dominantElimination().getEquations()));
+    }
+
+    @Test
+    public void testContradictoryEqualitiesInEqualityElimination() {
+        Variable b = new Variable("b", 0, 2);
+        Variable d = new Variable("d", 0, 2);
+
+        // Exact system from issue #183: b + d = d and b + b = b + 2.
+        LinearEquation eq1 = equal(term(b).plusTerm(d), term(d));
+        LinearEquation eq2 = equal(term(b).plusTerm(b), term(b).plusConstant(2));
+        LinearSystem system = new LinearSystem(eq1, eq2);
+
+        LinearSystem eliminated = system.equalityElimination();
+        assertTrue(eliminated.isUnsatisfiable());
+        assertTrue(eliminated
+                .fourierMotzkinElimination()
+                .strengthenInequalities()
+                .gaussJordanElimination()
+                .addEquations(system.getEquations())
+                .dominantElimination()
+                .isUnsatisfiable());
+    }
+
+    @Test
+    public void testChainedContradictoryEqualitiesInEqualityElimination() {
+        Variable a = new Variable("a", -4, 4);
+        Variable b = new Variable("b", -4, 4);
+        Variable c = new Variable("c", -4, 4);
+
+        LinearSystem system = new LinearSystem(
+                equal(term(a).plusTerm(b), constant(0)),
+                equal(term(b).plusTerm(c), constant(0)),
+                equal(term(a), term(c).plusConstant(2))
+        );
+        assertTrue(system.equalityElimination().isUnsatisfiable());
+    }
+
+    @Test
+    public void testContradictoryInequalityFromEqualityElimination() {
+        Variable b = new Variable("b", 0, 2);
+        Variable d = new Variable("d", 0, 2);
+
+        LinearSystem system = new LinearSystem(
+                equal(term(b).plusTerm(d), term(d)),
+                greaterThanEqual(term(b), constant(2))
+        );
+        assertTrue(system.equalityElimination().isUnsatisfiable());
+    }
+
+    @Test
+    public void testContradictionInFourierMotzkinElimination() {
+        Variable x = new Variable("x", 0, 4);
+        Variable y = new Variable("y", 0, 4);
+
+        LinearSystem system = new LinearSystem(
+                lessThanEqual(term(x).plusTerm(y), constant(1)),
+                greaterThanEqual(term(x).plusTerm(y), constant(3))
+        );
+        assertTrue(system.fourierMotzkinElimination().isUnsatisfiable());
+    }
+
+    @Test
+    public void testContradictionInGaussJordanElimination() {
+        Variable x = new Variable("x", 0, 4);
+        Variable y = new Variable("y", 0, 4);
+        Variable z = new Variable("z", 0, 4);
+        Variable w = new Variable("w", 0, 4);
+
+        // 3+ variable equalities are skipped by equalityElimination and solved by Gauss-Jordan.
+        LinearSystem system = new LinearSystem(
+                equal(term(x).plusTerm(y).plusTerm(z), constant(1)),
+                equal(term(x).plusTerm(y).plusTerm(w), constant(1)),
+                equal(term(x).plusTerm(z).plusTerm(w), constant(1)),
+                equal(term(y).plusTerm(z).plusTerm(w), constant(1)),
+                equal(term(x).plusTerm(y).plusTerm(z).plusTerm(w), constant(3))
+        );
+        assertTrue(system.gaussJordanElimination().isUnsatisfiable());
+    }
+
+    @Test
+    public void testZeroVariableTautologyAndContradictionAcrossAllPasses() {
+        LinearEquation tautEq = equal(constant(0), constant(0));
+        LinearEquation tautLeq = lessThanEqual(constant(0), constant(1));
+        LinearSystem tautology = new LinearSystem(tautEq, tautLeq);
+        assertFalse(tautology.isUnsatisfiable());
+        assertFalse(tautology.equalityElimination().isUnsatisfiable());
+        assertFalse(tautology.fourierMotzkinElimination().isUnsatisfiable());
+        assertFalse(tautology.strengthenInequalities().isUnsatisfiable());
+        assertFalse(tautology.gaussJordanElimination().isUnsatisfiable());
+        assertFalse(tautology.dominantElimination().isUnsatisfiable());
+        assertEquals(0, tautology.equalityElimination().getEquations().length);
+        assertEquals(0, tautology.gaussJordanElimination().getEquations().length);
+
+        LinearEquation falseEq = equal(constant(0), constant(1));
+        LinearEquation falseLeq = lessThanEqual(constant(0), constant(-1));
+        for (LinearEquation contradiction : new LinearEquation[]{falseEq, falseLeq}) {
+            LinearSystem unsat = new LinearSystem(contradiction);
+            assertTrue(unsat.isUnsatisfiable());
+            assertTrue(unsat.equalityElimination().isUnsatisfiable());
+            assertTrue(unsat.fourierMotzkinElimination().isUnsatisfiable());
+            assertTrue(unsat.strengthenInequalities().isUnsatisfiable());
+            assertTrue(unsat.gaussJordanElimination().isUnsatisfiable());
+            assertTrue(unsat.dominantElimination().isUnsatisfiable());
+            assertFalse(contradiction.subsumes(falseLeq));
+            assertFalse(contradiction.subsumes(tautLeq));
+        }
     }
 }

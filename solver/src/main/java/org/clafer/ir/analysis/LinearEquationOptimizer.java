@@ -11,7 +11,9 @@ import java.util.stream.Stream;
 import org.clafer.collection.DisjointSets;
 import org.clafer.collection.Either;
 import org.clafer.collection.Triple;
+import org.clafer.common.UnsatisfiableException;
 import org.clafer.common.Util;
+import org.clafer.domain.BoolDomain;
 import org.clafer.domain.Domain;
 import org.clafer.domain.Domains;
 import org.clafer.ir.IrAdd;
@@ -173,6 +175,13 @@ public class LinearEquationOptimizer {
     }
 
     private Optional<IrBoolExpr> boolExpr(LinearEquation equation, Map<Variable, IrIntVar> map, int low, int high) {
+        BoolDomain entailed = equation.isEntailed();
+        if (entailed.isFalse()) {
+            throw new UnsatisfiableException();
+        }
+        if (entailed.isTrue()) {
+            return Optional.empty();
+        }
         Optional<LinearEquation> roundOpt = round(equation);
         if (!roundOpt.isPresent()) {
             return Optional.empty();
@@ -236,16 +245,25 @@ public class LinearEquationOptimizer {
         int low = Integer.MAX_VALUE;
         int high = Integer.MIN_VALUE;
         Map<LinearEquation, IrBoolExpr> trace = new HashMap<>();
+        boolean changed = false;
         for (IrBoolExpr constraint : module.getConstraints()) {
             Triple<LinearEquation, Domain, Domain> pair = linearEquation(constraint, map);
             if (pair != null) {
                 LinearEquation equation = pair.getFst();
-                Domain d1 = pair.getSnd();
-                Domain d2 = pair.getThd();
-                equations.add(equation);
-                low = Math.min(Math.min(low, d1.getLowBound()), d2.getLowBound());
-                high = Math.max(Math.max(high, d1.getHighBound()), d2.getHighBound());
-                trace.put(equation, constraint);
+                BoolDomain entailed = equation.isEntailed();
+                if (entailed.isFalse()) {
+                    throw new UnsatisfiableException();
+                }
+                if (entailed.isTrue()) {
+                    changed = true;
+                } else {
+                    Domain d1 = pair.getSnd();
+                    Domain d2 = pair.getThd();
+                    equations.add(equation);
+                    low = Math.min(Math.min(low, d1.getLowBound()), d2.getLowBound());
+                    high = Math.max(Math.max(high, d1.getHighBound()), d2.getHighBound());
+                    trace.put(equation, constraint);
+                }
             } else {
                 constraints.add(constraint);
             }
@@ -264,11 +282,15 @@ public class LinearEquationOptimizer {
             for (Set<Either<LinearEquation, Variable>> component : ds.connectedComponents()) {
                 Set<LinearEquation> componentEquations = Either.filterLeft(component);
                 LinearSystem system = new LinearSystem(componentEquations);
-                for (LinearEquation equation : system
+                LinearSystem optimized = system
                         .equalityElimination()
                         .fourierMotzkinElimination()
                         .strengthenInequalities()
-                        .gaussJordanElimination()
+                        .gaussJordanElimination();
+                if (optimized.isUnsatisfiable()) {
+                    throw new UnsatisfiableException();
+                }
+                for (LinearEquation equation : optimized
                         // TODO only add back necessary equations
                         .addEquations(componentEquations)
                         .dominantElimination()
@@ -284,7 +306,7 @@ public class LinearEquationOptimizer {
             }
             return new IrModule().addConstraints(constraints);
         }
-        return module;
+        return changed ? new IrModule().addConstraints(constraints) : module;
     }
 
     public static IrModule optimize(IrModule module) {
