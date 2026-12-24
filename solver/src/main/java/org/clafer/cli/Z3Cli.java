@@ -161,15 +161,15 @@ final class Z3Cli {
         } catch (Exception ignored) { return false; }
     }
 
-    static void run(File file, OptionSet options, PrintStream out) throws Exception {
-        run(file, options, out, false);
+    static int run(File file, OptionSet options, PrintStream out) throws Exception {
+        return run(file, options, out, false);
     }
 
-    static void runFallback(File file, OptionSet options, PrintStream out) throws Exception {
-        run(file, options, out, true);
+    static int runFallback(File file, OptionSet options, PrintStream out) throws Exception {
+        return run(file, options, out, true);
     }
 
-    private static void run(File file, OptionSet options, PrintStream out, boolean chocoRange) throws Exception {
+    private static int run(File file, OptionSet options, PrintStream out, boolean chocoRange) throws Exception {
         if (options.has("search")) throw new IllegalArgumentException("--search configures Choco; it is not supported by Z3");
         if (options.has("tl") && (Integer) options.valueOf("tl") < 1)
             throw new IllegalArgumentException("Trace length must be positive");
@@ -207,7 +207,7 @@ final class Z3Cli {
             Integer limit = enumerationLimit(backend, options);
             Repl.Io io = new Repl.Io(new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)), out, System.err);
             if (options.has("v")) {
-                backend.check(io, null, shown -> display(backend, shown.solution(), options, out, 1));
+                return backend.checkStatus(io, null, shown -> display(backend, shown.solution(), options, out, 1));
             } else if (options.has("all")) {
                 // An absolute input path must still save under --savedir.
                 File saveName = options.has("savedir") ? new File(file.getName()) : file;
@@ -225,6 +225,7 @@ final class Z3Cli {
                         options.has("scope") ? (Integer) options.valueOf("scope") : 1), io, options.has("diff"),
                         REPL.view(options)).run();
             } else normal(backend, options, out, limit);
+            return 0;
         }
     }
 

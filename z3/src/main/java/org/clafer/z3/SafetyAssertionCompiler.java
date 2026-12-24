@@ -101,7 +101,10 @@ final class SafetyAssertionCompiler {
     }
 
     private final class Builder {
+        private static final int MAX_DISJUNCTION_SPLITS = 16;
+
         private record PastKey(int expId, int selfId, Map<String, TemporalTester.ConstBinding> locals, boolean positive) {}
+        private record SignedExp(Exp exp, boolean positive) {}
 
         private final List<BoolExpr> initClauses = new ArrayList<>();
         private final List<BoolExpr> stateClauses = new ArrayList<>();
@@ -112,6 +115,7 @@ final class SafetyAssertionCompiler {
         private final Map<Exp, Integer> pastExpIds = new IdentityHashMap<>();
         private final Map<PastKey, FramePair> pastCache = new HashMap<>();
         private boolean oneStepEdge;
+        private int disjunctionSplits;
 
         Builder() {
             for (int t = 0; t <= horizon; t++) obligationsByFrame.add(new ArrayList<>());
@@ -306,15 +310,12 @@ final class SafetyAssertionCompiler {
                 nextLocals.put(var, new Value(sample.types(), sample.terms(), ctx.mkTrue()));
                 return compileSub(guard, selfId, nextLocals, body, positive, definedMode);
             }
-            boolean sign = positive;
-            Exp cur = body;
-            while (cur instanceof Unary u && u.op() == UnaryOp.NOT) { sign = !sign; cur = u.arg(); }
-            if (cur instanceof Temporal temp && temp.op() == TemporalOp.X) {
-                Exp inner = temp.args().getFirst();
+            Exp inner = extractCommonNext(body);
+            if (inner != null) {
                 if (!isStateLocal(inner))
                     return "1-step relational let assertion requires a state-local body inside X";
                 oneStepEdge = true;
-                final boolean innerSign = definedMode || sign;
+                final boolean innerSign = definedMode || positive;
                 for (int t = 1; t <= horizon; t++) {
                     final int prevT = t - 1;
                     final int curT = t;
@@ -368,11 +369,8 @@ final class SafetyAssertionCompiler {
                 }
                 return null;
             }
-            boolean sign = bodySign;
-            Exp cur = q.body();
-            while (cur instanceof Unary u && u.op() == UnaryOp.NOT) { sign = !sign; cur = u.arg(); }
-            if (cur instanceof Temporal temp && temp.op() == TemporalOp.X) {
-                Exp inner = temp.args().getFirst();
+            Exp inner = extractCommonNext(q.body());
+            if (inner != null) {
                 if (!isStateLocal(inner))
                     return "1-step relational quantified assertion requires a state-local body inside X";
                 oneStepEdge = true;
@@ -384,7 +382,7 @@ final class SafetyAssertionCompiler {
                         }
                     }
                 }
-                final boolean innerSign = definedMode || sign;
+                final boolean innerSign = definedMode || bodySign;
                 for (int t = 1; t <= horizon; t++) {
                     final int prevT = t - 1;
                     final int curT = t;
@@ -421,6 +419,10 @@ final class SafetyAssertionCompiler {
                     return compileTruth(guard, selfId, locals, u.arg(), !positive);
                 }
                 case Binary b when Set.of(BinaryOp.AND, BinaryOp.OR, BinaryOp.IMPLIES, BinaryOp.IFF, BinaryOp.XOR).contains(b.op()) -> {
+                    Exp lifted = extractCommonNext(b);
+                    if (lifted != null) {
+                        return compileTruth(nextGuard(selfId, guard, "mNextTG"), selfId, locals, lifted, positive);
+                    }
                     Binary bin = TemporalTester.foldBinary(b);
                     Exp left = bin.operands().get(0), right = bin.operands().get(1);
                     if ((bin.op() == BinaryOp.AND && positive) || (bin.op() == BinaryOp.OR && !positive)) {
@@ -440,13 +442,17 @@ final class SafetyAssertionCompiler {
                     if (bin.op() == BinaryOp.AND && !positive) {
                         return compileDisjunction(guard, selfId, locals, left, false, right, false);
                     }
-                    if (bin.op() == BinaryOp.IFF && positive) {
+                    if ((bin.op() == BinaryOp.IFF && positive) || (bin.op() == BinaryOp.XOR && !positive)) {
                         String err = compileDisjunction(guard, selfId, locals, left, false, right, true);
                         return err != null ? err : compileDisjunction(guard, selfId, locals, right, false, left, true);
                     }
                     return "non-safety Boolean combination of future operators in assertion";
                 }
                 case IfThenElse i -> {
+                    Exp lifted = extractCommonNext(i);
+                    if (lifted != null) {
+                        return compileTruth(nextGuard(selfId, guard, "mNextTG"), selfId, locals, lifted, positive);
+                    }
                     if (!isPastOnly(i.condition()))
                         return "conditional assertion with future condition";
                     FramePair cp = evalPast(i.condition(), selfId, locals, true);
@@ -516,22 +522,208 @@ final class SafetyAssertionCompiler {
             }
         }
 
+        /**
+         * Pulls an outermost {@code X} out of a non-guarded Boolean combination of {@code X}-headed
+         * formulas. Exact under Clafer's signed NNF + T2 parent-lifetime semantics for both
+         * {@code Defined} and signed {@code Truth} (both polarities), since {@code X} evaluates to
+         * {@code ~parentPresent(t+1) \/ body(t+1)} in both polarities and {@code ~p \/} distributes
+         * over both conjunction and disjunction.
+         */
+        private Exp extractCommonNext(Exp exp) {
+            if (exp instanceof Call c && tester.lowering.markers.contains(c.function()))
+                return extractCommonNext(c.args().getFirst());
+            if (exp instanceof Temporal temp && temp.op() == TemporalOp.X)
+                return temp.args().getFirst();
+            if (exp instanceof Unary u && u.op() == UnaryOp.NOT) {
+                Exp inner = extractCommonNext(u.arg());
+                return inner == null ? null : new Unary(u.span(), UnaryOp.NOT, inner);
+            }
+            if (exp instanceof Binary b && !tester.lowering.guards.contains(b)
+                    && Set.of(BinaryOp.AND, BinaryOp.OR, BinaryOp.IMPLIES, BinaryOp.IFF, BinaryOp.XOR).contains(b.op())) {
+                List<Exp> lifted = new ArrayList<>(b.operands().size());
+                for (Exp operand : b.operands()) {
+                    Exp inner = extractCommonNext(operand);
+                    if (inner == null) return null;
+                    lifted.add(inner);
+                }
+                return new Binary(b.span(), b.op(), lifted);
+            }
+            if (exp instanceof IfThenElse i) {
+                Exp c = extractCommonNext(i.condition());
+                if (c == null) return null;
+                Exp t = extractCommonNext(i.then());
+                if (t == null) return null;
+                Exp e = extractCommonNext(i.otherwise());
+                if (e == null) return null;
+                return new IfThenElse(i.span(), c, t, e);
+            }
+            return null;
+        }
+
         private String compileDisjunction(BoolExpr[] guard, int selfId, Map<String, Value> locals,
                 Exp a, boolean posA, Exp b, boolean posB) {
-            if (isPastOnly(a)) {
-                FramePair pa = evalPast(a, selfId, locals, posA);
-                if (pa == null) return "past operator over captured primitive/set value in assertion";
-                BoolExpr[] g = new BoolExpr[horizon + 1];
-                for (int t = 0; t <= horizon; t++) g[t] = tester.and2(guard[t], tester.not1(pa.truth()[t]));
-                return compileTruth(g, selfId, locals, b, posB);
+            return compileDisjunction(guard, selfId, locals, List.of(new SignedExp(a, posA), new SignedExp(b, posB)));
+        }
+
+        private void flattenDisjunct(Exp exp, boolean positive, List<SignedExp> out) {
+            while (true) {
+                if (exp instanceof Call c && tester.lowering.markers.contains(c.function())) {
+                    exp = c.args().getFirst();
+                } else if (exp instanceof Unary u && u.op() == UnaryOp.NOT) {
+                    exp = u.arg();
+                    positive = !positive;
+                } else {
+                    break;
+                }
             }
-            if (isPastOnly(b)) {
-                FramePair pb = evalPast(b, selfId, locals, posB);
-                if (pb == null) return "past operator over captured primitive/set value in assertion";
-                BoolExpr[] g = new BoolExpr[horizon + 1];
-                for (int t = 0; t <= horizon; t++) g[t] = tester.and2(guard[t], tester.not1(pb.truth()[t]));
-                return compileTruth(g, selfId, locals, a, posA);
+            if (exp instanceof Binary b && Set.of(BinaryOp.AND, BinaryOp.OR, BinaryOp.IMPLIES).contains(b.op())) {
+                Binary bin = TemporalTester.foldBinary(b);
+                Exp left = bin.operands().get(0), right = bin.operands().get(1);
+                if ((bin.op() == BinaryOp.OR && positive) || (bin.op() == BinaryOp.AND && !positive)) {
+                    flattenDisjunct(left, positive, out);
+                    flattenDisjunct(right, positive, out);
+                    return;
+                }
+                if (bin.op() == BinaryOp.IMPLIES && positive) {
+                    flattenDisjunct(left, false, out);
+                    flattenDisjunct(right, true, out);
+                    return;
+                }
             }
+            out.add(new SignedExp(exp, positive));
+        }
+
+        private String compileDisjunction(BoolExpr[] guard, int selfId, Map<String, Value> locals,
+                List<SignedExp> rawDisjuncts) {
+            EncodingBudget.check();
+            List<SignedExp> flat = new ArrayList<>();
+            for (SignedExp d : rawDisjuncts) flattenDisjunct(d.exp(), d.positive(), flat);
+
+            // Absorb `initially` anchors into the guard: `(starts -> body) \/ R` == `starts -> (body \/ R)`
+            // in both polarities (since negation pushes inside `initially`).
+            BoolExpr[] effGuard = guard;
+            boolean changedAnchor = true;
+            while (changedAnchor) {
+                changedAnchor = false;
+                List<SignedExp> nextFlat = new ArrayList<>(flat.size());
+                for (SignedExp d : flat) {
+                    if (d.exp() instanceof Anchor a && a.initially()) {
+                        if (effGuard == guard) effGuard = guard.clone();
+                        BoolExpr[] starts = startsGuard(selfId);
+                        for (int t = 0; t <= horizon; t++) effGuard[t] = tester.and2(effGuard[t], starts[t]);
+                        flattenDisjunct(a.body(), d.positive(), nextFlat);
+                        changedAnchor = true;
+                    } else {
+                        nextFlat.add(d);
+                    }
+                }
+                flat = nextFlat;
+            }
+
+            List<SignedExp> past = new ArrayList<>();
+            List<SignedExp> future = new ArrayList<>();
+            for (SignedExp d : flat) {
+                if (isPastOnly(d.exp())) past.add(d);
+                else future.add(d);
+            }
+
+            if (future.isEmpty()) {
+                List<BoolExpr[]> pastTruths = new ArrayList<>(past.size());
+                for (SignedExp p : past) {
+                    FramePair pp = evalPast(p.exp(), selfId, locals, p.positive());
+                    if (pp == null) return "past operator over captured primitive/set value in assertion";
+                    pastTruths.add(pp.truth());
+                }
+                for (int t = 0; t <= horizon; t++) {
+                    List<BoolExpr> disj = new ArrayList<>(pastTruths.size());
+                    for (BoolExpr[] pt : pastTruths) disj.add(pt[t]);
+                    require(t, ctx.mkImplies(effGuard[t], tester.any(disj)));
+                }
+                return null;
+            }
+
+            if (!past.isEmpty()) {
+                if (effGuard == guard) effGuard = guard.clone();
+                for (SignedExp p : past) {
+                    FramePair pp = evalPast(p.exp(), selfId, locals, p.positive());
+                    if (pp == null) return "past operator over captured primitive/set value in assertion";
+                    for (int t = 0; t <= horizon; t++) effGuard[t] = tester.and2(effGuard[t], tester.not1(pp.truth()[t]));
+                }
+            }
+
+            if (future.size() == 1) {
+                SignedExp only = future.getFirst();
+                return compileTruth(effGuard, selfId, locals, only.exp(), only.positive());
+            }
+
+            // Pull a common `X` out of all remaining future disjuncts (e.g. `X a || X b`, `X a => X b`,
+            // `p && X a => X b`, `X X a => X X b`).
+            List<SignedExp> liftedNext = new ArrayList<>(future.size());
+            boolean allNext = true;
+            for (SignedExp f : future) {
+                Exp inner = extractCommonNext(f.exp());
+                if (inner == null) { allNext = false; break; }
+                liftedNext.add(new SignedExp(inner, f.positive()));
+            }
+            if (allNext) {
+                return compileDisjunction(nextGuard(selfId, effGuard, "mNextTG"), selfId, locals, liftedNext);
+            }
+
+            // Distribute a conjunctive future disjunct or past-conditioned if-then-else across the disjunction
+            // (bounded to avoid exponential blowup).
+            if (disjunctionSplits < MAX_DISJUNCTION_SPLITS) {
+                for (int i = 0; i < future.size(); i++) {
+                    SignedExp f = future.get(i);
+                    List<SignedExp> rest = new ArrayList<>(future.size() - 1);
+                    for (int j = 0; j < future.size(); j++) if (j != i) rest.add(future.get(j));
+                    if (f.exp() instanceof Binary b
+                            && Set.of(BinaryOp.AND, BinaryOp.OR, BinaryOp.IMPLIES, BinaryOp.IFF, BinaryOp.XOR).contains(b.op())) {
+                        Binary bin = TemporalTester.foldBinary(b);
+                        Exp left = bin.operands().get(0), right = bin.operands().get(1);
+                        if ((bin.op() == BinaryOp.AND && f.positive()) || (bin.op() == BinaryOp.OR && !f.positive())) {
+                            disjunctionSplits++;
+                            List<SignedExp> b1 = new ArrayList<>(rest); b1.add(new SignedExp(left, f.positive()));
+                            String err = compileDisjunction(effGuard, selfId, locals, b1);
+                            if (err != null) return err;
+                            List<SignedExp> b2 = new ArrayList<>(rest); b2.add(new SignedExp(right, f.positive()));
+                            return compileDisjunction(effGuard, selfId, locals, b2);
+                        }
+                        if (bin.op() == BinaryOp.IMPLIES && !f.positive()) {
+                            disjunctionSplits++;
+                            List<SignedExp> b1 = new ArrayList<>(rest); b1.add(new SignedExp(left, true));
+                            String err = compileDisjunction(effGuard, selfId, locals, b1);
+                            if (err != null) return err;
+                            List<SignedExp> b2 = new ArrayList<>(rest); b2.add(new SignedExp(right, false));
+                            return compileDisjunction(effGuard, selfId, locals, b2);
+                        }
+                        if ((bin.op() == BinaryOp.IFF && f.positive()) || (bin.op() == BinaryOp.XOR && !f.positive())) {
+                            disjunctionSplits++;
+                            List<SignedExp> b1 = new ArrayList<>(rest);
+                            b1.add(new SignedExp(left, false)); b1.add(new SignedExp(right, true));
+                            String err = compileDisjunction(effGuard, selfId, locals, b1);
+                            if (err != null) return err;
+                            List<SignedExp> b2 = new ArrayList<>(rest);
+                            b2.add(new SignedExp(right, false)); b2.add(new SignedExp(left, true));
+                            return compileDisjunction(effGuard, selfId, locals, b2);
+                        }
+                    } else if (f.exp() instanceof IfThenElse ite && isPastOnly(ite.condition())) {
+                        FramePair cp = evalPast(ite.condition(), selfId, locals, true);
+                        if (cp == null) return "past operator over captured primitive/set value in conditional";
+                        disjunctionSplits++;
+                        BoolExpr[] gThen = new BoolExpr[horizon + 1], gElse = new BoolExpr[horizon + 1];
+                        for (int t = 0; t <= horizon; t++) {
+                            gThen[t] = tester.and2(effGuard[t], cp.truth()[t]);
+                            gElse[t] = tester.and2(effGuard[t], tester.not1(cp.truth()[t]));
+                        }
+                        List<SignedExp> b1 = new ArrayList<>(rest); b1.add(new SignedExp(ite.then(), f.positive()));
+                        String err = compileDisjunction(gThen, selfId, locals, b1);
+                        if (err != null) return err;
+                        List<SignedExp> b2 = new ArrayList<>(rest); b2.add(new SignedExp(ite.otherwise(), f.positive()));
+                        return compileDisjunction(gElse, selfId, locals, b2);
+                    }
+                }
+            }
+
             return "disjunction of two future formulas in assertion is outside deterministic safety duality";
         }
 
