@@ -1,8 +1,19 @@
 package org.clafer.ir.analysis;
 
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.clafer.ast.ToAst;
+import org.clafer.compiler.ClaferCompiler;
+import org.clafer.compiler.ClaferOption;
+import org.clafer.frontend.ToIr;
 import org.clafer.ir.IrIntVar;
 import org.clafer.ir.IrModule;
 import org.clafer.ir.Irs;
+import org.clafer.scope.Scope;
+import org.clafer.scope.ScopeFile;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
@@ -70,5 +81,102 @@ public class LinearEquationOptimizerTest {
         module = LinearEquationOptimizer.optimize(module);
 
         assertTrue(module.getConstraints().contains(Irs.lessThanEqual(Irs.One, i0)));
+    }
+
+    @Test(timeout = 10000)
+    public void testEndToEndIssue184FourierMotzkinTerminatesAndFindsAllInstances() throws Exception {
+        String source = "a -> integer\n"
+                + "  [ this >= 0 && this <= 2 ]\n"
+                + "b -> integer\n"
+                + "  [ this >= 0 && this <= 2 ]\n"
+                + "c -> integer\n"
+                + "  [ this >= 0 && this <= 2 ]\n"
+                + "d -> integer\n"
+                + "  [ this >= 0 && this <= 2 ]\n"
+                + "[ c + b >= c ]\n"
+                + "[ c + b >= d ]\n"
+                + "[ d > c + 0 ]\n"
+                + "[ d > a ]\n";
+
+        Set<String> expected = new HashSet<>();
+        for (int a = 0; a <= 2; a++) {
+            for (int b = 0; b <= 2; b++) {
+                for (int c = 0; c <= 2; c++) {
+                    for (int d = 0; d <= 2; d++) {
+                        if (c + b >= c && c + b >= d && d > c && d > a) {
+                            expected.add("a=" + a + ",b=" + b + ",c=" + c + ",d=" + d);
+                        }
+                    }
+                }
+            }
+        }
+        assertEquals(8, expected.size());
+
+        var input = ToIr.toIr(source);
+        assertEquals(List.of(), input.messages());
+        var ast = ToAst.toAst(input.model());
+        assertEquals(List.of(), ast.diagnostics());
+        var scope = ScopeFile.parse(input.scopes().orElseThrow().scopeFile(), "issue184.cfr-scope")
+                .applyTo(Scope.defaultScope(1).toScope(), ast.model());
+
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = ClaferCompiler.compile(ast.model(), scope, option);
+            Set<String> got = new HashSet<>();
+            while (solver.find()) {
+                assertTrue("Unexpected extra solutions", solver.instanceCount() < 20);
+                got.add(Arrays.stream(solver.instance().getTopClafers())
+                        .map(cl -> cl.getType().getName() + "=" + cl.getRef())
+                        .sorted().collect(Collectors.joining(",")));
+            }
+            assertEquals("Option " + option, expected, got);
+        }
+    }
+
+    @Test(timeout = 10000)
+    public void testEndToEndCyclicLinearInequalitiesTerminateAndMatchBruteForce() throws Exception {
+        String source = "a -> integer\n"
+                + "  [ this >= 0 && this <= 2 ]\n"
+                + "b -> integer\n"
+                + "  [ this >= 0 && this <= 2 ]\n"
+                + "c -> integer\n"
+                + "  [ this >= 0 && this <= 2 ]\n"
+                + "d -> integer\n"
+                + "  [ this >= 0 && this <= 2 ]\n"
+                + "[ c + b >= d ]\n"
+                + "[ a + b >= d ]\n"
+                + "[ d > c ]\n"
+                + "[ d > a ]\n";
+
+        Set<String> expected = new HashSet<>();
+        for (int a = 0; a <= 2; a++) {
+            for (int b = 0; b <= 2; b++) {
+                for (int c = 0; c <= 2; c++) {
+                    for (int d = 0; d <= 2; d++) {
+                        if (c + b >= d && a + b >= d && d > c && d > a) {
+                            expected.add("a=" + a + ",b=" + b + ",c=" + c + ",d=" + d);
+                        }
+                    }
+                }
+            }
+        }
+
+        var input = ToIr.toIr(source);
+        assertEquals(List.of(), input.messages());
+        var ast = ToAst.toAst(input.model());
+        assertEquals(List.of(), ast.diagnostics());
+        var scope = ScopeFile.parse(input.scopes().orElseThrow().scopeFile(), "issue184-cyclic.cfr-scope")
+                .applyTo(Scope.defaultScope(1).toScope(), ast.model());
+
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = ClaferCompiler.compile(ast.model(), scope, option);
+            Set<String> got = new HashSet<>();
+            while (solver.find()) {
+                assertTrue("Unexpected extra solutions", solver.instanceCount() < 50);
+                got.add(Arrays.stream(solver.instance().getTopClafers())
+                        .map(cl -> cl.getType().getName() + "=" + cl.getRef())
+                        .sorted().collect(Collectors.joining(",")));
+            }
+            assertEquals("Option " + option, expected, got);
+        }
     }
 }
