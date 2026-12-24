@@ -19,6 +19,7 @@ import org.clafer.scope.Scope;
 import org.clafer.scope.ScopeFile;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
@@ -85,6 +86,240 @@ public class LinearEquationOptimizerTest {
         module = LinearEquationOptimizer.optimize(module);
 
         assertTrue(module.getConstraints().contains(Irs.lessThanEqual(Irs.One, i0)));
+    }
+
+    @Test
+    public void testContradictoryLinearEquationsThrowUnsatisfiable() {
+        IrModule module = new IrModule();
+        IrIntVar b = Irs.boundInt("b", 0, 2);
+        IrIntVar d = Irs.boundInt("d", 0, 2);
+        module.addConstraint(Irs.equal(Irs.add(b, d), d));
+        module.addConstraint(Irs.equal(Irs.add(b, b), Irs.add(b, 2)));
+
+        assertThrows(UnsatisfiableException.class, () -> LinearEquationOptimizer.optimize(module));
+    }
+
+    @Test
+    public void testSelfContradictoryZeroVariableEquationThrowsUnsatisfiable() {
+        IrModule module = new IrModule();
+        IrIntVar b = Irs.boundInt("b", 0, 2);
+        IrIntVar d = Irs.boundInt("d", 0, 2);
+        module.addConstraint(Irs.equal(Irs.add(b, d), Irs.add(Irs.add(d, b), 1)));
+
+        assertThrows(UnsatisfiableException.class, () -> LinearEquationOptimizer.optimize(module));
+    }
+
+    @Test
+    public void testTautologyZeroVariableEquationIsDropped() {
+        IrModule module = new IrModule();
+        IrIntVar b = Irs.boundInt("b", 0, 2);
+        IrIntVar d = Irs.boundInt("d", 0, 2);
+        module.addVariables(b, d);
+        module.addConstraint(Irs.equal(Irs.add(b, d), Irs.add(d, b)));
+
+        IrModule optimized = LinearEquationOptimizer.optimize(module);
+        assertEquals(2, optimized.getConstraints().size());
+    }
+
+    @Test
+    public void testContradictoryThreeVariableEqualitiesThrowUnsatisfiable() {
+        IrModule module = new IrModule();
+        IrIntVar x = Irs.boundInt("x", 0, 4);
+        IrIntVar y = Irs.boundInt("y", 0, 4);
+        IrIntVar z = Irs.boundInt("z", 0, 4);
+        module.addConstraint(Irs.equal(Irs.add(x, y, z), 1));
+        module.addConstraint(Irs.equal(Irs.add(x, y, z), 3));
+
+        assertThrows(UnsatisfiableException.class, () -> LinearEquationOptimizer.optimize(module));
+    }
+
+    @Test
+    public void testContradictoryDenseEqualitiesHaveNoSolutions() {
+        IrModule module = new IrModule();
+        IrIntVar x = Irs.boundInt("x", 0, 4);
+        IrIntVar y = Irs.boundInt("y", 0, 4);
+        IrIntVar z = Irs.boundInt("z", 0, 4);
+        IrIntVar w = Irs.boundInt("w", 0, 4);
+        module.addConstraint(Irs.equal(Irs.add(x, y, z), 1));
+        module.addConstraint(Irs.equal(Irs.add(x, y, w), 1));
+        module.addConstraint(Irs.equal(Irs.add(x, z, w), 1));
+        module.addConstraint(Irs.equal(Irs.add(y, z, w), 1));
+        module.addConstraint(Irs.equal(Irs.add(x, y, z, w), 3));
+
+        // Fourier-Motzkin elimination keeps only some of the inequalities, so the optimizer
+        // may leave this contradiction to the solver. Without coalescing, the solver gets it.
+        Model model = new Model();
+        try {
+            IrCompiler.compile(module, model, false);
+        } catch (UnsatisfiableException e) {
+            return;
+        }
+        assertFalse(model.getSolver().solve());
+    }
+
+    @Test(timeout = 60000)
+    public void testEndToEndIssue183ContradictoryLinearEquationsHaveNoInstances() throws Exception {
+        String source = "b -> integer\n"
+                + "  [ this >= 0 && this <= 2 ]\n"
+                + "d -> integer\n"
+                + "  [ this >= 0 && this <= 2 ]\n"
+                + "[ b + d = d ]\n"
+                + "[ b + b = b + 2 ]\n";
+
+        var input = ToIr.toIr(source);
+        assertEquals(List.of(), input.messages());
+        var ast = ToAst.toAst(input.model());
+        assertEquals(List.of(), ast.diagnostics());
+        var scope = ScopeFile.parse(input.scopes().orElseThrow().scopeFile(), "issue183.cfr-scope")
+                .applyTo(Scope.defaultScope(1).toScope(), ast.model());
+
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = ClaferCompiler.compile(ast.model(), scope, option);
+            assertFalse("Expected no instances for " + option, solver.find());
+        }
+
+        var unsat = ClaferCompiler.compileUnsat(ast.model(), scope);
+        assertEquals("Expected both contradictory constraints in unsat core", 2, unsat.unsatCore().size());
+    }
+
+    @Test(timeout = 60000)
+    public void testEndToEndSelfContradictoryLinearEquationHasNoInstances() throws Exception {
+        String source = "b -> integer\n"
+                + "  [ this >= 0 && this <= 2 ]\n"
+                + "d -> integer\n"
+                + "  [ this >= 0 && this <= 2 ]\n"
+                + "[ b + d = d + b + 1 ]\n";
+
+        var input = ToIr.toIr(source);
+        assertEquals(List.of(), input.messages());
+        var ast = ToAst.toAst(input.model());
+        assertEquals(List.of(), ast.diagnostics());
+        var scope = ScopeFile.parse(input.scopes().orElseThrow().scopeFile(), "issue183-self.cfr-scope")
+                .applyTo(Scope.defaultScope(1).toScope(), ast.model());
+
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = ClaferCompiler.compile(ast.model(), scope, option);
+            assertFalse("Expected no instances for " + option, solver.find());
+        }
+    }
+
+    @Test(timeout = 60000)
+    public void testEndToEndConsistentRedundantLinearEquationsSolve() throws Exception {
+        String source = "b -> integer\n"
+                + "  [ this >= 0 && this <= 2 ]\n"
+                + "d -> integer\n"
+                + "  [ this >= 0 && this <= 2 ]\n"
+                + "[ b + d = d ]\n"
+                + "[ b + b = b ]\n";
+
+        var input = ToIr.toIr(source);
+        assertEquals(List.of(), input.messages());
+        var ast = ToAst.toAst(input.model());
+        assertEquals(List.of(), ast.diagnostics());
+        var scope = ScopeFile.parse(input.scopes().orElseThrow().scopeFile(), "issue183-consistent.cfr-scope")
+                .applyTo(Scope.defaultScope(1).toScope(), ast.model());
+
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = ClaferCompiler.compile(ast.model(), scope, option);
+            assertEquals("Expected 3 solutions (b=0, d in 0..2) for " + option, 3, solver.allInstances().length);
+        }
+    }
+
+    @Test(timeout = 10000)
+    public void testEndToEndIssue184FourierMotzkinTerminatesAndFindsAllInstances() throws Exception {
+        String source = "a -> integer\n"
+                + "  [ this >= 0 && this <= 2 ]\n"
+                + "b -> integer\n"
+                + "  [ this >= 0 && this <= 2 ]\n"
+                + "c -> integer\n"
+                + "  [ this >= 0 && this <= 2 ]\n"
+                + "d -> integer\n"
+                + "  [ this >= 0 && this <= 2 ]\n"
+                + "[ c + b >= c ]\n"
+                + "[ c + b >= d ]\n"
+                + "[ d > c + 0 ]\n"
+                + "[ d > a ]\n";
+
+        Set<String> expected = new HashSet<>();
+        for (int a = 0; a <= 2; a++) {
+            for (int b = 0; b <= 2; b++) {
+                for (int c = 0; c <= 2; c++) {
+                    for (int d = 0; d <= 2; d++) {
+                        if (c + b >= c && c + b >= d && d > c && d > a) {
+                            expected.add("a=" + a + ",b=" + b + ",c=" + c + ",d=" + d);
+                        }
+                    }
+                }
+            }
+        }
+        assertEquals(8, expected.size());
+
+        var input = ToIr.toIr(source);
+        assertEquals(List.of(), input.messages());
+        var ast = ToAst.toAst(input.model());
+        assertEquals(List.of(), ast.diagnostics());
+        var scope = ScopeFile.parse(input.scopes().orElseThrow().scopeFile(), "issue184.cfr-scope")
+                .applyTo(Scope.defaultScope(1).toScope(), ast.model());
+
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = ClaferCompiler.compile(ast.model(), scope, option);
+            Set<String> got = new HashSet<>();
+            while (solver.find()) {
+                assertTrue("Unexpected extra solutions", solver.instanceCount() < 20);
+                got.add(Arrays.stream(solver.instance().getTopClafers())
+                        .map(cl -> cl.getType().getName() + "=" + cl.getRef())
+                        .sorted().collect(Collectors.joining(",")));
+            }
+            assertEquals("Option " + option, expected, got);
+        }
+    }
+
+    @Test(timeout = 10000)
+    public void testEndToEndCyclicLinearInequalitiesTerminateAndMatchBruteForce() throws Exception {
+        String source = "a -> integer\n"
+                + "  [ this >= 0 && this <= 2 ]\n"
+                + "b -> integer\n"
+                + "  [ this >= 0 && this <= 2 ]\n"
+                + "c -> integer\n"
+                + "  [ this >= 0 && this <= 2 ]\n"
+                + "d -> integer\n"
+                + "  [ this >= 0 && this <= 2 ]\n"
+                + "[ c + b >= d ]\n"
+                + "[ a + b >= d ]\n"
+                + "[ d > c ]\n"
+                + "[ d > a ]\n";
+
+        Set<String> expected = new HashSet<>();
+        for (int a = 0; a <= 2; a++) {
+            for (int b = 0; b <= 2; b++) {
+                for (int c = 0; c <= 2; c++) {
+                    for (int d = 0; d <= 2; d++) {
+                        if (c + b >= d && a + b >= d && d > c && d > a) {
+                            expected.add("a=" + a + ",b=" + b + ",c=" + c + ",d=" + d);
+                        }
+                    }
+                }
+            }
+        }
+
+        var input = ToIr.toIr(source);
+        assertEquals(List.of(), input.messages());
+        var ast = ToAst.toAst(input.model());
+        assertEquals(List.of(), ast.diagnostics());
+        var scope = ScopeFile.parse(input.scopes().orElseThrow().scopeFile(), "issue184-cyclic.cfr-scope")
+                .applyTo(Scope.defaultScope(1).toScope(), ast.model());
+
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = ClaferCompiler.compile(ast.model(), scope, option);
+            Set<String> got = new HashSet<>();
+            while (solver.find()) {
+                assertTrue("Unexpected extra solutions", solver.instanceCount() < 50);
+                got.add(Arrays.stream(solver.instance().getTopClafers())
+                        .map(cl -> cl.getType().getName() + "=" + cl.getRef())
+                        .sorted().collect(Collectors.joining(",")));
+            }
+            assertEquals("Option " + option, expected, got);
+        }
     }
 
     private static void assertOptimizedUnsatisfiable(IrModule module) {
