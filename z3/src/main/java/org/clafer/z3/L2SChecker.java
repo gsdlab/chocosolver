@@ -311,9 +311,11 @@ final class L2SChecker {
             }
 
             if (!finite) {
+                String what = assertion == null ? "fair lasso" : "fair lasso counterexample";
+                String req = assertion == null ? "l2s emptiness proof" : "l2s liveness proof";
                 return new Result(Outcome.INCONCLUSIVE, maxDepth, null,
-                        "no fair lasso counterexample found within depth " + maxDepth
-                                + "; l2s liveness proof requires a provably finite-state model");
+                        "no " + what + " found within depth " + maxDepth
+                                + "; " + req + " requires a provably finite-state model");
             }
             return new Result(Outcome.INCONCLUSIVE, maxDepth, null,
                     "finite-state l2s reached depth " + maxDepth + " without proof or fair lasso");

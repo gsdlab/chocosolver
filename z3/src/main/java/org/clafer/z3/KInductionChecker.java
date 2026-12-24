@@ -279,7 +279,10 @@ final class KInductionChecker {
             Ir.Assertion a = assertions.get(i);
             PhaseResult defRes = defResults[i];
             if (defRes == null) {
-                if (defUnsupported[i] != null) {
+                if (modelVacuous) {
+                    out.add(new InductionResult(a, InductionStatus.VACUOUS, modelFeasibility.depth(),
+                            null, List.of(), modelFeasibility.detail(), false));
+                } else if (defUnsupported[i] != null) {
                     out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, 0, null, List.of(),
                             "definedness check unsupported: " + defUnsupported[i], modelTraceEstablished));
                 } else {
@@ -311,15 +314,23 @@ final class KInductionChecker {
                     continue;
                 }
                 case INCONCLUSIVE -> {
-                    out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, defRes.depth(), null, List.of(),
-                            "definedness inconclusive: " + defRes.detail(), modelTraceEstablished));
+                    if (modelVacuous) {
+                        out.add(new InductionResult(a, InductionStatus.VACUOUS, modelFeasibility.depth(),
+                                null, List.of(), modelFeasibility.detail(), false));
+                    } else {
+                        out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, defRes.depth(), null, List.of(),
+                                "definedness inconclusive: " + defRes.detail(), modelTraceEstablished));
+                    }
                     continue;
                 }
                 case PROVED -> { /* proceed to Truth */ }
             }
             PhaseResult truthRes = truthResults[i];
             if (truthRes == null) {
-                if (truthUnsupported[i] != null) {
+                if (modelVacuous) {
+                    out.add(new InductionResult(a, InductionStatus.VACUOUS, modelFeasibility.depth(),
+                            null, List.of(), modelFeasibility.detail(), false));
+                } else if (truthUnsupported[i] != null) {
                     String extra = l2sInconclusiveNote[i] != null ? "; " + l2sInconclusiveNote[i]
                             : (budgetError != null ? "; " + budgetError : "");
                     out.add(new InductionResult(a, InductionStatus.INCONCLUSIVE, defRes.depth(), null, List.of(),
@@ -351,8 +362,11 @@ final class KInductionChecker {
                         : new InductionResult(a, InductionStatus.UNCONFIRMED_COUNTEREXAMPLE,
                                 truthRes.depth(), null, truthRes.prefixStates(), truthRes.detail(),
                                 modelTraceEstablished);
-                case INCONCLUSIVE -> new InductionResult(a, InductionStatus.INCONCLUSIVE,
-                        truthRes.depth(), null, List.of(), truthRes.detail(), modelTraceEstablished);
+                case INCONCLUSIVE -> modelVacuous
+                        ? new InductionResult(a, InductionStatus.VACUOUS,
+                                modelFeasibility.depth(), null, List.of(), modelFeasibility.detail(), false)
+                        : new InductionResult(a, InductionStatus.INCONCLUSIVE,
+                                truthRes.depth(), null, List.of(), truthRes.detail(), modelTraceEstablished);
             });
         }
         return List.copyOf(out);

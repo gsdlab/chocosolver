@@ -1398,5 +1398,86 @@ public class Z3KInductionTest {
             assertEquals(results.get(1).toString(), InductionStatus.COUNTEREXAMPLE, results.get(1).status());
             assertTrue(results.get(1).toString(), results.get(1).traceEstablished());
         }
+
+        // 6. Finite-state pure-safety countdown whose NoInitPath (101) exceeds feasibilityDepth (10):
+        //    falls back to finite-state l2s Spacer CHC and proves VACUOUS.
+        String boundedCountdown = """
+                x -> integer
+                [ x >= 0 ]
+                [ initially x = 100 ]
+                [ let old = x.dref in X (x = old - 1) ]
+                assert [ x >= 0 ]
+                """;
+        try (var b = backend(boundedCountdown)) {
+            InductionResult r = b.checkAssertionsByKInduction(5).getFirst();
+            assertEquals(r.toString(), InductionStatus.VACUOUS, r.status());
+            assertFalse(r.toString(), r.traceEstablished());
+            assertTrue(r.detail(), r.detail().contains("finite-state l2s"));
+        }
+
+        // 7. Batch consistency when model emptiness is proved post-proof while another assertion
+        //    in the same batch was INCONCLUSIVE (depth-limited) or unsupported (freeze-LTL):
+        //    every assertion in the empty model must report VACUOUS consistently.
+        String batchDepthLimitedVacuous = """
+                x -> integer
+                [ initially x = 0 ]
+                [ let old = x.dref in X (x = old + 1) ]
+                [ x <= 5 ]
+                assert [ x >= 0 ]
+                assert [ x != 5 ]
+                """;
+        try (var b = backend(batchDepthLimitedVacuous)) {
+            List<InductionResult> results = b.checkAssertionsByKInduction(2);
+            assertEquals(2, results.size());
+            assertEquals(results.get(0).toString(), InductionStatus.VACUOUS, results.get(0).status());
+            assertEquals(results.get(1).toString(), InductionStatus.VACUOUS, results.get(1).status());
+        }
+
+        String batchFairVacuousUnsupported = """
+                x -> integer
+                [ initially x = 0 ]
+                [ x >= 0 && x <= 10 ]
+                [ let ox = x.dref in (if ox < 5 then X (x = ox + 1) else X (x = ox)) ]
+                b ?
+                [ some b <=> x = 8 ]
+                [ initially (sometime b) ]
+                assert [ x >= 0 ]
+                assert [ let x0 = x.dref in G (x >= x0) ]
+                """;
+        try (var b = backend(batchFairVacuousUnsupported)) {
+            List<InductionResult> results = b.checkAssertionsByKInduction(10);
+            assertEquals(2, results.size());
+            assertEquals(results.get(0).toString(), InductionStatus.VACUOUS, results.get(0).status());
+            assertEquals(results.get(1).toString(), InductionStatus.VACUOUS, results.get(1).status());
+        }
+
+        // 8. Pure-safety captured-previous feasibility: alternating cycle certifies a lasso
+        //    (traceEstablished=true), whereas strictly decreasing x in {0, 1} detects NoInitPath(2).
+        String capturedPrevLasso = """
+                x -> integer
+                [ x = 0 || x = 2 ]
+                [ initially x = 2 ]
+                [ let now = x.dref in !(previous (x = now)) ]
+                assert [ x = 0 || x = 2 ]
+                """;
+        try (var b = backend(capturedPrevLasso)) {
+            InductionResult r = b.checkAssertionsByKInduction(5).getFirst();
+            assertEquals(r.toString(), InductionStatus.PROVED, r.status());
+            assertTrue(r.toString(), r.traceEstablished());
+        }
+
+        String capturedPrevEmpty = """
+                x -> integer
+                [ x = 0 || x = 1 ]
+                [ let now = x.dref in !(previous (x <= now)) ]
+                assert [ x = 0 || x = 1 ]
+                """;
+        try (var b = backend(capturedPrevEmpty)) {
+            InductionResult r = b.checkAssertionsByKInduction(5).getFirst();
+            assertEquals(r.toString(), InductionStatus.VACUOUS, r.status());
+            assertEquals(2, r.depth());
+            assertFalse(r.toString(), r.traceEstablished());
+            assertTrue(r.detail(), r.detail().contains("NoInitPath"));
+        }
     }
 }
