@@ -2,7 +2,9 @@ package org.clafer.z3;
 
 import com.microsoft.z3.*;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.*;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import org.clafer.frontend.Core;
 import org.clafer.frontend.Lexer;
@@ -42,24 +44,40 @@ final class ExpressionEncoder {
     private final Set<String> extractions = new LinkedHashSet<>();
 
     private final Map<BoolExpr, ReferenceSetEquality.Rewrite> searchEqualities = new LinkedHashMap<>();
+    private final Set<Value> intersections = Collections.newSetFromMap(new IdentityHashMap<>());
     private ReferenceSetEquality referenceSets;
     private boolean collectingSearchEqualities;
+    final FiniteSetEncoding finiteSets;
 
+    void attachDefinitions(Consumer<BoolExpr> definitions) {
+        finiteSets.attachDefinitions(definitions);
+    }
+    void finishSearch(Solver enumeration) {
+        finiteSets.finishSearch(enumeration);
+    }
     void beginConstraint() {
         sourceSpans.clear(); extractions.clear(); searchEqualities.clear();
+        intersections.clear();
+        finiteSets.beginConstraint();
         collectingSearchEqualities = true;
     }
     BoolExpr searchConstraint(Value value, BoolExpr guard) {
         collectingSearchEqualities = false;
-        BoolExpr original = guard.isTrue() ? truth(value) : ctx.mkImplies(guard, truth(value));
-        if (searchEqualities.isEmpty()) return original;
-        List<BoolExpr> clauses = new ArrayList<>();
-        for (var equality : searchEqualities.entrySet())
-            clauses.addAll(referenceSets.assignments(original, equality.getKey(), equality.getValue()));
-        clauses.add((BoolExpr) original.substitute(searchEqualities.keySet().toArray(Expr<?>[]::new),
-                searchEqualities.values().stream().map(ReferenceSetEquality.Rewrite::equality).toArray(Expr<?>[]::new)));
-        searchEqualities.clear();
-        return ctx.mkAnd(clauses.toArray(BoolExpr[]::new));
+        BoolExpr body = truth(value);
+        finiteSets.recordSearchConstraint(guard, body);
+        BoolExpr original = guard.isTrue() ? body : ctx.mkImplies(guard, body);
+        BoolExpr result = original;
+        if (!searchEqualities.isEmpty()) {
+            List<BoolExpr> clauses = new ArrayList<>();
+            for (var equality : searchEqualities.entrySet())
+                clauses.addAll(referenceSets.assignments(original, equality.getKey(), equality.getValue()));
+            clauses.add((BoolExpr) original.substitute(searchEqualities.keySet().toArray(Expr<?>[]::new),
+                    searchEqualities.values().stream().map(ReferenceSetEquality.Rewrite::equality).toArray(Expr<?>[]::new)));
+            searchEqualities.clear();
+            result = ctx.mkAnd(clauses.toArray(BoolExpr[]::new));
+        }
+        if (finiteSets.hasSearchRewrites()) result = finiteSets.applySearchRewrites(result);
+        return result;
     }
     String definednessDescription() {
         return "definedness of constraint" + (extractions.isEmpty() ? "" : "; " + String.join("; ", extractions)
@@ -79,6 +97,7 @@ final class ExpressionEncoder {
 
     ExpressionEncoder(Context ctx, SlotAllocator slots, NumericEncoding numbers, GuardedLowering lowering, TemporalEvaluation temporal) {
         this.ctx = ctx; this.slots = slots; this.numbers = numbers; this.lowering = lowering; this.temporal = temporal;
+        this.finiteSets = new FiniteSetEncoding(ctx, slots, this);
     }
 
     Value single(Kind kind, Expr<?> value, BoolExpr defined) {
@@ -141,7 +160,7 @@ final class ExpressionEncoder {
     private Type objectType(String uid) { return new Type(OBJECT, uid); }
     private Value empty(Type type) { return new Value(List.of(type), List.of(), ctx.mkTrue()); }
 
-    private List<Slot> pool(Type type) {
+    List<Slot> pool(Type type) {
         return pools.computeIfAbsent(type, this::buildPool);
     }
     private List<Slot> buildPool(Type type) {
@@ -219,6 +238,19 @@ final class ExpressionEncoder {
             case ParentOf e -> parent(temporal != null && e.left() instanceof This ? identity(env.self()) : evaluate(e.left(), env, relation));
             case Unary e -> unary(e, env, relation);
             case Binary e -> {
+                if (e.operands().size() == 2) {
+                    if (e.op() == BinaryOp.IMPLIES) {
+                        Value lhs = evaluate(e.operands().get(0), env, relation);
+                        boolean wasDefining = finiteSets.isDefining();
+                        if (finiteSets.isKnownFalseInSearch(truth(lhs))) finiteSets.setDefining(false);
+                        Value rhs;
+                        try { rhs = evaluate(e.operands().get(1), env, relation); }
+                        finally { finiteSets.setDefining(wasDefining); }
+                        yield binary(BinaryOp.IMPLIES, lhs, rhs, e);
+                    }
+                    Value cardCmp = tryCompareCardinality(e, env);
+                    if (cardCmp != null) yield cardCmp;
+                }
                 Value result = evaluate(e.operands().getFirst(), env, relation);
                 for (int i = 1; i < e.operands().size(); i++)
                     result = binary(e.op(), result, evaluate(e.operands().get(i), env, relation), e);
@@ -227,6 +259,10 @@ final class ExpressionEncoder {
             case IfThenElse e -> conditional(e, env, relation);
             case Quantified e -> quantified(e, env);
             case QuantifiedSet e -> {
+                if (e.set() instanceof Binary inter && inter.op() == BinaryOp.INTER && inter.operands().size() == 2) {
+                    Value fast = tryQuantifiedIntersection(e.quantifier(), inter, env);
+                    if (fast != null) yield fast;
+                }
                 Value set = evaluate(e.set(), env);
                 yield bool(setQuantifierTest(e.quantifier(), set), set.defined());
             }
@@ -342,7 +378,7 @@ final class ExpressionEncoder {
     }
 
     /** Coalescing identical symbolic tuples limits growth during repeated navigation. */
-    private Value compact(Value value) {
+    Value compact(Value value) {
         if (value.terms().isEmpty()) return value;
         if (value.terms().size() == 1)
             return value.terms().getFirst().active().isFalse()
@@ -355,7 +391,7 @@ final class ExpressionEncoder {
         return new Value(value.types(), terms.entrySet().stream()
                 .map(e -> new Term(any(e.getValue()), e.getKey())).toList(), value.defined());
     }
-    private BoolExpr same(Term a, Term b, boolean ieee) {
+    BoolExpr same(Term a, Term b, boolean ieee) {
         List<BoolExpr> equal = new ArrayList<>(a.tuple().size());
         for (int i = 0; i < a.tuple().size(); i++) {
             Expr<?> x = a.tuple().get(i), y = b.tuple().get(i);
@@ -400,22 +436,95 @@ final class ExpressionEncoder {
                 if (terms.isEmpty()) yield ctx.mkFalse();
                 if (terms.size() == 1) yield terms.getFirst().active();
                 BoolExpr[] alives = terms.stream().map(Term::active).toArray(BoolExpr[]::new);
-                yield ctx.mkAnd(ctx.mkOr(alives), ctx.mkAtMost(alives, 1));
+                yield and2(any(Arrays.asList(alives)), finiteSets.encodeAtMost(alives, 1));
             }
             case LONE -> {
                 List<Term> terms = distinct(set);
                 if (terms.size() <= 1) yield ctx.mkTrue();
                 if (terms.size() == 2) yield not1(and2(terms.get(0).active(), terms.get(1).active()));
                 BoolExpr[] alives = terms.stream().map(Term::active).toArray(BoolExpr[]::new);
-                yield ctx.mkAtMost(alives, 1);
+                yield finiteSets.encodeAtMost(alives, 1);
             }
             case ALL -> throw new IllegalArgumentException("all requires a body");
         };
+    }
+
+    private BigInteger constantInt(Exp exp) {
+        if (exp instanceof IntLit lit) return BigInteger.valueOf(lit.value());
+        if (exp instanceof Unary u && u.op() == UnaryOp.MINUS && u.arg() instanceof IntLit lit)
+            return BigInteger.valueOf(lit.value()).negate();
+        return null;
+    }
+
+    private Value tryQuantifiedIntersection(Quantifier q, Binary inter, Environment env) {
+        Value a = evaluate(inter.operands().get(0), env, false);
+        Value b = evaluate(inter.operands().get(1), env, false);
+        List<Type> common = common(a, b);
+        a = converted(a, common); b = converted(b, common);
+        BoolExpr domain = and2(a.defined(), b.defined());
+        Value fast = finiteSets.quantifiedIntersection(q, a, b, common, domain);
+        if (fast != null) return fast;
+        Value fallback = binary(BinaryOp.INTER, a, b, inter);
+        return bool(setQuantifierTest(q, fallback), fallback.defined());
+    }
+
+    private Value tryCompareCardinality(Binary e, Environment env) {
+        BinaryOp op = e.op();
+        if (op != BinaryOp.LE && op != BinaryOp.LT && op != BinaryOp.GE && op != BinaryOp.GT
+                && op != BinaryOp.EQ && op != BinaryOp.NE) return null;
+        Exp lhs = e.operands().get(0), rhs = e.operands().get(1);
+        Exp setExp;
+        BigInteger k;
+        BinaryOp normOp;
+        boolean cardOnLeft;
+        if (lhs instanceof Unary u && u.op() == UnaryOp.CARD && (k = constantInt(rhs)) != null) {
+            setExp = u.arg(); normOp = op; cardOnLeft = true;
+        } else if (rhs instanceof Unary u && u.op() == UnaryOp.CARD && (k = constantInt(lhs)) != null) {
+            setExp = u.arg(); cardOnLeft = false;
+            normOp = switch (op) {
+                case LE -> BinaryOp.GE; case LT -> BinaryOp.GT;
+                case GE -> BinaryOp.LE; case GT -> BinaryOp.LT;
+                default -> op;
+            };
+        } else return null;
+        if (setExp instanceof Binary inter && inter.op() == BinaryOp.INTER && inter.operands().size() == 2) {
+            if ((normOp == BinaryOp.LE && k.signum() == 0)
+                    || (normOp == BinaryOp.LT && k.equals(BigInteger.ONE))
+                    || (normOp == BinaryOp.EQ && k.signum() == 0))
+                return tryQuantifiedIntersection(Quantifier.NO, inter, env);
+            if ((normOp == BinaryOp.GE && k.equals(BigInteger.ONE))
+                    || (normOp == BinaryOp.GT && k.signum() == 0)
+                    || (normOp == BinaryOp.NE && k.signum() == 0))
+                return tryQuantifiedIntersection(Quantifier.SOME, inter, env);
+            if ((normOp == BinaryOp.LE && k.equals(BigInteger.ONE))
+                    || (normOp == BinaryOp.LT && k.equals(BigInteger.TWO)))
+                return tryQuantifiedIntersection(Quantifier.LONE, inter, env);
+            if (normOp == BinaryOp.EQ && k.equals(BigInteger.ONE))
+                return tryQuantifiedIntersection(Quantifier.ONE, inter, env);
+            Value set = evaluate(setExp, env, false);
+            return finiteSets.compareCardinality(normOp, set, k);
+        }
+        Value set = evaluate(setExp, env, false);
+        if (intersections.contains(set)) return finiteSets.compareCardinality(normOp, set, k);
+        Value card = single(INTEGER, cardinality(set), set.defined());
+        Value lit = single(INTEGER, ctx.mkInt(k.toString()), ctx.mkTrue());
+        return cardOnLeft ? binary(op, card, lit, e) : binary(op, lit, card, e);
     }
     Scalar scalar(Value value) {
         if (value.types().size() != 1 || value.kind() == OBJECT || value.kind() == BOOLEAN)
             throw new IllegalArgumentException("Expected a primitive operand");
         Expr<?> result = numbers.zero(value.kind());
+        if (value.kind() != STRING && value.kind() != DOUBLE && value.terms().size() > 1) {
+            Value compacted = compact(value);
+            if (compacted.terms().size() > 1 && finiteSets.mutuallyExclusiveGuards(compacted.terms())) {
+                Expr<?> ite = result;
+                for (int i = compacted.terms().size() - 1; i >= 0; i--) {
+                    Term t = compacted.terms().get(i);
+                    ite = ctx.mkITE(t.active(), (Expr) t.value(), (Expr) ite);
+                }
+                return new Scalar(value.kind(), ite, compacted.defined());
+            }
+        }
         List<Term> terms = distinct(value);
         if (value.kind() == STRING || value.kind() == DOUBLE) {
             SourceSpan source = sourceSpans.get(value);
@@ -651,12 +760,21 @@ final class ExpressionEncoder {
                     return compact(new Value(common, terms, domain));
                 }
                 if (op == BinaryOp.DIFF || op == BinaryOp.INTER) {
+                    if (op == BinaryOp.INTER) {
+                        Value fast = finiteSets.intersect(a, b, common, domain);
+                        if (fast != null) {
+                            intersections.add(fast);
+                            return fast;
+                        }
+                    }
                     List<Term> out = new ArrayList<>();
                     for (Term x : a.terms()) {
                         BoolExpr in = member(x, b, false);
                         out.add(new Term(ctx.mkAnd(x.active(), op == BinaryOp.DIFF ? ctx.mkNot(in) : in), x.tuple()));
                     }
-                    return new Value(common, out, domain);
+                    Value res = new Value(common, out, domain);
+                    if (op == BinaryOp.INTER) intersections.add(res);
+                    return res;
                 }
                 boolean ieee = op == BinaryOp.EQ || op == BinaryOp.NE;
                 BoolExpr test = included(a, b, ieee);
@@ -676,7 +794,13 @@ final class ExpressionEncoder {
                 Scalar x = scalar(a), y = scalar(b);
                 Kind kind = numbers.common(x.kind(), y.kind());
                 x = numbers.convert(x, kind); y = numbers.convert(y, kind);
-                return bool(numbers.compare(op, x.value(), y.value()), ctx.mkAnd(x.defined(), y.defined()));
+                if (kind != DOUBLE && x.value().equals(y.value())) {
+                    BoolExpr sameCmp = (op == BinaryOp.LE || op == BinaryOp.GE) ? ctx.mkTrue() : ctx.mkFalse();
+                    return bool(sameCmp, and2(x.defined(), y.defined()));
+                }
+                BoolExpr cmp = numbers.compare(op, x.value(), y.value());
+                finiteSets.recordMonotonicSearchCompare(op, a, b, cmp);
+                return bool(cmp, ctx.mkAnd(x.defined(), y.defined()));
             }
             case ADD: if (a.kind() == STRING && b.kind() == STRING) {
                 Scalar x = scalar(a), y = scalar(b);
@@ -827,7 +951,9 @@ final class ExpressionEncoder {
         Value captured = evaluate(e.args().get(1), env);
         Map<String, Value> locals = new HashMap<>(env.locals());
         String name = ((NameExp) e.args().getFirst()).name();
-        locals.put(name, new Value(captured.types(), captured.terms(), ctx.mkTrue()));
+        Value boundValue = new Value(captured.types(), captured.terms(), ctx.mkTrue());
+        if (intersections.contains(captured)) intersections.add(boundValue);
+        locals.put(name, boundValue);
         locals.remove(occurrencesOf(name));
         BoolExpr defined = captured.defined();
         // The set has equal values once, which an aggregate in the body counts each time.
@@ -874,7 +1000,7 @@ final class ExpressionEncoder {
         List<BoolExpr> hits = new ArrayList<>(), domains = new ArrayList<>(), allBodies = new ArrayList<>();
         bind(e, 0, 0, env, ctx.mkTrue(), null, new ArrayList<>(), hits, domains, allBodies, body);
         BoolExpr result;
-        if (e.quantifier() == Quantifier.ALL) result = all(allBodies);
+        if (e.quantifier() == Quantifier.ALL) result = all(new ArrayList<>(new LinkedHashSet<>(allBodies)));
         else {
             IntExpr count = ctx.mkInt(0);
             for (BoolExpr hit : hits) count = (IntExpr) ctx.mkAdd(count, (IntExpr) ctx.mkITE(hit, ctx.mkInt(1), ctx.mkInt(0)));
@@ -897,13 +1023,15 @@ final class ExpressionEncoder {
         domains.add(ctx.mkImplies(active, set.defined()));
         for (Term term : distinct(set)) {
             List<BoolExpr> guards = new ArrayList<>(List.of(active, term.active()));
-            if (decl.disjoint()) for (Term previous : chosen) guards.add(ctx.mkNot(same(previous, term, false)));
+            if (decl.disjoint()) for (Term previous : chosen) guards.add(not1(same(previous, term, false)));
+            BoolExpr nextActive = all(guards);
+            if (nextActive.isFalse()) continue;
             Map<String, Value> locals = new HashMap<>(env.locals());
             locals.put(decl.locals().get(local).text(), new Value(set.types(),
                     List.of(new Term(ctx.mkTrue(), term.tuple())), ctx.mkTrue()));
             locals.remove(occurrencesOf(decl.locals().get(local).text()));
             List<Term> next = new ArrayList<>(chosen); next.add(term);
-            bind(q, declaration, local + 1, new Environment(env.self(), locals), all(guards), set, next, hits, domains, allBodies, body);
+            bind(q, declaration, local + 1, new Environment(env.self(), locals), nextActive, set, next, hits, domains, allBodies, body);
         }
     }
 }
