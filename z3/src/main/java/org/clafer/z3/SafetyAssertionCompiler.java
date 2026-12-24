@@ -100,6 +100,13 @@ final class SafetyAssertionCompiler {
         return true;
     }
 
+    /** True iff {@code node} contains an {@code initially} anchor (whose positive and negative signed evaluations overlap away from birth). */
+    private static boolean containsInitially(Ir.Node node) {
+        if (node instanceof Anchor a && a.initially()) return true;
+        for (Ir.Node child : Core.children(node)) if (containsInitially(child)) return true;
+        return false;
+    }
+
     private final class Builder {
         private static final int MAX_DISJUNCTION_SPLITS = 16;
 
@@ -455,15 +462,7 @@ final class SafetyAssertionCompiler {
                     }
                     if (!isPastOnly(i.condition()))
                         return "conditional assertion with future condition";
-                    FramePair cp = evalPast(i.condition(), selfId, locals, true);
-                    if (cp == null) return "past operator over captured primitive/set value in conditional";
-                    BoolExpr[] gThen = new BoolExpr[horizon + 1], gElse = new BoolExpr[horizon + 1];
-                    for (int t = 0; t <= horizon; t++) {
-                        gThen[t] = tester.and2(guard[t], cp.truth()[t]);
-                        gElse[t] = tester.and2(guard[t], tester.not1(cp.truth()[t]));
-                    }
-                    String err = compileTruth(gThen, selfId, locals, i.then(), positive);
-                    return err != null ? err : compileTruth(gElse, selfId, locals, i.otherwise(), positive);
+                    return compileConditional(guard, selfId, locals, i, positive, List.of());
                 }
                 case Anchor a -> {
                     return compileAnchor(guard, selfId, locals, a, positive, false);
@@ -707,24 +706,69 @@ final class SafetyAssertionCompiler {
                             return compileDisjunction(effGuard, selfId, locals, b2);
                         }
                     } else if (f.exp() instanceof IfThenElse ite && isPastOnly(ite.condition())) {
-                        FramePair cp = evalPast(ite.condition(), selfId, locals, true);
-                        if (cp == null) return "past operator over captured primitive/set value in conditional";
                         disjunctionSplits++;
-                        BoolExpr[] gThen = new BoolExpr[horizon + 1], gElse = new BoolExpr[horizon + 1];
-                        for (int t = 0; t <= horizon; t++) {
-                            gThen[t] = tester.and2(effGuard[t], cp.truth()[t]);
-                            gElse[t] = tester.and2(effGuard[t], tester.not1(cp.truth()[t]));
-                        }
-                        List<SignedExp> b1 = new ArrayList<>(rest); b1.add(new SignedExp(ite.then(), f.positive()));
-                        String err = compileDisjunction(gThen, selfId, locals, b1);
-                        if (err != null) return err;
-                        List<SignedExp> b2 = new ArrayList<>(rest); b2.add(new SignedExp(ite.otherwise(), f.positive()));
-                        return compileDisjunction(gElse, selfId, locals, b2);
+                        return compileConditional(effGuard, selfId, locals, ite, f.positive(), rest);
                     }
                 }
             }
 
             return "disjunction of two future formulas in assertion is outside deterministic safety duality";
+        }
+
+        /**
+         * Compiles {@code guard => (rest \/ eval(ite, positive))} for a past-only condition.
+         * When {@code ite.condition()} contains an {@code initially} anchor, its positive ({@code cp})
+         * and negative ({@code cn}) signed evaluations satisfy {@code cp \/ cn == true} but can both
+         * hold away from birth:
+         * <ul>
+         *   <li>{@code positive == true}: {@code (cn \/ then) /\ (cp \/ else)} splits into
+         *       {@code ~cn -> then} and {@code ~cp -> else}.</li>
+         *   <li>{@code positive == false}: {@code (cp /\ then_neg) \/ (cn /\ else_neg)} splits into
+         *       {@code ~cn -> then_neg}, {@code ~cp -> else_neg}, and
+         *       {@code (cp /\ cn) -> (then_neg \/ else_neg)}.</li>
+         * </ul>
+         */
+        private String compileConditional(BoolExpr[] guard, int selfId, Map<String, Value> locals,
+                IfThenElse ite, boolean positive, List<SignedExp> rest) {
+            FramePair cp = evalPast(ite.condition(), selfId, locals, true);
+            if (cp == null) return "past operator over captured primitive/set value in conditional";
+            boolean anchored = containsInitially(ite.condition());
+            FramePair cn = anchored ? evalPast(ite.condition(), selfId, locals, false) : null;
+            if (anchored && cn == null) return "past operator over captured primitive/set value in conditional";
+            BoolExpr[] gThen = new BoolExpr[horizon + 1], gElse = new BoolExpr[horizon + 1];
+            for (int t = 0; t <= horizon; t++) {
+                gThen[t] = tester.and2(guard[t], anchored ? tester.not1(cn.truth()[t]) : cp.truth()[t]);
+                gElse[t] = tester.and2(guard[t], tester.not1(cp.truth()[t]));
+            }
+            if (rest.isEmpty()) {
+                String err = compileTruth(gThen, selfId, locals, ite.then(), positive);
+                if (err != null) return err;
+                err = compileTruth(gElse, selfId, locals, ite.otherwise(), positive);
+                if (err != null) return err;
+                if (!positive && anchored) {
+                    BoolExpr[] gBoth = new BoolExpr[horizon + 1];
+                    for (int t = 0; t <= horizon; t++)
+                        gBoth[t] = tester.and2(guard[t], tester.and2(cp.truth()[t], cn.truth()[t]));
+                    return compileDisjunction(gBoth, selfId, locals, ite.then(), false, ite.otherwise(), false);
+                }
+                return null;
+            }
+            List<SignedExp> b1 = new ArrayList<>(rest); b1.add(new SignedExp(ite.then(), positive));
+            String err = compileDisjunction(gThen, selfId, locals, b1);
+            if (err != null) return err;
+            List<SignedExp> b2 = new ArrayList<>(rest); b2.add(new SignedExp(ite.otherwise(), positive));
+            err = compileDisjunction(gElse, selfId, locals, b2);
+            if (err != null) return err;
+            if (!positive && anchored) {
+                BoolExpr[] gBoth = new BoolExpr[horizon + 1];
+                for (int t = 0; t <= horizon; t++)
+                    gBoth[t] = tester.and2(guard[t], tester.and2(cp.truth()[t], cn.truth()[t]));
+                List<SignedExp> b3 = new ArrayList<>(rest);
+                b3.add(new SignedExp(ite.then(), false));
+                b3.add(new SignedExp(ite.otherwise(), false));
+                return compileDisjunction(gBoth, selfId, locals, b3);
+            }
+            return null;
         }
 
         // --------------------------------------------------------------

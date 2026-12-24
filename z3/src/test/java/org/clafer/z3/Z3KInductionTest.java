@@ -1243,6 +1243,35 @@ public class Z3KInductionTest {
             InductionResult r = b.checkAssertionsByKInduction(5).getFirst();
             assertEquals(r.toString(), InductionStatus.PROVED, r.status());
         }
+
+        // Signed-NNF soundness for `if (initially ...) then X ... else X ...` (standalone, disjunctive,
+        // and negated): `initially` cancels in both polarities away from birth, so `c` and `nc` are both
+        // true when `!starts` rather than classical complements; k-induction must agree with bounded Z3.
+        String anchoredConditional = """
+                x -> integer := 0
+                [ G (X (x = 2)) ]
+                assert [ G (if (initially x = 1) then X (x = 1) else X (x = 2)) ]
+                assert [ G (X (x = 9) || (if (initially x = 1) then X (x = 1) else X (x = 2))) ]
+                assert [ G !(if (initially x = 1) then X (x = 2) else X (x = 1)) ]
+                assert [ G (X (x = 9) || !(if (initially x = 1) then X (x = 2) else X (x = 1))) ]
+                assert [ G (if (initially x = 0) then X (x = 1) else X (x = 2)) ]
+                assert [ G !(if (initially x = 1) then X (x = 2) else X (x = 2)) ]
+                """;
+        try (var b = backend(anchoredConditional)) {
+            List<Z3Backend.AssertionResult> bounded = b.checkAssertions();
+            List<InductionResult> ki = b.checkAssertionsByKInduction(5);
+            assertEquals(6, bounded.size());
+            assertEquals(6, ki.size());
+            for (int i = 0; i < 4; i++) {
+                assertEquals("bounded " + i, Z3Backend.AssertionStatus.HOLDS, bounded.get(i).status());
+                assertEquals("ki " + i + ": " + ki.get(i), InductionStatus.PROVED, ki.get(i).status());
+            }
+            for (int i = 4; i < 6; i++) {
+                assertEquals("bounded " + i, Z3Backend.AssertionStatus.COUNTEREXAMPLE, bounded.get(i).status());
+                assertEquals("ki " + i + ": " + ki.get(i), InductionStatus.COUNTEREXAMPLE, ki.get(i).status());
+                assertNotNull(ki.get(i).witness());
+            }
+        }
     }
 
     @Test public void l2sFiniteStateCheckIsIndependentOfAssertionsAndSupportsPerSlotBounds() throws Exception {
