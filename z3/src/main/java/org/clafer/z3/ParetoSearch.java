@@ -24,6 +24,7 @@ final class ParetoSearch {
     private List<Value> values = List.of();
     private boolean exhausted;
     private long generation;
+    private String nativeTimeoutReason;
 
     ParetoSearch(SolverSession session, ModelDecoder decoder, ExpressionEncoder expressions,
             SlotAllocator slots, List<Ir.Objective> source) {
@@ -99,7 +100,13 @@ final class ParetoSearch {
                 Status status = nativeSearch.Check();
                 if (status == Status.UNSATISFIABLE) { exhausted = true; return false; }
                 if (status == Status.SATISFIABLE) candidate = nativeSearch.getModel();
-                else nativeSearch = null;
+                else {
+                    String reason = nativeSearch.getReasonUnknown();
+                    if (session.isOptimizationTimeout(reason)) {
+                        nativeTimeoutReason = reason;
+                    }
+                    nativeSearch = null;
+                }
             } catch (Z3Exception unsupported) { nativeSearch = null; }
         }
         if (candidate == null) {
@@ -140,9 +147,14 @@ final class ParetoSearch {
                     }
                     return true;
                 }
-                if (step == session.options.maxImprovementSteps())
+                if (step == session.options.maxImprovementSteps()) {
+                    if (nativeTimeoutReason != null) {
+                        throw new Z3Backend.Inconclusive("Pareto improvement limit reached after native optimization timed out ("
+                                + session.optimizationTimeoutDetail(nativeTimeoutReason) + ")");
+                    }
                     throw new Z3Backend.Inconclusive("Pareto improvement limit reached; no attained optimum was certified"
                             + " (the objective may be unbounded or have an unattained bound)");
+                }
                 candidate = dominators.getModel();
                 // Optimize can return a bound without an attained optimum. Continue with exact
                 // solver improvements; no heuristic/native result is exposed as optimal.

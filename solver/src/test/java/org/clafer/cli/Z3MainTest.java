@@ -542,4 +542,42 @@ public class Z3MainTest {
         rejected.contains("Name resolver: 'missing' not found");
     }
 
+    @Test public void optimizationTimeoutSurfacedInCliHelpStartupAndErrors() throws Exception {
+        String help = run("", "--help").success().output().replaceAll("\\s+", " ");
+        assertTrue(help, help.contains("default: unlimited for feasibility, 10000 for optimization and k-induction; 0 uses defaults"));
+
+        Path opt = model("x -> integer\n[ x >= 0 && x <= 2 ]\n<< maximize x >>\nassert [ x >= 0 ]\n");
+        z3(opt, "--moo", "--noprint").success()
+                .contains("Optimizing with Z3 (default solver-check timeout: 10000 ms; pass --timeout <ms> to change)...")
+                .contains("Generated 1 Pareto-optimal instance(s)");
+        Run explicit = z3(opt, "--moo", "--noprint", "--timeout", "5000").success()
+                .contains("Optimizing with Z3 (solver-check timeout: 5000 ms)...")
+                .contains("Generated 1 Pareto-optimal instance(s)");
+        assertFalse(explicit.output(), explicit.output().contains("default solver-check timeout"));
+
+        Path saved = temporary.getRoot().toPath().resolve("opt-timeout-all");
+        z3(opt, "--all", "--savedir", saved.toString()).success()
+                .contains("Z3 optimization defaults to a 10000 ms timeout per solver check. Pass --timeout <ms> to change it.");
+        run("q\n", "--backend", "z3", "--file", opt.toString(), "--repl").success()
+                .contains("Z3 optimization defaults to a 10000 ms timeout per solver check. Pass --timeout <ms> to change it.");
+        Run validation = z3(opt, "-v").success().contains("Assertion holds");
+        assertFalse(validation.output(), validation.output().contains("10000 ms"));
+
+        // Hard optimization timing out under --timeout 1 surfaces the effective timeout and --timeout hint.
+        StringBuilder hard = new StringBuilder("abstract Item\n  w -> integer\n  v -> integer\n");
+        for (int i = 0; i < 18; i++) {
+            int w = 7 + (i * 11) % 29;
+            int v = 5 + (i * 17) % 31;
+            hard.append("i").append(i).append(" : Item ?\n  [ w = ").append(w).append(" && v = ").append(v).append(" ]\n");
+        }
+        hard.append("[ sum Item.w <= 150 ]\n");
+        hard.append("<< maximize sum Item.v >>\n<< minimize sum Item.w >>\n");
+        Path hardFile = model(hard.toString());
+        Run timedOut = z3(hardFile, "--timeout", "1", "-n", "1");
+        assertNotEquals(timedOut.output(), 0, timedOut.status());
+        timedOut.contains("Optimizing with Z3 (solver-check timeout: 1 ms)...")
+                .contains("solver-check timeout=1 ms")
+                .contains("--timeout");
+    }
+
 }

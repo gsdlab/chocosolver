@@ -265,4 +265,50 @@ public class Z3OptimizationTest {
     @Test public void floatingPointObjectivesAreRejectedBeforeSearch() {
         assertThrows(UnsupportedModel.class, () -> backend("x -> double\n<< minimize x >>\n"));
     }
+
+    @Test public void timeoutReasonAndDefaultOptimizationTimeoutDiagnosticsAreExplicit() throws Exception {
+        assertEquals(Z3Options.DEFAULT_OPTIMIZATION_TIMEOUT_MS, Z3Options.DEFAULT.effectiveOptimizationTimeoutMillis());
+        var custom = new Z3Options(Map.of(), null, null, 2500, 0, 10000, false, false);
+        assertEquals(2500, custom.effectiveOptimizationTimeoutMillis());
+
+        // Timeout detection recognizes both "timeout" and Z3's "canceled"/"cancelled" when a timeout
+        // is active without an rlimit, and never misattributes unlimited or rlimit cancellations.
+        assertTrue(SolverSession.isTimeoutReason("timeout", 10000, 0));
+        assertTrue(SolverSession.isTimeoutReason("canceled", 10000, 0));
+        assertTrue(SolverSession.isTimeoutReason("cancelled", 10000, 0));
+        assertFalse(SolverSession.isTimeoutReason("canceled", 0, 0));
+        assertFalse(SolverSession.isTimeoutReason("canceled", 10000, 1));
+        assertFalse(SolverSession.isTimeoutReason("max. resource limit exceeded", 10000, 1));
+        assertFalse(SolverSession.isTimeoutReason(null, 10000, 0));
+
+        String defaultMsg = SolverSession.timeoutInconclusive("canceled", 10000, true, true).getMessage();
+        assertTrue(defaultMsg, defaultMsg.contains("UNKNOWN: canceled"));
+        assertTrue(defaultMsg, defaultMsg.contains("default optimization solver-check timeout=10000 ms"));
+        assertTrue(defaultMsg, defaultMsg.contains("--timeout <ms>"));
+
+        String explicitMsg = SolverSession.timeoutInconclusive("canceled", 2500, true, false).getMessage();
+        assertTrue(explicitMsg, explicitMsg.contains("UNKNOWN: canceled"));
+        assertTrue(explicitMsg, explicitMsg.contains("solver-check timeout=2500 ms"));
+        assertFalse(explicitMsg, explicitMsg.contains("default optimization"));
+        assertTrue(explicitMsg, explicitMsg.contains("--timeout"));
+
+        // Live Z3 native linear optimization timeout reports the active timeout and --timeout hint
+        // instead of bare UNKNOWN: canceled.
+        StringBuilder hard = new StringBuilder("abstract Item\n  w -> integer\n  v -> integer\n");
+        for (int i = 0; i < 18; i++) {
+            int w = 7 + (i * 11) % 29;
+            int v = 5 + (i * 17) % 31;
+            hard.append("i").append(i).append(" : Item ?\n  [ w = ").append(w).append(" && v = ").append(v).append(" ]\n");
+        }
+        hard.append("[ sum Item.w <= 150 ]\n");
+        hard.append("<< maximize sum Item.v >>\n<< minimize sum Item.w >>\n");
+        var ir = ToIr.toIr(hard.toString());
+        assertEquals(ir.messages().toString(), List.of(), ir.messages());
+        var tight = new Z3Options(Map.of(), null, null, 1, 0, 10000, false, false);
+        try (var b = new Z3Backend(ir, tight)) {
+            var error = assertThrows(Z3Backend.Inconclusive.class, b::nextInstance);
+            assertTrue(error.getMessage(), error.getMessage().contains("solver-check timeout=1 ms"));
+            assertTrue(error.getMessage(), error.getMessage().contains("--timeout"));
+        }
+    }
 }
