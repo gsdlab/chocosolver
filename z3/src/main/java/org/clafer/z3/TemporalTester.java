@@ -1049,13 +1049,16 @@ final class TemporalTester {
         String reason = solver.getReasonUnknown();
         int effective = effectiveTimeoutMillis(options, defaultTimeoutMs, maxCapMs);
         if (status == Status.UNKNOWN && SolverSession.isTimeoutReason(reason, effective, options.resourceLimit())) {
-            boolean isDefault = options.timeoutMillis() == 0 && effective > 0;
-            throw new Z3Backend.Inconclusive("UNKNOWN: " + reason + " ("
-                    + (isDefault ? "default k-induction " : "") + "solver-check timeout=" + effective
-                    + " ms). " + (isDefault ? "Pass --timeout <ms> (e.g. --timeout 60000)" : "Raise --timeout (milliseconds)")
-                    + " to allow more time per check.");
+            throw timeoutInconclusive(reason, effective, options.timeoutMillis() == 0);
         }
         return Z3Backend.isSat(status, reason);
+    }
+
+    static Z3Backend.Inconclusive timeoutInconclusive(String reason, int effective, boolean isDefault) {
+        return new Z3Backend.Inconclusive("UNKNOWN: " + reason + " ("
+                + (isDefault ? "default k-induction " : "") + "solver-check timeout=" + effective
+                + " ms). " + (isDefault ? "Pass --timeout <ms> (e.g. --timeout 60000)" : "Raise --timeout (milliseconds)")
+                + " to allow more time per check.");
     }
 
     static TemporalOp flipOp(TemporalOp op, boolean positive) {

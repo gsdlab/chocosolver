@@ -550,6 +550,9 @@ public class Z3MainTest {
         z3(opt, "--moo", "--noprint").success()
                 .contains("Optimizing with Z3 (default solver-check timeout: 10000 ms; pass --timeout <ms> to change)...")
                 .contains("Generated 1 Pareto-optimal instance(s)");
+        z3(opt, "--moo", "--noprint", "--timeout", "0").success()
+                .contains("Optimizing with Z3 (default solver-check timeout: 10000 ms; pass --timeout <ms> to change)...")
+                .contains("Generated 1 Pareto-optimal instance(s)");
         Run explicit = z3(opt, "--moo", "--noprint", "--timeout", "5000").success()
                 .contains("Optimizing with Z3 (solver-check timeout: 5000 ms)...")
                 .contains("Generated 1 Pareto-optimal instance(s)");
@@ -563,20 +566,34 @@ public class Z3MainTest {
         Run validation = z3(opt, "-v").success().contains("Assertion holds");
         assertFalse(validation.output(), validation.output().contains("10000 ms"));
 
-        // Hard optimization timing out under --timeout 1 surfaces the effective timeout and --timeout hint.
-        StringBuilder hard = new StringBuilder("abstract Item\n  w -> integer\n  v -> integer\n");
-        for (int i = 0; i < 18; i++) {
-            int w = 7 + (i * 11) % 29;
-            int v = 5 + (i * 17) % 31;
-            hard.append("i").append(i).append(" : Item ?\n  [ w = ").append(w).append(" && v = ").append(v).append(" ]\n");
+        // Hard 0-1 subset-sum optimization timing out with UNKNOWN: canceled surfaces the effective
+        // timeout and --timeout hint on both guided timeout and native-timeout improvement-limit paths.
+        int[] primes = {
+            1009, 1013, 1019, 1021, 1031, 1033, 1039, 1049, 1051, 1061,
+            1063, 1069, 1087, 1091, 1093, 1097, 1103, 1109, 1117, 1123,
+            1129, 1151, 1153, 1163, 1171, 1181, 1187, 1193, 1201, 1213
+        };
+        StringBuilder hard = new StringBuilder();
+        List<String> terms = new ArrayList<>();
+        for (int i = 0; i < primes.length; i++) {
+            hard.append("x").append(i).append(" -> integer\n[ x").append(i).append(" >= 0 && x").append(i).append(" <= 1 ]\n");
+            terms.add(primes[i] + " * x" + i);
         }
-        hard.append("[ sum Item.w <= 150 ]\n");
-        hard.append("<< maximize sum Item.v >>\n<< minimize sum Item.w >>\n");
+        String sum = String.join(" + ", terms);
+        hard.append("[ ").append(sum).append(" <= 16500 ]\n");
+        hard.append("<< maximize ").append(sum).append(" >>\n");
         Path hardFile = model(hard.toString());
-        Run timedOut = z3(hardFile, "--timeout", "1", "-n", "1");
+        Run timedOut = z3(hardFile, "--timeout", "150", "-n", "1");
         assertNotEquals(timedOut.output(), 0, timedOut.status());
-        timedOut.contains("Optimizing with Z3 (solver-check timeout: 1 ms)...")
-                .contains("solver-check timeout=1 ms")
+        timedOut.contains("Optimizing with Z3 (solver-check timeout: 150 ms)...")
+                .contains("UNKNOWN: canceled")
+                .contains("solver-check timeout=150 ms")
+                .contains("--timeout");
+        Run nativeFallback = z3(hardFile, "--timeout", "150", "--z3-improvement-limit", "0", "-n", "1");
+        assertNotEquals(nativeFallback.output(), 0, nativeFallback.status());
+        nativeFallback.contains("Pareto improvement limit reached after native optimization timed out")
+                .contains("UNKNOWN: canceled")
+                .contains("solver-check timeout=150 ms")
                 .contains("--timeout");
     }
 

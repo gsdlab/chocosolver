@@ -149,8 +149,8 @@ final class ParetoSearch {
                 }
                 if (step == session.options.maxImprovementSteps()) {
                     if (nativeTimeoutReason != null) {
-                        throw new Z3Backend.Inconclusive("Pareto improvement limit reached after native optimization timed out ("
-                                + session.optimizationTimeoutDetail(nativeTimeoutReason) + ")");
+                        throw new Z3Backend.Inconclusive("Pareto improvement limit reached after native optimization timed out; "
+                                + session.optimizationTimeoutDetail(nativeTimeoutReason));
                     }
                     throw new Z3Backend.Inconclusive("Pareto improvement limit reached; no attained optimum was certified"
                             + " (the objective may be unbounded or have an unattained bound)");

@@ -91,11 +91,10 @@ final class SolverSession implements AutoCloseable {
     }
 
     static boolean isTimeoutReason(String reason, int millis, int rlimit) {
-        if (reason == null) return false;
+        if (reason == null || millis <= 0) return false;
         String lower = reason.toLowerCase(java.util.Locale.ROOT);
         if (lower.contains("timeout")) return true;
-        return millis > 0 && rlimit == 0
-                && (lower.contains("canceled") || lower.contains("cancelled"));
+        return rlimit == 0 && (lower.contains("canceled") || lower.contains("cancelled"));
     }
 
     static Z3Backend.Inconclusive timeoutInconclusive(String reason, int millis, boolean optimization,

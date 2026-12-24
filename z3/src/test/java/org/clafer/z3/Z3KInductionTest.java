@@ -1336,5 +1336,56 @@ public class Z3KInductionTest {
         Z3Options custom = new Z3Options(Map.of(), null, null, 2500, 0, 10000, false, false);
         assertEquals(2500, TemporalTester.effectiveTimeoutMillis(
                 custom, TemporalTester.DEFAULT_KINDUCTION_TIMEOUT_MS, 0));
+
+        String defaultTimeoutMsg = TemporalTester.timeoutInconclusive("canceled", 10000, true).getMessage();
+        assertTrue(defaultTimeoutMsg, defaultTimeoutMsg.contains("UNKNOWN: canceled"));
+        assertTrue(defaultTimeoutMsg, defaultTimeoutMsg.contains("default k-induction solver-check timeout=10000 ms"));
+        assertTrue(defaultTimeoutMsg, defaultTimeoutMsg.contains("Pass --timeout <ms>"));
+
+        String explicitTimeoutMsg = TemporalTester.timeoutInconclusive("canceled", 2500, false).getMessage();
+        assertTrue(explicitTimeoutMsg, explicitTimeoutMsg.contains("UNKNOWN: canceled"));
+        assertTrue(explicitTimeoutMsg, explicitTimeoutMsg.contains("solver-check timeout=2500 ms"));
+        assertFalse(explicitTimeoutMsg, explicitTimeoutMsg.contains("default k-induction"));
+        assertTrue(explicitTimeoutMsg, explicitTimeoutMsg.contains("Raise --timeout"));
+
+        // Live incremental Z3 solver timeout in TemporalTester.checkSat recognizes UNKNOWN: canceled
+        // for both default k-induction timeouts and explicit --timeout values.
+        try (var ctx = new com.microsoft.z3.Context()) {
+            int[] primes = {
+                1009, 1013, 1019, 1021, 1031, 1033, 1039, 1049, 1051, 1061,
+                1063, 1069, 1087, 1091, 1093, 1097, 1103, 1109, 1117, 1123,
+                1129, 1151, 1153, 1163, 1171, 1181, 1187, 1193, 1201, 1213
+            };
+            var terms = new com.microsoft.z3.ArithExpr<?>[primes.length];
+            var bounds = new com.microsoft.z3.BoolExpr[primes.length];
+            for (int i = 0; i < primes.length; i++) {
+                var x = ctx.mkIntConst("ki_p" + i);
+                bounds[i] = ctx.mkAnd(ctx.mkGe(x, ctx.mkInt(0)), ctx.mkLe(x, ctx.mkInt(1)));
+                terms[i] = ctx.mkMul(ctx.mkInt(primes[i]), x);
+            }
+            var sum = ctx.mkAdd(terms);
+
+            var defaultSolver = TemporalTester.newSolver(ctx, Z3Options.DEFAULT, 20, 0);
+            defaultSolver.add(bounds);
+            defaultSolver.push();
+            defaultSolver.add(ctx.mkEq(sum, ctx.mkInt(16500)));
+            var defErr = assertThrows(Z3Backend.Inconclusive.class,
+                    () -> TemporalTester.checkSat(defaultSolver, Z3Options.DEFAULT, 20, 0));
+            assertTrue(defErr.getMessage(), defErr.getMessage().contains("UNKNOWN: canceled"));
+            assertTrue(defErr.getMessage(), defErr.getMessage().contains("default k-induction solver-check timeout=20 ms"));
+            assertTrue(defErr.getMessage(), defErr.getMessage().contains("Pass --timeout <ms>"));
+
+            var explicitOpts = new Z3Options(Map.of(), null, null, 20, 0, 10000, false, false);
+            var explicitSolver = TemporalTester.newSolver(ctx, explicitOpts);
+            explicitSolver.add(bounds);
+            explicitSolver.push();
+            explicitSolver.add(ctx.mkEq(sum, ctx.mkInt(16500)));
+            var expErr = assertThrows(Z3Backend.Inconclusive.class,
+                    () -> TemporalTester.checkSat(explicitSolver, explicitOpts));
+            assertTrue(expErr.getMessage(), expErr.getMessage().contains("UNKNOWN: canceled"));
+            assertTrue(expErr.getMessage(), expErr.getMessage().contains("solver-check timeout=20 ms"));
+            assertFalse(expErr.getMessage(), expErr.getMessage().contains("default k-induction"));
+            assertTrue(expErr.getMessage(), expErr.getMessage().contains("Raise --timeout"));
+        }
     }
 }
