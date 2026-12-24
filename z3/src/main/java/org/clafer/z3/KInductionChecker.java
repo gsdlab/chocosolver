@@ -245,12 +245,15 @@ final class KInductionChecker {
                     }
                 }
 
-                // Determine whether the model itself has an infinite trace so vacuous proofs are
-                // surfaced and undecided trace existence is distinguished from certified non-vacuity.
+                // Determine whether the model itself has an infinite trace whenever no assertion
+                // already established emptiness (NoInitPath) or a certified trace. Running this
+                // even when no assertion was proved keeps VACUOUS outcomes independent of which
+                // other assertions are in the file and distinguishes certified non-vacuity from
+                // undecided trace existence.
                 FeasibilityResult existing = inferFeasibilityFromPhases(defResults, truthResults);
                 if (existing != null) {
                     modelFeasibility = existing;
-                } else if (anyProved(defResults, truthResults)) {
+                } else {
                     int feasibilityDepth = Math.max(maxDepth, maxSuffixLength);
                     if (modelExactSafety) {
                         modelFeasibility = checkSafetyModelFeasibility(feasibilityDepth, l2s);
@@ -370,16 +373,6 @@ final class KInductionChecker {
             });
         }
         return List.copyOf(out);
-    }
-
-    private static boolean anyProved(PhaseResult[] defResults, PhaseResult[] truthResults) {
-        for (int i = 0; i < defResults.length; i++) {
-            if (defResults[i] != null && defResults[i].outcome() == PhaseOutcome.PROVED
-                    && truthResults[i] != null && truthResults[i].outcome() == PhaseOutcome.PROVED) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static FeasibilityResult inferFeasibilityFromPhases(PhaseResult[] defResults, PhaseResult[] truthResults) {

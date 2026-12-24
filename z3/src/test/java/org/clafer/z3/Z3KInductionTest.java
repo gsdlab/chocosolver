@@ -1417,9 +1417,9 @@ public class Z3KInductionTest {
             assertTrue(r.detail(), r.detail().contains("finite-state l2s"));
         }
 
-        // 7. Batch consistency when model emptiness is proved post-proof while another assertion
-        //    in the same batch was INCONCLUSIVE (depth-limited) or unsupported (freeze-LTL):
-        //    every assertion in the empty model must report VACUOUS consistently.
+        // 7. Batch and lone-assertion consistency (issue #215): model emptiness runs whenever no
+        //    assertion already established emptiness or a certified trace — even when no assertion
+        //    was proved — so every assertion's VACUOUS outcome is independent of sibling assertions.
         String batchDepthLimitedVacuous = """
                 x -> integer
                 [ initially x = 0 ]
@@ -1433,6 +1433,38 @@ public class Z3KInductionTest {
             assertEquals(2, results.size());
             assertEquals(results.get(0).toString(), InductionStatus.VACUOUS, results.get(0).status());
             assertEquals(results.get(1).toString(), InductionStatus.VACUOUS, results.get(1).status());
+        }
+
+        // Same model with only `assert [ x != 5 ]` (nothing proved at depth 2): must still be VACUOUS.
+        String loneDepthLimitedVacuous = """
+                x -> integer
+                [ initially x = 0 ]
+                [ let old = x.dref in X (x = old + 1) ]
+                [ x <= 5 ]
+                assert [ x != 5 ]
+                """;
+        try (var b = backend(loneDepthLimitedVacuous)) {
+            InductionResult r = b.checkAssertionsByKInduction(2).getFirst();
+            assertEquals(r.toString(), InductionStatus.VACUOUS, r.status());
+            assertEquals(6, r.depth());
+            assertFalse(r.toString(), r.traceEstablished());
+            assertTrue(r.detail(), r.detail().contains("NoInitPath"));
+        }
+
+        // Lone `assert [ 1 = 0 ]` on bounded countdown (NoInitPath 101 > feasibilityDepth 10):
+        // Spacer CHC fallback still proves VACUOUS even when nothing was proved.
+        String loneCountdownFalse = """
+                x -> integer
+                [ x >= 0 ]
+                [ initially x = 100 ]
+                [ let old = x.dref in X (x = old - 1) ]
+                assert [ 1 = 0 ]
+                """;
+        try (var b = backend(loneCountdownFalse)) {
+            InductionResult r = b.checkAssertionsByKInduction(5).getFirst();
+            assertEquals(r.toString(), InductionStatus.VACUOUS, r.status());
+            assertFalse(r.toString(), r.traceEstablished());
+            assertTrue(r.detail(), r.detail().contains("finite-state l2s"));
         }
 
         String batchFairVacuousUnsupported = """
@@ -1451,6 +1483,79 @@ public class Z3KInductionTest {
             assertEquals(2, results.size());
             assertEquals(results.get(0).toString(), InductionStatus.VACUOUS, results.get(0).status());
             assertEquals(results.get(1).toString(), InductionStatus.VACUOUS, results.get(1).status());
+        }
+
+        // Same empty fair model with ONLY the unsupported assertion: must still be VACUOUS.
+        String loneFairVacuousUnsupported = """
+                x -> integer
+                [ initially x = 0 ]
+                [ x >= 0 && x <= 10 ]
+                [ let ox = x.dref in (if ox < 5 then X (x = ox + 1) else X (x = ox)) ]
+                b ?
+                [ some b <=> x = 8 ]
+                [ initially (sometime b) ]
+                assert [ let x0 = x.dref in G (x >= x0) ]
+                """;
+        try (var b = backend(loneFairVacuousUnsupported)) {
+            InductionResult r = b.checkAssertionsByKInduction(10).getFirst();
+            assertEquals(r.toString(), InductionStatus.VACUOUS, r.status());
+            assertFalse(r.toString(), r.traceEstablished());
+        }
+
+        // Issue #215 reproducer (`counters.cfr`): `x` stops at 7 so `sometime (x = 8 && y = 8)` is
+        // unsatisfiable. Both the two-assertion batch and lone `assert [ 1 = 0 ]` report VACUOUS,
+        // and under a tight timeout the two assertions never split into VACUOUS + UNCONFIRMED_FAIL.
+        String issue215Counters = """
+                x -> integer
+                y -> integer
+                [ x >= 0 && x <= 8 ]
+                [ y >= 0 && y <= 8 ]
+                [ initially x = 0 ]
+                [ initially y = 0 ]
+                [ let old = x.dref in X (x = old || (x = old + 1 && old < 7)) ]
+                [ let old = y.dref in X (y = old || y = old + 1) ]
+                [ initially (sometime (x = 8 && y = 8)) ]
+                assert [ x >= 0 ]
+                assert [ 1 = 0 ]
+                """;
+        try (var b = backend(issue215Counters)) {
+            List<InductionResult> results = b.checkAssertionsByKInduction(3);
+            assertEquals(2, results.size());
+            assertEquals(results.get(0).toString(), InductionStatus.VACUOUS, results.get(0).status());
+            assertEquals(results.get(1).toString(), InductionStatus.VACUOUS, results.get(1).status());
+        }
+        var countersInput = ToIr.toIr(issue215Counters, ToIr.LetMode.CAPTURE);
+        assertEquals(countersInput.messages().toString(), List.of(), countersInput.messages());
+        for (int timeoutMs : new int[]{10, 20}) {
+            try (var b = new Z3Backend(countersInput, new Z3Options(Map.of(), null, null,
+                    timeoutMs, 0, 10000, true, false, 256, 2))) {
+                List<InductionResult> results = b.checkAssertionsByKInduction(3);
+                assertEquals(2, results.size());
+                boolean anyVacuous = results.stream().anyMatch(r -> r.status() == InductionStatus.VACUOUS);
+                if (anyVacuous) {
+                    assertEquals(results.toString(), InductionStatus.VACUOUS, results.get(0).status());
+                    assertEquals(results.toString(), InductionStatus.VACUOUS, results.get(1).status());
+                }
+                assertFalse(results.toString(), results.get(0).traceEstablished());
+                assertFalse(results.toString(), results.get(1).traceEstablished());
+            }
+        }
+        String issue215LoneFalse = """
+                x -> integer
+                y -> integer
+                [ x >= 0 && x <= 8 ]
+                [ y >= 0 && y <= 8 ]
+                [ initially x = 0 ]
+                [ initially y = 0 ]
+                [ let old = x.dref in X (x = old || (x = old + 1 && old < 7)) ]
+                [ let old = y.dref in X (y = old || y = old + 1) ]
+                [ initially (sometime (x = 8 && y = 8)) ]
+                assert [ 1 = 0 ]
+                """;
+        try (var b = backend(issue215LoneFalse)) {
+            InductionResult r = b.checkAssertionsByKInduction(3).getFirst();
+            assertEquals(r.toString(), InductionStatus.VACUOUS, r.status());
+            assertFalse(r.toString(), r.traceEstablished());
         }
 
         // 8. Pure-safety captured-previous feasibility: alternating cycle certifies a lasso

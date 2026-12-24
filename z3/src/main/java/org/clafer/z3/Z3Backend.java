@@ -378,7 +378,9 @@ public final class Z3Backend implements Backend, AutoCloseable {
 
     /**
      * Checks assertions (using k-induction when configured on a temporal model) and returns a
-     * validation exit code: {@code 0} when all assertions hold/are proved (or none exist),
+     * validation exit code: {@code 0} when all assertions hold or are proved (including
+     * {@link InductionStatus#VACUOUS} proofs and {@link InductionStatus#PROVED} results where
+     * {@link InductionResult#traceEstablished()} is {@code false}, or when no assertions exist),
      * {@code 2} when any assertion fails or is undefined (including unconfirmed failure prefixes),
      * or {@code 3} when no assertion failed but at least one is inconclusive.
      */

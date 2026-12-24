@@ -53,10 +53,19 @@ public class Z3MainTest {
                 [ no b ]
                 assert [ x >= 0 ]
                 """);
-        z3(vacuousFair, "--z3-k-induction", "10", "-v").success()
+        z3(vacuousFair, "--z3-k-induction", "10", "-v", "--exit-code").success()
                 .contains("Assertion proved for all infinite traces within the scopes (k=1; definedness k=1, truth k=1); it was not established that the model has an infinite trace.");
-        z3(vacuousFair, "--z3-k-induction", "10", "--minint", "0", "--maxint", "10", "-v").success()
+        z3(vacuousFair, "--z3-k-induction", "10", "--minint", "0", "--maxint", "10", "-v", "--exit-code").success()
                 .contains("Assertion holds vacuously: the model has no infinite traces (model has no fair infinite trace (proved by finite-state l2s)).");
+        Path loneVacuous = model("""
+                x -> integer
+                [ initially x = 0 ]
+                [ let old = x.dref in X (x = old + 1) ]
+                [ x <= 5 ]
+                assert [ x != 5 ]
+                """);
+        z3(loneVacuous, "--z3-k-induction", "2", "-v", "--exit-code").success()
+                .contains("Assertion holds vacuously: the model has no infinite traces (model has no infinite trace (NoInitPath at horizon 6)).");
         Path fairWithLasso = model("""
                 x -> integer
                 [ initially x = 0 ]
