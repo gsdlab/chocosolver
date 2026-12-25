@@ -51,7 +51,11 @@ public class Z3DistinctConformanceTest {
                 "A 2\n  s -> string\n  v -> integer\n  [ s = \"aa\" || s = \"ab\" ]\n  [ v = 0 || v = 1 ]\n",
                 "A 2\n  s -> string\n  [ s = \"\\\"a\\\"\" || s = \"\\\"b\\\"\" ]\n",
                 "A 2\n  s -> string\n  [ s = \"\" || s = \"x\" ]\n",
-                "abstract T\n  B ?\nA : T 2\n")) {
+                "abstract T\n  B ?\nA : T 2\n",
+                "enum T = a | b | c | d\nA -> T 2\nB -> T 2\n[ #(A.dref ** B.dref) <= 1 ]\n",
+                "enum T = a | b | c | d\nA -> T 2\nB -> T 2\n[ no (A.dref ** B.dref) ]\n",
+                "enum T = a | b | c\nA -> T 0..2\nB -> T 0..2\n[ lone (A.dref ** B.dref) ]\n",
+                "enum T = a | b | c\nA ->> T 2\nB ->> T 2\n[ #(A.dref ** B.dref) <= 1 ]\n")) {
             var input = ToIr.toIr(source);
             assertEquals(input.messages().toString(), List.of(), input.messages());
             var ast = ToAst.toAst(input.model());
