@@ -190,6 +190,46 @@ public class SymbolsTest {
         assertEquals(true, symbols.of(c).isEmpty());
     }
 
+    @Test
+    public void testTransitiveTemporalModifiersInEitherDeclarationOrder() {
+        for (String source : List.of("""
+                abstract final Grand
+                abstract initial Mid : Grand
+                abstract Sub : Mid
+                C : Sub ?
+                  child ?
+                """, """
+                C : Sub ?
+                  child ?
+                abstract Sub : Mid
+                abstract initial Mid : Grand
+                abstract final Grand
+                """)) {
+            Symbols.Result symbols = analyze(source);
+            assertEquals(List.of(), symbols.diagnostics());
+            for (Symbols.ClaferSymbol symbol : symbols.all()) {
+                assertEquals(symbol.name(), !symbol.name().equals("child"), symbol.isFinal());
+                assertEquals(symbol.name(), List.of("Mid", "Sub", "C").contains(symbol.name()), symbol.isInitial());
+            }
+        }
+    }
+
+    @Test
+    public void testTransitiveTemporalModifiersThroughPathSuper() {
+        Symbols.Result symbols = analyze("""
+                B : Box
+                  C : Box.Sub ?
+                abstract Box
+                  abstract Sub : Mid
+                  abstract Mid : Grand
+                  abstract initial final Grand
+                """);
+        assertEquals(List.of(), symbols.diagnostics());
+        Symbols.ClaferSymbol c = symbols.topLevel().getFirst().children().getFirst();
+        assertTrue(c.isInitial());
+        assertTrue(c.isFinal());
+    }
+
     /**
      * The errors of the supers, at the compiler's positions.
      */
@@ -199,6 +239,9 @@ public class SymbolsTest {
         assertEquals(List.of("1:1: clafer A inherits from itself", "2:1: clafer B inherits from itself"),
                 errors("abstract A : B\nabstract B : A\n"));
         assertEquals(List.of("1:1: clafer A inherits from itself"), errors("abstract A : A\n"));
+        assertEquals(List.of("1:1: clafer A inherits from itself", "2:1: clafer B inherits from itself",
+                "3:1: clafer C inherits from itself"),
+                errors("abstract final A : B\nabstract initial B : C\nabstract C : A\n"));
         assertEquals(List.of("5:5: clafer \"T\" is not unique. Available paths: A.T, B.T"),
                 errors("abstract A\n  abstract T\nabstract B\n  abstract T\nC : T\n"));
         assertEquals(List.of("3:5: No superclafer found: A.b is not abstract, and only abstract clafers can be supers"),
