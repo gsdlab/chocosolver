@@ -104,7 +104,7 @@ final class AlloyInput {
         Model solved = keepUnused ? rich : removeUnusedAbstracts(rich, assertions, removed);
         Set<String> statics = new LinkedHashSet<>();
         Set<String> staticRefs = new LinkedHashSet<>();
-        staticClafers(solved.elements(), true, statics, staticRefs);
+        staticClafers(solved.elements(), statics, staticRefs);
         Set<String> literals = new LinkedHashSet<>();
         for (Element e : solved.elements()) {
             if (e instanceof EnumDecl en) {
@@ -447,19 +447,63 @@ final class AlloyInput {
     // ----------------------------------------------------------------------
     // Finality.staticClafers
     // ----------------------------------------------------------------------
-    private static void staticClafers(List<Element> elements, boolean parentStatic, Set<String> statics,
-            Set<String> staticRefs) {
+    /**
+     * Least fixed point of static parent chains and abstract pools whose concrete
+     * subtypes are all static. Top-level abstract declarations have no containment
+     * parent: their lexical position does not make their instances permanent.
+     * See clafer-compiler-lean's Backend/Alloy/Behavioral/Full/StaticFinality.lean
+     * (staticChainStep) and clafer-semantics' Behavioral/CapacityBounds.lean
+     * (StaticFinalChain). Finality is scoped to the actual parent's lifetime.
+     */
+    private static void staticClafers(List<Element> elements, Set<String> statics, Set<String> staticRefs) {
+        Map<String, ClaferDecl> declarations = new LinkedHashMap<>();
+        Map<String, String> parents = new HashMap<>();
+        collectStaticDeclarations(elements, null, declarations, parents);
+        Set<String> finals = new HashSet<>();
+        Map<String, Set<String>> concreteSubtypes = new HashMap<>();
+        for (ClaferDecl c : declarations.values()) {
+            Set<String> seen = new HashSet<>();
+            for (ClaferDecl ancestor = c; ancestor != null && seen.add(ancestor.name().text());
+                    ancestor = ancestor.superName().map(n -> declarations.get(n.text())).orElse(null)) {
+                if (ancestor.modifiers().stream().anyMatch(m -> m.kind() == ModifierKind.FINAL)) {
+                    finals.add(c.name().text());
+                }
+                if (!c.isAbstract()) {
+                    concreteSubtypes.computeIfAbsent(ancestor.name().text(), k -> new HashSet<>())
+                            .add(c.name().text());
+                }
+            }
+        }
+        boolean changed;
+        do {
+            changed = false;
+            for (ClaferDecl c : declarations.values()) {
+                String uid = c.name().text();
+                String parent = parents.get(uid);
+                boolean staticParent = parent == null ? !c.isAbstract() : statics.contains(parent);
+                boolean staticPool = c.isAbstract()
+                        && statics.containsAll(concreteSubtypes.getOrDefault(uid, Set.of()));
+                if ((finals.contains(uid) && staticParent) || staticPool) {
+                    changed |= statics.add(uid);
+                }
+            }
+        } while (changed);
+        for (ClaferDecl c : declarations.values()) {
+            String uid = c.name().text();
+            // A static pool alone does not fix its reference values.
+            if (statics.contains(uid) && finals.contains(uid) && c.ref().isPresent()) {
+                staticRefs.add(uid);
+            }
+        }
+    }
+
+    private static void collectStaticDeclarations(List<Element> elements, String parent,
+            Map<String, ClaferDecl> declarations, Map<String, String> parents) {
         for (Element e : elements) {
             if (e instanceof ClaferDecl c) {
-                boolean isStatic = parentStatic && c.modifiers().stream().anyMatch(m -> m.kind() == ModifierKind.FINAL);
-                if (isStatic) {
-                    statics.add(c.name().text());
-                    // the compiler gives a final clafer's own reference its modifiers too
-                    if (c.ref().isPresent()) {
-                        staticRefs.add(c.name().text());
-                    }
-                }
-                staticClafers(c.elements(), isStatic, statics, staticRefs);
+                declarations.put(c.name().text(), c);
+                parents.put(c.name().text(), parent);
+                collectStaticDeclarations(c.elements(), c.name().text(), declarations, parents);
             }
         }
     }
