@@ -2319,11 +2319,17 @@ final class Resolver {
 
     private static Coerced coerceShiftOrRotateAmount(P arg, int width, String op) {
         BigInteger literal = extractIntLiteral(arg);
-        if (literal != null && literal.signum() < 0) {
-            String kind = (op.equals("rotl") || op.equals("rotr")) ? "Rotate" : "Shift";
+        if (literal != null) {
             BigInteger maxUnsigned = BigInteger.ONE.shiftLeft(width).subtract(BigInteger.ONE);
-            return new Coerced(null, kind + " amount " + literal + " in '" + op
-                    + "' must be nonnegative (0.." + maxUnsigned + ")");
+            String kind = (op.equals("rotl") || op.equals("rotr")) ? "Rotate" : "Shift";
+            if (literal.signum() < 0) {
+                return new Coerced(null, kind + " amount " + literal + " in '" + op
+                        + "' must be nonnegative (0.." + maxUnsigned + ")");
+            }
+            if (literal.compareTo(maxUnsigned) > 0) {
+                return new Coerced(null, kind + " amount " + literal + " does not fit in "
+                        + BitVec.typeName(width) + " (valid range 0.." + maxUnsigned + ")");
+            }
         }
         return coerceToBitVec(arg, width, op);
     }

@@ -171,6 +171,28 @@ public class BitVecFrontendTest {
         ToIr.Result negShift = ToIr.toIr("x -> bv8\n[ (x << -1) = 0 ]\n");
         assertFalse(negShift.messages().isEmpty());
         assertTrue(negShift.messages().toString(), negShift.messages().getFirst().contains("must be nonnegative"));
+
+        // Oversized untyped literal shift/rotate amounts report unsigned 0..(2^w - 1) range (not signed min)
+        ToIr.Result bigShift = ToIr.toIr("x -> bv8\n[ (x << 256) = 0 ]\n");
+        assertFalse(bigShift.messages().isEmpty());
+        String bigShiftMsg = bigShift.messages().getFirst();
+        assertTrue(bigShiftMsg, bigShiftMsg.contains("Shift amount 256")
+                && bigShiftMsg.contains("does not fit in bv8")
+                && bigShiftMsg.contains("0..255")
+                && !bigShiftMsg.contains("-128"));
+
+        ToIr.Result bigRot = ToIr.toIr("x -> bv8\n[ rotl(x, 256) = 0 ]\n");
+        assertFalse(bigRot.messages().isEmpty());
+        String bigRotMsg = bigRot.messages().getFirst();
+        assertTrue(bigRotMsg, bigRotMsg.contains("Rotate amount 256")
+                && bigRotMsg.contains("does not fit in bv8")
+                && bigRotMsg.contains("0..255")
+                && !bigRotMsg.contains("-128"));
+
+        ToIr.Result bigShiftBv1 = ToIr.toIr("x -> bv1\n[ (x >> 2) = 0 ]\n");
+        assertFalse(bigShiftBv1.messages().isEmpty());
+        String bigShiftBv1Msg = bigShiftBv1.messages().getFirst();
+        assertTrue(bigShiftBv1Msg, bigShiftBv1Msg.contains("0..1") && !bigShiftBv1Msg.contains("-1"));
     }
 
     @Test
@@ -219,6 +241,24 @@ public class BitVecFrontendTest {
         AlloyGenerator.UnsupportedModel err = assertThrows(AlloyGenerator.UnsupportedModel.class,
                 () -> AlloyGenerator.translate(res.model(), res.scopes().orElseThrow().clafers(), 10, List.of()));
         assertTrue(err.getMessage(), err.getMessage().contains("bv32") && err.getMessage().contains("--backend z3"));
+        assertTrue("Expected source span on Alloy unsupported diagnostic", err.span().isPresent());
+
+        // Bitvector Ir.Call expressions without a bv reference declaration must also report a positioned --backend z3 error
+        ToIr.Result callRes = ToIr.toIr("n -> int\n[ toUInt(bv8(n)) = 1 ]\n");
+        assertEquals(callRes.messages().toString(), List.of(), callRes.messages());
+        AlloyGenerator.UnsupportedModel callErr = assertThrows(AlloyGenerator.UnsupportedModel.class,
+                () -> AlloyGenerator.translate(callRes.model(), callRes.scopes().orElseThrow().clafers(), 10, List.of()));
+        assertTrue(callErr.getMessage(), callErr.getMessage().contains("toUInt") && callErr.getMessage().contains("--backend z3"));
+        assertTrue("Expected source span on Alloy bitvector call diagnostic", callErr.span().isPresent());
+        assertEquals(2, callErr.span().get().line());
+
+        ToIr.Result ctorRes = ToIr.toIr("n -> int\n[ bv8(n) = bv8(n) ]\n");
+        assertEquals(ctorRes.messages().toString(), List.of(), ctorRes.messages());
+        AlloyGenerator.UnsupportedModel ctorErr = assertThrows(AlloyGenerator.UnsupportedModel.class,
+                () -> AlloyGenerator.translate(ctorRes.model(), ctorRes.scopes().orElseThrow().clafers(), 10, List.of()));
+        assertTrue(ctorErr.getMessage(), ctorErr.getMessage().contains("bv8") && ctorErr.getMessage().contains("--backend z3"));
+        assertTrue("Expected source span on Alloy bitvector constructor diagnostic", ctorErr.span().isPresent());
+        assertEquals(2, ctorErr.span().get().line());
     }
 
     @Test

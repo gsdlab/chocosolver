@@ -4,6 +4,7 @@ import com.microsoft.z3.*;
 import java.math.BigInteger;
 import org.clafer.frontend.BitVec;
 import org.clafer.frontend.Ir.BinaryOp;
+import org.clafer.frontend.SourceSpan;
 import static org.clafer.z3.SlotAllocator.Kind.*;
 import org.clafer.z3.SlotAllocator.Kind;
 
@@ -129,7 +130,7 @@ final class NumericEncoding {
             BitVecExpr x = (BitVecExpr) left.value(), y = (BitVecExpr) right.value();
             BoolExpr domain = and2(left.defined(), right.defined());
             if (op == BinaryOp.DIV || op == BinaryOp.MOD)
-                domain = and2(domain, ctx.mkNot(ctx.mkEq(y, ctx.mkBV(0, width))));
+                domain = and2(domain, nonzeroDivisor(y, width));
             BitVecExpr value = switch (op) {
                 case ADD -> ctx.mkBVAdd(x, y);
                 case SUB -> ctx.mkBVSub(x, y);
@@ -205,7 +206,7 @@ final class NumericEncoding {
         BitVecExpr x = (BitVecExpr) left.value(), y = (BitVecExpr) right.value();
         BoolExpr domain = and2(left.defined(), right.defined());
         if (fn.equals("bvudiv") || fn.equals("bvurem") || fn.equals("bvsdiv") || fn.equals("bvsrem")) {
-            domain = and2(domain, ctx.mkNot(ctx.mkEq(y, ctx.mkBV(0, width))));
+            domain = and2(domain, nonzeroDivisor(y, width));
         }
         BitVecExpr value = switch (fn) {
             case "bvand" -> ctx.mkBVAND(x, y);
@@ -252,21 +253,35 @@ final class NumericEncoding {
         return new Scalar(BITVEC, hi - lo + 1, ctx.mkExtract(hi, lo, (BitVecExpr) src.value()), src.defined());
     }
 
-    Scalar bvExtend(Scalar src, int targetWidth, boolean signed) {
+    Scalar bvExtend(Scalar src, long targetWidth, boolean signed, SourceSpan span) {
         if (src.kind() != BITVEC) throw new IllegalArgumentException((signed ? "sext" : "zext") + " requires a bitvector");
-        int delta = targetWidth - src.bitWidth();
-        if (delta < 0) throw new IllegalArgumentException("Extension target width " + targetWidth + " < " + src.bitWidth());
+        if (targetWidth > BitVec.MAX_WIDTH)
+            throw new UnsupportedModel(span, "bitvector width " + targetWidth + " exceeding maximum " + BitVec.MAX_WIDTH);
+        if (targetWidth < src.bitWidth())
+            throw new IllegalArgumentException("Extension target width " + targetWidth + " < " + src.bitWidth());
+        int w = (int) targetWidth;
+        int delta = w - src.bitWidth();
         if (delta == 0) return src;
         BitVecExpr x = (BitVecExpr) src.value();
-        return new Scalar(BITVEC, targetWidth, signed ? ctx.mkSignExt(delta, x) : ctx.mkZeroExt(delta, x), src.defined());
+        return new Scalar(BITVEC, w, signed ? ctx.mkSignExt(delta, x) : ctx.mkZeroExt(delta, x), src.defined());
     }
 
-    Scalar bvConcat(Scalar left, Scalar right) {
+    Scalar bvConcat(Scalar left, Scalar right, SourceSpan span) {
         if (left.kind() != BITVEC || right.kind() != BITVEC)
             throw new IllegalArgumentException("bvconcat requires bitvector operands");
-        return new Scalar(BITVEC, left.bitWidth() + right.bitWidth(),
+        long totalWidth = (long) left.bitWidth() + right.bitWidth();
+        if (totalWidth > BitVec.MAX_WIDTH)
+            throw new UnsupportedModel(span, "bvconcat result width " + totalWidth + " exceeding maximum " + BitVec.MAX_WIDTH);
+        return new Scalar(BITVEC, (int) totalWidth,
                 ctx.mkConcat((BitVecExpr) left.value(), (BitVecExpr) right.value()),
                 and2(left.defined(), right.defined()));
+    }
+
+    private BoolExpr nonzeroDivisor(BitVecExpr divisor, int width) {
+        if (divisor instanceof BitVecNum n) {
+            return n.getBigInteger().signum() != 0 ? ctx.mkTrue() : ctx.mkFalse();
+        }
+        return ctx.mkNot(ctx.mkEq(divisor, ctx.mkBV(0, width)));
     }
 
     private int requireSameBitWidth(Scalar left, Scalar right) {

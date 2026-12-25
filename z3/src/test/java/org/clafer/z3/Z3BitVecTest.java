@@ -524,4 +524,319 @@ public class Z3BitVecTest {
             assertTrue(diags.toString(), diags.getFirst().contains("bv8 extraction"));
         }
     }
+
+    private void assertAssertionStatus(String source, Z3Backend.AssertionStatus expected) throws Exception {
+        try (Z3Backend b = backend(source)) {
+            var res = b.checkAssertions();
+            assertEquals("Expected 1 assertion for:\n" + source, 1, res.size());
+            assertEquals("Unexpected status for:\n" + source, expected, res.getFirst().status());
+        }
+    }
+
+    private ToIr.Result parseExplicit(String source, Map<String, Long> scopes) {
+        var parsed = org.clafer.frontend.ExplicitParser.parse(source);
+        assertEquals(parsed.diagnostics().toString(), List.of(), parsed.diagnostics());
+        return new ToIr.Result(parsed.model(), List.of(), List.of(),
+                Optional.of(new org.clafer.frontend.Scopes(scopes, -128, 127, 16, 0)),
+                org.clafer.frontend.ModelFiles.of("explicit.cfr", source),
+                org.clafer.frontend.Names.None, List.of());
+    }
+
+    @Test
+    public void constantDivisorFoldingAndNonTrivialDefinedness() throws Exception {
+        // Nonzero BitVecNum divisor must constant-fold to true so SolverSession sees no non-trivial definedness
+        for (String src : new String[]{
+                "x -> bv64\n[ (x % 60) = 61 ]\n",
+                "x -> bv64\n[ (x / 60) = 0 && x = 60 ]\n",
+                "x -> bv64\n[ udiv(x, 60) = 0 && x = 60 ]\n",
+                "x -> bv64\n[ urem(x, 60) = 61 ]\n",
+                "x -> bv64\n[ sdiv(x, 60) = 0 && x = 60 ]\n",
+                "x -> bv64\n[ srem(x, 60) = 61 ]\n"
+        }) {
+            try (Z3Backend b = backend(src)) {
+                assertFalse("Expected no non-trivial definedness for:\n" + src,
+                        b.session().hasNonTrivialDefinedness());
+                assertNull("Expected UNSAT for:\n" + src, b.nextInstance());
+                assertEquals(List.of(), b.definednessDiagnostics());
+            }
+        }
+
+        // Zero BitVecNum divisor folds to false, remains non-trivial, and produces nonzero-divisor diagnostic
+        for (String src : new String[]{
+                "x -> bv64\n[ (x % 0) = 0 ]\n",
+                "x -> bv64\n[ (x / 0) = 0 ]\n",
+                "x -> bv64\n[ udiv(x, 0) = 0 ]\n",
+                "x -> bv64\n[ urem(x, 0) = 0 ]\n",
+                "x -> bv64\n[ sdiv(x, 0) = 0 ]\n",
+                "x -> bv64\n[ srem(x, 0) = 0 ]\n"
+        }) {
+            try (Z3Backend b = backend(src)) {
+                assertTrue("Expected non-trivial definedness for:\n" + src,
+                        b.session().hasNonTrivialDefinedness());
+                assertNull("Expected UNSAT for:\n" + src, b.nextInstance());
+                List<String> diags = b.definednessDiagnostics();
+                assertFalse("Expected definedness diagnostic for:\n" + src, diags.isEmpty());
+                assertTrue(diags.toString(), diags.getFirst().contains("nonzero divisor"));
+            }
+        }
+    }
+
+    @Test
+    public void explicitIrExtendAndConcatEnforceMaxWidth() {
+        String badZext = """
+                //# OPTIONS --explicit --core
+                0..* x -> bv8 1..1 {}
+                [(toUInt(zext(x.dref, 65537))) = 0]
+                """;
+        UnsupportedModel zextErr = assertThrows(UnsupportedModel.class, () -> {
+            try (Z3Backend b = new Z3Backend(parseExplicit(badZext, Map.of("x", 1L)))) {
+                b.nextInstance();
+            }
+        });
+        assertEquals(3, zextErr.span().line());
+        assertTrue(zextErr.getMessage(), zextErr.getMessage().contains("65536"));
+
+        String badSext = """
+                //# OPTIONS --explicit --core
+                0..* x -> bv8 1..1 {}
+                [(toSInt(sext(x.dref, 65537))) = 0]
+                """;
+        UnsupportedModel sextErr = assertThrows(UnsupportedModel.class, () -> {
+            try (Z3Backend b = new Z3Backend(parseExplicit(badSext, Map.of("x", 1L)))) {
+                b.nextInstance();
+            }
+        });
+        assertEquals(3, sextErr.span().line());
+        assertTrue(sextErr.getMessage(), sextErr.getMessage().contains("65536"));
+
+        String hugeZext = """
+                //# OPTIONS --explicit --core
+                0..* x -> bv8 1..1 {}
+                [(toUInt(zext(x.dref, 999999999999))) = 0]
+                """;
+        UnsupportedModel hugeErr = assertThrows(UnsupportedModel.class, () -> {
+            try (Z3Backend b = new Z3Backend(parseExplicit(hugeZext, Map.of("x", 1L)))) {
+                b.nextInstance();
+            }
+        });
+        assertEquals(3, hugeErr.span().line());
+        assertTrue(hugeErr.getMessage(), hugeErr.getMessage().contains("65536"));
+
+        String badConcat = """
+                //# OPTIONS --explicit --core
+                0..* x -> bv65536 1..1 {}
+                [(toUInt(bvconcat(x.dref, bv1(0x0)))) = 0]
+                """;
+        UnsupportedModel concatErr = assertThrows(UnsupportedModel.class, () -> {
+            try (Z3Backend b = new Z3Backend(parseExplicit(badConcat, Map.of("x", 1L)))) {
+                b.nextInstance();
+            }
+        });
+        assertEquals(3, concatErr.span().line());
+        assertTrue(concatErr.getMessage(), concatErr.getMessage().contains("65536"));
+
+        String badConcatMid = """
+                //# OPTIONS --explicit --core
+                0..* x -> bv40000 1..1 {}
+                [(toUInt(bvconcat(x.dref, x.dref))) = 0]
+                """;
+        UnsupportedModel concatMidErr = assertThrows(UnsupportedModel.class, () -> {
+            try (Z3Backend b = new Z3Backend(parseExplicit(badConcatMid, Map.of("x", 1L)))) {
+                b.nextInstance();
+            }
+        });
+        assertEquals(3, concatMidErr.span().line());
+        assertTrue(concatMidErr.getMessage(), concatMidErr.getMessage().contains("65536"));
+    }
+
+    // -------------------------------------------------------------------------
+    // Lean-boundary regression tests (matching clafer-semantics BitVectorExamples.lean)
+    // -------------------------------------------------------------------------
+
+    @Test
+    public void leanBoundarySignedIntMinDivAndRem() throws Exception {
+        // bv1: INT_MIN = 1 = -1 -> sdiv(1, 1) = 1, srem(1, 1) = 0
+        assertEquals(new BitVecValue(1, BigInteger.ONE),
+                bvValue("x -> bv1\n[ x = sdiv(bv1(1), bv1(1)) ]\n"));
+        assertEquals(new BitVecValue(1, BigInteger.ZERO),
+                bvValue("x -> bv1\n[ x = srem(bv1(1), bv1(1)) ]\n"));
+        assertEquals(new BitVecValue(1, BigInteger.ONE),
+                bvValue("x -> bv1\n[ x = sdiv(bv1(-1), -1) ]\n"));
+        assertAssertionStatus("a -> bv1 = 1\nb -> bv1 = 1\nassert [ sdiv(a, b) = 1 && srem(a, b) = 0 ]\n",
+                Z3Backend.AssertionStatus.HOLDS);
+
+        // bv4: INT_MIN = 0x8 (-8), -1 = 0xF
+        assertEquals(new BitVecValue(4, BigInteger.valueOf(0x8)),
+                bvValue("x -> bv4\n[ x = sdiv(bv4(0x8), -1) ]\n"));
+        assertEquals(new BitVecValue(4, BigInteger.ZERO),
+                bvValue("x -> bv4\n[ x = srem(bv4(0x8), -1) ]\n"));
+        assertAssertionStatus("a -> bv4 = -8\nb -> bv4 = -1\nassert [ sdiv(a, b) = 0x8 && srem(a, b) = 0 ]\n",
+                Z3Backend.AssertionStatus.HOLDS);
+        // Signed truncating division/remainder signs on bv4
+        assertAssertionStatus("""
+                assert [ sdiv(bv4(-5), 2) = -2 && srem(bv4(-5), 2) = -1
+                      && sdiv(bv4(5), -2) = -2 && srem(bv4(5), -2) = 1
+                      && sdiv(bv4(-5), -2) = 2 && srem(bv4(-5), -2) = -1 ]
+                """, Z3Backend.AssertionStatus.HOLDS);
+
+        // bv8: INT_MIN = 0x80 (-128), -1 = 0xFF
+        assertEquals(new BitVecValue(8, BigInteger.valueOf(0x80)),
+                bvValue("x -> bv8\n[ x = sdiv(bv8(0x80), -1) ]\n"));
+        assertEquals(new BitVecValue(8, BigInteger.ZERO),
+                bvValue("x -> bv8\n[ x = srem(bv8(0x80), -1) ]\n"));
+        assertAssertionStatus("a -> bv8 = -128\nb -> bv8 = -1\nassert [ sdiv(a, b) = 0x80 && srem(a, b) = 0 ]\n",
+                Z3Backend.AssertionStatus.HOLDS);
+
+        // bv64: INT_MIN = 0x8000000000000000, -1 = 0xFFFFFFFFFFFFFFFF
+        BigInteger intMin64 = BigInteger.ONE.shiftLeft(63);
+        assertEquals(new BitVecValue(64, intMin64),
+                bvValue("x -> bv64\n[ x = sdiv(bv64(0x8000000000000000), -1) ]\n"));
+        assertEquals(new BitVecValue(64, BigInteger.ZERO),
+                bvValue("x -> bv64\n[ x = srem(bv64(0x8000000000000000), -1) ]\n"));
+        assertAssertionStatus(
+                "a -> bv64 = 0x8000000000000000\nb -> bv64 = -1\nassert [ sdiv(a, b) = 0x8000000000000000 && srem(a, b) = 0 ]\n",
+                Z3Backend.AssertionStatus.HOLDS);
+    }
+
+    @Test
+    public void leanBoundaryD3DivRemZeroUnderNegationImplicationAndIfThenElse() throws Exception {
+        for (String expr : new String[]{
+                "bv8(5) / x",
+                "bv8(5) % x",
+                "udiv(bv8(5), x)",
+                "urem(bv8(5), x)",
+                "sdiv(bv8(5), x)",
+                "srem(bv8(5), x)"
+        }) {
+            // Negation does not suppress undefinedness
+            assertUnsat("x -> bv8 = 0\n[ !(" + expr + " = 0) ]\n");
+            assertAssertionStatus("x -> bv8 = 0\nassert [ !(" + expr + " = 0) ]\n",
+                    Z3Backend.AssertionStatus.UNDEFINED);
+
+            // Implication with false antecedent still requires defined consequent under D3
+            assertUnsat("x -> bv8 = 0\n[ x != 0 => " + expr + " = 1 ]\n");
+            assertAssertionStatus("x -> bv8 = 0\nassert [ x != 0 => " + expr + " = 1 ]\n",
+                    Z3Backend.AssertionStatus.UNDEFINED);
+
+            // if-then-else evaluates definedness of both branches strictly (untaken then AND untaken else)
+            assertUnsat("x -> bv8 = 0\n[ (if x != 0 then " + expr + " else bv8(0)) = 0 ]\n");
+            assertAssertionStatus("x -> bv8 = 0\nassert [ (if x != 0 then " + expr + " else bv8(0)) = 0 ]\n",
+                    Z3Backend.AssertionStatus.UNDEFINED);
+            assertUnsat("x -> bv8 = 0\n[ (if x = 0 then bv8(0) else " + expr + ") = 0 ]\n");
+            assertAssertionStatus("x -> bv8 = 0\nassert [ (if x = 0 then bv8(0) else " + expr + ") = 0 ]\n",
+                    Z3Backend.AssertionStatus.UNDEFINED);
+        }
+
+        // Unconstrained x: negation still excludes x = 0 while allowing nonzero divisors
+        assertUnsat("x -> bv8\n[ !(bv8(5) / x = 0) && x = 0 ]\n");
+        assertEquals(new BitVecValue(8, BigInteger.ONE),
+                bvValue("x -> bv8\n[ !(bv8(5) / x = 0) && x = 1 ]\n"));
+    }
+
+    @Test
+    public void leanBoundaryTotalSmtLib2Overshifts() throws Exception {
+        // Concrete total overshift witnesses on bv4 (matching BitVectorExamples.smtlib2_overshift_witnesses)
+        assertEquals(new BitVecValue(4, BigInteger.ZERO),
+                bvValue("x -> bv4\n[ x = (bv4(0b1011) << 4) ]\n"));
+        assertEquals(new BitVecValue(4, BigInteger.ZERO),
+                bvValue("x -> bv4\n[ x = (bv4(0b1011) >>> 4) ]\n"));
+        assertEquals(new BitVecValue(4, BigInteger.valueOf(0xF)),
+                bvValue("x -> bv4\n[ x = (bv4(0b1011) >> 4) ]\n"));
+        assertEquals(new BitVecValue(4, BigInteger.ZERO),
+                bvValue("x -> bv4\n[ x = (bv4(0b0111) >> 4) ]\n"));
+
+        // Symbolic shift count = 4 is total and holds (not UNDEFINED)
+        assertAssertionStatus("""
+                s -> bv4 = 4
+                assert [ (bv4(0b1011) << s) = 0
+                      && (bv4(0b1011) >>> s) = 0
+                      && (bv4(0b1011) >> s) = 0xF
+                      && (bv4(0b0111) >> s) = 0 ]
+                """, Z3Backend.AssertionStatus.HOLDS);
+
+        // Universal overshift semantics for all x, s : bv4 with s >= 4
+        assertUnsat("""
+                x -> bv4
+                s -> bv4
+                [ s >= 4 ]
+                [ (x << s) != 0 || (x >>> s) != 0 || (x >> s) != (if slt(x, 0) then bv4(0xF) else bv4(0)) ]
+                """);
+    }
+
+    @Test
+    public void leanBoundaryNonPowerOfTwoRotatesAndBv6NegativeCountDivergence() throws Exception {
+        // Unconstrained symbolic rotl/rotr on non-power-of-2 widths bv3, bv5, bv6, bv7
+        for (int w : new int[]{3, 5, 6, 7}) {
+            assertUnsat(String.format(
+                    "x -> bv%d\ns -> bv%d\n[ rotr(rotl(x, s), s) != x || rotl(rotr(x, s), s) != x ]\n",
+                    w, w));
+            assertUnsat(String.format(
+                    "x -> bv%d\ns -> bv%d\n[ let k = s %% %d in rotl(x, s) != ((x << k) | (x >>> (bv%d(%d) - k)))"
+                            + " || rotr(x, s) != ((x >>> k) | (x << (bv%d(%d) - k))) ]\n",
+                    w, w, w, w, w, w, w));
+        }
+
+        // Explicit bv6 negative-count divergence: bv6(-1) = 63, 63 mod 6 = 3 != 5
+        // rotl(0b100001#6, bv6(-1)) = 0b001100#6 != 0b110000#6 = rotr(0b100001#6, 1)
+        assertEquals(new BitVecValue(6, BigInteger.valueOf(0b001100)),
+                bvValue("x -> bv6\n[ x = rotl(bv6(0b100001), bv6(-1)) ]\n"));
+        assertEquals(new BitVecValue(6, BigInteger.valueOf(0b110000)),
+                bvValue("x -> bv6\n[ x = rotr(bv6(0b100001), 1) ]\n"));
+        assertAssertionStatus(
+                "assert [ rotl(bv6(0b100001), bv6(-1)) = 0b001100 && rotl(bv6(0b100001), bv6(-1)) != rotr(bv6(0b100001), 1) ]\n",
+                Z3Backend.AssertionStatus.HOLDS);
+        assertAssertionStatus(
+                "s -> bv6 = -1\nassert [ rotl(bv6(0b100001), s) = 0b001100 && rotl(bv6(0b100001), s) != rotr(bv6(0b100001), 1) ]\n",
+                Z3Backend.AssertionStatus.HOLDS);
+    }
+
+    @Test
+    public void leanBoundaryEmptyAggregatesAndStrictScalarExtraction() throws Exception {
+        // Empty sum = 0#w, empty product = 1#w
+        try (Z3Backend b = backend("x -> bv4 ?\ns -> bv4 = sum x\np -> bv4 = product x\n[ no x ]\n")) {
+            Solution.Instance sol = b.nextInstance();
+            assertNotNull(sol);
+            assertEquals(2, sol.model().topLevel().size());
+            assertEquals(new BitVecValue(4, BigInteger.ZERO), sol.model().topLevel().get(0).value());
+            assertEquals(new BitVecValue(4, BigInteger.ONE), sol.model().topLevel().get(1).value());
+        }
+        assertAssertionStatus("x -> bv64 ?\n[ no x ]\nassert [ sum x = 0 && product x = 1 ]\n",
+                Z3Backend.AssertionStatus.HOLDS);
+        // Wrapping bv4 folds: 10 + 10 = 4 (mod 16), 10 * 10 = 4 (mod 16)
+        assertAssertionStatus("x ->> bv4 2 = 10\nassert [ sum x = 4 && product x = 4 ]\n",
+                Z3Backend.AssertionStatus.HOLDS);
+
+        // Empty min/max: empty as sets, strictly undefined as scalar operands (unlike integer coercion to 0)
+        try (Z3Backend b = backend("x -> bv4 ?\n[ no x && no (min x) && no (max x) ]\n")) {
+            assertNotNull(b.nextInstance());
+        }
+        assertAssertionStatus("x -> bv4 2\n[ x = 0xF, 0x1 ]\nassert [ min x = 0x1 && max x = 0xF ]\n",
+                Z3Backend.AssertionStatus.HOLDS);
+        for (String expr : new String[]{"(min x) + 1 = 1", "(max x) + 1 = 1"}) {
+            try (Z3Backend b = backend("x -> bv4 ?\n[ no x && " + expr + " ]\n")) {
+                assertNull("Expected UNSAT for empty extreme scalar use: " + expr, b.nextInstance());
+                List<String> diags = b.definednessDiagnostics();
+                assertFalse(diags.isEmpty());
+                assertTrue(diags.toString(), diags.getFirst().contains("bv4 extraction"));
+            }
+            assertAssertionStatus("x -> bv4 ?\n[ no x ]\nassert [ " + expr + " ]\n",
+                    Z3Backend.AssertionStatus.UNDEFINED);
+        }
+
+        // Multi-valued bv scalar extraction is strictly undefined (unlike integer coercion summing elements)
+        try (Z3Backend b = backend("x -> bv4 2\n[ x = 1, 2 ]\n[ x + 1 = 4 ]\n")) {
+            assertNull(b.nextInstance());
+            List<String> diags = b.definednessDiagnostics();
+            assertFalse(diags.isEmpty());
+            assertTrue(diags.toString(), diags.getFirst().contains("bv4 extraction"));
+        }
+        assertAssertionStatus("x -> bv4 2\n[ x = 1, 2 ]\nassert [ x + 1 = 4 ]\n",
+                Z3Backend.AssertionStatus.UNDEFINED);
+        assertAssertionStatus("x -> bv4 2\n[ x = 1, 2 ]\nassert [ !(x + 1 = 4) ]\n",
+                Z3Backend.AssertionStatus.UNDEFINED);
+        assertAssertionStatus("x -> bv4 2\n[ x = 1, 2 ]\nassert [ x < 3 ]\n",
+                Z3Backend.AssertionStatus.UNDEFINED);
+        assertAssertionStatus("x -> bv4 2\n[ x = 1, 2 ]\nassert [ toUInt(x) = 3 ]\n",
+                Z3Backend.AssertionStatus.UNDEFINED);
+    }
 }

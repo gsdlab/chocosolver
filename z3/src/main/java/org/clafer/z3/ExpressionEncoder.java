@@ -995,14 +995,14 @@ final class ExpressionEncoder {
                 if (e.args().size() != 2 || !(e.args().get(1) instanceof IntLit width))
                     throw new UnsupportedModel(e.span(), fn + " requires (bv, targetWidth) with constant integer width");
                 Scalar res = numbers.bvExtend(scalar(evaluate(e.args().get(0), env)),
-                        Math.toIntExact(width.value()), fn.equals("sext"));
+                        width.value(), fn.equals("sext"), e.span());
                 yield single(res.kind(), res.bitWidth(), res.value(), res.defined());
             }
             case "bvconcat" -> {
                 if (e.args().size() < 2) throw new UnsupportedModel(e.span(), "bvconcat requires at least 2 arguments");
                 Scalar acc = scalar(evaluate(e.args().get(0), env));
                 for (int i = 1; i < e.args().size(); i++) {
-                    acc = numbers.bvConcat(acc, scalar(evaluate(e.args().get(i), env)));
+                    acc = numbers.bvConcat(acc, scalar(evaluate(e.args().get(i), env)), e.span());
                 }
                 yield single(acc.kind(), acc.bitWidth(), acc.value(), acc.defined());
             }

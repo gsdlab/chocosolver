@@ -276,6 +276,8 @@ final class AlloyInput {
             case Ir.DecimalLit x -> throw new Unsupported("a decimal literal", x.span());
             case Ir.DoubleLit x -> throw new Unsupported("a real or double literal", x.span());
             case Ir.BitVecLit x -> throw new Unsupported("a bitvector literal; use --backend z3", x.span());
+            case Ir.Call x when BitVec.isIrCall(x.function()) -> throw new Unsupported(
+                    "the bitvector operation " + x.function() + "; use --backend z3", x.span());
             case Ir.Unary u when u.op() == Ir.UnaryOp.PRODUCT -> throw new Unsupported("the product operator", u.span());
             default -> mapChildren(e, x -> {
                 unavailable(x);
@@ -848,6 +850,9 @@ final class AlloyInput {
             case Ir.BitVecLit x -> throw new Unsupported("a bitvector literal; use --backend z3", x.span());
             case Ir.Call x -> {
                 if (lowering.markers.contains(x.function())) yield conv(x.args().getFirst(), ctx, locals);
+                if (BitVec.isIrCall(x.function())) {
+                    throw new Unsupported("the bitvector operation " + x.function() + "; use --backend z3", x.span());
+                }
                 if (!x.isLet()) throw new Unsupported("the function " + x.function());
                 String name = ((NameExp) x.args().getFirst()).name();
                 PExp value = conv(x.args().get(1), ctx, locals);

@@ -267,6 +267,8 @@ public final class Z3Backend implements Backend, AutoCloseable {
                 .map(item -> input.files().format(new Diagnostic(item.span(), item.description()))).toList();
     }
 
+    SolverSession session() { open(); return session; }
+
     public List<CoreItem> unsatCore() { open(); return session.unsatCore(); }
 
     /** Independent checks on the base model, unaffected by next() blocking clauses. */
