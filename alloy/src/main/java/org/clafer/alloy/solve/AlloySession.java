@@ -113,13 +113,22 @@ public final class AlloySession {
     // In a dynamic model, the traces given so far are excluded from the next solutions, and the
     // configurations given so far from the next configuration. The next trace is solved for
     // when it is asked for, after the trace shown last.
-    private List<TraceSpec> givenTraces = new ArrayList<>();
-    private List<TraceSpec> givenConfigurations = new ArrayList<>();
+    private record CapturedTrace(TraceSpec spec, int boundsVersion) {
+    }
+
+    private List<CapturedTrace> givenTraces = new ArrayList<>();
+    private List<CapturedTrace> givenConfigurations = new ArrayList<>();
     // Optional Clafer containment metadata enabling Kodkod-level symmetry breaking.
     private SymmetryMetadata symmetryMetadata;
     private boolean symmetryBreakingEnabled = true;
     private boolean constraintsMutated;
     private boolean resolvedWithSymmetry;
+    // Incremented whenever scopes, bitwidth, or symmetry state change so previously
+    // captured TraceSpecs do not pin concrete atoms against a different partition.
+    private int boundsVersion;
+    private int ansBoundsVersion;
+    private int pendingBoundsVersion;
+    private int shownBoundsVersion;
     // Only the latest displayed solution is kept pending. Convert it to a snapshot
     // before advancing, so a long `next` session does not retain every solver state.
     private A4Solution pendingConfiguration;
@@ -180,6 +189,7 @@ public final class AlloySession {
         this.symmetryMetadata = symmetryMetadata;
         this.constraintsMutated = false;
         this.resolvedWithSymmetry = false;
+        this.boundsVersion++;
         List<SigInfo> infos = new ArrayList<>();
         for (Sig sig : sigs) {
             CommandScope scope = command.getScope(sig);
@@ -192,7 +202,10 @@ public final class AlloySession {
 
     /** Enables or disables Clafer symmetry breaking (used by soundness tests). */
     void setSymmetryBreakingEnabled(boolean enabled) {
-        this.symmetryBreakingEnabled = enabled;
+        if (this.symmetryBreakingEnabled != enabled) {
+            this.symmetryBreakingEnabled = enabled;
+            this.boundsVersion++;
+        }
     }
 
     private SymmetryMetadata activeSymmetry() {
@@ -230,6 +243,7 @@ public final class AlloySession {
         resolvedWithSymmetry = sym != null;
         ans = AlloySymmetryBridge.execute(rep, world.getAllReachableSigs(),
                 prepareCommand(command), resolveOptions, sym, List.of());
+        ansBoundsVersion = boundsVersion;
         resolved = ans;
     }
 
@@ -248,7 +262,8 @@ public final class AlloySession {
                 // the next trace is solved for, without the traces given so far. The reporter of
                 // the model stays as it is, since no more traces is not an unsat core of the model.
                 ans = AlloySymmetryBridge.execute(new Reporter(), world.getAllReachableSigs(),
-                        prepareCommand(command), withoutCore(options), activeSymmetry(), givenTraces);
+                        prepareCommand(command), withoutCore(options), activeSymmetry(), activeSpecs(givenTraces));
+                ansBoundsVersion = boundsVersion;
             } else {
                 A4Solution nextAns = ans.next();
                 // AlloyIG quits here: the static model has no more instances
@@ -267,10 +282,14 @@ public final class AlloySession {
         String xml = toXml(ans);
         if (dynamic) {
             List<Sig.Field> fields = stateFields(world.getAllReachableSigs());
-            givenTraces.add(captureTrace(ans, fields, fields, ans.getTraceLength(), true, false, true));
+            givenTraces.add(new CapturedTrace(
+                    captureTrace(ans, fields, fields, ans.getTraceLength(), true, false, true),
+                    ansBoundsVersion));
         }
         pendingConfiguration = ans;
+        pendingBoundsVersion = ansBoundsVersion;
         shown = ans;
+        shownBoundsVersion = ansBoundsVersion;
         stale = true;
         return Optional.of(xml);
     }
@@ -300,11 +319,12 @@ public final class AlloySession {
             List<Sig.Field> fields = stateFields(world.getAllReachableSigs());
             flushPendingConfiguration(fields);
             List<TraceSpec> specs = new ArrayList<>(givenTraces.size() + (fork ? 1 : givenConfigurations.size()));
-            specs.addAll(givenTraces);
+            specs.addAll(activeSpecs(givenTraces));
             if (fork) {
-                specs.add(captureTrace(shown, fields, fields, forkState, false, true, true));
+                TraceSpec prefix = captureTrace(shown, fields, fields, forkState, false, true, true);
+                specs.add(shownBoundsVersion == boundsVersion ? prefix : prefix.withoutPinning());
             } else {
-                specs.addAll(givenConfigurations);
+                specs.addAll(activeSpecs(givenConfigurations));
             }
             other = AlloySymmetryBridge.execute(new Reporter(), world.getAllReachableSigs(),
                     prepareCommand(command), withoutCore(dynamic ? options : withoutSkolems(options)),
@@ -316,11 +336,16 @@ public final class AlloySession {
         String xml = toXml(other);
         List<Sig.Field> fields = stateFields(world.getAllReachableSigs());
         shown = other;
+        shownBoundsVersion = boundsVersion;
         if (dynamic) {
-            givenTraces.add(captureTrace(other, fields, fields, other.getTraceLength(), true, false, true));
+            givenTraces.add(new CapturedTrace(
+                    captureTrace(other, fields, fields, other.getTraceLength(), true, false, true),
+                    boundsVersion));
         }
         pendingConfiguration = other;
+        pendingBoundsVersion = boundsVersion;
         ans = other;
+        ansBoundsVersion = boundsVersion;
         stale = true;
         exhausted = false;
         return Optional.of(xml);
@@ -355,6 +380,7 @@ public final class AlloySession {
         Command c = command;
         command = new Command(c.pos, c.nameExpr, c.label, c.check, scopeSize, c.bitwidth, c.maxseq, c.minprefix,
                 c.maxprefix, c.expects, c.scope, c.additionalExactScopes, c.commandKeyword, c.formula, c.parent);
+        boundsVersion++;
     }
 
     /**
@@ -366,6 +392,7 @@ public final class AlloySession {
         Command c = command;
         command = new Command(c.pos, c.nameExpr, c.label, c.check, c.overall, c.bitwidth, c.maxseq, c.minprefix,
                 c.maxprefix, c.expects, scope, c.additionalExactScopes, c.commandKeyword, c.formula, c.parent);
+        boundsVersion++;
     }
 
     /**
@@ -378,6 +405,7 @@ public final class AlloySession {
         Command c = command;
         command = new Command(c.pos, c.nameExpr, c.label, c.check, c.overall, bitwidth, c.maxseq, c.minprefix,
                 c.maxprefix, c.expects, c.scope, c.additionalExactScopes, c.commandKeyword, c.formula, c.parent);
+        boundsVersion++;
     }
 
     /**
@@ -408,7 +436,8 @@ public final class AlloySession {
         state = Util.saveState(sigs, new StateExtra(rep.minimizedBefore, rep.minimizedAfter, ans, resolved,
                 resolvedCommand, proverResolved, proverCoreMinimization, command,
                 List.copyOf(givenTraces), List.copyOf(givenConfigurations),
-                constraintsMutated, resolvedWithSymmetry, pendingConfiguration, shown, stale, exhausted));
+                constraintsMutated, resolvedWithSymmetry, boundsVersion, ansBoundsVersion,
+                pendingBoundsVersion, shownBoundsVersion, pendingConfiguration, shown, stale, exhausted));
     }
 
     /**
@@ -428,6 +457,10 @@ public final class AlloySession {
         givenConfigurations = new ArrayList<>(extra.givenConfigurations());
         constraintsMutated = extra.constraintsMutated();
         resolvedWithSymmetry = extra.resolvedWithSymmetry();
+        boundsVersion = extra.boundsVersion();
+        ansBoundsVersion = extra.ansBoundsVersion();
+        pendingBoundsVersion = extra.pendingBoundsVersion();
+        shownBoundsVersion = extra.shownBoundsVersion();
         pendingConfiguration = extra.pendingConfiguration();
         shown = extra.shown();
         stale = extra.stale();
@@ -454,6 +487,7 @@ public final class AlloySession {
             command = newCommand;
         }
         constraintsMutated = true;
+        boundsVersion++;
     }
 
     /**
@@ -642,20 +676,28 @@ public final class AlloySession {
     // ----------------------------------------------------------------------
     private record StateExtra(int minimizedBefore, int minimizedAfter, A4Solution answer, A4Solution resolved,
             Command resolvedCommand, A4Solution proverResolved, int proverCoreMinimization,
-            Command command, List<TraceSpec> givenTraces, List<TraceSpec> givenConfigurations,
-            boolean constraintsMutated, boolean resolvedWithSymmetry, A4Solution pendingConfiguration,
+            Command command, List<CapturedTrace> givenTraces, List<CapturedTrace> givenConfigurations,
+            boolean constraintsMutated, boolean resolvedWithSymmetry, int boundsVersion, int ansBoundsVersion,
+            int pendingBoundsVersion, int shownBoundsVersion, A4Solution pendingConfiguration,
             A4Solution shown, boolean stale, boolean exhausted) {
+    }
+
+    private List<TraceSpec> activeSpecs(List<CapturedTrace> captured) {
+        List<TraceSpec> specs = new ArrayList<>(captured.size());
+        for (CapturedTrace ct : captured) {
+            specs.add(ct.boundsVersion() == boundsVersion ? ct.spec() : ct.spec().withoutPinning());
+        }
+        return specs;
     }
 
     private void flushPendingConfiguration(List<Sig.Field> fields) throws Err {
         if (pendingConfiguration == null) {
             return;
         }
-        if (dynamic) {
-            givenConfigurations.add(captureTrace(pendingConfiguration, staticFields(fields), fields, 1, false, false, false));
-        } else {
-            givenConfigurations.add(captureStaticStructure(pendingConfiguration, world.getAllReachableSigs()));
-        }
+        TraceSpec spec = dynamic
+                ? captureTrace(pendingConfiguration, staticFields(fields), fields, 1, false, false, false)
+                : captureStaticStructure(pendingConfiguration, world.getAllReachableSigs());
+        givenConfigurations.add(new CapturedTrace(spec, pendingBoundsVersion));
         pendingConfiguration = null;
     }
 

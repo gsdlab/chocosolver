@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import kodkod.ast.BinaryExpression;
 import kodkod.ast.BinaryFormula;
@@ -100,6 +101,8 @@ public final class AlloySymmetryBridge {
      * and prefix matching in {@code fork}), both static and temporal canonical
      * signatures are atom-pinned; when {@code fullTrace} is false
      * ({@code nextConfiguration}), only static canonical signatures are pinned.
+     * Setting {@code allowPinning} to false disables concrete atom pinning
+     * (used when scopes or symmetry settings changed since capture).
      */
     public record TraceSpec(
             List<Observable> observables,
@@ -108,7 +111,25 @@ public final class AlloySymmetryBridge {
             int loop,
             boolean withLoop,
             boolean positive,
-            boolean fullTrace) {
+            boolean fullTrace,
+            boolean allowPinning) {
+
+        public TraceSpec(
+                List<Observable> observables,
+                List<List<List<TupleRef>>> stateTuples,
+                int length,
+                int loop,
+                boolean withLoop,
+                boolean positive,
+                boolean fullTrace) {
+            this(observables, stateTuples, length, loop, withLoop, positive, fullTrace, true);
+        }
+
+        public TraceSpec withoutPinning() {
+            return allowPinning
+                    ? new TraceSpec(observables, stateTuples, length, loop, withLoop, positive, fullTrace, false)
+                    : this;
+        }
     }
 
     private static final Constructor<TranslateAlloyToKodkod> TRANSLATOR_CTOR;
@@ -218,6 +239,7 @@ public final class AlloySymmetryBridge {
         private final List<TemporalOrderTask> temporalTasks = new ArrayList<>();
         private final Map<Object, Relation> atomConstants = new HashMap<>();
         private final Map<Sig.PrimSig, Relation> parentOrders = new IdentityHashMap<>();
+        private final Map<Sig.PrimSig, Optional<Set<Object>>> sigUpperAtomCache = new IdentityHashMap<>();
         private int syntheticRelCounter;
 
         private record TemporalOrderTask(
@@ -858,7 +880,11 @@ public final class AlloySymmetryBridge {
             if (obsCount == 0 || (stateCount == 0 && !spec.withLoop())) {
                 return Formula.TRUE;
             }
-            Set<Sig.PrimSig> pinnedSigs = spec.fullTrace() ? allCanonical : staticCanonical;
+            Set<Sig.PrimSig> basePinned = spec.fullTrace() ? allCanonical : staticCanonical;
+            Set<Sig.PrimSig> pinnedSigs = resolvePinnedSigs(spec, basePinned);
+            if (pinnedSigs == null) {
+                return Formula.FALSE;
+            }
             Map<Object, VarEntry> varsByAtom = new LinkedHashMap<>();
             List<VarEntry> allVars = new ArrayList<>();
             List<Formula> fieldFormulas = new ArrayList<>(obsCount);
@@ -913,11 +939,7 @@ public final class AlloySymmetryBridge {
             List<int[]> distinctPairs = new ArrayList<>();
             Map<Sig.PrimSig, List<VarEntry>> byTopSig = new IdentityHashMap<>();
             for (VarEntry v : allVars) {
-                Sig.PrimSig top = v.sig();
-                while (!top.isTopLevel()) {
-                    top = top.parent;
-                }
-                byTopSig.computeIfAbsent(top, k -> new ArrayList<>()).add(v);
+                byTopSig.computeIfAbsent(topLevelSig(v.sig()), k -> new ArrayList<>()).add(v);
             }
             for (List<VarEntry> group : byTopSig.values()) {
                 for (int i = 0; i < group.size(); i++) {
@@ -1034,6 +1056,130 @@ public final class AlloySymmetryBridge {
             };
         }
 
+        /**
+         * Validates that every captured atom in {@code spec} can be represented in the
+         * current solve and computes the subset of {@code basePinned} signatures safe
+         * to pin to concrete constants. If any pinned signature references an atom
+         * outside its current upper bound (for example, after shrinking a scope without
+         * re-resolving), that signature hierarchy is unpinned for {@code spec} so all
+         * of its atoms become existential variables with full pairwise distinctness.
+         * Returns {@code null} when {@code spec} references a builtin atom or
+         * zero-scope signature absent from this universe ({@link Formula#FALSE}).
+         */
+        private Set<Sig.PrimSig> resolvePinnedSigs(TraceSpec spec, Set<Sig.PrimSig> basePinned) throws Err {
+            Set<Sig.PrimSig> pinned = Collections.newSetFromMap(new IdentityHashMap<>());
+            if (spec.allowPinning()) {
+                pinned.addAll(basePinned);
+            }
+            Set<Sig.PrimSig> unpinnedTops = Collections.newSetFromMap(new IdentityHashMap<>());
+            Set<Sig.PrimSig> referencedNonBuiltin = Collections.newSetFromMap(new IdentityHashMap<>());
+            for (List<List<TupleRef>> perState : spec.stateTuples()) {
+                for (List<TupleRef> state : perState) {
+                    for (TupleRef tuple : state) {
+                        for (AtomRef atom : tuple.atoms()) {
+                            Sig.PrimSig sig = atom.sig();
+                            if (sig.isOne != null && sig.isVariable == null) {
+                                continue;
+                            }
+                            if (sig == Sig.SIGINT || sig == Sig.SEQIDX) {
+                                int val = Integer.parseInt(atom.atom().toString());
+                                if (!bounds.ints().contains(val)) {
+                                    return null;
+                                }
+                                continue;
+                            }
+                            if (sig.builtin) {
+                                if (!factory.universe().contains(atom.atom())) {
+                                    return null;
+                                }
+                                continue;
+                            }
+                            Optional<Set<Object>> upper = sigUpperAtoms(sig);
+                            if (upper.isPresent() && upper.get().isEmpty()) {
+                                return null;
+                            }
+                            referencedNonBuiltin.add(sig);
+                            if (pinned.contains(sig)
+                                    && (!factory.universe().contains(atom.atom())
+                                            || upper.isEmpty() || !upper.get().contains(atom.atom()))) {
+                                unpinnedTops.add(topLevelSig(sig));
+                            }
+                        }
+                    }
+                }
+            }
+            if (!unpinnedTops.isEmpty()) {
+                pinned.removeIf(s -> unpinnedTops.contains(topLevelSig(s)));
+            }
+            if (!pinned.isEmpty()) {
+                List<Sig.PrimSig> unpinnedRefs = new ArrayList<>();
+                for (Sig.PrimSig ref : referencedNonBuiltin) {
+                    if (!pinned.contains(ref)) {
+                        unpinnedRefs.add(ref);
+                    }
+                }
+                if (!unpinnedRefs.isEmpty()) {
+                    pinned.removeIf(p -> {
+                        for (Sig.PrimSig u : unpinnedRefs) {
+                            if (p == u || p.isSameOrDescendentOf(u) || u.isSameOrDescendentOf(p)) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    });
+                }
+            }
+            return pinned;
+        }
+
+        private Optional<Set<Object>> sigUpperAtoms(Sig.PrimSig sig) throws Err {
+            Optional<Set<Object>> cached = sigUpperAtomCache.get(sig);
+            if (cached != null) {
+                return cached;
+            }
+            Set<Object> atoms = new HashSet<>();
+            Optional<Set<Object>> result = collectRelationUpperAtoms(frame.a2k(sig), atoms)
+                    ? Optional.of(atoms)
+                    : Optional.empty();
+            sigUpperAtomCache.put(sig, result);
+            return result;
+        }
+
+        private boolean collectRelationUpperAtoms(Expression expr, Set<Object> out) throws Err {
+            if (expr == null || expr == Expression.NONE) {
+                return true;
+            }
+            if (expr instanceof Relation rel) {
+                TupleSet ub = frame.query(true, rel, false);
+                if (ub != null) {
+                    for (Tuple t : ub) {
+                        out.add(t.atom(0));
+                    }
+                }
+                return true;
+            }
+            if (expr instanceof BinaryExpression be && be.op() == ExprOperator.UNION) {
+                return collectRelationUpperAtoms(be.left(), out) && collectRelationUpperAtoms(be.right(), out);
+            }
+            if (expr instanceof NaryExpression ne && ne.op() == ExprOperator.UNION) {
+                for (Expression child : ne) {
+                    if (!collectRelationUpperAtoms(child, out)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            return false;
+        }
+
+        private static Sig.PrimSig topLevelSig(Sig.PrimSig sig) {
+            Sig.PrimSig top = sig;
+            while (!top.isTopLevel()) {
+                top = top.parent;
+            }
+            return top;
+        }
+
         private Expression resolveAtomExpr(
                 AtomRef atom,
                 Set<Sig.PrimSig> pinnedSigs,
@@ -1048,12 +1194,9 @@ public final class AlloySymmetryBridge {
                 return IntConstant.constant(Integer.parseInt(atom.atom().toString())).toExpression();
             }
             if (sig.builtin) {
-                if (factory.universe().contains(atom.atom())) {
-                    return atomConstant(atom.atom());
-                }
-                return frame.a2k(sig);
+                return atomConstant(atom.atom());
             }
-            if (pinnedSigs.contains(sig) && factory.universe().contains(atom.atom())) {
+            if (pinnedSigs.contains(sig)) {
                 return atomConstant(atom.atom());
             }
             VarEntry entry = varsByAtom.get(atom.atom());

@@ -1,17 +1,42 @@
 package org.clafer.alloy.solve;
 
+import edu.mit.csail.sdg.alloy4.A4Reporter;
 import edu.mit.csail.sdg.alloy4.Err;
+import edu.mit.csail.sdg.ast.Command;
+import edu.mit.csail.sdg.ast.CommandScope;
+import edu.mit.csail.sdg.ast.Expr;
+import edu.mit.csail.sdg.ast.Sig;
+import edu.mit.csail.sdg.parser.CompModule;
+import edu.mit.csail.sdg.parser.CompUtil;
+import edu.mit.csail.sdg.translator.A4Options;
+import edu.mit.csail.sdg.translator.A4Solution;
+import edu.mit.csail.sdg.translator.A4TupleSet;
+import edu.mit.csail.sdg.translator.AlloySymmetryBridge;
+import edu.mit.csail.sdg.translator.AlloySymmetryBridge.AtomRef;
+import edu.mit.csail.sdg.translator.AlloySymmetryBridge.ChildCard;
+import edu.mit.csail.sdg.translator.AlloySymmetryBridge.Observable;
+import edu.mit.csail.sdg.translator.AlloySymmetryBridge.SymmetryMetadata;
+import edu.mit.csail.sdg.translator.AlloySymmetryBridge.TraceSpec;
+import edu.mit.csail.sdg.translator.AlloySymmetryBridge.TupleRef;
 import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import kodkod.ast.Relation;
 import kodkod.engine.satlab.SATFactory;
 import kodkod.engine.satlab.SATSolver;
+import kodkod.instance.PardinusBounds;
+import kodkod.instance.Tuple;
+import kodkod.instance.TupleSet;
 import org.clafer.alloy.AlloyGenerator;
 import org.clafer.frontend.Symbols.ClaferSymbol;
 import org.clafer.frontend.ToIr;
@@ -90,9 +115,18 @@ public class AlloySymmetryBreakingTest {
     }
 
     private static int enumerateConfigurations(String source, Integer tl, boolean symmetryBreaking) throws Exception {
+        return enumerateConfigurations(source, tl, symmetryBreaking, Map.of());
+    }
+
+    private static int enumerateConfigurations(String source, Integer tl, boolean symmetryBreaking,
+            Map<String, Integer> scopeOverrides) throws Exception {
         AlloyBackend b = backend(source, tl, symmetryBreaking);
         try {
             b.prepare();
+            for (var entry : scopeOverrides.entrySet()) {
+                b.command(QUIET, "s " + entry.getKey() + " " + entry.getValue(),
+                        List.of("s", entry.getKey(), entry.getValue().toString()), new Repl.Context());
+            }
             int count = 0;
             if (b.next(QUIET) != null) {
                 count++;
@@ -542,6 +576,418 @@ public class AlloySymmetryBreakingTest {
                 final Q : Box
                 """;
         assertMatchesUnbroken("r-prefixed-and-ref-suffixed-shared", rPrefixed, 2, Map.of(), 16);
+    }
+
+    @Test(timeout = 60000)
+    public void outOfUniversePinnedAtomsRespectDistinctnessAndScopeShrinking() throws Exception {
+        // 1. Direct AlloySymmetryBridge test: a TraceSpec with allowPinning=true captured from
+        // a 2-atom trace of a canonical sig A (using both A$0 and A$1) is replayed after A's
+        // scope shrinks to 1 (so A$1 is no longer in the universe, while A remains canonical).
+        // Without unpinning A / enforcing distinctness, A$1 fell through to an unconstrained
+        // variable aliasing A$0, wrongly blocking the 1-atom trace (positive=false) and wrongly
+        // matching it (positive=true).
+        String replacementSrc = """
+                xor tick
+                  initial t0 --> t1
+                  t1 --> t2
+                  t2 --> t2
+                A ?
+                [ tick.t0 => some A ]
+                [ tick.t1 => no A ]
+                [ tick.t2 => some A ]
+                """;
+        ToIr.Result replIr = ToIr.toIr(replacementSrc);
+        assertEquals(replIr.messages().toString(), List.of(), replIr.messages());
+        AlloyGenerator.Translation replTr = AlloyGenerator.translate(
+                replIr.model(), replIr.scopes().orElseThrow().clafers(), 3);
+        SymmetryMetadata replMeta = symmetryMetadataFor(replIr, replTr);
+        CompModule replWorld = CompUtil.parseEverything_fromString(A4Reporter.NOP, replTr.code());
+        Command replCmd = replWorld.getAllCommands().get(0);
+        Sig.PrimSig sigA = findClaferSig(replWorld, replIr, replTr, "A");
+        Sig.PrimSig sigRoot = findPrimSigByLabel(replWorld, "this/root");
+        Sig.Field fieldRA = findContainmentField(sigRoot, replIr, replTr, "A");
+        Command scope2Cmd = withSigScope(replCmd, sigA, 2);
+        A4Options opts = new A4Options();
+        opts.inferPartialInstance = false;
+        opts.solver = SATFactory.find("minisat").filter(SATFactory::isPresent)
+                .orElseGet(() -> SATFactory.get("sat4j"));
+
+        // Capture root$0, A$0, A$1 from a scope-2 solution's upper bounds.
+        A4Solution scope2Sol = AlloySymmetryBridge.execute(
+                A4Reporter.NOP, replWorld.getAllReachableSigs(), scope2Cmd, opts, replMeta, List.of());
+        assertTrue(scope2Sol.satisfiable());
+        Field boundsField = A4Solution.class.getDeclaredField("bounds");
+        boundsField.setAccessible(true);
+        Method a2kMethod = A4Solution.class.getDeclaredMethod("a2k", Expr.class);
+        a2kMethod.setAccessible(true);
+        TupleSet rootTs = ((A4TupleSet) scope2Sol.eval(sigRoot, 0)).debugGetKodkodTupleset();
+        Object rootAtom = rootTs.iterator().next().atom(0);
+        Relation relA = (Relation) a2kMethod.invoke(scope2Sol, sigA);
+        PardinusBounds scope2Bounds = (PardinusBounds) boundsField.get(scope2Sol);
+        List<Object> aAtoms = new ArrayList<>();
+        for (Tuple t : scope2Bounds.upperBound(relA)) {
+            aAtoms.add(t.atom(0));
+        }
+        assertEquals("Expected two universe atoms for A at scope 2", 2, aAtoms.size());
+        TupleRef t0Tuple = new TupleRef(List.of(new AtomRef(rootAtom, sigRoot), new AtomRef(aAtoms.get(0), sigA)));
+        TupleRef t2Tuple = new TupleRef(List.of(new AtomRef(rootAtom, sigRoot), new AtomRef(aAtoms.get(1), sigA)));
+        List<List<List<TupleRef>>> twoAtomStates = List.of(List.of(List.of(t0Tuple), List.of(), List.of(t2Tuple)));
+        List<Observable> obsRA = List.of(new Observable.FieldObs(fieldRA, false));
+
+        // Replay at scope A=1 (A$1 out of universe, A still canonical) with allowPinning=true.
+        Command scope1Cmd = withSigScope(replCmd, sigA, 1);
+        TraceSpec blockTwoAtom = new TraceSpec(obsRA, twoAtomStates, 3, 2, true, false, true, true);
+        A4Solution afterBlocking = AlloySymmetryBridge.execute(
+                A4Reporter.NOP, replWorld.getAllReachableSigs(), scope1Cmd, opts, replMeta, List.of(blockTwoAtom));
+        assertTrue("Blocking a 2-atom trace must not exclude the 1-atom trace after shrinking scope to 1",
+                afterBlocking.satisfiable());
+
+        TraceSpec matchTwoAtomPrefix = new TraceSpec(obsRA, twoAtomStates, 3, 2, false, true, true, true);
+        A4Solution afterMatching = AlloySymmetryBridge.execute(
+                A4Reporter.NOP, replWorld.getAllReachableSigs(), scope1Cmd, opts, replMeta, List.of(matchTwoAtomPrefix));
+        assertFalse("Matching a 2-atom prefix must be UNSAT when A only has 1 atom in the universe",
+                afterMatching.satisfiable());
+
+        // Also verify shrinking scope to 0 fails closed cleanly without Kodkod errors.
+        Command scope0Cmd = withSigScope(replCmd, sigA, 0);
+        A4Solution matchAtZero = AlloySymmetryBridge.execute(
+                A4Reporter.NOP, replWorld.getAllReachableSigs(), scope0Cmd, opts, replMeta, List.of(matchTwoAtomPrefix));
+        assertFalse("Matching any non-empty A tuple at scope 0 must be UNSAT", matchAtZero.satisfiable());
+
+        // Out-of-range builtin Int atom (e.g., captured at bitwidth 5 as 10, replayed at bitwidth 4):
+        // must fail closed to FALSE rather than collapsing to empty or throwing.
+        CompModule intWorld = CompUtil.parseEverything_fromString(A4Reporter.NOP, """
+                one sig root { r_x : lone Int }
+                fact { root.r_x = 1 }
+                run {} for 1 but 4 int
+                """);
+        Command intCmd = intWorld.getAllCommands().get(0);
+        Sig.PrimSig intRoot = findPrimSigByLabel(intWorld, "this/root");
+        Sig.Field fieldRX = findFieldBySuffix(intRoot, "_x");
+        A4Solution intBase = AlloySymmetryBridge.execute(
+                A4Reporter.NOP, intWorld.getAllReachableSigs(), intCmd, opts, null, List.of());
+        assertTrue(intBase.satisfiable());
+        Object intRootAtom = ((A4TupleSet) intBase.eval(intRoot, 0)).debugGetKodkodTupleset().iterator().next().atom(0);
+        TupleRef outOfRangeInt = new TupleRef(List.of(
+                new AtomRef(intRootAtom, intRoot),
+                new AtomRef("10", Sig.SIGINT)));
+        List<Observable> obsRX = List.of(new Observable.FieldObs(fieldRX, false));
+        List<List<List<TupleRef>>> intStates = List.of(List.of(List.of(outOfRangeInt)));
+        assertTrue("Blocking an out-of-range Int trace must not block valid bitwidth-4 solutions",
+                AlloySymmetryBridge.execute(A4Reporter.NOP, intWorld.getAllReachableSigs(), intCmd, opts, null,
+                        List.of(new TraceSpec(obsRX, intStates, 1, 0, false, false, true, true))).satisfiable());
+        assertFalse("Matching an out-of-range Int trace must be UNSAT at bitwidth 4",
+                AlloySymmetryBridge.execute(A4Reporter.NOP, intWorld.getAllReachableSigs(), intCmd, opts, null,
+                        List.of(new TraceSpec(obsRX, intStates, 1, 0, false, true, true, true))).satisfiable());
+
+        // 2. Single-atom out-of-universe pinned atom must still match its isomorphic single atom
+        // after shrinking scope (e.g., B.p = {p$1} from Mechanism 1 at scope 2 -> B.p = {p$0} at scope 1).
+        String staticBoxSrc = """
+                abstract Box
+                  p ?
+                A : Box
+                B : Box
+                [ no A.p && some B.p ]
+                """;
+        ToIr.Result boxIr = ToIr.toIr(staticBoxSrc);
+        assertEquals(boxIr.messages().toString(), List.of(), boxIr.messages());
+        AlloyGenerator.Translation boxTr = AlloyGenerator.translate(
+                boxIr.model(), boxIr.scopes().orElseThrow().clafers(), 10);
+        SymmetryMetadata boxMeta = symmetryMetadataFor(boxIr, boxTr);
+        CompModule boxWorld = CompUtil.parseEverything_fromString(A4Reporter.NOP, boxTr.code());
+        Command boxCmd = boxWorld.getAllCommands().get(0);
+        Sig.PrimSig sigBox = findClaferSig(boxWorld, boxIr, boxTr, "Box");
+        Sig.PrimSig sigP = findClaferSig(boxWorld, boxIr, boxTr, "p");
+        Sig.Field fieldRP = findContainmentField(sigBox, boxIr, boxTr, "p");
+
+        A4Solution boxSol2 = AlloySymmetryBridge.execute(
+                A4Reporter.NOP, boxWorld.getAllReachableSigs(), withSigScope(boxCmd, sigP, 2), opts, boxMeta, List.of());
+        assertTrue(boxSol2.satisfiable());
+        TupleSet rpTuples = ((A4TupleSet) boxSol2.eval(fieldRP, 0)).debugGetKodkodTupleset();
+        assertEquals(1, rpTuples.size());
+        Tuple rpT = rpTuples.iterator().next();
+        TupleRef capturedRP = new TupleRef(List.of(
+                new AtomRef(rpT.atom(0), boxSol2.atom2sig(rpT.atom(0))),
+                new AtomRef(rpT.atom(1), boxSol2.atom2sig(rpT.atom(1)))));
+        List<Observable> obsRP = List.of(new Observable.FieldObs(fieldRP, false));
+        List<List<List<TupleRef>>> rpStates = List.of(List.of(List.of(capturedRP)));
+
+        Command boxScope1Cmd = withSigScope(boxCmd, sigP, 1);
+        TraceSpec blockRP = new TraceSpec(obsRP, rpStates, 1, 0, false, false, false, true);
+        A4Solution blockedAtScope1 = AlloySymmetryBridge.execute(
+                A4Reporter.NOP, boxWorld.getAllReachableSigs(), boxScope1Cmd, opts, boxMeta, List.of(blockRP));
+        assertFalse("Blocking captured {B.p = p$1} must block isomorphic {B.p = p$0} after shrinking p to scope 1",
+                blockedAtScope1.satisfiable());
+
+        TraceSpec matchRP = new TraceSpec(obsRP, rpStates, 1, 0, false, true, false, true);
+        A4Solution matchedAtScope1 = AlloySymmetryBridge.execute(
+                A4Reporter.NOP, boxWorld.getAllReachableSigs(), boxScope1Cmd, opts, boxMeta, List.of(matchRP));
+        assertTrue("Matching captured {B.p = p$1} must match isomorphic {B.p = p$0} after shrinking p to scope 1",
+                matchedAtScope1.satisfiable());
+
+        // 3. End-to-end AlloySession.setScope() without resolve(): shrinking a pinned temporal sig
+        // mid-enumeration and shifting a static sibling partition mid-enumeration must match
+        // un-broken enumeration exactly.
+        String twoAtomFirst = """
+                xor tick
+                  initial t0 --> t1
+                  t1 --> t2
+                  t2 --> t2
+                A ?
+                [ tick.t0 => some A ]
+                [ tick.t1 => no A ]
+                [ tick.t2 => some A ]
+                """;
+        for (boolean symEnabled : List.of(false, true)) {
+            ToIr.Result ir = ToIr.toIr(twoAtomFirst);
+            AlloyGenerator.Translation tr = AlloyGenerator.translate(ir.model(), ir.scopes().orElseThrow().clafers(), 3);
+            AlloySession session = new AlloySession();
+            session.setSymmetryBreakingEnabled(symEnabled);
+            session.load(tr.code(), symmetryMetadataFor(ir, tr));
+            String aUid = findUidByName(ir, "A");
+            String aAlloyName = tr.alloyNames().getOrDefault(aUid, aUid);
+            String aSigLabel = "this/" + aAlloyName;
+            session.setScope(aSigLabel, 2);
+            session.resolve();
+            String firstXml = session.next().orElseThrow();
+            // Shrink A from 2 to 1 without calling resolve(); givenTraces still holds firstXml.
+            session.setScope(aSigLabel, 1);
+            boolean firstUsedTwoAtoms = firstXml.contains(aAlloyName + "$1\"");
+            var second = session.next();
+            assertEquals("symEnabled=" + symEnabled + ", firstUsedTwoAtoms=" + firstUsedTwoAtoms,
+                    firstUsedTwoAtoms, second.isPresent());
+            assertTrue(session.next().isEmpty());
+        }
+
+        // Shifting a static Mechanism-1 partition without resolve(): A, B, C : Box with p ? (scope 3)
+        // initially assigns A->p$0, B->p$1, C->p$2. After capturing {A:no p, B:some p, C:no p},
+        // shrinking A to 0 shifts Mechanism 1 to B->p$0, C->p$1 while p$1 remains in universe.
+        // nextConfiguration() must still recognize {B:some p, C:no p} as already seen.
+        String shiftSrc = """
+                abstract Box
+                  p ?
+                A : Box ?
+                B : Box ?
+                C : Box ?
+                [ no A && some B && no C && some B.p ]
+                """;
+        ToIr.Result shiftIr = ToIr.toIr(shiftSrc);
+        AlloyGenerator.Translation shiftTr = AlloyGenerator.translate(
+                shiftIr.model(), shiftIr.scopes().orElseThrow().clafers(), 10);
+        String shiftAUid = findUidByName(shiftIr, "A");
+        String shiftPUid = findUidByName(shiftIr, "p");
+        String shiftASig = "this/" + shiftTr.alloyNames().getOrDefault(shiftAUid, shiftAUid);
+        String shiftPSig = "this/" + shiftTr.alloyNames().getOrDefault(shiftPUid, shiftPUid);
+        for (boolean symEnabled : List.of(false, true)) {
+            AlloySession session = new AlloySession();
+            session.setSymmetryBreakingEnabled(symEnabled);
+            session.load(shiftTr.code(), symmetryMetadataFor(shiftIr, shiftTr));
+            session.setScope(shiftPSig, 3);
+            session.resolve();
+            assertTrue(session.next().isPresent());
+            // Shrink A to 0 without resolve(), shifting B's canonical p atom from p$1 to p$0.
+            session.setScope(shiftASig, 0);
+            assertTrue("Already-shown {B.p} configuration must remain excluded after partition shift (sym="
+                    + symEnabled + ")", session.nextConfiguration().isEmpty());
+        }
+    }
+
+    @Test(timeout = 60000)
+    public void temporalVarRelationUpperBoundNarrowingUnderStaticParentWithExcessAtoms() throws Exception {
+        // Mechanism-1 static child (`final mid ?` with scope 3 > 2 owners -> excess atom mid$2)
+        // owning a mutable 0..1 child (`leaf ?` with scope 2). Mechanism 2 narrows `var r_leaf`
+        // from 3 * 2 = 6 tuples down to 2 * 2 = 4 tuples via shrinkRelationUpper() and emits
+        // `always (r_leaf in upperSymb)`.
+        String excessMidModel = """
+                xor tick
+                  initial t0 --> t1
+                  t1 --> t1
+                abstract final Lane
+                  final mid ?
+                    leaf ?
+                final L0 : Lane
+                final L1 : Lane
+                """;
+
+        // 1. Directly assert that shrinkRelationUpper() narrowed the `var` relation r_leaf.
+        ToIr.Result ir = ToIr.toIr(excessMidModel);
+        assertEquals(ir.messages().toString(), List.of(), ir.messages());
+        AlloyGenerator.Translation tr = AlloyGenerator.translate(ir.model(), ir.scopes().orElseThrow().clafers(), 2);
+        CompModule world = CompUtil.parseEverything_fromString(A4Reporter.NOP, tr.code());
+        Command cmd = world.getAllCommands().get(0);
+        Sig.PrimSig sigMid = findClaferSig(world, ir, tr, "mid");
+        Sig.PrimSig sigLeaf = findClaferSig(world, ir, tr, "leaf");
+        Sig.Field fieldRLeaf = findContainmentField(sigMid, ir, tr, "leaf");
+        assertNotNull("r_leaf must be a mutable (var) relation", fieldRLeaf.isVariable);
+        Command excessCmd = withSigScope(withSigScope(cmd, sigMid, 3), sigLeaf, 2);
+
+        A4Options opts = new A4Options();
+        opts.inferPartialInstance = false;
+        opts.solver = SATFactory.find("minisat").filter(SATFactory::isPresent)
+                .orElseGet(() -> SATFactory.get("sat4j"));
+        Field boundsField = A4Solution.class.getDeclaredField("bounds");
+        boundsField.setAccessible(true);
+        Method a2kMethod = A4Solution.class.getDeclaredMethod("a2k", Expr.class);
+        a2kMethod.setAccessible(true);
+        Method queryMethod = A4Solution.class.getDeclaredMethod("query", boolean.class, kodkod.ast.Expression.class, boolean.class);
+        queryMethod.setAccessible(true);
+
+        A4Solution unbrokenSol = AlloySymmetryBridge.execute(
+                A4Reporter.NOP, world.getAllReachableSigs(), excessCmd, opts, null, List.of());
+        assertTrue(unbrokenSol.satisfiable());
+        Relation rLeafRelUnbroken = (Relation) a2kMethod.invoke(unbrokenSol, fieldRLeaf);
+        assertTrue(rLeafRelUnbroken.isVariable());
+        PardinusBounds unbrokenBounds = (PardinusBounds) boundsField.get(unbrokenSol);
+        assertNotNull("Without symmetry narrowing, r_leaf keeps its symbolic upper bound",
+                unbrokenBounds.upperSymbBound(rLeafRelUnbroken));
+        TupleSet unbrokenUpper = (TupleSet) queryMethod.invoke(unbrokenSol, true, rLeafRelUnbroken, false);
+        assertEquals("Without symmetry narrowing, r_leaf effective upper bound is 3 * 2 = 6 tuples",
+                6, unbrokenUpper.size());
+
+        A4Solution brokenSol = AlloySymmetryBridge.execute(
+                A4Reporter.NOP, world.getAllReachableSigs(), excessCmd, opts, symmetryMetadataFor(ir, tr), List.of());
+        assertTrue(brokenSol.satisfiable());
+        Relation rLeafRelBroken = (Relation) a2kMethod.invoke(brokenSol, fieldRLeaf);
+        assertTrue(rLeafRelBroken.isVariable());
+        PardinusBounds brokenBounds = (PardinusBounds) boundsField.get(brokenSol);
+        assertNull("shrinkRelationUpper must replace the symbolic upper bound with a concrete bound",
+                brokenBounds.upperSymbBound(rLeafRelBroken));
+        assertNotNull(brokenBounds.upperBound(rLeafRelBroken));
+        assertEquals("Mechanism 2 must narrow var r_leaf upper bound from 3 * 2 = 6 to 2 * 2 = 4 tuples",
+                4, brokenBounds.upperBound(rLeafRelBroken).size());
+
+        // 2. Differential trace and configuration counts on the full model with excess mid atoms.
+        Map<String, Integer> excessScopes = Map.of("mid", 3, "leaf", 2);
+        assertMatchesUnbroken("var-narrowing-excess-mid", excessMidModel, 2, excessScopes, null);
+        assertEquals(
+                enumerateConfigurations(excessMidModel, 2, false, excessScopes),
+                enumerateConfigurations(excessMidModel, 2, true, excessScopes));
+
+        // 3. Verify `always (r_leaf in upperSymb)` holds at t1 when L0.mid is absent and leaf
+        // is initially absent at t0.
+        String absentOwnerTyping = """
+                xor tick
+                  initial t0 --> t1
+                  t1 --> t1
+                abstract final Lane
+                  final mid ?
+                    leaf ?
+                final L0 : Lane
+                  [ no mid ]
+                final L1 : Lane
+                  [ some mid ]
+                  [ tick.t0 => no mid.leaf ]
+                """;
+        assertMatchesUnbroken("var-narrowing-always-typing-at-t1", absentOwnerTyping, 2, excessScopes, 2);
+
+        // 4. Verify 3-state identity replacement and fork(2) under the narrowed var relation.
+        String excessReplacement = """
+                xor tick
+                  initial t0 --> t1
+                  t1 --> t2
+                  t2 --> t2
+                abstract final Lane
+                  final mid ?
+                    leaf ?
+                final L0 : Lane
+                  [ some mid ]
+                  [ tick.t0 => some mid.leaf ]
+                  [ tick.t1 => no mid.leaf ]
+                  [ tick.t2 => some mid.leaf ]
+                final L1 : Lane
+                  [ no mid ]
+                """;
+        assertMatchesUnbroken("var-narrowing-identity-replacement", excessReplacement, 3, excessScopes, 2);
+        AlloyBackend forkBackend = backend(excessReplacement, 3, true);
+        try {
+            forkBackend.prepare();
+            forkBackend.command(QUIET, "s mid 3", List.of("s", "mid", "3"), new Repl.Context());
+            forkBackend.command(QUIET, "s leaf 2", List.of("s", "leaf", "2"), new Repl.Context());
+            assertNotNull(forkBackend.next(QUIET));
+            assertNotNull(forkBackend.fork(QUIET, 2));
+            assertNull(forkBackend.fork(QUIET, 2));
+        } finally {
+            forkBackend.quit();
+        }
+    }
+
+    private static SymmetryMetadata symmetryMetadataFor(ToIr.Result ir, AlloyGenerator.Translation tr) {
+        Map<String, ChildCard> children = new LinkedHashMap<>();
+        for (ClaferSymbol c : ir.names().clafers()) {
+            if (c.isAbstract()) {
+                continue;
+            }
+            String sigLabel = "this/" + tr.alloyNames().getOrDefault(c.uid(), c.uid());
+            String parentLabel = c.parent()
+                    .map(p -> "this/" + tr.alloyNames().getOrDefault(p.uid(), p.uid()))
+                    .orElse("this/root");
+            children.put(sigLabel, new ChildCard(parentLabel, c.card().high()));
+        }
+        return new SymmetryMetadata(children);
+    }
+
+    private static String findUidByName(ToIr.Result ir, String name) {
+        for (ClaferSymbol c : ir.names().clafers()) {
+            if (c.name().equals(name)) {
+                return c.uid();
+            }
+        }
+        throw new AssertionError("Missing clafer " + name);
+    }
+
+    private static Sig.PrimSig findPrimSigByLabel(CompModule world, String label) {
+        for (Sig s : world.getAllReachableSigs()) {
+            if (s instanceof Sig.PrimSig ps && ps.label.equals(label)) {
+                return ps;
+            }
+        }
+        throw new AssertionError("Missing sig " + label);
+    }
+
+    private static Sig.PrimSig findClaferSig(CompModule world, ToIr.Result ir,
+            AlloyGenerator.Translation tr, String claferName) {
+        String uid = findUidByName(ir, claferName);
+        return findPrimSigByLabel(world, "this/" + tr.alloyNames().getOrDefault(uid, uid));
+    }
+
+    private static Sig.Field findContainmentField(Sig parentSig, ToIr.Result ir,
+            AlloyGenerator.Translation tr, String childName) {
+        String uid = findUidByName(ir, childName);
+        String expected = "r_" + tr.alloyNames().getOrDefault(uid, uid);
+        for (Sig.Field f : parentSig.getFields()) {
+            if (f.label.equals(expected)) {
+                return f;
+            }
+        }
+        throw new AssertionError("Missing field " + expected + " on " + parentSig.label);
+    }
+
+    private static Sig.Field findFieldBySuffix(Sig sig, String suffix) {
+        for (Sig.Field f : sig.getFields()) {
+            if (f.label.startsWith("r_") && f.label.endsWith(suffix)) {
+                return f;
+            }
+        }
+        throw new AssertionError("Missing r_*" + suffix + " field on " + sig.label);
+    }
+
+    private static Command withSigScope(Command c, Sig sig, int size) throws Err {
+        List<CommandScope> scopes = new ArrayList<>();
+        boolean replaced = false;
+        for (CommandScope cs : c.scope) {
+            if (cs.sig.equals(sig)) {
+                scopes.add(new CommandScope(cs.pos, cs.sigPos, cs.sig, cs.isExact, size, size, cs.increment));
+                replaced = true;
+            } else {
+                scopes.add(cs);
+            }
+        }
+        if (!replaced) {
+            scopes.add(new CommandScope(sig, false, size));
+        }
+        return new Command(c.pos, c.nameExpr, c.label, c.check, c.overall, c.bitwidth, c.maxseq,
+                c.minprefix, c.maxprefix, c.expects, scopes, c.additionalExactScopes,
+                c.commandKeyword, c.formula, c.parent);
     }
 
     private static String crc16AbstractLaneModel() {
