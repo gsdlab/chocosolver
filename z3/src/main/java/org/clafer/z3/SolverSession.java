@@ -16,6 +16,7 @@ final class SolverSession implements AutoCloseable {
     final Solver enumeration = context.mkSolver();
     final Z3Options options;
     private Solver base;
+    private final List<BoolExpr> definitions = new ArrayList<>();
     private final List<Tracked> tracked = new ArrayList<>();
     private final Map<String, Z3Backend.CoreItem> sources = new LinkedHashMap<>();
 
@@ -35,9 +36,19 @@ final class SolverSession implements AutoCloseable {
         if (base == null) {
             base = context.mkSolver();
             base.setParameters(solverParameters());
+            for (BoolExpr def : definitions) base.add(def);
             for (Tracked t : tracked) base.assertAndTrack(t.condition(), context.mkBoolConst(t.name()));
         }
         return base;
+    }
+
+    /** Definitional auxiliary equivalence shared by enumeration and base (untracked in unsat cores). */
+    void define(BoolExpr definition) {
+        EncodingBudget.check();
+        if (definition.isTrue()) return;
+        definitions.add(definition);
+        enumeration.add(definition);
+        if (base != null) base.add(definition);
     }
 
     Params optimizationParameters() {
