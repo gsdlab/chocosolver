@@ -64,8 +64,8 @@ public class Z3TemporalTest {
         try (var b = backend(model, 3, Map.of("P", 1L, "C", 1L))) { assertNull(b.nextTrace()); }
     }
     @Test public void laterParentsStillConsumeTheTraceWideChildScope() throws Exception {
-        String model = "P 1..2\n  C\n[ initially #P = 2 ]\n"
-                + "[ initially (all old : P | X no (P ** old)) ]\n";
+        String model = "P 2\n  C\n"
+                + "[ initially (some old : P | X no (P ** old)) ]\n";
         try (var b = backend(model, 2, Map.of("P", 3L, "C", 3L))) { assertNotNull(b.nextTrace()); }
         try (var b = backend(model, 2, Map.of("P", 3L, "C", 2L))) { assertNull(b.nextTrace()); }
     }

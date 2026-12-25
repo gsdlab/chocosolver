@@ -115,14 +115,15 @@ generated `initial` constraints supply these lower bounds; disjoint direct
 subtypes contribute to abstract parent counts. A bounded iteration propagates
 the counts through nesting without assuming cyclic obligations are live.
 Parents may disappear or appear later, but T1 fixes each identity's parent and
-the global trace-wide scope remains enforced. Optional children without an
-initial-presence obligation retain their full temporal capacity.
+the global trace-wide scope remains enforced. Optional children outside a static
+final chain and without an initial-presence obligation retain their full temporal
+capacity.
 
 These reductions follow the static-final and pigeonhole capacity theorems and
 pool-restriction results in
-[clafer-semantics](https://github.com/kbak/clafer-semantics/tree/4ea46577405174d39d3f20e39b4500c78484cd2c/Clafer/Behavioral)
+[clafer-semantics](https://github.com/gsdlab/clafer-semantics/tree/4ea46577405174d39d3f20e39b4500c78484cd2c/Clafer/Behavioral)
 and the initial-population analysis in
-[clafer-compiler-lean](https://github.com/kbak/clafer-compiler-lean/blob/d014885624f894a665d799970e7e0d6d5a229550/ClaferCompiler/Backend/Alloy/Behavioral/Full/StaticFinality.lean).
+[clafer-compiler-lean](https://github.com/gsdlab/clafer-compiler-lean/blob/d014885624f894a665d799970e7e0d6d5a229550/ClaferCompiler/Backend/Alloy/Behavioral/Full/StaticFinality.lean).
 They apply to bounded traces and k-induction; they do not identify distinct
 optional leaf identities or infer additional static declarations.
 
