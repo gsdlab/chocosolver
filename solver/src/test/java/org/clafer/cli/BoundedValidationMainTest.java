@@ -88,4 +88,25 @@ public class BoundedValidationMainTest {
         run("z3", "//# OPTIONS --tl=1\nx -> integer = 0\nassert [ 1 / x = 1 ]\n", "",
                 "-v", "--exit-code").status(2).nonvacuous().contains("undefined");
     }
+
+    @Test public void escapedAlloyCommandsCannotTurnCounterexamplesIntoVacuousPasses() throws Exception {
+        for (String command : List.of("run { no univ }", "assert True { some univ }\ncheck True")) {
+            String source = "//# OPTIONS --tl=1\nA\n[ G some A ]\nassert [ no A ]\n"
+                    + "[alloy|" + command + " for 1 but 1..1 steps|]\n";
+            run("alloy", source, "", "-v", "--exit-code").status(2).nonvacuous()
+                    .contains("Counterexample of:");
+            run("alloy", source + "[alloy|fact Impossible { no A }|]\n", "", "-v", "--exit-code")
+                    .status(0).contains(warning(1));
+        }
+    }
+
+    @Test public void alloyWarningReportsTheActiveEscapedCommandBound() throws Exception {
+        String source = "//# OPTIONS --tl=1\nA\n[ G some A ]\nassert [ no A ]\n"
+                + "[alloy|fact Impossible { no A }\nrun {} for 1";
+        run("alloy", source + " but 1..3 steps|]\n", "", "-v", "--exit-code")
+                .status(0).contains(warning(3));
+        Run unspecified = run("alloy", source + "|]\n", "", "-v", "--exit-code")
+                .status(0).contains("assertions hold vacuously");
+        assertFalse(unspecified.output(), unspecified.output().contains("(tl="));
+    }
 }

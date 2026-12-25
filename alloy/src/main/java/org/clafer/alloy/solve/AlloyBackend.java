@@ -704,8 +704,10 @@ public final class AlloyBackend implements Backend {
         }
         boolean vacuous = dynamic && !session.hasInstance();
         if (vacuous) {
-            io.out().println("Warning: Model has no trace within the scopes and maximum trace length (tl="
-                    + maxTraceLength + "); assertions hold vacuously. Increase --tl or the scopes, or check the model for contradictions.");
+            var length = session.maxTraceLength();
+            String bound = length.isPresent() ? " (tl=" + length.getAsInt() + ")" : "";
+            io.out().println("Warning: Model has no trace within the scopes and maximum trace length"
+                    + bound + "; assertions hold vacuously. Increase --tl or the scopes, or check the model for contradictions.");
         }
         boolean allHold = vacuous;
         if (!vacuous && assertions.size() > 1) {

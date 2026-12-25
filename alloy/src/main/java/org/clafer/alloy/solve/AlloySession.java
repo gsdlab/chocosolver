@@ -376,8 +376,19 @@ public final class AlloySession {
 
     /** Checks model feasibility at the active bounds without consuming or blocking solutions. */
     public boolean hasInstance() throws Err {
+        // Escapes can put an arbitrary run/check command first. Assertion checks use only its
+        // bounds, so feasibility must likewise exclude that command's predicate or negated assertion.
+        Command c = command;
+        Command feasibility = new Command(c.pos, c.nameExpr, "model feasibility", false,
+                c.overall, c.bitwidth, c.maxseq, c.minprefix, c.maxprefix, -1,
+                c.scope, c.additionalExactScopes, c.commandKeyword, world.getAllReachableFacts(), null);
         return AlloySymmetryBridge.execute(new Reporter(), world.getAllReachableSigs(),
-                prepareCommand(command), withoutCore(options), activeSymmetry(), List.of()).satisfiable();
+                prepareCommand(feasibility), withoutCore(options), activeSymmetry(), List.of()).satisfiable();
+    }
+
+    /** The active explicit step bound; an escaped command may leave Alloy's default unspecified. */
+    public OptionalInt maxTraceLength() {
+        return command.maxprefix > 0 ? OptionalInt.of(command.maxprefix) : OptionalInt.empty();
     }
 
     /**

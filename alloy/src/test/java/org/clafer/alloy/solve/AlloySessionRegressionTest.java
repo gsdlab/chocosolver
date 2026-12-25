@@ -13,6 +13,19 @@ import static org.junit.Assert.*;
 import static org.junit.Assume.*;
 
 public class AlloySessionRegressionTest {
+    @Test(timeout = 60000) public void feasibilityIgnoresCommandPredicatesButRetainsFacts() throws Exception {
+        for (String command : List.of("run { no univ }", "assert True { some univ }\ncheck True")) {
+            var session = new AlloySession(SATFactory.get("sat4j"));
+            String source = "var one sig A {}\n" + command + " for 1 but 1..1 steps\n";
+            session.load(source);
+            session.resolve();
+            assertTrue(session.next().isEmpty());
+            assertTrue(session.hasInstance());
+            session.load(source + "fact Impossible { no A }\n");
+            assertFalse(session.hasInstance());
+        }
+    }
+
     @Test(timeout = 60000) public void feasibilityUsesCurrentBoundsWithoutConsumingEnumeration() throws Exception {
         var session = new AlloySession(SATFactory.get("sat4j"));
         session.load("var sig A {}\nfact { some A and after no A }\nrun {} for 1 but 1..1 steps\n");
