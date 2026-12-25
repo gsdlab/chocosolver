@@ -31,6 +31,8 @@ final class SlotAllocator {
     private final Map<Ir.ClaferDecl, List<Ir.ClaferDecl>> concreteChildrenCache = new IdentityHashMap<>();
     private final List<List<Slot>> childrenById = new ArrayList<>();
     private final Map<Ir.ClaferDecl, Long> capacities = new IdentityHashMap<>();
+    private final Map<Ir.ClaferDecl, BigInteger> minInitLive = new IdentityHashMap<>();
+    private final Set<String> initialNames = new HashSet<>();
     private final Map<Ir.ClaferDecl, Boolean> referenceLeaves = new IdentityHashMap<>();
     private final Context ctx;
     private final int maxSlots;
@@ -68,8 +70,65 @@ final class SlotAllocator {
         }
         root = new Slot(0, null, null, ctx.mkTrue(), null, Kind.OBJECT);
         childrenById.add(new ArrayList<>());
+        if (temporal && !fixedIdentities) {
+            collectInitials(model.elements(), null);
+            computeMinInitLive();
+        }
         checkAllocationSize();
         allocate(root, new HashMap<>());
+    }
+
+    /** Only the generated, parent-attached initial-presence constraint supplies a bound. */
+    private void collectInitials(List<Ir.Element> elements, String parent) {
+        for (Ir.Element element : elements) {
+            if (element instanceof Ir.ClaferDecl d) collectInitials(d.elements(), d.name().text());
+            if (!(element instanceof Ir.Constraint c)
+                    || c.origin().isEmpty() || !c.origin().get().construct().equals("initial")
+                    || !(c.exp() instanceof Ir.Anchor a) || !a.initially()
+                    || !(a.body() instanceof Ir.QuantifiedSet q) || q.quantifier() != Ir.Quantifier.SOME) continue;
+            Ir.Exp set = q.set();
+            if (parent != null && set instanceof Ir.Join j && j.left() instanceof Ir.This) set = j.right();
+            else if (parent != null) continue;
+            if (set instanceof Ir.NameExp n && declarations.containsKey(n.name())
+                    && Objects.equals(parents.get(n.name()), parent)) initialNames.add(n.name());
+        }
+    }
+
+    private long initialLower(Ir.ClaferDecl d) {
+        return Math.max(d.card().low(), initialNames.contains(d.name().text()) ? 1 : 0);
+    }
+
+    /**
+     * Conservative t=0 population bounds, following minInitLiveTable in
+     * clafer-compiler-lean's Backend/Alloy/Behavioral/Full/StaticFinality.lean.
+     * Synchronous, bounded iteration cannot assume a cyclic obligation is live.
+     * Direct subtype extents are disjoint; take their sum, not all descendants.
+     */
+    private void computeMinInitLive() {
+        BigInteger cap = BigInteger.valueOf(scopes.values().stream().mapToLong(Long::longValue)
+                .max().orElse(1L)).add(BigInteger.ONE);
+        for (int round = 0; round < declarations.size(); round++) {
+            EncodingBudget.check();
+            Map<Ir.ClaferDecl, BigInteger> subtypeCounts = new IdentityHashMap<>();
+            for (Ir.ClaferDecl d : declarations.values()) d.superName().ifPresent(name -> {
+                Ir.ClaferDecl type = declarations.get(name.text());
+                if (type != null) subtypeCounts.merge(type, minInitLive.getOrDefault(d, BigInteger.ZERO), BigInteger::add);
+            });
+            Map<Ir.ClaferDecl, BigInteger> next = new IdentityHashMap<>();
+            boolean changed = false;
+            for (Ir.ClaferDecl d : declarations.values()) {
+                String parent = parents.get(d.name().text());
+                BigInteger parentCount = parent == null ? BigInteger.ONE
+                        : minInitLive.getOrDefault(declarations.get(parent), BigInteger.ZERO);
+                BigInteger old = minInitLive.getOrDefault(d, BigInteger.ZERO);
+                BigInteger lower = old.max(parentCount.multiply(BigInteger.valueOf(initialLower(d))))
+                        .max(subtypeCounts.getOrDefault(d, BigInteger.ZERO)).min(cap);
+                next.put(d, lower);
+                changed |= !lower.equals(old);
+            }
+            minInitLive.putAll(next);
+            if (!changed) break;
+        }
     }
 
     private void collect(List<Ir.Element> elements, String parent) {
@@ -180,36 +239,58 @@ final class SlotAllocator {
         });
     }
 
+    private record AllocationType(String uid, boolean shared) {}
+
+    private AllocationType allocationType(Ir.ClaferDecl d, boolean staticParent) {
+        return new AllocationType(d.name().text(), temporal && staticParent && staticNames.contains(d.name().text()));
+    }
+
+    private long capacity(AllocationType type) {
+        Ir.ClaferDecl d = declarations.get(type.uid());
+        long size = capacity(d);
+        // final_staticParent_capacity_le (clafer-semantics/Clafer/Behavioral/CapacityBounds.lean).
+        if (type.shared() && !fixedIdentities && !d.card().isUnbounded()) size = Math.min(size, d.card().high());
+        return size;
+    }
+
     /** Exact preflight for acyclic effective containment, without materializing candidates. */
     private void checkAllocationSize() {
-        Map<Ir.ClaferDecl, Integer> incoming = new IdentityHashMap<>();
-        Map<Ir.ClaferDecl, BigInteger> counts = new IdentityHashMap<>();
-        Deque<Ir.ClaferDecl> pending = new ArrayDeque<>();
-        for (Ir.ClaferDecl d : concreteChildren(root)) if (capacity(d) > 0) {
-            incoming.put(d, 0);
-            counts.put(d, BigInteger.valueOf(capacity(d)));
-            pending.add(d);
+        Map<AllocationType, Integer> incoming = new LinkedHashMap<>();
+        Map<AllocationType, BigInteger> counts = new HashMap<>();
+        Deque<AllocationType> pending = new ArrayDeque<>();
+        for (Ir.ClaferDecl d : concreteChildren(root)) {
+            AllocationType type = allocationType(d, true);
+            if (capacity(type) == 0) continue;
+            incoming.put(type, 0);
+            counts.put(type, BigInteger.valueOf(capacity(type)));
+            pending.add(type);
         }
         while (!pending.isEmpty()) {
             EncodingBudget.check();
-            Ir.ClaferDecl d = pending.remove();
-            for (Ir.ClaferDecl child : concreteChildren(d)) if (capacity(child) > 0) {
-                if (!incoming.containsKey(child)) { incoming.put(child, 0); pending.add(child); }
-                incoming.merge(child, 1, Integer::sum);
+            AllocationType type = pending.remove();
+            for (Ir.ClaferDecl child : concreteChildren(declarations.get(type.uid()))) {
+                AllocationType next = allocationType(child, type.shared());
+                if (capacity(next) == 0) continue;
+                if (!incoming.containsKey(next)) { incoming.put(next, 0); pending.add(next); }
+                incoming.merge(next, 1, Integer::sum);
             }
         }
         // Preserve declaration order for deterministic diagnostics.
-        for (Ir.ClaferDecl d : declarations.values())
-            if (incoming.getOrDefault(d, -1) == 0) pending.add(d);
+        for (Ir.ClaferDecl d : declarations.values()) for (boolean shared : new boolean[]{false, true}) {
+            AllocationType type = new AllocationType(d.name().text(), shared);
+            if (incoming.getOrDefault(type, -1) == 0) pending.add(type);
+        }
         int visited = 0;
         while (!pending.isEmpty()) {
             EncodingBudget.check();
-            Ir.ClaferDecl d = pending.remove();
+            AllocationType type = pending.remove();
             ++visited;
-            BigInteger count = counts.getOrDefault(d, BigInteger.ZERO);
-            for (Ir.ClaferDecl child : concreteChildren(d)) if (capacity(child) > 0) {
-                counts.merge(child, count.multiply(BigInteger.valueOf(capacity(child))), BigInteger::add);
-                if (incoming.merge(child, -1, Integer::sum) == 0) pending.add(child);
+            BigInteger count = counts.getOrDefault(type, BigInteger.ZERO);
+            for (Ir.ClaferDecl child : concreteChildren(declarations.get(type.uid()))) {
+                AllocationType next = allocationType(child, type.shared());
+                if (capacity(next) == 0) continue;
+                counts.merge(next, count.multiply(BigInteger.valueOf(capacity(next))), BigInteger::add);
+                if (incoming.merge(next, -1, Integer::sum) == 0) pending.add(next);
             }
         }
         // Recursive containment is unfolded to the identity scopes by allocate().
@@ -217,11 +298,13 @@ final class SlotAllocator {
         if (visited != incoming.size()) return;
         BigInteger total = counts.values().stream().reduce(BigInteger.ZERO, BigInteger::add);
         if (total.compareTo(BigInteger.valueOf(maxSlots)) <= 0) return;
+        Map<String, BigInteger> totals = new HashMap<>();
+        counts.forEach((type, count) -> totals.merge(type.uid(), count, BigInteger::add));
         List<Ir.ClaferDecl> largest = new ArrayList<>();
-        for (Ir.ClaferDecl d : declarations.values()) if (counts.containsKey(d)) largest.add(d);
-        largest.sort(Comparator.comparing((Ir.ClaferDecl d) -> counts.get(d)).reversed());
+        for (Ir.ClaferDecl d : declarations.values()) if (totals.containsKey(d.name().text())) largest.add(d);
+        largest.sort(Comparator.comparing((Ir.ClaferDecl d) -> totals.get(d.name().text())).reversed());
         String contributors = largest.stream().limit(3)
-                .map(d -> d.name().text() + "=" + counts.get(d)).collect(java.util.stream.Collectors.joining(", "));
+                .map(d -> d.name().text() + "=" + totals.get(d.name().text())).collect(java.util.stream.Collectors.joining(", "));
         throw new IllegalArgumentException("Z3 allocation needs " + total + " candidate slots (maxSlots=" + maxSlots
                 + "). Largest contributors: " + contributors + ". Raise --z3-max-slots to at least " + total
                 + " or lower the scopes.");
@@ -235,7 +318,8 @@ final class SlotAllocator {
             int depthCount = path.getOrDefault(uid, 0);
             long scope = scopes.getOrDefault(uid, 1L);
             if (depthCount >= scope) continue;
-            long size = capacity(d);
+            AllocationType type = allocationType(d, parent == root || staticIds.contains(parent.id()));
+            long size = capacity(type);
             if (size > maxSlots - slots.size()) throw slotLimit(d, size);
             Ir.RefDecl ref = reference(d);
             Kind kind = ref == null ? Kind.OBJECT : kind(ref.target().text());
@@ -243,7 +327,7 @@ final class SlotAllocator {
             for (int i = 0; i < size; i++) {
                 if (slots.size() >= maxSlots) throw slotLimit(d, size - i);
                 int id = slots.size() + 1;
-                boolean shared = temporal && staticNames.contains(uid) && (parent == root || staticIds.contains(parent.id()));
+                boolean shared = type.shared();
                 if (shared) staticIds.add(id);
                 String suffix = temporal ? "@" + state : "";
                 Expr<?> value = ref == null ? null : switch (kind) {
@@ -273,9 +357,22 @@ final class SlotAllocator {
     private long capacity(Ir.ClaferDecl d) {
         return capacities.computeIfAbsent(d, declaration -> {
             long size = scopes.getOrDefault(declaration.name().text(), 1L);
-            // Temporal bounds constrain simultaneous population, not all identities
-            // that can appear during a trace. Keep their existing allocation domain.
-            if (temporal) return size;
+            if (temporal) {
+                // Explicit atom positions require the original extent layout.
+                if (fixedIdentities) return size;
+                String parent = parents.get(declaration.name().text());
+                BigInteger parentsLive = parent == null ? BigInteger.ONE
+                        : minInitLive.getOrDefault(declarations.get(parent), BigInteger.ZERO);
+                long lower = initialLower(declaration);
+                BigInteger required = parentsLive.multiply(BigInteger.valueOf(lower));
+                // T1 reserves at least lower identities for each other initial parent,
+                // even after it dies. This also bounds parents first born later.
+                // See pigeonhole_capacity_le in clafer-semantics/Clafer/Behavioral/CapacityBounds.lean.
+                if (lower > 0 && parentsLive.compareTo(BigInteger.ONE) > 0
+                        && required.compareTo(BigInteger.valueOf(size)) <= 0)
+                    size -= parentsLive.subtract(BigInteger.ONE).multiply(BigInteger.valueOf(lower)).longValueExact();
+                return size;
+            }
             if (!declaration.card().isUnbounded()) size = Math.min(size, declaration.card().high());
             // Constant tables address positions in the allocated extent. Preserve
             // their original slot layout, including currently absent candidates.
