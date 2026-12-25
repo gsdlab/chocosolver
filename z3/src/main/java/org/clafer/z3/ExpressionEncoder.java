@@ -53,6 +53,7 @@ final class ExpressionEncoder {
         finiteSets.attachDefinitions(definitions);
     }
     void finishSearch(Solver enumeration) {
+        intersections.clear();
         finiteSets.finishSearch(enumeration);
     }
     void beginConstraint() {

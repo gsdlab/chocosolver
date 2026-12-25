@@ -298,6 +298,217 @@ public class FiniteSetEncodingTest {
         }
     }
 
+    @Test(timeout = 15000) public void searchRewritesMemoizeSharedDagsAndRewriteIffAndConstantDomains() throws Exception {
+        // Depth-25 shared Boolean DAG under pinned-int search rewrites must complete in linear time
+        // (exponential blowup if memoization keys on fresh Z3 wrapper object identity instead of AST ID).
+        StringBuilder dag = new StringBuilder();
+        dag.append("w1\n  idx -> integer\n  [ idx = 0 ]\n");
+        dag.append("w2\n  idx -> integer\n  [ idx = 1 ]\n");
+        dag.append("a ?\nb ?\n[ ");
+        int depth = 25;
+        for (int i = 1; i <= depth; i++) {
+            if (i == 1) dag.append("let x1 = (some a => some b) in ");
+            else dag.append("let x").append(i).append(" = (x").append(i - 1).append(" => !x").append(i - 1).append(") in ");
+        }
+        dag.append("(w1.idx < w2.idx && (x").append(depth).append(" || !x").append(depth).append(")) ]\n");
+        var tightOpts = new Z3Options(Map.of(), null, null, 5000, 0, 2000, false, false);
+        try (var b = backend(dag.toString(), tightOpts)) {
+            assertNotNull("shared Boolean DAG must rewrite in linear time", b.nextInstance());
+        }
+
+        // Biconditional (<=>, represented as Z3_OP_EQ on BoolSort) and xor/implies search rewrites.
+        String iffModel = """
+                abstract Golfer
+                  r -> integer
+                p1 : Golfer
+                  [ r = 10 ]
+                p2 : Golfer
+                  [ r = 20 ]
+                s1 -> Golfer
+                s2 -> Golfer
+                flag ?
+                [ (s1.r < s2.r) <=> some flag ]
+                assert [ some flag => s1 = p1 ]
+                """;
+        // (s1, s2) in {p1,p2}^2: 1 pair with s1.r < s2.r (flag=true), 3 pairs otherwise (flag=false) -> 4 total.
+        assertEquals(4, countAll(iffModel));
+        var irIff = ToIr.toIr(iffModel);
+        assertEquals(List.of(), irIff.messages());
+        var lowering = new GuardedLowering();
+        var lowered = lowering.lower(irIff, false);
+        try (var session = new SolverSession(Z3Options.DEFAULT)) {
+            var numeric = new NumericEncoding(session.context, irIff.scopes().orElseThrow().decimalDigits());
+            var slots = new SlotAllocator(session.context, lowered, irIff.scopes().orElseThrow(), Z3Options.DEFAULT);
+            var encoder = new ExpressionEncoder(session.context, slots, numeric, lowering);
+            new StructuralEncoder(session, slots, encoder).encode(lowered, null, null);
+            String rewritten = Arrays.stream(session.enumeration.getAssertions())
+                    .map(Object::toString)
+                    .reduce("", (acc, s) -> acc + "\n" + s);
+            assertFalse("monotonic lookup inside <=> must rewrite to direct ref comparison: " + rewritten,
+                    rewritten.contains("(ite (and alive!"));
+            assertFalse("finishSearch must clear stale searchRewrites", encoder.finiteSets.hasSearchRewrites());
+        }
+        try (var b = backend(iffModel)) {
+            assertEquals(List.of(Z3Backend.AssertionStatus.HOLDS),
+                    b.checkAssertions().stream().map(Z3Backend.AssertionResult::status).toList());
+            // Repeated assertion checks remain consistent with clean post-encoding state.
+            assertEquals(List.of(Z3Backend.AssertionStatus.HOLDS),
+                    b.checkAssertions().stream().map(Z3Backend.AssertionResult::status).toList());
+        }
+
+        // Implication with false pinned RHS folds to negation of LHS; xor with pinned LHS folds cleanly.
+        String foldOps = """
+                w1
+                  idx -> integer
+                  [ idx = 0 ]
+                w2
+                  idx -> integer
+                  [ idx = 1 ]
+                flag ?
+                [ some flag => w2.idx < w1.idx ]
+                [ (w1.idx < w2.idx) xor some flag ]
+                """;
+        assertEquals(1, countAll(foldOps));
+
+        // Oversized constant IntNum set (> MAX_DOMAIN_SIZE) intersected with small constant set, and disjoint constants.
+        StringBuilder bigConst = new StringBuilder();
+        for (int i = 1; i <= 140; i++) {
+            if (i > 1) bigConst.append(" ++ ");
+            bigConst.append(i);
+        }
+        String big = bigConst.toString();
+        assertEquals(1, countAll("[ one ((" + big + ") ** (1 ++ 200)) ]\n"));
+        assertEquals(1, countAll("[ no ((" + big + ") ** (200 ++ 201)) ]\n"));
+        assertEquals(1, countAll("[ #((" + big + ") ** (1 ++ 2)) = 2 ]\n"));
+        assertEquals(1, countAll("[ no ((1 ++ 2) ** (3 ++ 4)) ]\n"));
+        assertEquals(0, countAll("[ some ((1 ++ 2) ** (3 ++ 4)) ]\n"));
+    }
+
+    @Test(timeout = 20000) public void optimizationKInductionSubtypePartitionsAndReferenceEqualitiesStayExact() throws Exception {
+        // Optimization (ParetoSearch) with PB intersection cardinality and clique-cover constraints.
+        String optMaxX = """
+                enum T = a | b | c | d
+                A -> T 2
+                B -> T 2
+                x -> integer
+                [ x >= 0 && x <= 5 ]
+                [ #(A.dref ** B.dref) <= 1 ]
+                << maximize x >>
+                """;
+        try (var b = backend(optMaxX)) {
+            var batch = b.nextParetoBatch();
+            assertNotNull(batch);
+            assertEquals(5, ((BigIntValue) batch.values().getFirst()).value().intValueExact());
+            int ties = 0;
+            while (batch.nextInstance() != null) ties++;
+            assertEquals(expectedPairs(4, 2, 2, c -> c <= 1), ties);
+            assertNull(b.nextParetoBatch());
+        }
+
+        String optMaxCard = """
+                enum T = a | b | c | d
+                A -> T 2
+                B -> T 2
+                [ #(A.dref ** B.dref) <= 1 ]
+                << maximize #(A.dref ** B.dref) >>
+                """;
+        try (var b = backend(optMaxCard)) {
+            var batch = b.nextParetoBatch();
+            assertNotNull(batch);
+            assertEquals(1, ((BigIntValue) batch.values().getFirst()).value().intValueExact());
+            int ties = 0;
+            while (batch.nextInstance() != null) ties++;
+            assertEquals(expectedPairs(4, 2, 2, c -> c == 1), ties);
+            assertNull(b.nextParetoBatch());
+        }
+
+        String optPareto = """
+                enum T = a | b | c | d
+                A -> T 2
+                B -> T 2
+                x -> integer
+                [ x >= 0 && x <= 2 ]
+                [ no (A.dref ** B.dref) ]
+                << minimize x >>
+                << maximize x >>
+                """;
+        try (var b = backend(optPareto)) {
+            int batches = 0;
+            Z3Backend.ParetoBatch batch;
+            while ((batch = b.nextParetoBatch()) != null) {
+                batches++;
+                int ties = 0;
+                while (batch.nextInstance() != null) ties++;
+                assertEquals(6, ties);
+            }
+            assertEquals(3, batches);
+        }
+
+        // K-induction with finite-domain set intersections.
+        String kiModel = """
+                enum T = a | b | c | d
+                A -> T 2
+                B -> T 2
+                [ G (no (A.dref ** B.dref)) ]
+                assert [ G (#(A.dref ** B.dref) <= 1) ]
+                """;
+        var kiOpts = new Z3Options(Map.of(), null, null, 5000, 0, 10000, true, false, 256, 3);
+        try (var b = backend(kiModel, kiOpts)) {
+            var res = b.checkAssertionsByKInduction(3);
+            assertEquals(1, res.size());
+            assertEquals(Z3Backend.InductionStatus.PROVED, res.getFirst().status());
+        }
+
+        // Subtype clique covers, optional targets forced alive by full partition cover,
+        // fixedCard == domain.size(), duplicate active guards, and ReferenceSetEquality + intersection.
+        assertEquals(0, countAll("""
+                abstract T
+                abstract Sub : T
+                t1 : Sub
+                t2 : Sub
+                t3 : T
+                A -> Sub 2
+                B -> T 2
+                [ no (A.dref ** B.dref) ]
+                """));
+        assertEquals(1, countAll("""
+                abstract T
+                abstract Sub : T
+                t1 : Sub
+                t2 : Sub
+                t3 : T
+                t4 : T
+                A -> Sub 2
+                B -> T 2
+                [ no (A.dref ** B.dref) ]
+                """));
+        assertEquals(6, countAll("""
+                abstract T
+                t1 : T
+                t2 : T
+                t3 : T
+                t4 : T ?
+                A -> T 2
+                B -> T 2
+                [ no (A.dref ** B.dref) ]
+                """));
+        assertEquals(1, countAll("enum T = t1 | t2\nA -> T 2\nB -> T 2\n[ #(A.dref ** B.dref) <= 2 ]\n"));
+        assertEquals(5, countAll("""
+                enum T = t1 | t2 | t3
+                flag ?
+                A -> T 2
+                [ #(A.dref ** (if some flag then (t1 ++ t2) else noclafer)) <= 1 ]
+                """));
+        assertEquals(24, countAll("""
+                enum T = t1 | t2 | t3 | t4
+                A -> T 2
+                B -> T 2
+                C -> T 0..2
+                [ C.dref = (A.dref ** B.dref) ]
+                [ #C = 1 ]
+                """));
+    }
+
     @Test(timeout = 30000) public void socialGolfer545DirectAndIdiomaticSolveQuicklyWithValidSchedules() throws Exception {
         String direct545 = socialGolferDirect(5, 4, 5);
         String idiomatic545 = socialGolferIdiomatic(5, 4, 5);

@@ -90,20 +90,23 @@ final class FiniteSetEncoding {
 
     void recordSearchConstraint(BoolExpr guard, BoolExpr body) {
         if (slots.temporal || !isAlwaysAliveGuard(guard)) return;
-        collectPinnedInts(body);
-        if (!constraintDisjointEdges.isEmpty()) collectRequiredDisjointEdges(body);
+        collectPinnedInts(body, new HashSet<>());
+        if (!constraintDisjointEdges.isEmpty()) collectRequiredDisjointEdges(body, new HashSet<>());
     }
 
     boolean hasSearchRewrites() { return !searchRewrites.isEmpty(); }
 
     BoolExpr applySearchRewrites(BoolExpr expr) {
         if (searchRewrites.isEmpty()) return expr;
-        Map<Expr<?>, Expr<?>> memo = new IdentityHashMap<>();
+        Map<Integer, Expr<?>> memo = new HashMap<>();
         return (BoolExpr) rewriteExpr(expr, memo);
     }
 
     void finishSearch(Solver enumeration) {
         defining = false;
+        constraintDisjointEdges.clear();
+        searchRewrites.clear();
+        pinnedInts.clear();
         if (slots.temporal) return;
         List<BoolExpr> extra = new ArrayList<>(searchClauses);
         searchClauses.clear();
@@ -145,7 +148,8 @@ final class FiniteSetEncoding {
                         BoolExpr[] col = new BoolExpr[comp.size()];
                         for (int i = 0; i < comp.size(); i++)
                             col[i] = indicatorCache.get(new IndicatorKey(domain, comp.get(i))).flags()[p];
-                        extra.add(ctx.mkOr(col));
+                        BoolExpr cover = encoder.any(Arrays.asList(col));
+                        if (!cover.isTrue()) extra.add(cover);
                     }
                 }
             }
@@ -161,6 +165,7 @@ final class FiniteSetEncoding {
         if (allConstantIntNums(a) && allConstantIntNums(b)) return intersectConstantMaps(a, b, common, defined);
         List<IntNum> domain = candidateDomain(a, b, common.getFirst());
         if (domain == null) return null;
+        if (domain.isEmpty()) return new Value(common, List.of(), defined);
         IndicatorSet indA = indicators(a, domain);
         IndicatorSet indB = indicators(b, domain);
         BoolExpr[] both = bothIndicators(indA, indB, domain);
@@ -175,12 +180,7 @@ final class FiniteSetEncoding {
     Value quantifiedIntersection(Quantifier q, Value a, Value b, List<Type> common, BoolExpr defined) {
         if (common.size() != 1) return null;
         if (a.terms().isEmpty() || b.terms().isEmpty()) {
-            BoolExpr truth = switch (q) {
-                case NO, LONE -> ctx.mkTrue();
-                case SOME, ONE -> ctx.mkFalse();
-                case ALL -> throw new IllegalArgumentException("all requires a body");
-            };
-            return encoder.bool(truth, defined);
+            return emptyQuantifiedIntersection(q, defined);
         }
         if (a.terms().size() == 1 && b.terms().size() == 1) {
             Term ta = a.terms().getFirst(), tb = b.terms().getFirst();
@@ -195,6 +195,7 @@ final class FiniteSetEncoding {
         }
         List<IntNum> domain = candidateDomain(a, b, common.getFirst());
         if (domain == null) return null;
+        if (domain.isEmpty()) return emptyQuantifiedIntersection(q, defined);
         IndicatorSet indA = indicators(a, domain);
         IndicatorSet indB = indicators(b, domain);
         if (q == Quantifier.NO) {
@@ -358,6 +359,15 @@ final class FiniteSetEncoding {
 
     // ---- Internal helpers ----
 
+    private Value emptyQuantifiedIntersection(Quantifier q, BoolExpr defined) {
+        BoolExpr truth = switch (q) {
+            case NO, LONE -> ctx.mkTrue();
+            case SOME, ONE -> ctx.mkFalse();
+            case ALL -> throw new IllegalArgumentException("all requires a body");
+        };
+        return encoder.bool(truth, defined);
+    }
+
     private Value intersectConstantMaps(Value a, Value b, List<Type> common, BoolExpr defined) {
         Map<IntNum, List<BoolExpr>> mapA = new LinkedHashMap<>(), mapB = new LinkedHashMap<>();
         for (Term t : a.terms()) if (!t.active().isFalse())
@@ -375,13 +385,14 @@ final class FiniteSetEncoding {
     }
 
     private boolean allConstantIntNums(Value v) {
-        for (Term t : v.terms()) if (!(t.value() instanceof IntNum)) return false;
+        for (Term t : v.terms()) if (!t.active().isFalse() && !(t.value() instanceof IntNum)) return false;
         return true;
     }
 
     private List<IntNum> distinctIntNums(Value v) {
         TreeMap<BigInteger, IntNum> sorted = new TreeMap<>();
         for (Term t : v.terms()) {
+            if (t.active().isFalse()) continue;
             IntNum n = (IntNum) t.value();
             sorted.putIfAbsent(n.getBigInteger(), n);
         }
@@ -389,13 +400,19 @@ final class FiniteSetEncoding {
     }
 
     private List<IntNum> candidateDomain(Value a, Value b, Type commonType) {
-        if (allConstantIntNums(a)) {
+        boolean constA = allConstantIntNums(a), constB = allConstantIntNums(b);
+        if (constA && constB) {
+            List<IntNum> keysA = distinctIntNums(a), keysB = distinctIntNums(b);
+            Set<IntNum> setB = new HashSet<>(keysB);
+            List<IntNum> common = new ArrayList<>();
+            for (IntNum k : keysA) if (setB.contains(k)) common.add(k);
+            if (common.size() <= MAX_DOMAIN_SIZE) return common;
+        } else if (constA) {
             List<IntNum> keys = distinctIntNums(a);
-            return keys.isEmpty() || keys.size() > MAX_DOMAIN_SIZE ? null : keys;
-        }
-        if (allConstantIntNums(b)) {
+            if (keys.size() <= MAX_DOMAIN_SIZE) return keys;
+        } else if (constB) {
             List<IntNum> keys = distinctIntNums(b);
-            return keys.isEmpty() || keys.size() > MAX_DOMAIN_SIZE ? null : keys;
+            if (keys.size() <= MAX_DOMAIN_SIZE) return keys;
         }
         if (commonType.kind() != Kind.OBJECT || commonType.objectType() == null || commonType.objectType().isEmpty())
             return null;
@@ -486,8 +503,10 @@ final class FiniteSetEncoding {
         if (defining) {
             indicatorCache.put(key, result);
             if (fixedCard > 1) {
-                searchClauses.add(ctx.mkAtLeast(flags, fixedCard));
-                searchClauses.add(ctx.mkAtMost(flags, fixedCard));
+                BoolExpr atLeast = encodeAtLeast(flags, fixedCard);
+                if (!atLeast.isTrue()) searchClauses.add(atLeast);
+                BoolExpr atMost = encodeAtMost(flags, fixedCard);
+                if (!atMost.isTrue()) searchClauses.add(atMost);
             }
         }
         return result;
@@ -599,7 +618,9 @@ final class FiniteSetEncoding {
         return false;
     }
 
-    private void collectRequiredDisjointEdges(BoolExpr expr) {
+    private void collectRequiredDisjointEdges(BoolExpr expr, Set<Integer> seen) {
+        if (!seen.add(expr.getId())) return;
+        if ((seen.size() & 255) == 0) EncodingBudget.check();
         DisjointEdge edge = constraintDisjointEdges.get(expr);
         if (edge != null) {
             IndicatorSet left = edge.left(), right = edge.right();
@@ -611,21 +632,23 @@ final class FiniteSetEncoding {
             return;
         }
         if (expr.isAnd()) {
-            for (Expr<?> arg : expr.getArgs()) collectRequiredDisjointEdges((BoolExpr) arg);
+            for (Expr<?> arg : expr.getArgs()) collectRequiredDisjointEdges((BoolExpr) arg, seen);
         } else if (expr.isImplies()) {
             Expr<?>[] args = expr.getArgs();
-            if (isAlwaysAliveGuard((BoolExpr) args[0])) collectRequiredDisjointEdges((BoolExpr) args[1]);
+            if (isAlwaysAliveGuard((BoolExpr) args[0])) collectRequiredDisjointEdges((BoolExpr) args[1], seen);
         }
     }
 
-    private void collectPinnedInts(BoolExpr expr) {
+    private void collectPinnedInts(BoolExpr expr, Set<Integer> seen) {
+        if (!seen.add(expr.getId())) return;
+        if ((seen.size() & 255) == 0) EncodingBudget.check();
         if (expr.isAnd()) {
-            for (Expr<?> arg : expr.getArgs()) collectPinnedInts((BoolExpr) arg);
+            for (Expr<?> arg : expr.getArgs()) collectPinnedInts((BoolExpr) arg, seen);
             return;
         }
         if (expr.isImplies()) {
             Expr<?>[] args = expr.getArgs();
-            if (isAlwaysAliveGuard((BoolExpr) args[0])) collectPinnedInts((BoolExpr) args[1]);
+            if (isAlwaysAliveGuard((BoolExpr) args[0])) collectPinnedInts((BoolExpr) args[1], seen);
             return;
         }
         if (expr.isEq()) {
@@ -725,23 +748,25 @@ final class FiniteSetEncoding {
         }
     }
 
-    private Expr<?> rewriteExpr(Expr<?> expr, Map<Expr<?>, Expr<?>> memo) {
-        Expr<?> hit = memo.get(expr);
+    private Expr<?> rewriteExpr(Expr<?> expr, Map<Integer, Expr<?>> memo) {
+        int id = expr.getId();
+        Expr<?> hit = memo.get(id);
         if (hit != null) return hit;
+        if ((memo.size() & 255) == 0) EncodingBudget.check();
         if (expr instanceof BoolExpr b) {
             BoolExpr direct = searchRewrites.get(b);
-            if (direct != null) { memo.put(expr, direct); return direct; }
+            if (direct != null) { memo.put(id, direct); return direct; }
             if (b.isAnd()) {
                 Expr<?>[] args = b.getArgs();
                 List<BoolExpr> out = new ArrayList<>(args.length);
                 boolean changed = false;
                 for (Expr<?> arg : args) {
                     BoolExpr next = (BoolExpr) rewriteExpr(arg, memo);
-                    if (next != arg) changed = true;
+                    if (next.getId() != arg.getId()) changed = true;
                     out.add(next);
                 }
                 BoolExpr res = changed ? encoder.all(out) : b;
-                memo.put(expr, res);
+                memo.put(id, res);
                 return res;
             }
             if (b.isOr()) {
@@ -750,59 +775,67 @@ final class FiniteSetEncoding {
                 boolean changed = false;
                 for (Expr<?> arg : args) {
                     BoolExpr next = (BoolExpr) rewriteExpr(arg, memo);
-                    if (next != arg) changed = true;
+                    if (next.getId() != arg.getId()) changed = true;
                     out.add(next);
                 }
                 BoolExpr res = changed ? encoder.any(out) : b;
-                memo.put(expr, res);
+                memo.put(id, res);
                 return res;
             }
             if (b.isNot()) {
                 Expr<?> arg = b.getArgs()[0];
                 BoolExpr next = (BoolExpr) rewriteExpr(arg, memo);
-                BoolExpr res = next == arg ? b : encoder.not1(next);
-                memo.put(expr, res);
+                BoolExpr res = next.getId() == arg.getId() ? b : encoder.not1(next);
+                memo.put(id, res);
                 return res;
             }
             if (b.isImplies()) {
                 Expr<?>[] args = b.getArgs();
                 BoolExpr lhs = (BoolExpr) rewriteExpr(args[0], memo);
-                if (lhs.isFalse()) { memo.put(expr, ctx.mkTrue()); return ctx.mkTrue(); }
+                if (lhs.isFalse()) { memo.put(id, ctx.mkTrue()); return ctx.mkTrue(); }
                 BoolExpr rhs = (BoolExpr) rewriteExpr(args[1], memo);
-                BoolExpr res = lhs.isTrue() ? rhs : rhs.isTrue() ? ctx.mkTrue()
-                        : (lhs == args[0] && rhs == args[1]) ? b : ctx.mkImplies(lhs, rhs);
-                memo.put(expr, res);
+                BoolExpr res = lhs.isTrue() ? rhs : rhs.isTrue() ? ctx.mkTrue() : rhs.isFalse() ? encoder.not1(lhs)
+                        : (lhs.getId() == args[0].getId() && rhs.getId() == args[1].getId()) ? b : ctx.mkImplies(lhs, rhs);
+                memo.put(id, res);
                 return res;
             }
-            if (b.isIff()) {
+            if (b.isIff() || b.isEq()) {
                 Expr<?>[] args = b.getArgs();
-                BoolExpr lhs = (BoolExpr) rewriteExpr(args[0], memo);
-                BoolExpr rhs = (BoolExpr) rewriteExpr(args[1], memo);
-                BoolExpr res = (lhs == args[0] && rhs == args[1]) ? b : ctx.mkIff(lhs, rhs);
-                memo.put(expr, res);
-                return res;
+                if (args.length == 2 && args[0] instanceof BoolExpr) {
+                    BoolExpr lhs = (BoolExpr) rewriteExpr(args[0], memo);
+                    BoolExpr rhs = (BoolExpr) rewriteExpr(args[1], memo);
+                    BoolExpr res = lhs.isTrue() ? rhs : rhs.isTrue() ? lhs
+                            : lhs.isFalse() ? encoder.not1(rhs) : rhs.isFalse() ? encoder.not1(lhs)
+                            : (lhs.getId() == args[0].getId() && rhs.getId() == args[1].getId()) ? b : ctx.mkIff(lhs, rhs);
+                    memo.put(id, res);
+                    return res;
+                }
             }
             if (b.isXor()) {
                 Expr<?>[] args = b.getArgs();
                 BoolExpr lhs = (BoolExpr) rewriteExpr(args[0], memo);
                 BoolExpr rhs = (BoolExpr) rewriteExpr(args[1], memo);
-                BoolExpr res = (lhs == args[0] && rhs == args[1]) ? b : ctx.mkXor(lhs, rhs);
-                memo.put(expr, res);
+                BoolExpr res = lhs.isFalse() ? rhs : rhs.isFalse() ? lhs
+                        : lhs.isTrue() ? encoder.not1(rhs) : rhs.isTrue() ? encoder.not1(lhs)
+                        : (lhs.getId() == args[0].getId() && rhs.getId() == args[1].getId()) ? b : ctx.mkXor(lhs, rhs);
+                memo.put(id, res);
                 return res;
             }
             if (b.isITE()) {
                 Expr<?>[] args = b.getArgs();
                 BoolExpr cond = (BoolExpr) rewriteExpr(args[0], memo);
-                if (cond.isTrue()) { Expr<?> t = rewriteExpr(args[1], memo); memo.put(expr, t); return t; }
-                if (cond.isFalse()) { Expr<?> f = rewriteExpr(args[2], memo); memo.put(expr, f); return f; }
+                if (cond.isTrue()) { Expr<?> t = rewriteExpr(args[1], memo); memo.put(id, t); return t; }
+                if (cond.isFalse()) { Expr<?> f = rewriteExpr(args[2], memo); memo.put(id, f); return f; }
                 BoolExpr t = (BoolExpr) rewriteExpr(args[1], memo);
                 BoolExpr f = (BoolExpr) rewriteExpr(args[2], memo);
-                BoolExpr res = (cond == args[0] && t == args[1] && f == args[2]) ? b : (BoolExpr) ctx.mkITE(cond, t, f);
-                memo.put(expr, res);
+                BoolExpr res = t.getId() == f.getId() ? t
+                        : (cond.getId() == args[0].getId() && t.getId() == args[1].getId() && f.getId() == args[2].getId())
+                        ? b : (BoolExpr) ctx.mkITE(cond, t, f);
+                memo.put(id, res);
                 return res;
             }
         }
-        memo.put(expr, expr);
+        memo.put(id, expr);
         return expr;
     }
 }
