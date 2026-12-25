@@ -91,8 +91,9 @@ generated `initial` constraints supply these lower bounds; disjoint direct
 subtypes contribute to abstract parent counts. A bounded iteration propagates
 the counts through nesting without assuming cyclic obligations are live.
 Parents may disappear or appear later, but T1 fixes each identity's parent and
-the global trace-wide scope remains enforced. Optional children without an
-initial-presence obligation retain their full temporal capacity.
+the global trace-wide scope remains enforced. Optional children outside a static
+final chain and without an initial-presence obligation retain their full temporal
+capacity.
 
 These reductions follow the static-final and pigeonhole capacity theorems and
 pool-restriction results in
