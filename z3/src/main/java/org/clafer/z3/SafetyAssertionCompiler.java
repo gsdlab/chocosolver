@@ -110,7 +110,7 @@ final class SafetyAssertionCompiler {
     private final class Builder {
         private static final int MAX_DISJUNCTION_SPLITS = 16;
 
-        private record PastKey(int expId, int selfId, Map<String, TemporalTester.ConstBinding> locals, boolean positive) {}
+        private record PastKey(int expId, int selfId, Map<String, TemporalTester.ConstBinding> locals, boolean positive, boolean raw) {}
         private record SignedExp(Exp exp, boolean positive) {}
 
         private final List<BoolExpr> initClauses = new ArrayList<>();
@@ -853,35 +853,41 @@ final class SafetyAssertionCompiler {
         // --------------------------------------------------------------
 
         private FramePair evalPast(Exp exp, int selfId, Map<String, Value> locals, boolean positive) {
+            return evalPast(exp, selfId, locals, positive, false);
+        }
+
+        private FramePair evalPast(Exp exp, int selfId, Map<String, Value> locals, boolean positive, boolean raw) {
             EncodingBudget.check();
             if (exp instanceof Call c && tester.lowering.markers.contains(c.function()))
-                return evalPast(c.args().getFirst(), selfId, locals, positive);
+                return evalPast(c.args().getFirst(), selfId, locals, positive, raw);
             PastKey key = new PastKey(pastExpIds.computeIfAbsent(exp, e -> pastExpIds.size()),
-                    selfId, TemporalTester.constBindingKey(locals), positive);
+                    selfId, TemporalTester.constBindingKey(locals), positive, raw);
             if (pastCache.containsKey(key)) return pastCache.get(key);
-            FramePair result = evalPastUncached(exp, selfId, locals, positive);
+            FramePair result = evalPastUncached(exp, selfId, locals, positive, raw);
             pastCache.put(key, result);
             return result;
         }
 
-        private FramePair evalPastUncached(Exp exp, int selfId, Map<String, Value> locals, boolean positive) {
+        private FramePair evalPastUncached(Exp exp, int selfId, Map<String, Value> locals, boolean positive, boolean raw) {
+            if (raw && !positive)
+                return tester.negatePair(evalPast(exp, selfId, locals, true, true));
 
             switch (exp) {
                 case Unary u when u.op() == UnaryOp.NOT -> {
-                    return evalPast(u.arg(), selfId, locals, !positive);
+                    return evalPast(u.arg(), selfId, locals, !positive, raw);
                 }
                 case Binary b when Set.of(BinaryOp.AND, BinaryOp.OR, BinaryOp.IMPLIES, BinaryOp.IFF, BinaryOp.XOR).contains(b.op()) -> {
                     return TemporalTester.evalSignedBinary(b, positive, tester.lowering.guards.contains(b),
-                            (sub, pos) -> evalPast(sub, selfId, locals, pos), tester.framePairAlgebra());
+                            (sub, pos) -> evalPast(sub, selfId, locals, pos, raw), tester.framePairAlgebra());
                 }
                 case IfThenElse i -> {
                     return TemporalTester.evalSignedIfThenElse(i, positive,
-                            (sub, pos) -> evalPast(sub, selfId, locals, pos), tester.framePairAlgebra());
+                            (sub, pos) -> evalPast(sub, selfId, locals, pos, raw), tester.framePairAlgebra());
                 }
                 case Anchor a -> {
                     if (!a.initially()) return null;
                     BoolExpr[] starts = startsGuard(selfId);
-                    FramePair body = evalPast(a.body(), selfId, locals, positive);
+                    FramePair body = evalPast(a.body(), selfId, locals, positive, raw);
                     if (body == null) return null;
                     BoolExpr[] defs = new BoolExpr[horizon + 1], truths = new BoolExpr[horizon + 1];
                     for (int t = 0; t <= horizon; t++) {
@@ -892,8 +898,8 @@ final class SafetyAssertionCompiler {
                 }
                 case Temporal temp -> {
                     TemporalOp op = TemporalTester.flipOp(temp.op(), positive);
-                    FramePair a = evalPast(temp.args().getFirst(), selfId, locals, positive);
-                    FramePair b = temp.args().size() == 2 ? evalPast(temp.args().get(1), selfId, locals, positive) : a;
+                    FramePair a = evalPast(temp.args().getFirst(), selfId, locals, positive, raw);
+                    FramePair b = temp.args().size() == 2 ? evalPast(temp.args().get(1), selfId, locals, positive, raw) : a;
                     if (a == null || b == null) return null;
                     BoolExpr[] bothDef = a == b ? a.defined() : new BoolExpr[horizon + 1];
                     if (a != b) for (int t = 0; t <= horizon; t++) bothDef[t] = tester.and2(a.defined()[t], b.defined()[t]);
@@ -956,7 +962,7 @@ final class SafetyAssertionCompiler {
                 }
                 case Quantified q -> {
                     for (Decl d : q.decls()) if (!isStateLocal(d.set())) return null;
-                    TemporalTester.NormalizedQuant nq = TemporalTester.normalizeQuantifier(q.quantifier(), positive, false);
+                    TemporalTester.NormalizedQuant nq = TemporalTester.normalizeQuantifier(q.quantifier(), positive, raw);
                     BoolExpr[] defs = new BoolExpr[horizon + 1], truths = new BoolExpr[horizon + 1];
                     boolean[] failed = new boolean[1];
                     for (int t = 0; t <= horizon; t++) {
@@ -964,7 +970,7 @@ final class SafetyAssertionCompiler {
                         Value v = tester.evaluators.get(t).quantified(new Quantified(q.span(), nq.kind(), q.decls(), q.body()),
                                 new Environment(tester.slotAt(selfId, t), locals), bound -> {
                                     if (TemporalTester.isFrameConstantEnv(bound.locals())) {
-                                        FramePair fp = evalPast(q.body(), selfId, bound.locals(), nq.bodyPositive());
+                                        FramePair fp = evalPast(q.body(), selfId, bound.locals(), nq.bodyPositive(), nq.underBarrier());
                                         if (fp == null) { failed[0] = true; return tester.evaluators.get(time).bool(ctx.mkTrue(), ctx.mkTrue()); }
                                         return tester.evaluators.get(time).bool(fp.truth()[time], fp.defined()[time]);
                                     }
