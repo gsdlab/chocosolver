@@ -326,47 +326,6 @@ public class AstCompiler {
         return clafers;
     }
 
-    private static boolean isThis(AstSetExpr expr) {
-        if (expr instanceof AstThis) {
-            return true;
-        }
-        if (expr instanceof AstDowncast) {
-            AstDowncast cast = (AstDowncast) expr;
-            return isThis(cast.base());
-        }
-        if (expr instanceof AstUpcast) {
-            AstUpcast cast = (AstUpcast) expr;
-            return isThis(cast.base());
-        }
-        return false;
-    }
-
-    /**
-     * Checks if the constraint can always be enforced regardless if the
-     * attached Clafer exists or not.
-     *
-     * @param expr
-     * @return {@code false} if {@code expr} can always be enforced,
-     * {@code true} otherwise or unknown
-     */
-    private static boolean isConditional(AstBoolExpr expr) {
-        // this not in ___
-        if (expr instanceof AstMembership) {
-            AstMembership membership = (AstMembership) expr;
-            switch (membership.op()) {
-                case NotIn:
-                    return !isThis(membership.member());
-            }
-        } else if (expr instanceof AstSetTest) {
-            AstSetTest membership = (AstSetTest) expr;
-            switch (membership.op()) {
-                case NotEqual:
-                    return !isThis(membership.left()) && !isThis(membership.right());
-            }
-        }
-        return true;
-    }
-
     private AstSolutionMap compile() {
         IrSetVar rootSet = constant(new int[]{0});
         sets.put(analysis.getModel().getRoot(), rootSet);
@@ -398,9 +357,10 @@ public class AstCompiler {
                 for (int j = 0; j < scope; j++) {
                     ExpressionCompiler expressionCompiler = new ExpressionCompiler(clafer, j);
                     IrBoolExpr thisConstraint = expressionCompiler.compile(expr);
-                    IrBoolExpr conditionalConstraint = isConditional(expr)
-                            ? simplifyConditional(memberships.get(clafer)[j], thisConstraint)
-                            : thisConstraint;
+                    // `this` denotes a slot even when absent; its negated tests
+                    // do not replace the owning instance's membership guard.
+                    IrBoolExpr conditionalConstraint =
+                            simplifyConditional(memberships.get(clafer)[j], thisConstraint);
                     module.addConstraint(conditionalConstraint);
                 }
             } else {
@@ -409,9 +369,8 @@ public class AstCompiler {
                 for (int j = 0; j < scope; j++) {
                     ExpressionCompiler expressionCompiler = new ExpressionCompiler(clafer, j);
                     IrBoolExpr thisConstraint = expressionCompiler.compile(expr);
-                    IrBoolExpr conditionalConstraint = isConditional(expr)
-                            ? simplifyConditional(memberships.get(clafer)[j], thisConstraint)
-                            : thisConstraint;
+                    IrBoolExpr conditionalConstraint =
+                            simplifyConditional(memberships.get(clafer)[j], thisConstraint);
                     module.addConstraint(ifOnlyIf(softVar, conditionalConstraint));
                 }
                 module.addVariable(softVar);
