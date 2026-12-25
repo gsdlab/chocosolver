@@ -963,4 +963,34 @@ public class QuantifierPruningTest {
                     lines.contains(8));
         }
     }
+
+    @Test public void staticPruningAndFiniteSetIntersectionsComposeAcrossImplications() throws Exception {
+        // Exercises evaluateBinary combining PR #220 static constant-ref pruning with PR #222
+        // FiniteSetEncoding cardinality comparisons and quantified intersections in mixed polarity.
+        String base = """
+                abstract P
+                p0 : P
+                p1 : P
+                p2 : P
+                abstract M
+                m0 : M
+                m1 : M
+                abstract Group
+                  machine -> M
+                  members -> P 2..2
+                g0 : Group
+                  [ machine = m0 ]
+                g1 : Group
+                  [ machine = m1 ]
+                g2 : Group
+                  [ machine = m0 ]
+                """;
+        // g0 and g2 share m0, so #(g0.members ** g2.members) <= 1 is enforced; g0 vs g1 is pruned.
+        sat(base + "[ all disj a; b : Group | a.machine = b.machine => #(a.members ** b.members) <= 1 ]\n");
+        // Requiring disjointness among two 2-element subsets of a 3-element domain is UNSAT.
+        unsat(base + "[ all disj a; b : Group | a.machine = b.machine => no (a.members ** b.members) ]\n");
+        // Negated cardinality comparison flips outer polarity while intersection operands stay MIXED.
+        sat(base + "[ !(no (g0.members ** g2.members)) ]\n");
+        unsat(base + "[ !(#(g0.members ** g2.members) >= 1) ]\n");
+    }
 }
