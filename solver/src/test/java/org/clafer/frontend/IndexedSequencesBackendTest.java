@@ -1,0 +1,435 @@
+package org.clafer.frontend;
+
+import java.io.OutputStream;
+import java.io.PrintStream;
+import java.util.List;
+import org.clafer.alloy.solve.AlloyBackend;
+import org.clafer.ast.ToAst;
+import org.clafer.compiler.ClaferCompiler;
+import org.clafer.compiler.ClaferOptimizer;
+import org.clafer.compiler.ClaferSolver;
+import org.clafer.ig.ClaferModel;
+import org.clafer.ig.Repl;
+import org.clafer.ig.Solution;
+import org.clafer.scope.Scope;
+import org.clafer.scope.ScopeFile;
+import org.clafer.z3.Z3Backend;
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+/**
+ * End-to-end 3-backend (Choco, Z3, Alloy) verification of indexed finite
+ * sequences ({@code T[N]}, {@code T[R][C]}), static {@code for}/{@code if},
+ * slices, and parameterized abstract clafers ({@code abstract Word<N>},
+ * {@code abstract Grid<R, C, T>}) on representative models from the
+ * SAT/SMT by Example study.
+ */
+public class IndexedSequencesBackendTest {
+
+    private static final Repl.Io QUIET = new Repl.Io(null,
+            new PrintStream(OutputStream.nullOutputStream()),
+            new PrintStream(OutputStream.nullOutputStream()));
+
+    /**
+     * 9x9 Inkala Sudoku (SSBE 8.1.1) expressed in pure Clafer using indexed
+     * sequences ({@code abstract Row { c[9] : Digit }}, {@code r[9] : Row}),
+     * static {@code for} loops, and 2D box slices — matching the exact static
+     * structure of {@code sudoku/grid.cfr} in ~14 lines instead of 47.
+     * Also checks flat {@code cell[9][9] : Digit} with slices on Z3.
+     * Verifies the unique solution on both Choco and Z3.
+     */
+    @Test(timeout = 60000)
+    public void sudoku9x9UniqueSolutionOnChocoAndZ3() throws Exception {
+        String rowBased = """
+                //# OPTIONS --minint=0 --maxint=9
+                abstract Digit -> integer
+                    [ this >= 1 && this <= 9 ]
+                abstract Row
+                    c[9] : Digit
+                    [ #(c[0..8].dref) = 9 ]
+                r[9] : Row
+                for col in 0..8
+                    [ #Row.c[col].dref = 9 ]
+                for br in 0..2
+                    for bc in 0..2
+                        [ #(r[br * 3 .. br * 3 + 2].c[bc * 3 .. bc * 3 + 2].dref) = 9 ]
+
+                // Inkala givens from sudoku/book.cfr
+                [ r[0].c[2] = 5 ]
+                [ r[0].c[3] = 3 ]
+                [ r[1].c[0] = 8 ]
+                [ r[1].c[7] = 2 ]
+                [ r[2].c[1] = 7 ]
+                [ r[2].c[4] = 1 ]
+                [ r[2].c[6] = 5 ]
+                [ r[3].c[0] = 4 ]
+                [ r[3].c[5] = 5 ]
+                [ r[3].c[6] = 3 ]
+                [ r[4].c[1] = 1 ]
+                [ r[4].c[4] = 7 ]
+                [ r[4].c[8] = 6 ]
+                [ r[5].c[2] = 3 ]
+                [ r[5].c[3] = 2 ]
+                [ r[5].c[7] = 8 ]
+                [ r[6].c[1] = 6 ]
+                [ r[6].c[3] = 5 ]
+                [ r[6].c[8] = 9 ]
+                [ r[7].c[2] = 4 ]
+                [ r[7].c[7] = 3 ]
+                [ r[8].c[5] = 9 ]
+                [ r[8].c[6] = 7 ]
+                """;
+        ToIr.Result ir = compile(rowBased);
+        long t0 = System.nanoTime();
+        try (Z3Backend z3 = new Z3Backend(ir)) {
+            assertNotNull("Z3 should find Sudoku solution", z3.nextInstance());
+            assertNull("Inkala Sudoku solution must be unique on Z3", z3.nextInstance());
+        }
+        long t1 = System.nanoTime();
+        ClaferSolver choco = chocoSolver(ir);
+        assertTrue("Choco should find Sudoku solution", choco.find());
+        assertFalse("Inkala Sudoku solution must be unique on Choco", choco.find());
+        long t2 = System.nanoTime();
+        System.out.printf("Sudoku 9x9 Row+c[9]: Z3=%.3fs, Choco=%.3fs%n", (t1 - t0) / 1e9, (t2 - t1) / 1e9);
+
+        // Flat 2D cell[9][9] : Digit with 2D slices on Z3.
+        String flat2d = """
+                //# OPTIONS --minint=0 --maxint=9
+                abstract Digit -> integer
+                    [ this >= 1 && this <= 9 ]
+                cell[9][9] : Digit
+                for r in 0..8
+                    [ #(cell[r][0..8].dref) = 9 ]
+                for c in 0..8
+                    [ #(cell[0..8][c].dref) = 9 ]
+                for br in 0..2
+                    for bc in 0..2
+                        [ #(cell[br * 3 .. br * 3 + 2][bc * 3 .. bc * 3 + 2].dref) = 9 ]
+                [ cell[0][2] = 5 ]
+                [ cell[0][3] = 3 ]
+                [ cell[1][0] = 8 ]
+                [ cell[1][7] = 2 ]
+                [ cell[2][1] = 7 ]
+                [ cell[2][4] = 1 ]
+                [ cell[2][6] = 5 ]
+                [ cell[3][0] = 4 ]
+                [ cell[3][5] = 5 ]
+                [ cell[3][6] = 3 ]
+                [ cell[4][1] = 1 ]
+                [ cell[4][4] = 7 ]
+                [ cell[4][8] = 6 ]
+                [ cell[5][2] = 3 ]
+                [ cell[5][3] = 2 ]
+                [ cell[5][7] = 8 ]
+                [ cell[6][1] = 6 ]
+                [ cell[6][3] = 5 ]
+                [ cell[6][8] = 9 ]
+                [ cell[7][2] = 4 ]
+                [ cell[7][7] = 3 ]
+                [ cell[8][5] = 9 ]
+                [ cell[8][6] = 7 ]
+                """;
+        long t3 = System.nanoTime();
+        ToIr.Result flatIr = compile(flat2d);
+        try (Z3Backend z3 = new Z3Backend(flatIr)) {
+            assertNotNull("Z3 should find 2D Sudoku solution", z3.nextInstance());
+            assertNull("Inkala 2D Sudoku solution must be unique on Z3", z3.nextInstance());
+        }
+        long t4 = System.nanoTime();
+        System.out.printf("Sudoku 9x9 cell[9][9]: Z3=%.3fs%n", (t4 - t3) / 1e9);
+    }
+
+    /**
+     * 4x4 Domino Tiling (SSBE 22.7.2) expressed as a generic {@code DominoGrid<R, C>}
+     * abstraction using 2D indexed {@code MatchedNode}s and clamped neighborhood slices.
+     * Verifies exact 36 tilings across Choco, Z3, and Alloy.
+     */
+    @Test(timeout = 60000)
+    public void dominoTiling4x4HasExact36SolutionsAcrossAllThreeBackends() throws Exception {
+        String source = """
+                abstract MatchedNode
+                    partner -> MatchedNode
+                    [ partner != this ]
+                    [ partner.partner = this ]
+
+                abstract DominoGrid<R, C>
+                    c[R][C] : MatchedNode
+                    for r in 0..R-1
+                        for col in 0..C-1
+                            [ c[r][col].partner in (c[if r > 0 then r - 1 else 0 .. if r + 1 < R then r + 1 else R - 1][col]
+                                                 ++ c[r][if col > 0 then col - 1 else 0 .. if col + 1 < C then col + 1 else C - 1]) ]
+
+                board : DominoGrid<4, 4>
+                """;
+        ToIr.Result ir = compile(source);
+        assertEquals("Choco 4x4 domino count", 36, countChoco(ir, 40));
+        assertEquals("Z3 4x4 domino count", 36, countZ3(ir, 40));
+        assertEquals("Alloy 4x4 domino count", 36, countAlloy(ir, 40));
+    }
+
+    /**
+     * Generic {@code Word<N>} and {@code RippleAdder<N>} instantiated at N=4.
+     * Proves arithmetic equivalence {@code a + b = sum + 16 * carryOut} across
+     * all 256 input combinations via assertions on Choco, Z3, and Alloy.
+     */
+    @Test(timeout = 60000)
+    public void genericRippleAdder4MatchesIntegerAdditionAcrossAllThreeBackends() throws Exception {
+        String source = """
+                //# OPTIONS --minint=0 --maxint=32
+                abstract FullAdder
+                    a ?
+                    b ?
+                    carryIn ?
+                    sumOut ?
+                    carryOut ?
+                    [ sumOut <=> ((a xor b) xor carryIn) ]
+                    [ carryOut <=> ((a && b) || (carryIn && (a xor b))) ]
+
+                abstract Word<N>
+                    bit[N] ?
+
+                abstract RippleAdder<N>
+                    a : Word<N>
+                    b : Word<N>
+                    out : Word<N>
+                    s[N] : FullAdder
+                    carryOut ?
+                    for i in 0..N-1
+                        [ s[i].a <=> a.bit[i] ]
+                        [ s[i].b <=> b.bit[i] ]
+                        [ out.bit[i] <=> s[i].sumOut ]
+                        if i = 0
+                            [ no s[i].carryIn ]
+                        else
+                            [ s[i].carryIn <=> s[i - 1].carryOut ]
+                    [ carryOut <=> s[N - 1].carryOut ]
+
+                adder : RippleAdder<4>
+                aVal -> integer = (if adder.a.bit[0] then 1 else 0) + (if adder.a.bit[1] then 2 else 0) + (if adder.a.bit[2] then 4 else 0) + (if adder.a.bit[3] then 8 else 0)
+                bVal -> integer = (if adder.b.bit[0] then 1 else 0) + (if adder.b.bit[1] then 2 else 0) + (if adder.b.bit[2] then 4 else 0) + (if adder.b.bit[3] then 8 else 0)
+                sVal -> integer = (if adder.out.bit[0] then 1 else 0) + (if adder.out.bit[1] then 2 else 0) + (if adder.out.bit[2] then 4 else 0) + (if adder.out.bit[3] then 8 else 0) + (if adder.carryOut then 16 else 0)
+
+                assert [ aVal + bVal = sVal ]
+                """;
+        ToIr.Result ir = compile(source);
+        // Choco: check assertion holds (no counterexample)
+        var built = ToAst.toAst(ir.model());
+        assertEquals(List.of(), built.diagnostics());
+        Scope scope = ScopeFile.parse(ir.scopes().orElseThrow().scopeFile(), "adder.cfr-scope")
+                .applyTo(Scope.defaultScope(1).toScope(), built.model());
+        assertEquals(1, built.assertions().length);
+        var assertionSolver = ClaferCompiler.compile(built.model(), scope, built.assertions()[0]);
+        assertFalse("Choco found counterexample to RippleAdder<4> equivalence", assertionSolver.find());
+        // Z3: check assertion holds
+        try (Z3Backend z3 = new Z3Backend(ir)) {
+            var checks = z3.checkAssertions();
+            assertEquals(1, checks.size());
+            assertEquals("Z3 assertion should hold: " + checks.get(0),
+                    Z3Backend.AssertionStatus.HOLDS, checks.get(0).status());
+        }
+        // Alloy: check assertion holds (bitwidth 6 covers 0..31)
+        AlloyBackend alloy = new AlloyBackend(() -> ir, "adder.cfr", new AlloyBackend.Options(6, true, false));
+        try {
+            alloy.prepare();
+            int status = alloy.checkStatus(QUIET, null, shown -> {});
+            assertEquals("Alloy assertions should all pass", 0, status);
+        } finally {
+            alloy.quit();
+        }
+    }
+
+    /**
+     * Parameterized Social Golfer ({@code Group<S>}, {@code Week<G, S>}) using
+     * parameterized cardinalities ({@code members -> Golfer S}), slices, and nested
+     * {@code for} loops. Verifies 3 groups of 2 players for 3 weeks on Choco and Z3.
+     */
+    @Test(timeout = 60000)
+    public void parameterizedSocialGolferSolvesOnChocoAndZ3() throws Exception {
+        String source = """
+                //# OPTIONS --minint=0 --maxint=10
+                abstract Golfer
+                    rank -> integer
+
+                p[6] : Golfer
+                for i in 0..5
+                    [ p[i].rank = i + 1 ]
+
+                abstract Group<S>
+                    s[S] -> Golfer
+                    members -> Golfer S
+                    [ members.dref = s[0..S-1].dref ]
+                    for i in 0..S-2
+                        [ s[i].rank < s[i + 1].rank ]
+
+                abstract Week<NumGroups, S>
+                    g[NumGroups] : Group<S>
+                    for i in 0..NumGroups-2
+                        for j in i+1..NumGroups-1
+                            [ no (g[i].members.dref ** g[j].members.dref) ]
+                    for i in 0..NumGroups-2
+                        [ g[i].s[0].rank < g[i + 1].s[0].rank ]
+
+                w[3] : Week<3, 2>
+
+                for a in 0..1
+                    for b in a+1..2
+                        for i in 0..2
+                            for j in 0..2
+                                [ #(w[a].g[i].members.dref ** w[b].g[j].members.dref) <= 1 ]
+                """;
+        ToIr.Result ir = compile(source);
+        assertTrue("Choco should solve Social Golfer 3-2-3", chocoSolver(ir).find());
+        try (Z3Backend z3 = new Z3Backend(ir)) {
+            assertNotNull("Z3 should solve Social Golfer 3-2-3", z3.nextInstance());
+        }
+    }
+
+    /**
+     * 2D Game of Life still-life ({@code StillLife<R, C>}) using clamped 2D slices
+     * and set difference {@code -- c[r][col]} to count live 8-neighbors.
+     * Verifies non-empty still life on Choco, Z3, and Alloy.
+     */
+    @Test(timeout = 60000)
+    public void gameOfLifeStillLife4x4SolvesAcrossAllThreeBackends() throws Exception {
+        String source = """
+                //# OPTIONS --minint=0 --maxint=16
+                abstract StillLife<R, C>
+                    c[R][C] ?
+                    [ some c ]
+                    for r in 0..R-1
+                        for col in 0..C-1
+                            [ let n = #(c[max (0, (r - 1)) .. min ((R - 1), (r + 1))][max (0, (col - 1)) .. min ((C - 1), (col + 1))] -- c[r][col]) in
+                              (c[r][col] => (n = 2 || n = 3)) && (!c[r][col] => n != 3) ]
+
+                life : StillLife<4, 4>
+                """;
+        ToIr.Result ir = compile(source);
+        assertTrue("Choco should find 4x4 still life", chocoSolver(ir).find());
+        try (Z3Backend z3 = new Z3Backend(ir)) {
+            assertNotNull("Z3 should find 4x4 still life", z3.nextInstance());
+        }
+        assertTrue("Alloy should find 4x4 still life", countAlloy(ir, 1) == 1);
+    }
+
+    /**
+     * Temporal 1D cyclic shift register ({@code final tape { c[5] ? }}) using
+     * {@code for} loops with modular index arithmetic {@code (i + 4) % 5}.
+     * Verifies temporal lasso traces on both Z3 and Alloy.
+     */
+    @Test(timeout = 60000)
+    public void temporalCyclicShiftRegisterSolvesOnZ3AndAlloy() throws Exception {
+        String source = """
+                //# OPTIONS --tl=6
+                final tape
+                    c[5] ?
+                [ initially (tape.c[0] && no tape.c[1..4]) ]
+                for i in 0..4
+                    [ X tape.c[i] <=> tape.c[(i + 4) % 5] ]
+                assert [ G (#tape.c = 1) ]
+                """;
+        ToIr.Result ir = compile(source);
+        try (Z3Backend z3 = new Z3Backend(ir)) {
+            assertNotNull("Z3 should find cyclic shift trace", z3.nextTrace());
+            var checks = z3.checkAssertions();
+            assertEquals(1, checks.size());
+            assertEquals("Z3 temporal assertion should hold: " + checks.get(0),
+                    Z3Backend.AssertionStatus.HOLDS, checks.get(0).status());
+        }
+        AlloyBackend alloy = new AlloyBackend(() -> ir, "shift.cfr", new AlloyBackend.Options(4, false, false, 6));
+        try {
+            alloy.prepare();
+            assertTrue("Model must be dynamic", alloy.isDynamic());
+            assertNotNull("Alloy should find cyclic shift trace", alloy.next(QUIET));
+            assertEquals("Alloy temporal assertion should hold", 0,
+                    alloy.checkStatus(QUIET, null, shown -> {}));
+        } finally {
+            alloy.quit();
+        }
+    }
+
+    /**
+     * Parameterized optimization model ({@code Buffer<N>}) using {@code sum} over
+     * indexed sequences and {@code << minimize ... >>} on Choco and Z3.
+     */
+    @Test(timeout = 60000)
+    public void parameterizedBufferOptimizationWorksOnChocoAndZ3() throws Exception {
+        String source = """
+                //# OPTIONS --minint=0 --maxint=50
+                abstract Buffer<N>
+                    slot[N] -> integer
+                    for i in 0..N-1
+                        [ slot[i] >= i + 1 && slot[i] <= 10 ]
+                    total -> integer = sum slot
+
+                buf : Buffer<4>
+                << minimize buf.total >>
+                """;
+        ToIr.Result ir = compile(source);
+        // Minimum total is 1 + 2 + 3 + 4 = 10.
+        var built = ToAst.toAst(ir.model());
+        assertEquals(List.of(), built.diagnostics());
+        Scope scope = ScopeFile.parse(ir.scopes().orElseThrow().scopeFile(), "buf.cfr-scope")
+                .applyTo(Scope.defaultScope(1).toScope(), built.model());
+        ClaferOptimizer choco = ClaferCompiler.compile(built.model(), scope, built.objectives()[0]);
+        assertTrue("Choco should find optimum", choco.find());
+        assertEquals(10, choco.optimalValues()[0]);
+
+        try (Z3Backend z3 = new Z3Backend(ir)) {
+            var batch = z3.nextParetoBatch();
+            assertNotNull("Z3 should find optimum", batch);
+            assertEquals(10L, ((ClaferModel.BigIntValue) batch.values().get(0)).value().longValueExact());
+        }
+    }
+
+    private static ToIr.Result compile(String source) {
+        ToIr.Result ir = ToIr.toIr(source);
+        assertEquals("Compile failed:\n" + String.join("\n", ir.messages()), List.of(), ir.messages());
+        return ir;
+    }
+
+    private static ClaferSolver chocoSolver(ToIr.Result ir) throws Exception {
+        var built = ToAst.toAst(ir.model());
+        assertEquals(List.of(), built.diagnostics());
+        Scope scope = ScopeFile.parse(ir.scopes().orElseThrow().scopeFile(), "test.cfr-scope")
+                .applyTo(Scope.defaultScope(1).toScope(), built.model());
+        return ClaferCompiler.compile(built.model(), scope);
+    }
+
+    private static int countChoco(ToIr.Result ir, int limit) throws Exception {
+        ClaferSolver solver = chocoSolver(ir);
+        int count = 0;
+        while (count < limit && solver.find()) {
+            count++;
+        }
+        return count;
+    }
+
+    private static int countZ3(ToIr.Result ir, int limit) throws Exception {
+        try (Z3Backend z3 = new Z3Backend(ir)) {
+            int count = 0;
+            while (count < limit && z3.nextInstance() != null) {
+                count++;
+            }
+            return count;
+        }
+    }
+
+    private static int countAlloy(ToIr.Result ir, int limit) throws Exception {
+        AlloyBackend alloy = new AlloyBackend(() -> ir, "test.cfr", new AlloyBackend.Options(4, true, false));
+        try {
+            alloy.prepare();
+            int count = 0;
+            while (count < limit) {
+                var shown = alloy.next(QUIET);
+                if (shown == null) {
+                    break;
+                }
+                assertTrue(shown.solution() instanceof Solution.Instance);
+                count++;
+            }
+            return count;
+        } finally {
+            alloy.quit();
+        }
+    }
+}

@@ -519,7 +519,7 @@ public final class ClaferCommand {
             code = ExplicitPrinter.print(model, false);
         }
         if (!noStats) {
-            Syntax.Model source = ClaferParser.parse(files.text(), files.options()).model();
+            Syntax.Model source = StaticExpansion.expand(ClaferParser.parse(files.text(), files.options()).model()).model();
             out.print(Statistics.of(result) + Warnings.of(result, source, options.skipResolver()) + "\n");
         }
         String base = dropExtension(file.isEmpty() ? "" : ModelFiles.localName(file));
@@ -665,7 +665,8 @@ public final class ClaferCommand {
         String name = base.isEmpty() ? "model" : Path.of(base).getFileName().toString();
         String stats = Statistics.of(result)
                 + (modes.contains("alloy") ? largeScopes(result, files) : "")
-                + Warnings.of(result, ClaferParser.parse(files.text(), files.options()).model(), options.skipResolver());
+                + Warnings.of(result, StaticExpansion.expand(ClaferParser.parse(files.text(), files.options()).model()).model(),
+                        options.skipResolver());
         Map<String, String> outputs = new java.util.LinkedHashMap<>();
         Map<String, String> sidecars = new java.util.LinkedHashMap<>();
         try {
@@ -747,7 +748,7 @@ public final class ClaferCommand {
         }
         String stats = "";
         if (!noStats) {
-            Syntax.Model source = ClaferParser.parse(files.text(), files.options()).model();
+            Syntax.Model source = StaticExpansion.expand(ClaferParser.parse(files.text(), files.options()).model()).model();
             stats = Statistics.of(result) + largeScopes(result, files)
                     + Warnings.of(result, source, options.skipResolver());
             out.print(stats + "\n");

@@ -832,6 +832,8 @@ final class Resolver {
                 };
                 yield dop(patternOp(kind, scope), args);
             }
+            case Syntax.IndexExp i -> throw new Abort(i.span(), "Unexpanded index expression");
+            case Syntax.TemplateApp t -> throw new Abort(t.span(), "Unexpanded template application");
         };
     }
 
@@ -1027,6 +1029,13 @@ final class Resolver {
             case Syntax.Binary b -> new Syntax.Binary(b.span(), b.op(), f.apply(b.left()), f.apply(b.right()));
             case Syntax.Unary u -> new Syntax.Unary(u.span(), u.op(), f.apply(u.exp()));
             case Syntax.QuantExp q -> new Syntax.QuantExp(q.span(), q.quant(), f.apply(q.exp()));
+            case Syntax.IndexExp ix -> new Syntax.IndexExp(ix.span(), f.apply(ix.target()), switch (ix.arg()) {
+                case Syntax.IndexAll a -> a;
+                case Syntax.IndexSingle s -> new Syntax.IndexSingle(s.span(), f.apply(s.index()));
+                case Syntax.IndexRange r -> new Syntax.IndexRange(r.span(), f.apply(r.low()), f.apply(r.high()));
+            });
+            case Syntax.TemplateApp t -> new Syntax.TemplateApp(t.span(), t.name(),
+                    t.args().stream().map(f).toList());
             case Syntax.ClaferId c -> c;
             case Syntax.Literal l -> l;
         };
@@ -2760,6 +2769,7 @@ final class Resolver {
     private static void forEachExp(Syntax.Element e, java.util.function.Consumer<Syntax.Exp> f) {
         switch (e) {
             case Syntax.Clafer c -> {
+                c.dimensions().forEach(d -> walk(d, f));
                 c.superClafer().ifPresent(s -> walk(s.exp(), f));
                 c.reference().ifPresent(r -> walk(r.exp(), f));
                 c.init().ifPresent(i -> walk(i.exp(), f));
@@ -2770,6 +2780,16 @@ final class Resolver {
             case Syntax.Constraint c -> c.exps().forEach(x -> walk(x, f));
             case Syntax.Assertion a -> a.exps().forEach(x -> walk(x, f));
             case Syntax.Goal g -> g.exps().forEach(x -> walk(x, f));
+            case Syntax.ForLoop fl -> {
+                walk(fl.low(), f);
+                walk(fl.high(), f);
+                fl.elements().elements().forEach(x -> forEachExp(x, f));
+            }
+            case Syntax.StaticIf si -> {
+                walk(si.condition(), f);
+                si.thenElements().elements().forEach(x -> forEachExp(x, f));
+                si.elseElements().ifPresent(es -> es.elements().forEach(x -> forEachExp(x, f)));
+            }
         }
     }
 

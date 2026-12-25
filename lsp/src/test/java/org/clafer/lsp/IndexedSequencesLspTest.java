@@ -1,0 +1,91 @@
+package org.clafer.lsp;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+import org.eclipse.lsp4j.DocumentSymbol;
+import org.eclipse.lsp4j.Location;
+import org.eclipse.lsp4j.Position;
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public class IndexedSequencesLspTest {
+
+    @Test
+    public void validIndexedAndParameterizedModelHasOutlineNavigationHoverAndZeroDiagnostics() {
+        String source = """
+                //# OPTIONS --minint=0 --maxint=9
+                abstract Word<N>
+                    bit[N] ?
+                    for i in 0..N-1
+                        [ bit[i] || !bit[i] ]
+                w : Word<4>
+                """;
+        String path = Path.of("indexed.cfr").toAbsolutePath().toString();
+        String uri = Path.of(path).toUri().toString();
+        Analysis analysis = Analysis.of(uri, path, source, p -> Optional.empty());
+        assertEquals(List.of(), analysis.diagnostics());
+
+        // Outline shows template params, array dimensions, and static for loop.
+        List<DocumentSymbol> outline = analysis.outline();
+        assertEquals(2, outline.size());
+        assertEquals("Word<N>", outline.get(0).getName());
+        assertEquals("bit[N]", outline.get(0).getChildren().get(0).getName());
+        assertTrue(outline.get(0).getChildren().get(1).getName().startsWith("for i in "));
+
+        // Go-to-definition and hover on template parameter N inside bit[N].
+        Position nUse = new Position(2, 8);
+        Optional<Location> nDef = analysis.index().definition(nUse);
+        assertTrue("Expected definition for template parameter N", nDef.isPresent());
+        assertEquals(1, nDef.get().getRange().getStart().getLine());
+        Optional<String> nHover = analysis.index().hover(nUse);
+        assertTrue(nHover.isPresent());
+        assertTrue(nHover.get(), nHover.get().contains("parameter N of Word"));
+
+        // Go-to-definition and hover on loop variable i inside [ bit[i] ... ].
+        Position iUse = new Position(4, 14);
+        Optional<Location> iDef = analysis.index().definition(iUse);
+        assertTrue("Expected definition for loop variable i", iDef.isPresent());
+        assertEquals(3, iDef.get().getRange().getStart().getLine());
+        Optional<String> iHover = analysis.index().hover(iUse);
+        assertTrue(iHover.isPresent());
+        assertTrue(iHover.get(), iHover.get().contains("for i in "));
+
+        // References for loop variable i include its declaration and both uses.
+        List<Location> iRefs = analysis.index().references(iUse, true);
+        assertEquals(3, iRefs.size());
+
+        // Go-to-definition on indexed clafer name 'bit' inside bit[i] jumps to bit[N].
+        Position bitUse = new Position(4, 11);
+        Optional<Location> bitDef = analysis.index().definition(bitUse);
+        assertTrue("Expected definition for indexed clafer bit", bitDef.isPresent());
+        assertEquals(2, bitDef.get().getRange().getStart().getLine());
+
+        // Go-to-definition on template instantiation 'Word' in w : Word<4> jumps to abstract Word<N>.
+        Position wordUse = new Position(5, 5);
+        Optional<Location> wordDef = analysis.index().definition(wordUse);
+        assertTrue("Expected definition for Word<4>", wordDef.isPresent());
+        assertEquals(1, wordDef.get().getRange().getStart().getLine());
+
+        // Completion inside the for-loop body offers both loop variable i and template parameter N.
+        List<String> labels = analysis.index().completion(new Position(4, 10), analysis.index()).stream()
+                .map(Index.Completion::label).toList();
+        assertTrue("Completion should include loop var i: " + labels, labels.contains("i"));
+        assertTrue("Completion should include template param N: " + labels, labels.contains("N"));
+    }
+
+    @Test
+    public void outOfBoundsIndexReportsPositionedDiagnosticInLsp() {
+        String source = """
+                a[3] ?
+                [ a[5] ]
+                """;
+        String path = Path.of("oob.cfr").toAbsolutePath().toString();
+        String uri = Path.of(path).toUri().toString();
+        Analysis analysis = Analysis.of(uri, path, source, p -> Optional.empty());
+        assertEquals(1, analysis.diagnostics().size());
+        var diag = analysis.diagnostics().getFirst();
+        assertEquals(1, diag.getRange().getStart().getLine());
+        assertTrue(diag.getMessage(), diag.getMessage().contains("out of bounds"));
+    }
+}

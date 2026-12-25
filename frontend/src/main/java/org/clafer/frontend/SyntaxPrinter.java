@@ -80,9 +80,20 @@ public final class SyntaxPrinter {
                     switch (g) {
                         case GroupKeyword k -> doc(k.keyword());
                         case NCard n -> ncard(n);
+                        case NCardExp n -> ncardExp(n);
                     }
                 });
                 doc(c.name().text());
+                if (!c.typeParams().isEmpty()) {
+                    doc("<");
+                    separated(c.typeParams(), ",");
+                    doc(">");
+                }
+                for (Exp dim : c.dimensions()) {
+                    doc("[");
+                    exp(0, dim);
+                    doc("]");
+                }
                 c.superClafer().ifPresent(s -> {
                     doc(":");
                     exp(26, s.exp());
@@ -136,6 +147,24 @@ public final class SyntaxPrinter {
                 exps(g.exps());
                 doc(">>");
             }
+            case ForLoop f -> {
+                doc("for");
+                doc(f.var().text());
+                doc("in");
+                exp(0, f.low());
+                doc("..");
+                exp(0, f.high());
+                elements(Optional.of(f.elements()));
+            }
+            case StaticIf s -> {
+                doc("if");
+                exp(0, s.condition());
+                elements(Optional.of(s.thenElements()));
+                s.elseElements().ifPresent(el -> {
+                    doc("else");
+                    elements(Optional.of(el));
+                });
+            }
         }
     }
 
@@ -152,7 +181,9 @@ public final class SyntaxPrinter {
             switch (c) {
                 case CardSymbol s -> doc(s.symbol());
                 case CardNum n -> doc(n.number());
+                case CardExp e -> exp(0, e.exp());
                 case NCard n -> ncard(n);
+                case NCardExp n -> ncardExp(n);
             }
         });
     }
@@ -161,6 +192,16 @@ public final class SyntaxPrinter {
         doc(n.low());
         doc("..");
         doc(n.high().orElse("*"));
+    }
+
+    private void ncardExp(NCardExp n) {
+        exp(0, n.low());
+        doc("..");
+        if (n.high().isPresent()) {
+            exp(0, n.high().get());
+        } else {
+            doc("*");
+        }
     }
 
     private void name(Name n) {
@@ -275,6 +316,31 @@ public final class SyntaxPrinter {
             case QuantExp q -> {
                 doc(q.quant().syntax());
                 exp(20, q.exp());
+            }
+            case IndexExp ix -> {
+                exp(26, ix.target());
+                doc("[");
+                switch (ix.arg()) {
+                    case IndexAll a -> doc("*");
+                    case IndexSingle s -> exp(0, s.index());
+                    case IndexRange r -> {
+                        exp(0, r.low());
+                        doc("..");
+                        exp(0, r.high());
+                    }
+                }
+                doc("]");
+            }
+            case TemplateApp t -> {
+                name(t.name());
+                doc("<");
+                for (int k = 0; k < t.args().size(); k++) {
+                    if (k > 0) {
+                        doc(",");
+                    }
+                    exp(0, t.args().get(k));
+                }
+                doc(">");
             }
             case ClaferId c -> name(c.name());
             case Literal l -> doc(l.text());

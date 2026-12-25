@@ -59,7 +59,9 @@ public final class ModelGraph {
 
     public static String cvl(ToIr.Result model, String name) {
         ModelGraph graph = new ModelGraph(model, name, true);
-        for (Declaration d : ClaferParser.parse(model.files().text(), model.files().options()).model().declarations()) graph.cvl(d, null);
+        Model parsed = ClaferParser.parse(model.files().text(), model.files().options()).model();
+        Model expanded = StaticExpansion.expand(parsed).model();
+        for (Declaration d : expanded.declarations()) graph.cvl(d, null);
         return graph.dot.append("}\n").toString();
     }
 
@@ -160,6 +162,7 @@ public final class ModelGraph {
                 GCard g = c.groupCard().get();
                 String group = switch (g) {
                     case NCard n -> HtmlGenerator.interval(n);
+                    case NCardExp n -> "";
                     case GroupKeyword k -> switch (k.keyword()) {
                         case "xor" -> "1..1"; case "or" -> "1..*"; case "mux" -> "0..1"; default -> "";
                     };

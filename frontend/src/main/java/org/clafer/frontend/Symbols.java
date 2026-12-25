@@ -543,6 +543,8 @@ public final class Symbols {
                 });
                 case CardNum n -> number(n.span(), n.number()).map(k -> new Interval(k, k));
                 case NCard n -> interval(n);
+                case Syntax.CardExp e -> Optional.empty();
+                case Syntax.NCardExp n -> Optional.empty();
             };
         }
 
@@ -555,6 +557,7 @@ public final class Symbols {
                     default -> Interval.Any;
                 }));
                 case NCard n -> interval(n).map(i -> new GroupCard(false, i));
+                case Syntax.NCardExp n -> Optional.empty();
             };
         }
 

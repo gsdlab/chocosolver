@@ -174,8 +174,17 @@ public final class HtmlGenerator {
                 c.groupCard().ifPresent(g -> out.append(switch (g) {
                     case GroupKeyword k -> keyword(k.keyword()) + " ";
                     case NCard n -> interval(n) + " ";
+                    case NCardExp n -> exp(n.low(), 0) + ".."
+                            + n.high().map(h -> exp(h, 0)).orElse("*") + " ";
                 }));
                 out.append(ident(c.name(), true));
+                if (!c.typeParams().isEmpty()) {
+                    out.append("&lt;").append(c.typeParams().stream().map(p -> escape(p.text()))
+                            .collect(Collectors.joining(", "))).append("&gt;");
+                }
+                for (Exp dim : c.dimensions()) {
+                    out.append('[').append(exp(dim, 0)).append(']');
+                }
                 c.superClafer().ifPresent(s -> out.append(keyword(" : ")).append(exp(s.exp(), 26)));
                 c.reference().ifPresent(r -> out.append(keyword(r.bag() ? " ->> " : " -> ")).append(exp(r.exp(), 23)));
                 out.append(card(c.card()));
@@ -214,6 +223,27 @@ public final class HtmlGenerator {
                 g.exps().forEach(e -> out.append(exp(e, 0)));
                 out.append("&gt;&gt;");
             }
+            case ForLoop fl -> {
+                out.append(keyword("for")).append(' ').append(escape(fl.var().text())).append(' ')
+                        .append(keyword("in")).append(' ').append(exp(fl.low(), 0))
+                        .append("..").append(exp(fl.high(), 0));
+                children = Optional.of(fl.elements());
+                headerLine = fl.var().span().line();
+            }
+            case StaticIf si -> {
+                out.append(keyword("if")).append(' ').append(exp(si.condition(), 0));
+                eventsBefore(si.condition().span().endLine(), Integer.MAX_VALUE);
+                out.append('\n');
+                si.thenElements().elements().forEach(e -> declaration(e, depth + 1));
+                si.elseElements().ifPresent(el -> {
+                    out.append(keyword("else")).append('\n');
+                    el.elements().forEach(e -> declaration(e, depth + 1));
+                });
+                eventsBefore(d.span().endLine(), d.span().endColumn());
+                out.append("</div>\n");
+                containers.remove(containers.size() - 1);
+                return;
+            }
         }
         // A comment on a declaration's first line precedes its nested declarations.
         eventsBefore(headerLine, Integer.MAX_VALUE);
@@ -229,7 +259,10 @@ public final class HtmlGenerator {
         return c.map(x -> " " + switch (x) {
             case CardSymbol s -> s.symbol();
             case CardNum n -> n.number();
+            case CardExp e -> escape(SyntaxPrinter.print(e.exp()).trim());
             case NCard n -> interval(n);
+            case NCardExp n -> escape(SyntaxPrinter.print(n.low()).trim() + ".."
+                    + n.high().map(h -> SyntaxPrinter.print(h).trim()).orElse("*"));
         }).orElse("");
     }
 
@@ -262,6 +295,13 @@ public final class HtmlGenerator {
                 yield op + exp(u.exp(), u.op().operandLevel());
             }
             case QuantExp q -> keyword(q.quant().syntax()) + " " + exp(q.exp(), 20);
+            case IndexExp ix -> exp(ix.target(), 26) + "[" + switch (ix.arg()) {
+                case IndexAll a -> "*";
+                case IndexSingle s -> exp(s.index(), 0);
+                case IndexRange r -> exp(r.low(), 0) + ".." + exp(r.high(), 0);
+            } + "]";
+            case TemplateApp t -> t.name().path().stream().map(x -> ident(x, false)).collect(Collectors.joining("\\"))
+                    + "&lt;" + t.args().stream().map(a -> exp(a, 0)).collect(Collectors.joining(", ")) + "&gt;";
             case Quantified q -> keyword(q.quant().syntax() + (q.disj() ? " disj" : "")) + " "
                     + q.decl().locals().stream().map(x -> escape(x.text())).collect(Collectors.joining("; "))
                     + keyword(" : ") + exp(q.decl().exp(), 21) + " | " + exp(q.body(), 1);
