@@ -374,6 +374,12 @@ public final class AlloySession {
                 ? Optional.of(toXml(counterexample)) : Optional.empty();
     }
 
+    /** Checks model feasibility at the active bounds without consuming or blocking solutions. */
+    public boolean hasInstance() throws Err {
+        return AlloySymmetryBridge.execute(new Reporter(), world.getAllReachableSigs(),
+                prepareCommand(command), withoutCore(options), activeSymmetry(), List.of()).satisfiable();
+    }
+
     /**
      * Whether every selected assertion holds within the active scopes, bitwidth
      * and trace bounds. Negates the conjunction of complete Alloy assertions,

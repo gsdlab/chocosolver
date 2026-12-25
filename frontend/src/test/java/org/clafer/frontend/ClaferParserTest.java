@@ -14,6 +14,22 @@ import org.junit.Test;
  */
 public class ClaferParserTest {
 
+    @Test public void compoundTemporalPatternsSuggestUnscopedOperators() {
+        for (String[] pair : List.of(new String[]{"never", "G !(...)"},
+                new String[]{"always", "G (...)"}, new String[]{"sometime", "F (...)"})) {
+            String keyword = pair[0];
+            assertEquals(List.of("2:20: Expected an expression but found the reserved word '" + keyword
+                    + "'; '" + keyword + "' is a top-level temporal pattern; use '" + pair[1]
+                    + "' for its unscoped form inside compound expressions"),
+                    diagnostics("A ?\nassert [ some A => " + keyword + " some A ]\nB\n"));
+            assertEquals(List.of(), diagnostics("A ?\nassert [ " + keyword + " some A ]\n"));
+            assertEquals(List.of(), diagnostics("A ?\nassert [ some A => "
+                    + pair[1].replace("...", "some A") + " ]\n"));
+        }
+        assertEquals(List.of("2:20: Expected an expression but found the reserved word 'assert'"),
+                diagnostics("A ?\nassert [ some A => assert ]\n"));
+    }
+
     private static List<String> diagnostics(String source) {
         return ClaferParser.parse(source).diagnostics().stream().map(Diagnostic::toString).collect(Collectors.toList());
     }

@@ -1506,7 +1506,16 @@ public final class ClaferParser {
                     parenthesized.add(e);
                     return e;
                 }
-                throw error(t, "Expected an expression but found " + show(t));
+                String rewrite = switch (t.text()) {
+                    case "never" -> "G !(...)";
+                    case "always" -> "G (...)";
+                    case "sometime" -> "F (...)";
+                    default -> null;
+                };
+                throw error(t, "Expected an expression but found " + show(t)
+                        + (rewrite == null ? "" : "; '" + t.text()
+                                + "' is a top-level temporal pattern; use '" + rewrite
+                                + "' for its unscoped form inside compound expressions"));
             }
         }
     }

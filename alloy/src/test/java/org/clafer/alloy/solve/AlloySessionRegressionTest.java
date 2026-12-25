@@ -13,6 +13,30 @@ import static org.junit.Assert.*;
 import static org.junit.Assume.*;
 
 public class AlloySessionRegressionTest {
+    @Test(timeout = 60000) public void feasibilityUsesCurrentBoundsWithoutConsumingEnumeration() throws Exception {
+        var session = new AlloySession(SATFactory.get("sat4j"));
+        session.load("var sig A {}\nfact { some A and after no A }\nrun {} for 1 but 1..1 steps\n");
+        assertFalse(session.hasInstance());
+        session.setMaxTraceLength(2);
+        assertTrue(session.hasInstance());
+        session.setMaxTraceLength(1);
+        assertFalse(session.hasInstance());
+
+        session.load("var one sig A {}\nrun {} for 1 but 1..1 steps\n");
+        session.resolve();
+        assertTrue(session.hasInstance());
+        assertTrue(session.next().isPresent());
+        assertTrue(session.next().isEmpty());
+        assertTrue(session.hasInstance());
+        assertTrue(session.next().isEmpty());
+
+        session.load("sig A {}\nfact { #A = 2 }\nrun {} for 1\n");
+        assertFalse(session.hasInstance());
+        session.setScope("this/A", 2);
+        assertTrue(session.hasInstance());
+        session.setScope("this/A", 1);
+        assertFalse(session.hasInstance());
+    }
     @Test(timeout = 60000) public void missingMiniSatStillAllowsSolvingCheckingForkingAndConfigurations() throws Exception {
         var solvers = new ArrayList<SATFactory>();
         solvers.add(SATFactory.get("sat4j"));
