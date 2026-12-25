@@ -244,8 +244,9 @@ Option                                  Description
 --ss, --scope-strategy <none|simple>    Compiler scope analysis: none or simple; overrides file
                                           options.
 --time                                  Time how long it takes to find all instances.
---timeout <Integer>                     Z3 timeout per solver check, in milliseconds (optimization
-                                          and k-induction default to 10000).
+--timeout <Integer>                     Z3 timeout per solver check, in milliseconds
+                                          (default: unlimited for feasibility, 10000 for
+                                          optimization and k-induction; 0 uses defaults).
 --tl <Integer>                          Maximum trace length for Alloy temporal models or
                                           --backend z3 (default: source value or 10).
 --z3-encoding-timeout <Integer>         Cooperative Z3 construction deadline in milliseconds.
@@ -324,9 +325,11 @@ With static Z3 models, objectives automatically select Pareto optimization. Only
 a proof that no feasible dominator exists are emitted. Open or unbounded real
 objectives, timeouts and incomplete searches can report **inconclusive**, which
 never means that no solution exists or an assertion holds. `--timeout` bounds
-each Z3 check in milliseconds; `--z3-improvement-limit` bounds guided improvements
-per Pareto vector. See the [Z3 guide](z3/README.md) for the batch API, scope precedence,
-limits, strict definedness and deliberate differences from Alloy arithmetic.
+each Z3 check in milliseconds (defaulting to unlimited for feasibility and 10,000 ms
+for optimization and k-induction; pass `--timeout <ms>` to change it);
+`--z3-improvement-limit` bounds guided improvements per Pareto vector. See the
+[Z3 guide](z3/README.md) for the batch API, scope precedence, limits, strict
+definedness and deliberate differences from Alloy arithmetic.
 
 Rich `.cfr` input also accepts the compiler switches used by claferIG:
 `-i` / `--flatten-inheritance`, `-l` / `--no-layout`, `-c` / `--check-duplicates`,

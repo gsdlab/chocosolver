@@ -18,7 +18,13 @@ public final class Z3Backend implements Backend, AutoCloseable {
         UNCONFIRMED_COUNTEREXAMPLE, UNCONFIRMED_UNDEFINED, INCONCLUSIVE
     }
     public record InductionResult(Ir.Assertion assertion, InductionStatus status, int depth,
-            Solution.Trace witness, List<ClaferModel> prefixStates, String detail) {}
+            Solution.Trace witness, List<ClaferModel> prefixStates, String detail, boolean traceEstablished) {
+        public InductionResult(Ir.Assertion assertion, InductionStatus status, int depth,
+                Solution.Trace witness, List<ClaferModel> prefixStates, String detail) {
+            this(assertion, status, depth, witness, prefixStates, detail,
+                    status == InductionStatus.COUNTEREXAMPLE || status == InductionStatus.UNDEFINED);
+        }
+    }
     public static final class Inconclusive extends IllegalStateException {
         public Inconclusive(String reason) { super("Z3 search is inconclusive: " + reason); }
     }
@@ -372,7 +378,9 @@ public final class Z3Backend implements Backend, AutoCloseable {
 
     /**
      * Checks assertions (using k-induction when configured on a temporal model) and returns a
-     * validation exit code: {@code 0} when all assertions hold/are proved (or none exist),
+     * validation exit code: {@code 0} when all assertions hold or are proved (including
+     * {@link InductionStatus#VACUOUS} proofs and {@link InductionStatus#PROVED} results where
+     * {@link InductionResult#traceEstablished()} is {@code false}, or when no assertions exist),
      * {@code 2} when any assertion fails or is undefined (including unconfirmed failure prefixes),
      * or {@code 3} when no assertion failed but at least one is inconclusive.
      */
@@ -397,7 +405,8 @@ public final class Z3Backend implements Backend, AutoCloseable {
         int status = 0;
         for (InductionResult result : checkAssertionsByKInduction(line, maxDepth, Math.max(10, maxDepth))) {
             io.out().println(input.files().format(new Diagnostic(result.assertion().span(), switch (result.status()) {
-                case PROVED -> "Assertion proved for all infinite traces within the scopes (k=" + result.depth() + "; " + result.detail() + ").";
+                case PROVED -> "Assertion proved for all infinite traces within the scopes (k=" + result.depth() + "; " + result.detail() + ")"
+                        + (result.traceEstablished() ? "." : "; it was not established that the model has an infinite trace.");
                 case VACUOUS -> "Assertion holds vacuously: the model has no infinite traces (" + result.detail() + ").";
                 case COUNTEREXAMPLE -> "Assertion has a certified infinite-trace counterexample (" + result.detail() + ").";
                 case UNDEFINED -> "Assertion is undefined in a certified admissible trace (" + result.detail() + ").";

@@ -265,4 +265,96 @@ public class Z3OptimizationTest {
     @Test public void floatingPointObjectivesAreRejectedBeforeSearch() {
         assertThrows(UnsupportedModel.class, () -> backend("x -> double\n<< minimize x >>\n"));
     }
+
+    @Test public void timeoutReasonAndDefaultOptimizationTimeoutDiagnosticsAreExplicit() throws Exception {
+        assertEquals(Z3Options.DEFAULT_OPTIMIZATION_TIMEOUT_MS, Z3Options.DEFAULT.effectiveOptimizationTimeoutMillis());
+        var custom = new Z3Options(Map.of(), null, null, 2500, 0, 10000, false, false);
+        assertEquals(2500, custom.effectiveOptimizationTimeoutMillis());
+
+        // Timeout detection recognizes both "timeout" and Z3's "canceled"/"cancelled" when a timeout
+        // is active without an rlimit, and never misattributes unlimited or rlimit cancellations.
+        assertTrue(SolverSession.isTimeoutReason("timeout", 10000, 0));
+        assertTrue(SolverSession.isTimeoutReason("timeout", 10000, 1));
+        assertFalse(SolverSession.isTimeoutReason("timeout", 0, 0));
+        assertTrue(SolverSession.isTimeoutReason("canceled", 10000, 0));
+        assertTrue(SolverSession.isTimeoutReason("cancelled", 10000, 0));
+        assertTrue(SolverSession.isTimeoutReason("sat.canceled", 10000, 0));
+        assertFalse(SolverSession.isTimeoutReason("canceled", 0, 0));
+        assertFalse(SolverSession.isTimeoutReason("canceled", 10000, 1));
+        assertFalse(SolverSession.isTimeoutReason("sat.canceled", 10000, 1));
+        assertFalse(SolverSession.isTimeoutReason("max. resource limit exceeded", 10000, 1));
+        assertFalse(SolverSession.isTimeoutReason(null, 10000, 0));
+
+        String defaultMsg = SolverSession.timeoutInconclusive("canceled", 10000, true, true).getMessage();
+        assertTrue(defaultMsg, defaultMsg.contains("UNKNOWN: canceled"));
+        assertTrue(defaultMsg, defaultMsg.contains("default optimization solver-check timeout=10000 ms"));
+        assertTrue(defaultMsg, defaultMsg.contains("--timeout <ms>"));
+
+        String explicitMsg = SolverSession.timeoutInconclusive("canceled", 2500, true, false).getMessage();
+        assertTrue(explicitMsg, explicitMsg.contains("UNKNOWN: canceled"));
+        assertTrue(explicitMsg, explicitMsg.contains("solver-check timeout=2500 ms"));
+        assertFalse(explicitMsg, explicitMsg.contains("default optimization"));
+        assertTrue(explicitMsg, explicitMsg.contains("--timeout"));
+
+        // Live Z3 linear optimization timeout on a 0-1 subset-sum problem whose feasibility check
+        // is trivial (all zeros) while native Optimize and incremental dominance checks hit
+        // UNKNOWN: canceled and surface the active timeout and --timeout hint.
+        int[] primes = {
+            1009, 1013, 1019, 1021, 1031, 1033, 1039, 1049, 1051, 1061,
+            1063, 1069, 1087, 1091, 1093, 1097, 1103, 1109, 1117, 1123,
+            1129, 1151, 1153, 1163, 1171, 1181, 1187, 1193, 1201, 1213
+        };
+        StringBuilder hard = new StringBuilder();
+        List<String> terms = new ArrayList<>();
+        for (int i = 0; i < primes.length; i++) {
+            hard.append("x").append(i).append(" -> integer\n[ x").append(i).append(" >= 0 && x").append(i).append(" <= 1 ]\n");
+            terms.add(primes[i] + " * x" + i);
+        }
+        String sum = String.join(" + ", terms);
+        hard.append("[ ").append(sum).append(" <= 16500 ]\n");
+        hard.append("<< maximize ").append(sum).append(" >>\n");
+        var ir = ToIr.toIr(hard.toString());
+        assertEquals(ir.messages().toString(), List.of(), ir.messages());
+
+        var tight = new Z3Options(Map.of(), null, null, 100, 0, 10000, false, false);
+        try (var b = new Z3Backend(ir, tight)) {
+            var error = assertThrows(Z3Backend.Inconclusive.class, b::nextInstance);
+            assertTrue(error.getMessage(), error.getMessage().contains("UNKNOWN: canceled"));
+            assertTrue(error.getMessage(), error.getMessage().contains("solver-check timeout=100 ms"));
+            assertTrue(error.getMessage(), error.getMessage().contains("--timeout"));
+        }
+
+        // When native Optimize times out and guided search hits maxImprovementSteps, keep the
+        // uncertified-optimum hint and also surface the native timeout cause.
+        var noGuided = new Z3Options(Map.of(), null, null, 100, 0, 10000, false, false, 0);
+        try (var b = new Z3Backend(ir, noGuided)) {
+            var error = assertThrows(Z3Backend.Inconclusive.class, b::nextInstance);
+            assertTrue(error.getMessage(), error.getMessage().contains(
+                    "Pareto improvement limit reached; no attained optimum was certified (the objective may be unbounded or have an unattained bound)"));
+            assertTrue(error.getMessage(), error.getMessage().contains("native optimization earlier timed out"));
+            assertTrue(error.getMessage(), error.getMessage().contains("UNKNOWN: canceled"));
+            assertTrue(error.getMessage(), error.getMessage().contains("solver-check timeout=100 ms"));
+            assertTrue(error.getMessage(), error.getMessage().contains("--timeout"));
+        }
+
+        // Multiple unbounded linear objectives can time out in native Pareto Optimize before
+        // guided search hits maxImprovementSteps; the unbounded-objective hint must always stay
+        // visible (even when native Optimize also timed out and appended its timeout diagnostic).
+        for (String multiUnbounded : List.of(
+                "x -> integer\ny -> integer\n[ x >= 0 ]\n[ y >= 0 ]\n<< maximize x >>\n<< maximize y >>\n",
+                "x -> integer\ny -> integer\n[ x + y >= 3 ]\n[ x >= y - 5 ]\n<< maximize x >>\n<< minimize y >>\n")) {
+            var unboundedIr = ToIr.toIr(multiUnbounded);
+            assertEquals(unboundedIr.messages().toString(), List.of(), unboundedIr.messages());
+            var boundedWait = new Z3Options(Map.of(), null, null, 200, 0, 10000, false, false, 8);
+            try (var b = new Z3Backend(unboundedIr, boundedWait)) {
+                var error = assertThrows(Z3Backend.Inconclusive.class, b::nextInstance);
+                assertTrue(error.getMessage(), error.getMessage().contains(
+                        "Pareto improvement limit reached; no attained optimum was certified (the objective may be unbounded or have an unattained bound)"));
+                if (error.getMessage().contains("native optimization earlier timed out")) {
+                    assertTrue(error.getMessage(), error.getMessage().contains("solver-check timeout=200 ms"));
+                    assertTrue(error.getMessage(), error.getMessage().contains("--timeout"));
+                }
+            }
+        }
+    }
 }
