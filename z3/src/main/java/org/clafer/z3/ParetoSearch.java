@@ -148,12 +148,13 @@ final class ParetoSearch {
                     return true;
                 }
                 if (step == session.options.maxImprovementSteps()) {
+                    String base = "Pareto improvement limit reached; no attained optimum was certified"
+                            + " (the objective may be unbounded or have an unattained bound)";
                     if (nativeTimeoutReason != null) {
-                        throw new Z3Backend.Inconclusive("Pareto improvement limit reached after native optimization timed out; "
+                        throw new Z3Backend.Inconclusive(base + "; native optimization earlier timed out: "
                                 + session.optimizationTimeoutDetail(nativeTimeoutReason));
                     }
-                    throw new Z3Backend.Inconclusive("Pareto improvement limit reached; no attained optimum was certified"
-                            + " (the objective may be unbounded or have an unattained bound)");
+                    throw new Z3Backend.Inconclusive(base);
                 }
                 candidate = dominators.getModel();
                 // Optimize can return a bound without an attained optimum. Continue with exact

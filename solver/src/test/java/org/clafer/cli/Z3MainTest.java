@@ -591,7 +591,8 @@ public class Z3MainTest {
                 .contains("--timeout");
         Run nativeFallback = z3(hardFile, "--timeout", "150", "--z3-improvement-limit", "0", "-n", "1");
         assertNotEquals(nativeFallback.output(), 0, nativeFallback.status());
-        nativeFallback.contains("Pareto improvement limit reached after native optimization timed out")
+        nativeFallback.contains("Pareto improvement limit reached; no attained optimum was certified (the objective may be unbounded or have an unattained bound)")
+                .contains("native optimization earlier timed out")
                 .contains("UNKNOWN: canceled")
                 .contains("solver-check timeout=150 ms")
                 .contains("--timeout");

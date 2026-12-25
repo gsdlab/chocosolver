@@ -324,15 +324,37 @@ public class Z3OptimizationTest {
             assertTrue(error.getMessage(), error.getMessage().contains("--timeout"));
         }
 
-        // When native Optimize times out and guided search hits maxImprovementSteps, surface the
-        // native timeout cause rather than blaming an unbounded objective.
+        // When native Optimize times out and guided search hits maxImprovementSteps, keep the
+        // uncertified-optimum hint and also surface the native timeout cause.
         var noGuided = new Z3Options(Map.of(), null, null, 100, 0, 10000, false, false, 0);
         try (var b = new Z3Backend(ir, noGuided)) {
             var error = assertThrows(Z3Backend.Inconclusive.class, b::nextInstance);
-            assertTrue(error.getMessage(), error.getMessage().contains("Pareto improvement limit reached after native optimization timed out"));
+            assertTrue(error.getMessage(), error.getMessage().contains(
+                    "Pareto improvement limit reached; no attained optimum was certified (the objective may be unbounded or have an unattained bound)"));
+            assertTrue(error.getMessage(), error.getMessage().contains("native optimization earlier timed out"));
             assertTrue(error.getMessage(), error.getMessage().contains("UNKNOWN: canceled"));
             assertTrue(error.getMessage(), error.getMessage().contains("solver-check timeout=100 ms"));
             assertTrue(error.getMessage(), error.getMessage().contains("--timeout"));
+        }
+
+        // Multiple unbounded linear objectives can time out in native Pareto Optimize before
+        // guided search hits maxImprovementSteps; the unbounded-objective hint must always stay
+        // visible (even when native Optimize also timed out and appended its timeout diagnostic).
+        for (String multiUnbounded : List.of(
+                "x -> integer\ny -> integer\n[ x >= 0 ]\n[ y >= 0 ]\n<< maximize x >>\n<< maximize y >>\n",
+                "x -> integer\ny -> integer\n[ x + y >= 3 ]\n[ x >= y - 5 ]\n<< maximize x >>\n<< minimize y >>\n")) {
+            var unboundedIr = ToIr.toIr(multiUnbounded);
+            assertEquals(unboundedIr.messages().toString(), List.of(), unboundedIr.messages());
+            var boundedWait = new Z3Options(Map.of(), null, null, 200, 0, 10000, false, false, 8);
+            try (var b = new Z3Backend(unboundedIr, boundedWait)) {
+                var error = assertThrows(Z3Backend.Inconclusive.class, b::nextInstance);
+                assertTrue(error.getMessage(), error.getMessage().contains(
+                        "Pareto improvement limit reached; no attained optimum was certified (the objective may be unbounded or have an unattained bound)"));
+                if (error.getMessage().contains("native optimization earlier timed out")) {
+                    assertTrue(error.getMessage(), error.getMessage().contains("solver-check timeout=200 ms"));
+                    assertTrue(error.getMessage(), error.getMessage().contains("--timeout"));
+                }
+            }
         }
     }
 }
