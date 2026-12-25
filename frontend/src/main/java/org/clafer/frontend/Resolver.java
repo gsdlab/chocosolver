@@ -1038,7 +1038,7 @@ final class Resolver {
     record Node(C clafer, List<C> path) {
     }
 
-    private record Binding(List<String> names, List<C> path, Type type, Bind kind) {
+    private record Binding(List<String> names, List<C> path, Type type, Bind kind, P value) {
     }
 
     private record AncChain(C clafer, List<C> resPath, AncChain parent) {
@@ -1052,8 +1052,12 @@ final class Resolver {
         }
 
         Env bind(List<String> names, List<C> path, Type type, Bind kind) {
+            return bind(names, path, type, kind, null);
+        }
+
+        Env bind(List<String> names, List<C> path, Type type, Bind kind, P value) {
             List<Binding> b = new ArrayList<>();
-            b.add(new Binding(names, path, type, kind));
+            b.add(new Binding(names, path, type, kind, value));
             b.addAll(bindings);
             return new Env(context, subOwner, anc, b, resPath, parentEnv);
         }
@@ -1203,7 +1207,7 @@ final class Resolver {
                 // Resolve the RHS before extending the lexical environment. Retain its
                 // first type (head sets stay heads); uses may still navigate/dereference it.
                 P value = resolveTPExp(typeContext(env), resolvePExp(env, l.value())).getFirst();
-                Env body = env.bind(List.of(l.local()), bindingPath(value.type()), value.type(), Bind.CAPTURED);
+                Env body = env.bind(List.of(l.local()), bindingPath(value.type()), value.type(), Bind.CAPTURED, value);
                 yield pexp.withExp(new LetE(l.local(), value, resolvePExp(body, l.body()), l.formula()));
             }
             case Q q -> {
@@ -1229,7 +1233,18 @@ final class Resolver {
         for (Binding b : env.bindings()) for (String local : b.names()) locals.add(Map.entry(local,
                 b.type() != null ? b.type() : b.path().isEmpty() ? RootT
                         : fromUnionType(List.of(b.path().getFirst().uid))));
-        return new Ctx(env.context() == null ? root : env.context(), null, locals);
+        Map<String, BoundVal> lets = Map.of();
+        for (int i = env.bindings().size() - 1; i >= 0; i--) {
+            Binding b = env.bindings().get(i);
+            if (b.kind() == Bind.CAPTURED && b.value() != null) {
+                Map<String, BoundVal> next = new HashMap<>(lets);
+                for (String local : b.names()) {
+                    next.put(local, new BoundVal(b.value(), lets));
+                }
+                lets = Map.copyOf(next);
+            }
+        }
+        return new Ctx(env.context() == null ? root : env.context(), null, locals, lets);
     }
 
     private List<C> bindingPath(Type type) {
@@ -1643,16 +1658,32 @@ final class Resolver {
     // ======================================================================
     // The type checker (ResolverType.hs)
     // ======================================================================
-    private record Ctx(C curThis, Type curPath, List<Map.Entry<String, Type>> decls) {
+    private record BoundVal(P value, Map<String, BoundVal> env) {
+    }
+
+    private record Ctx(C curThis, Type curPath, List<Map.Entry<String, Type>> decls, Map<String, BoundVal> letValues) {
+
+        Ctx(C curThis, Type curPath, List<Map.Entry<String, Type>> decls) {
+            this(curThis, curPath, decls, Map.of());
+        }
 
         Ctx withPath(Type t) {
-            return new Ctx(curThis, t, decls);
+            return new Ctx(curThis, t, decls, letValues);
         }
 
         Ctx withDecls(List<Map.Entry<String, Type>> extra) {
             List<Map.Entry<String, Type>> d = new ArrayList<>(extra);
             d.addAll(decls);
-            return new Ctx(curThis, curPath, d);
+            return new Ctx(curThis, curPath, d, letValues);
+        }
+
+        Ctx withLet(String local, P value) {
+            List<Map.Entry<String, Type>> d = new ArrayList<>(decls.size() + 1);
+            d.add(Map.entry(local, value.type()));
+            d.addAll(decls);
+            Map<String, BoundVal> lets = new HashMap<>(letValues);
+            lets.put(local, new BoundVal(value, letValues));
+            return new Ctx(curThis, curPath, d, Map.copyOf(lets));
         }
     }
 
@@ -1967,7 +1998,7 @@ final class Resolver {
                         ? Alt.ok(body) : addSome(body))).stream().distinct().toList();
             }
             case LetE l -> {
-                Ctx bodyContext = cx.withDecls(List.of(Map.entry(l.local(), l.value().type())));
+                Ctx bodyContext = cx.withLet(l.local(), l.value());
                 return liftError(bodyContext, l.body(), body -> {
                     P result = l.formula() && !isTBoolean(body.type()) ? addSome(body).ok() : body;
                     return List.of(typed(p, result.type(), new LetE(l.local(), l.value(), result, l.formula())));
@@ -2228,7 +2259,7 @@ final class Resolver {
                 }
                 if (result == null) {
                     if (hintedErr == null && IntersectOps.contains(op)) {
-                        String hint = decimalDoubleHint(a1, a2);
+                        String hint = decimalDoubleHint(a1, a2, cx.letValues());
                         if (hint != null) {
                             hintedErr = Alt.err(pos, msg + "\n" + hint);
                         }
@@ -2248,12 +2279,12 @@ final class Resolver {
         return sorted;
     }
 
-    private static String decimalDoubleHint(P a1, P a2) {
-        String hint = decimalDoubleHintDirected(a1, a2);
-        return hint != null ? hint : decimalDoubleHintDirected(a2, a1);
+    private static String decimalDoubleHint(P a1, P a2, Map<String, BoundVal> letValues) {
+        String hint = decimalDoubleHintDirected(a1, a2, letValues);
+        return hint != null ? hint : decimalDoubleHintDirected(a2, a1, letValues);
     }
 
-    private static String decimalDoubleHintDirected(P refSide, P valSide) {
+    private static String decimalDoubleHintDirected(P refSide, P valSide, Map<String, BoundVal> letValues) {
         if (!(refSide.type() instanceof TMap m) || valSide.type() instanceof TMap) {
             return null;
         }
@@ -2266,7 +2297,7 @@ final class Resolver {
                     return "Hint: fixed-point literal '" + exact + "' has type 'decimal', whereas 'double' literals"
                             + " require scientific notation (e.g., '" + exact + "e0').";
                 }
-                String nested = firstDecimalLiteral(valSide);
+                String nested = firstDecimalLiteral(valSide, letValues);
                 if (nested != null) {
                     return "Hint: fixed-point literals such as '" + nested + "' have type 'decimal', whereas 'double'"
                             + " literals require scientific notation (e.g., '" + nested + "e0').";
@@ -2274,16 +2305,18 @@ final class Resolver {
                 return "Hint: 'decimal' and 'double' are distinct types; fixed-point literals (e.g., '10.0') have type"
                         + " 'decimal', whereas 'double' literals require scientific notation (e.g., '10.0e0').";
             }
-            if (valType == Prim.TReal && !containsRealLeaf(valSide)) {
-                String lit = firstDecimalLiteral(valSide);
+            if (valType == Prim.TReal && !containsRealLeaf(valSide, letValues)) {
+                String lit = firstDecimalLiteral(valSide, letValues);
                 if (lit != null) {
                     return "Hint: fixed-point literal '" + lit + "' has type 'decimal', so combining it with 'double'"
                             + " yields 'real'; 'double' literals require scientific notation (e.g., '" + lit + "e0').";
                 }
+                return "Hint: combining 'decimal' and 'double' yields 'real'; fixed-point literals (e.g., '10.0')"
+                        + " have type 'decimal', whereas 'double' literals require scientific notation (e.g., '10.0e0').";
             }
         } else if (target == Prim.TDecimal) {
             if (valType == Prim.TDouble) {
-                Double d = firstDoubleLiteralValue(valSide);
+                Double d = firstDoubleLiteralValue(valSide, letValues);
                 if (d != null) {
                     return "Hint: scientific-notation literals have type 'double', whereas 'decimal' literals omit"
                             + " the exponent (e.g., '" + decimalExample(d) + "').";
@@ -2291,12 +2324,14 @@ final class Resolver {
                 return "Hint: 'double' and 'decimal' are distinct types; scientific-notation literals (e.g., '1.0e1')"
                         + " have type 'double', whereas 'decimal' literals omit the exponent (e.g., '10.0').";
             }
-            if (valType == Prim.TReal && !containsRealLeaf(valSide)) {
-                Double d = firstDoubleLiteralValue(valSide);
+            if (valType == Prim.TReal && !containsRealLeaf(valSide, letValues)) {
+                Double d = firstDoubleLiteralValue(valSide, letValues);
                 if (d != null) {
                     return "Hint: scientific-notation literals have type 'double', so combining one with 'decimal'"
                             + " yields 'real'; 'decimal' literals omit the exponent (e.g., '" + decimalExample(d) + "').";
                 }
+                return "Hint: combining 'double' and 'decimal' yields 'real'; scientific-notation literals (e.g.,"
+                        + " '1.0e1') have type 'double', whereas 'decimal' literals omit the exponent (e.g., '10.0').";
             }
         }
         return null;
@@ -2313,22 +2348,34 @@ final class Resolver {
         return null;
     }
 
-    private static String firstDecimalLiteral(P p) {
+    private static String firstDecimalLiteral(P p, Map<String, BoundVal> letValues) {
+        if (p.type() != null && !is(p.type(), Prim.TDecimal) && !is(p.type(), Prim.TReal)) {
+            return null;
+        }
         String lit = decimalLiteral(p);
         if (lit != null) {
             return lit;
         }
+        if (p.exp() instanceof Id i && i.bind() == Bind.CAPTURED) {
+            BoundVal bound = letValues.get(i.id());
+            return bound != null ? firstDecimalLiteral(bound.value(), bound.env()) : null;
+        }
         if (p.exp() instanceof Fun f) {
+            if (f.op().equals(".")) {
+                return null;
+            }
             int start = f.op().equals("ifthenelse") ? 1 : 0;
-            for (int i = start; i < f.args().size(); i++) {
-                String found = firstDecimalLiteral(f.args().get(i));
+            int end = f.op().equals("--") ? 1 : f.args().size();
+            for (int i = start; i < end; i++) {
+                String found = firstDecimalLiteral(f.args().get(i), letValues);
                 if (found != null) {
                     return found;
                 }
             }
         } else if (p.exp() instanceof LetE l) {
-            String found = firstDecimalLiteral(l.value());
-            return found != null ? found : firstDecimalLiteral(l.body());
+            Map<String, BoundVal> next = new HashMap<>(letValues);
+            next.put(l.local(), new BoundVal(l.value(), letValues));
+            return firstDecimalLiteral(l.body(), Map.copyOf(next));
         }
         return null;
     }
@@ -2344,28 +2391,49 @@ final class Resolver {
         return null;
     }
 
-    private static Double firstDoubleLiteralValue(P p) {
+    private static Double firstDoubleLiteralValue(P p, Map<String, BoundVal> letValues) {
+        if (p.type() != null && !is(p.type(), Prim.TDouble) && !is(p.type(), Prim.TReal)) {
+            return null;
+        }
         Double v = doubleLiteralValue(p);
         if (v != null) {
             return v;
         }
+        if (p.exp() instanceof Id i && i.bind() == Bind.CAPTURED) {
+            BoundVal bound = letValues.get(i.id());
+            return bound != null ? firstDoubleLiteralValue(bound.value(), bound.env()) : null;
+        }
         if (p.exp() instanceof Fun f) {
+            if (f.op().equals(".")) {
+                return null;
+            }
             int start = f.op().equals("ifthenelse") ? 1 : 0;
-            for (int i = start; i < f.args().size(); i++) {
-                Double found = firstDoubleLiteralValue(f.args().get(i));
+            int end = f.op().equals("--") ? 1 : f.args().size();
+            for (int i = start; i < end; i++) {
+                Double found = firstDoubleLiteralValue(f.args().get(i), letValues);
                 if (found != null) {
                     return found;
                 }
             }
         } else if (p.exp() instanceof LetE l) {
-            Double found = firstDoubleLiteralValue(l.value());
-            return found != null ? found : firstDoubleLiteralValue(l.body());
+            Map<String, BoundVal> next = new HashMap<>(letValues);
+            next.put(l.local(), new BoundVal(l.value(), letValues));
+            return firstDoubleLiteralValue(l.body(), Map.copyOf(next));
         }
         return null;
     }
 
-    private static boolean containsRealLeaf(P p) {
-        if (p.exp() instanceof Id) {
+    private static boolean containsRealLeaf(P p, Map<String, BoundVal> letValues) {
+        if (p.type() != null && !is(p.type(), Prim.TReal)) {
+            return false;
+        }
+        if (p.exp() instanceof Id i) {
+            if (i.bind() == Bind.CAPTURED) {
+                BoundVal bound = letValues.get(i.id());
+                if (bound != null) {
+                    return containsRealLeaf(bound.value(), bound.env());
+                }
+            }
             return p.type() != null && is(p.type(), Prim.TReal);
         }
         if (p.exp() instanceof Fun f) {
@@ -2373,13 +2441,16 @@ final class Resolver {
                 return p.type() != null && is(p.type(), Prim.TReal);
             }
             int start = f.op().equals("ifthenelse") ? 1 : 0;
-            for (int i = start; i < f.args().size(); i++) {
-                if (containsRealLeaf(f.args().get(i))) {
+            int end = f.op().equals("--") ? 1 : f.args().size();
+            for (int i = start; i < end; i++) {
+                if (containsRealLeaf(f.args().get(i), letValues)) {
                     return true;
                 }
             }
         } else if (p.exp() instanceof LetE l) {
-            return containsRealLeaf(l.value()) || containsRealLeaf(l.body());
+            Map<String, BoundVal> next = new HashMap<>(letValues);
+            next.put(l.local(), new BoundVal(l.value(), letValues));
+            return containsRealLeaf(l.body(), Map.copyOf(next));
         }
         return false;
     }

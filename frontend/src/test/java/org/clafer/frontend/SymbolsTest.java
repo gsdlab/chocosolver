@@ -240,6 +240,19 @@ public class SymbolsTest {
         assertTrue(decWithDbl.getFirst(), decWithDbl.getFirst().contains("Improper target subtyping for clafer 'a'"));
         assertTrue(decWithDbl.getFirst(), decWithDbl.getFirst().contains("'10.0'"));
 
+        List<String> negDblWithDec = errors("abstract A -> double\na : A -> (-10.0)\n");
+        assertEquals(1, negDblWithDec.size());
+        assertTrue(negDblWithDec.getFirst(), negDblWithDec.getFirst().contains("Improper target subtyping for clafer 'a'"));
+        assertTrue(negDblWithDec.getFirst(), negDblWithDec.getFirst().contains("'-10.0e0'"));
+
+        List<String> negDecWithDbl = errors("abstract A -> decimal\na : A -> (-1.0e1)\n");
+        assertEquals(1, negDecWithDbl.size());
+        assertTrue(negDecWithDbl.getFirst(), negDecWithDbl.getFirst().contains("Improper target subtyping for clafer 'a'"));
+        assertTrue(negDecWithDbl.getFirst(), negDecWithDbl.getFirst().contains("'-10.0'"));
+
+        assertEquals(List.of(), errors("abstract A -> double\na : A -> (-10.0e0)\n"));
+        assertEquals(List.of(), errors("abstract A -> decimal\na : A -> (-10.0)\n"));
+
         assertEquals(List.of("2:1: Improper target subtyping for clafer 'a'"),
                 errors("abstract A -> double\na : A -> decimal\n"));
     }
