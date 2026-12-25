@@ -149,7 +149,11 @@ final class StructuralEncoder {
                 }
             }
         }
-        if (!slots.temporal) constraints(model.elements(), null);
+        if (!slots.temporal) {
+            if (session != null) expressions.attachDefinitions(session::define);
+            constraints(model.elements(), null);
+            if (session != null) expressions.finishSearch(session.enumeration);
+        }
     }
 
     private IntExpr count(List<Slot> members) {
