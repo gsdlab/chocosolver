@@ -298,6 +298,65 @@ public class FiniteSetEncodingTest {
         }
     }
 
+    @Test public void unsatCoreRetainsParentPresenceProvenanceForOptionalAndMandatoryParents() throws Exception {
+        // Optional parent P ? with subtype R: [ some R ] forces r alive, so UNSAT against
+        // [ no (P.r.dref ** Q.q.dref) ] strictly requires r's tracked "parent presence" axiom
+        // (r.alive() => P.alive()). Stripping P.alive() inside untracked `in!` definitions
+        // would omit "parent presence" from the unsat core.
+        String optionalParent = """
+                enum T = t1 | t2
+                abstract R -> T
+                P ?
+                  r : R
+                Q
+                  q -> T 2
+                [ some R ]
+                [ no (P.r.dref ** Q.q.dref) ]
+                """;
+        String optionalBaseline = optionalParent.replace(
+                "[ no (P.r.dref ** Q.q.dref) ]",
+                "[ all x : P.r.dref | x not in Q.q.dref ]");
+        try (var b = backend(optionalParent); var base = backend(optionalBaseline)) {
+            assertNull(b.nextInstance());
+            assertNull(base.nextInstance());
+            var core = b.unsatCore();
+            var baseCore = base.unsatCore();
+            assertFalse(core.isEmpty());
+            for (var item : core) assertNotNull("unsat core must not leak untracked definitions", item);
+            assertTrue("baseline core must require parent presence on r: " + baseCore,
+                    baseCore.stream().anyMatch(c -> "parent presence".equals(c.description()) && c.span().line() == 4));
+            assertTrue("finite-set core must retain parent presence on r: " + core,
+                    core.stream().anyMatch(c -> "parent presence".equals(c.description()) && c.span().line() == 4));
+            assertTrue("finite-set core must include [ some R ]: " + core,
+                    core.stream().anyMatch(c -> c.span().line() == 7));
+            assertTrue("finite-set core must include [ no (P.r.dref ** Q.q.dref) ]: " + core,
+                    core.stream().anyMatch(c -> c.span().line() == 8));
+        }
+
+        // Mandatory parent P: without either P's "multiplicity lower bound" or r's "parent presence",
+        // P.alive() = false would make P.r.dref empty and satisfy every remaining constraint.
+        String mandatoryParent = """
+                enum T = t1 | t2
+                abstract R -> T
+                P
+                  r : R
+                Q
+                  q -> T 2
+                [ some R ]
+                [ no (P.r.dref ** Q.q.dref) ]
+                """;
+        try (var b = backend(mandatoryParent)) {
+            assertNull(b.nextInstance());
+            var core = b.unsatCore();
+            assertFalse(core.isEmpty());
+            for (var item : core) assertNotNull("unsat core must not leak untracked definitions", item);
+            boolean hasParentProvenance = core.stream().anyMatch(c ->
+                    ("parent presence".equals(c.description()) && c.span().line() == 4)
+                    || ("multiplicity lower bound".equals(c.description()) && c.span().line() == 3));
+            assertTrue("mandatory-parent core must retain P presence provenance: " + core, hasParentProvenance);
+        }
+    }
+
     @Test(timeout = 15000) public void searchRewritesMemoizeSharedDagsAndRewriteIffAndConstantDomains() throws Exception {
         // Depth-25 shared Boolean DAG under pinned-int search rewrites must complete in linear time
         // (exponential blowup if memoization keys on fresh Z3 wrapper object identity instead of AST ID).

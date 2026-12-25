@@ -28,7 +28,7 @@ final class FiniteSetEncoding {
     static final int MAX_DOMAIN_SIZE = 128;
 
     private record IndicatorKey(List<IntNum> domain, List<Term> terms) {}
-    private record IndicatorSet(List<IntNum> domain, List<Term> norm, BoolExpr[] flags, int fixedCard) {}
+    private record IndicatorSet(List<IntNum> domain, List<Term> raw, List<Term> canonical, BoolExpr[] flags, int fixedCard) {}
     private record PairKey(List<IntNum> domain, List<Term> first, List<Term> second) {
         static PairKey unordered(List<IntNum> domain, List<Term> a, List<Term> b) {
             if (a.equals(b)) return new PairKey(domain, a, a);
@@ -52,6 +52,7 @@ final class FiniteSetEncoding {
     private int nextAuxId;
 
     private final Map<IndicatorKey, IndicatorSet> indicatorCache = new HashMap<>();
+    private final Map<IndicatorKey, IndicatorSet> canonicalIndicators = new HashMap<>();
     private final Map<PairKey, BoolExpr[]> bothCache = new HashMap<>();
     private final List<BoolExpr> searchClauses = new ArrayList<>();
     private final Map<BoolExpr, DisjointEdge> constraintDisjointEdges = new LinkedHashMap<>();
@@ -129,7 +130,7 @@ final class FiniteSetEncoding {
                 boolean isClique = true;
                 int totalCard = 0;
                 for (List<Term> u : comp) {
-                    IndicatorSet ind = indicatorCache.get(new IndicatorKey(domain, u));
+                    IndicatorSet ind = canonicalIndicators.get(new IndicatorKey(domain, u));
                     if (ind == null || ind.fixedCard() <= 0) {
                         isClique = false; break;
                     }
@@ -147,7 +148,7 @@ final class FiniteSetEncoding {
                     for (int p = 0; p < domain.size(); p++) {
                         BoolExpr[] col = new BoolExpr[comp.size()];
                         for (int i = 0; i < comp.size(); i++)
-                            col[i] = indicatorCache.get(new IndicatorKey(domain, comp.get(i))).flags()[p];
+                            col[i] = canonicalIndicators.get(new IndicatorKey(domain, comp.get(i))).flags()[p];
                         BoolExpr cover = encoder.any(Arrays.asList(col));
                         if (!cover.isTrue()) extra.add(cover);
                     }
@@ -155,6 +156,7 @@ final class FiniteSetEncoding {
             }
         }
         topDisjointGraph.clear();
+        canonicalIndicators.clear();
         if (!extra.isEmpty()) enumeration.add(extra.toArray(BoolExpr[]::new));
     }
 
@@ -205,7 +207,7 @@ final class FiniteSetEncoding {
                     clauses.add(encoder.or2(encoder.not1(indA.flags()[i]), encoder.not1(indB.flags()[i])));
             }
             BoolExpr clause = encoder.all(clauses);
-            if (defining && !clause.isTrue() && !clause.isFalse() && !indA.norm().equals(indB.norm())) {
+            if (defining && !clause.isTrue() && !clause.isFalse() && !indA.canonical().equals(indB.canonical())) {
                 constraintDisjointEdges.put(clause, new DisjointEdge(indA, indB));
             }
             return encoder.bool(clause, defined);
@@ -461,9 +463,17 @@ final class FiniteSetEncoding {
         return t.active();
     }
 
-    private List<Term> normalizeTerms(Value value) {
+    private List<Term> activeTerms(Value value) {
         List<Term> out = new ArrayList<>(value.terms().size());
         for (Term t : value.terms()) {
+            if (!t.active().isFalse()) out.add(t);
+        }
+        return out;
+    }
+
+    private List<Term> normalizeTerms(List<Term> terms) {
+        List<Term> out = new ArrayList<>(terms.size());
+        for (Term t : terms) {
             BoolExpr act = normalizeActive(t);
             if (!act.isFalse()) out.add(new Term(act, t.tuple()));
         }
@@ -471,18 +481,18 @@ final class FiniteSetEncoding {
     }
 
     private IndicatorSet indicators(Value value, List<IntNum> domain) {
-        List<Term> norm = normalizeTerms(value);
-        IndicatorKey key = new IndicatorKey(domain, norm);
-        IndicatorSet cached = indicatorCache.get(key);
+        List<Term> raw = activeTerms(value);
+        IndicatorKey rawKey = new IndicatorKey(domain, raw);
+        IndicatorSet cached = indicatorCache.get(rawKey);
         if (cached != null) return cached;
         boolean hasNonConst = false;
-        for (Term t : norm) if (!(t.value() instanceof IntNum)) { hasNonConst = true; break; }
+        for (Term t : raw) if (!(t.value() instanceof IntNum)) { hasNonConst = true; break; }
         BoolExpr[] flags = new BoolExpr[domain.size()];
         for (int i = 0; i < domain.size(); i++) {
             EncodingBudget.check();
             IntNum id = domain.get(i);
-            List<BoolExpr> disj = new ArrayList<>(norm.size());
-            for (Term t : norm) {
+            List<BoolExpr> disj = new ArrayList<>(raw.size());
+            for (Term t : raw) {
                 Expr<?> v = t.value();
                 if (v instanceof IntNum) {
                     if (v.equals(id)) disj.add(t.active());
@@ -491,29 +501,43 @@ final class FiniteSetEncoding {
                 }
             }
             BoolExpr expr = encoder.any(disj);
-            if (defining && !expr.isTrue() && !expr.isFalse() && (hasNonConst || norm.size() > 1)) {
+            if (defining && !expr.isTrue() && !expr.isFalse() && (hasNonConst || raw.size() > 1)) {
                 BoolExpr c = ctx.mkBoolConst("in!" + nextAuxId++);
                 definitions.accept(ctx.mkIff(c, expr));
                 expr = c;
             }
             flags[i] = expr;
         }
-        int fixedCard = fixedSetReferenceCardinality(norm, domain);
-        IndicatorSet result = new IndicatorSet(domain, norm, flags, fixedCard);
+        List<Term> canonical = normalizeTerms(raw);
+        int fixedCard = fixedSetReferenceCardinality(canonical, domain);
+        IndicatorSet result = new IndicatorSet(domain, raw, canonical, flags, fixedCard);
         if (defining) {
-            indicatorCache.put(key, result);
-            if (fixedCard > 1) {
-                BoolExpr atLeast = encodeAtLeast(flags, fixedCard);
-                if (!atLeast.isTrue()) searchClauses.add(atLeast);
-                BoolExpr atMost = encodeAtMost(flags, fixedCard);
-                if (!atMost.isTrue()) searchClauses.add(atMost);
+            indicatorCache.put(rawKey, result);
+            IndicatorKey canonKey = new IndicatorKey(domain, canonical);
+            IndicatorSet existing = canonicalIndicators.putIfAbsent(canonKey, result);
+            if (existing == null) {
+                if (fixedCard > 1) {
+                    BoolExpr atLeast = encodeAtLeast(flags, fixedCard);
+                    if (!atLeast.isTrue()) searchClauses.add(atLeast);
+                    BoolExpr atMost = encodeAtMost(flags, fixedCard);
+                    if (!atMost.isTrue()) searchClauses.add(atMost);
+                }
+            } else {
+                // Static parent-presence axioms are asserted in enumeration (and tracked
+                // separately in base), so equivalent raw/canonical guards can share
+                // search propagation without weakening base/unsat-core provenance.
+                for (int i = 0; i < domain.size(); i++) {
+                    if (!flags[i].equals(existing.flags()[i])) {
+                        searchClauses.add(ctx.mkIff(flags[i], existing.flags()[i]));
+                    }
+                }
             }
         }
         return result;
     }
 
     private BoolExpr[] bothIndicators(IndicatorSet indA, IndicatorSet indB, List<IntNum> domain) {
-        PairKey key = PairKey.unordered(domain, indA.norm(), indB.norm());
+        PairKey key = PairKey.unordered(domain, indA.raw(), indB.raw());
         BoolExpr[] cached = bothCache.get(key);
         if (cached != null) return cached;
         BoolExpr[] out = new BoolExpr[domain.size()];
@@ -626,8 +650,8 @@ final class FiniteSetEncoding {
             IndicatorSet left = edge.left(), right = edge.right();
             if (left.domain().equals(right.domain()) && left.fixedCard() > 0 && right.fixedCard() > 0) {
                 var graph = topDisjointGraph.computeIfAbsent(left.domain(), k -> new LinkedHashMap<>());
-                graph.computeIfAbsent(left.norm(), k -> new LinkedHashSet<>()).add(right.norm());
-                graph.computeIfAbsent(right.norm(), k -> new LinkedHashSet<>()).add(left.norm());
+                graph.computeIfAbsent(left.canonical(), k -> new LinkedHashSet<>()).add(right.canonical());
+                graph.computeIfAbsent(right.canonical(), k -> new LinkedHashSet<>()).add(left.canonical());
             }
             return;
         }
