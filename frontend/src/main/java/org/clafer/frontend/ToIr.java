@@ -377,7 +377,8 @@ public final class ToIr {
         }
 
         private static boolean containsLet(Ir.Node node) {
-            return node instanceof Ir.Call c && c.isLet() || Core.children(node).stream().anyMatch(Builder::containsLet);
+            return node instanceof Ir.FilteredAggregate || node instanceof Ir.Call c && c.isLet()
+                    || Core.children(node).stream().anyMatch(Builder::containsLet);
         }
 
         private static boolean containsName(Ir.Node node, String name) {
@@ -410,6 +411,8 @@ public final class ToIr {
                 case Ir.Binary b -> new Ir.Binary(b.span(), b.op(), b.operands().stream().map(Builder::thisToLocal).toList());
                 case Ir.IfThenElse i -> new Ir.IfThenElse(i.span(), thisToLocal(i.condition()), thisToLocal(i.then()),
                         thisToLocal(i.otherwise()));
+                case Ir.FilteredAggregate a -> new Ir.FilteredAggregate(a.span(), a.product(), a.local(),
+                        thisToLocal(a.domain()), thisToLocal(a.filter()), thisToLocal(a.body()));
                 case Ir.Quantified q -> new Ir.Quantified(q.span(), q.quantifier(), q.decls().stream()
                         .map(d -> new Ir.Decl(d.span(), d.disjoint(), d.locals(), thisToLocal(d.set()))).toList(),
                         thisToLocal(q.body()));

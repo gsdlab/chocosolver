@@ -301,6 +301,7 @@ final class Index {
     private String localText(Local l) {
         Positions p = self.positions();
         return switch (l.declaredBy()) {
+            case Syntax.FilteredAggregate a -> l.declaration().text() + " : " + text(p, a.domain().span());
             case Syntax.Quantified q -> l.declaration().text() + " : " + text(p, q.decl().exp().span());
             case Syntax.Let let -> "let " + l.declaration().text() + " = " + text(p, let.value().span());
             default -> l.declaration().text();
@@ -602,6 +603,10 @@ final class Index {
                 && q.decl().exp() instanceof Syntax.ClaferId id) {
             name = id.name().path().get(id.name().path().size() - 1).text();
         }
+        if (t.isPresent() && t.get() instanceof Local l && l.declaredBy() instanceof Syntax.FilteredAggregate a
+                && a.domain() instanceof Syntax.ClaferId id) {
+            name = id.name().path().getLast().text();
+        }
         String n = name;
         return known.clafers.stream().filter(c -> c.name().equals(n)).toList();
     }
@@ -689,6 +694,14 @@ final class Index {
 
         private void exp(Syntax.Exp e) {
             switch (e) {
+                case Syntax.FilteredAggregate a -> {
+                    exp(a.domain());
+                    int mark = scope.size();
+                    declare(a.local(), a, new SourceSpan(a.filter().span().line(), a.filter().span().column(),
+                            a.body().span().endLine(), a.body().span().endColumn()));
+                    exp(a.filter()); exp(a.body());
+                    unwind(mark);
+                }
                 case Syntax.Quantified q -> {
                     exp(q.decl().exp());
                     int mark = scope.size();

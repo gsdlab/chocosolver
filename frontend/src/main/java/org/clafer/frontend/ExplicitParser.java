@@ -814,6 +814,20 @@ public final class ExplicitParser {
             return null;
         }
         pos++;
+        if ((op == UnaryOp.SUM || op == UnaryOp.PRODUCT) && pos + 1 < end
+                && tokens.get(pos + 1).text().equals(":")) {
+            Token local = tokens.get(pos++);
+            pos++;
+            Exp domain = parseOperand(end);
+            if (pos >= end || !tokens.get(pos).text().equals("where")) throw error(at(end), "Expected 'where'");
+            pos++;
+            Exp filter = parseOperand(end);
+            if (pos >= end || !tokens.get(pos).text().equals("|")) throw error(at(end), "Expected '|'");
+            pos++;
+            Exp body = parseOperand(end);
+            return new FilteredAggregate(from(t), op == UnaryOp.PRODUCT, new Name(local.span(), local.text()),
+                    domain, filter, body);
+        }
         Exp arg = parseOperand(end);
         if (op == UnaryOp.SUM || op == UnaryOp.PRODUCT) {
             // The dref that sum and product take from each instance is

@@ -854,6 +854,19 @@ public final class ClaferParser {
 
     private Exp exp16() {
         Token t = peek();
+        if ((is(t, "sum") || is(t, "product")) && peek(1).kind() == TokenKind.WORD && is(peek(2), ":")) {
+            take();
+            Ident local = ident("the name of a comprehension variable");
+            expect(":");
+            Exp domain = exp21();
+            // Contextual delimiter: `where` remains a legal clafer name.
+            if (!peek().text().equals("where")) throw error(peek(), "Expected 'where' after the comprehension domain");
+            take();
+            Exp filter = exp1();
+            expect("|");
+            Exp body = exp16();
+            return new FilteredAggregate(from(t), t.text().equals("product"), local, domain, filter, body);
+        }
         if (t.kind() == TokenKind.KEYWORD && Quants.containsKey(t.text())) {
             pos++;
             Exp e = exp20();
@@ -917,6 +930,10 @@ public final class ClaferParser {
                 : is(t, "-") ? UnaryOp.Minus : null;
         if (op != null) {
             pos++;
+            if ((op == UnaryOp.Sum || op == UnaryOp.Product)
+                    && peek().kind() == TokenKind.WORD && is(peek(1), ":")) {
+                throw error(t, "Parenthesize the filtered aggregate in this arithmetic expression");
+            }
             Exp e = exp21();
             return new Unary(prefix(t, e), op, e);
         }

@@ -397,7 +397,7 @@ public final class Syntax {
     /**
      * An expression.
      */
-    public sealed interface Exp extends Node permits TransitionExp, Quantified, IfThenElse, Let, Pattern, Anchor,
+    public sealed interface Exp extends Node permits TransitionExp, FilteredAggregate, Quantified, IfThenElse, Let, Pattern, Anchor,
             Binary, Unary, QuantExp, ClaferId, Literal {
 
         /**
@@ -459,6 +459,12 @@ public final class Syntax {
         public int level() {
             return 1;
         }
+    }
+
+    /** A scalar integer fold with a strict filter and a selection-guarded body. */
+    public record FilteredAggregate(SourceSpan span, boolean product, Ident local, Exp domain,
+            Exp filter, Exp body) implements Exp {
+        @Override public int level() { return 16; }
     }
 
     /**

@@ -196,6 +196,10 @@ public final class SyntaxPrinter {
                 arrow(t.arrow());
                 exp(0, t.to());
             }
+            case FilteredAggregate a -> {
+                doc(a.product() ? "product" : "sum"); doc(a.local().text()); doc(":");
+                exp(21, a.domain()); doc("where"); exp(1, a.filter()); doc("|"); exp(16, a.body());
+            }
             case Quantified q -> {
                 doc(q.quant().syntax());
                 if (q.disj()) {

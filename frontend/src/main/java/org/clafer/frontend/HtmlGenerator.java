@@ -262,6 +262,8 @@ public final class HtmlGenerator {
                 yield op + exp(u.exp(), u.op().operandLevel());
             }
             case QuantExp q -> keyword(q.quant().syntax()) + " " + exp(q.exp(), 20);
+            case FilteredAggregate a -> keyword(a.product() ? "product " : "sum ") + escape(a.local().text())
+                    + " : " + exp(a.domain(), 21) + keyword(" where ") + exp(a.filter(), 1) + " | " + exp(a.body(), 16);
             case Quantified q -> keyword(q.quant().syntax() + (q.disj() ? " disj" : "")) + " "
                     + q.decl().locals().stream().map(x -> escape(x.text())).collect(Collectors.joining("; "))
                     + keyword(" : ") + exp(q.decl().exp(), 21) + " | " + exp(q.body(), 1);

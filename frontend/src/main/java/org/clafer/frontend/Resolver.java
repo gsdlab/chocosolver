@@ -673,7 +673,7 @@ final class Resolver {
         }
     }
 
-    sealed interface E permits Id, Fun, Q, LetE, IntE, DoubleE, DecimalE, StrE {
+    sealed interface E permits Id, Fun, Q, FoldE, LetE, IntE, DoubleE, DecimalE, StrE {
     }
 
     record Id(String mod, String id, boolean top, Bind bind, String bound) implements E {
@@ -699,6 +699,8 @@ final class Resolver {
             locals = List.copyOf(locals);
         }
     }
+
+    record FoldE(boolean product, String local, P domain, P filter, P body) implements E {}
 
     record LetE(String local, P value, P body, boolean formula) implements E {
         LetE(String local, P value, P body) { this(local, value, body, false); }
@@ -762,6 +764,7 @@ final class Resolver {
         return switch (e) {
             case Id i -> "IClaferId {_modName = \"" + i.mod() + "\", _sident = \"" + i.id() + "\"}";
             case Fun f -> "IFunExp {_op = \"" + f.op() + "\"}";
+            case FoldE a -> (a.product() ? "product " : "sum ") + a.local();
             case LetE l -> "let " + l.local();
             case Q q -> "IDeclPExp {_quant = " + q.quant() + "}";
             case IntE i -> "IInt " + i.value();
@@ -783,6 +786,9 @@ final class Resolver {
 
     private E desugarExpPrime(Syntax.Exp x) {
         return switch (x) {
+            case Syntax.FilteredAggregate a -> new FoldE(a.product(), transIdent(a.local().text()),
+                    desugarExp(a.domain()), desugarPath(desugarExp(a.filter())),
+                    pexp(a.body().span(), new Fun("+", List.of(desugarExp(a.body()), pexp(a.body().span(), new IntE(0))))));
             case Syntax.Quantified q -> {
                 List<String> locals = q.decl().locals().stream().map(l -> transIdent(l.text())).toList();
                 D decl = new D(q.disj(), locals, desugarExp(q.decl().exp()));
@@ -945,6 +951,12 @@ final class Resolver {
                         yield new Syntax.Quantified(q.span(), q.quant(), q.disj(),
                                 new Syntax.Decl(q.decl().span(), b.locals, go(q.decl().exp())), b.body);
                     }
+                    case Syntax.FilteredAggregate a -> {
+                        Bound b = bound(List.of(a.local()), new Syntax.IfThenElse(a.span(), a.filter(), a.body(), a.body()));
+                        Syntax.IfThenElse pair = (Syntax.IfThenElse) b.body;
+                        yield new Syntax.FilteredAggregate(a.span(), a.product(), b.locals.getFirst(), go(a.domain()),
+                                pair.condition(), pair.then());
+                    }
                     case Syntax.Let l -> {
                         Bound b = bound(List.of(l.local()), l.body());
                         yield new Syntax.Let(l.span(), b.locals.get(0), go(l.value()), b.body);
@@ -1000,6 +1012,7 @@ final class Resolver {
             case Syntax.ClaferId c -> c.name().path().forEach(i -> names.add(i.text()));
             case Syntax.Quantified q -> q.decl().locals().forEach(i -> names.add(i.text()));
             case Syntax.Let l -> names.add(l.local().text());
+            case Syntax.FilteredAggregate a -> names.add(a.local().text());
             default -> {
             }
         }
@@ -1020,6 +1033,8 @@ final class Resolver {
                     new Syntax.Decl(q.decl().span(), q.decl().locals(), f.apply(q.decl().exp())), f.apply(q.body()));
             case Syntax.IfThenElse i -> new Syntax.IfThenElse(i.span(), f.apply(i.condition()), f.apply(i.then()),
                     f.apply(i.otherwise()));
+            case Syntax.FilteredAggregate a -> new Syntax.FilteredAggregate(a.span(), a.product(), a.local(),
+                    f.apply(a.domain()), f.apply(a.filter()), f.apply(a.body()));
             case Syntax.Let l -> new Syntax.Let(l.span(), l.local(), f.apply(l.value()), f.apply(l.body()));
             case Syntax.Pattern p -> new Syntax.Pattern(p.span(), p.kind(), p.exps().stream().map(f).toList(),
                     p.scope().map(s -> new Syntax.PatternScope(s.span(), s.kind(), s.exps().stream().map(f).toList())));
@@ -1203,6 +1218,15 @@ final class Resolver {
      */
     private P resolvePExp(Env env, P pexp) {
         return switch (pexp.exp()) {
+            case FoldE a -> {
+                Nav nav = resolveNav(env, a.domain(), true);
+                P domain = resolveTPExp(typeContext(env), nav.pexp()).getFirst();
+                if (!(domain.type() instanceof TClafer)) throw new Abort(a.domain().span(),
+                        "A filtered aggregate domain must be a set of clafer instances");
+                Env inner = env.bind(List.of(a.local()), nav.path(), domain.type(), Bind.LOCAL);
+                yield pexp.withExp(new FoldE(a.product(), a.local(), domain,
+                        resolvePExp(inner, a.filter()), resolvePExp(inner, a.body())));
+            }
             case LetE l -> {
                 // Resolve the RHS before extending the lexical environment. Retain its
                 // first type (head sets stay heads); uses may still navigate/dereference it.
@@ -1983,6 +2007,15 @@ final class Resolver {
         SourceSpan pos = p.span();
         E e = p.exp();
         switch (e) {
+            case FoldE a -> {
+                Ctx inner = cx.withDecls(List.of(Map.entry(a.local(), a.domain().type())));
+                List<P> filters = resolveTPExp(inner, a.filter()).stream().filter(x -> isTBoolean(x.type())).toList();
+                List<P> bodies = resolveTPExp(inner, a.body()).stream().filter(x -> is(x.type(), Prim.TInteger)).toList();
+                if (filters.isEmpty()) return List.of(Alt.err(a.filter().span(), "A filtered aggregate requires a Boolean filter"));
+                if (bodies.isEmpty()) return List.of(Alt.err(a.body().span(), "A filtered aggregate requires an integer body"));
+                return List.of(typed(p, Prim.TInteger, new FoldE(a.product(), a.local(), a.domain(),
+                        filters.getFirst(), bodies.getFirst())));
+            }
             case Fun f when f.op().equals("!") && f.args().size() == 1
                     && f.args().getFirst().exp() instanceof Fun a && a.op().equals("$presence") -> {
                 return liftError(cx, f.args().getFirst(), body -> List.of(typed(p, Prim.TBoolean,
@@ -2657,6 +2690,7 @@ final class Resolver {
      */
     private boolean atMostOne(P p) {
         return switch (p.exp()) {
+            case FoldE a -> true;
             case LetE l -> atMostOne(scopeExpression(p));
             case IntE i -> true;
             case DecimalE d -> true;
@@ -2728,6 +2762,8 @@ final class Resolver {
     private static Syntax.Exp sugar(P p) {
         SourceSpan s = p.span();
         return switch (p.exp()) {
+            case FoldE a -> new Syntax.FilteredAggregate(s, a.product(), new Syntax.Ident(s, a.local()),
+                    sugar(a.domain()), sugar(a.filter()), sugar(a.body()));
             case LetE l -> new Syntax.Let(s, new Syntax.Ident(s, l.local()), sugar(l.value()), sugar(l.body()));
             case Id i -> {
                 List<Syntax.Ident> path = new ArrayList<>();
@@ -3214,6 +3250,12 @@ final class Resolver {
                 }
                 return pexp.withExp(new Fun(f.op(), es));
             }
+            if (exp instanceof FoldE a) {
+                P domain = rootPExp(split, a.domain());
+                if (isId(domain, RootIdent)) throw new Abort(pos, "A comprehension variable cannot range over the root");
+                return pexp.withExp(new FoldE(a.product(), a.local(), domain,
+                        rootPExp(split, a.filter()), rootPExp(split, a.body())));
+            }
             if (exp instanceof LetE l) {
                 return pexp.withExp(new LetE(l.local(), rootPExp(split, l.value()), rootPExp(split, l.body()), l.formula()));
             }
@@ -3339,6 +3381,8 @@ final class Resolver {
             }
             case Id i when i.bind() == Bind.CAPTURED -> locals.getOrDefault(i.id(), p);
             case Fun f -> p.withExp(new Fun(f.op(), f.args().stream().map(a -> scopeExpression(a, locals)).toList()));
+            case FoldE a -> p.withExp(new FoldE(a.product(), a.local(), scopeExpression(a.domain(), locals),
+                    scopeExpression(a.filter(), locals), scopeExpression(a.body(), locals)));
             case Q q -> p.withExp(new Q(q.quant(), q.decls().stream()
                     .map(d -> new D(d.disj(), d.locals(), scopeExpression(d.body(), locals))).toList(),
                     scopeExpression(q.body(), locals)));
@@ -3352,6 +3396,7 @@ final class Resolver {
                     && isId(f.args().get(0), "this") -> true;
             case Fun f -> f.args().stream().anyMatch(Resolver::takesParentOfThis);
             case Q q -> q.decls().stream().anyMatch(d -> takesParentOfThis(d.body())) || takesParentOfThis(q.body());
+            case FoldE a -> takesParentOfThis(a.domain()) || takesParentOfThis(a.filter()) || takesParentOfThis(a.body());
             case LetE l -> takesParentOfThis(l.value()) || takesParentOfThis(l.body());
             default -> false;
         };
@@ -3444,6 +3489,8 @@ final class Resolver {
 
     private Ir.Exp genExp(SourceSpan span, E e) {
         return switch (e) {
+            case FoldE a -> new Ir.FilteredAggregate(span, a.product(), new Ir.Name(span, a.local()),
+                    gen(a.domain()), gen(a.filter()), gen(a.body()));
             case LetE l -> new Ir.Call(span, "let", List.of(new Ir.NameExp(span, l.local()), gen(l.value()), gen(l.body())));
             case Q q when q.decls().isEmpty() -> new Ir.QuantifiedSet(span, q.quant(), gen(q.body()));
             case Q q -> new Ir.Quantified(span, q.quant(), q.decls().stream().map(d -> new Ir.Decl(d.body().span(),

@@ -373,13 +373,15 @@ public final class Ir {
      * not an atom or a navigation, so the tree has no precedence to keep.
      */
     public sealed interface Exp extends Node permits This, NameExp, IntLit, DecimalLit, DoubleLit, StringLit,
-            NoClafer, Join, Dref, ParentOf, Unary, Binary, IfThenElse, Quantified, QuantifiedSet, Call, RelationOf, Cast,
+            NoClafer, Join, Dref, ParentOf, FilteredAggregate, Unary, Binary, IfThenElse, Quantified, QuantifiedSet, Call, RelationOf, Cast,
             Connected, ConstantSet, Temporal, Anchor, Pattern, Transition {
     }
 
-    /**
-     * {@code this}.
-     */
+    /** Each domain identity contributes once; an empty selection yields 0 (sum) or 1 (product). */
+    public record FilteredAggregate(SourceSpan span, boolean product, Name local, Exp domain,
+            Exp filter, Exp body) implements Exp {}
+
+    /** {@code this}. */
     public record This(SourceSpan span) implements Exp {
     }
 

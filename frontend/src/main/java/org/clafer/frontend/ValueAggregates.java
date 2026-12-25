@@ -75,6 +75,12 @@ final class ValueAggregates {
             case Unary u when u.op() == UnaryOp.SUM_VALUES -> aggregate(UnaryOp.SUM, u.arg(), env);
             case Unary u when u.op() == UnaryOp.PRODUCT_VALUES -> aggregate(UnaryOp.PRODUCT, u.arg(), env);
             case Call c when c.isLet() -> let(c, env, inner -> rewrite(c.args().get(2), inner));
+            case FilteredAggregate a -> {
+                Map<String, Binding> inner = new HashMap<>(env);
+                inner.put(a.local().text(), null);
+                yield new FilteredAggregate(a.span(), a.product(), a.local(), rewrite(a.domain(), env),
+                        rewrite(a.filter(), inner), rewrite(a.body(), inner));
+            }
             case Quantified q -> {
                 Map<String, Binding> inner = new HashMap<>(env);
                 List<Decl> decls = new ArrayList<>();

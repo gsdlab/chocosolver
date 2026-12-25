@@ -50,14 +50,14 @@ final class AlloyLet {
             if (e instanceof IClafer sub) lowerConstraints(sub);
             else if (e instanceof IConstraint k) {
                 PExp p = k.pexp();
-                PExp result = hasLet(p) ? and(p, defined(p, Map.of(), false), value(p, Map.of())) : unguard(p);
+                PExp result = needsDefinedness(p) ? and(p, defined(p, Map.of(), false), value(p, Map.of())) : unguard(p);
                 c.elements.set(i, new IConstraint(k.isHard(), result, k.origin()));
             }
         }
     }
-    private static boolean hasLet(PExp p) {
-        return p.exp() instanceof ILet || p.exp() instanceof IFunExp f && f.exps().stream().anyMatch(AlloyLet::hasLet)
-                || p.exp() instanceof IDeclPExp q && (hasLet(q.bpexp()) || q.oDecls().stream().anyMatch(d -> hasLet(d.body())));
+    private static boolean needsDefinedness(PExp p) {
+        return p.exp() instanceof ILet || p.exp() instanceof IFunExp f && (filtered(f) || f.exps().stream().anyMatch(AlloyLet::needsDefinedness))
+                || p.exp() instanceof IDeclPExp q && (needsDefinedness(q.bpexp()) || q.oDecls().stream().anyMatch(d -> needsDefinedness(d.body())));
     }
     private static PExp unguard(PExp p) {
         if (p.exp() instanceof IFunExp f) return p.withExp(new IFunExp(f.op().equals("$guard") ? "=>" : f.op(),
@@ -108,6 +108,7 @@ final class AlloyLet {
                 PExp body = bind(p, l, env, inner -> bool(p, "in", result, value(l.body(), inner)));
                 yield op(p, p.type(), "$comprehension", result, domain, body);
             }
+            case IFunExp f when filtered(f) -> filteredValue(p, f, env);
             case IFunExp f -> p.withExp(new IFunExp(f.op().equals("$guard") ? "=>" : f.op(),
                     f.exps().stream().map(a -> value(a, env)).toList()));
             case IDeclPExp q -> {
@@ -126,6 +127,50 @@ final class AlloyLet {
             }
             default -> p;
         };
+    }
+
+    private static boolean filtered(IFunExp f) {
+        return f.op().equals("$filteredSum") || f.op().equals("$filteredProduct");
+    }
+
+    private PExp filteredValue(PExp p, IFunExp f, Map<String, Binding> env) {
+        String original = ((IClaferId) f.exps().getFirst().exp()).sident();
+        PExp domain = value(f.exps().get(1), env);
+        boolean product = f.op().equals("$filteredProduct");
+        if (!product) {
+            String name = fresh();
+            PExp local = local(p, domain.type(), name);
+            Map<String, Binding> inner = new HashMap<>(env);
+            inner.put(original, new Binding(local, 1));
+            return op(p, TPrim.TInteger, "$sum", local, domain, op(p, TPrim.TInteger, "ifthenelse",
+                    value(f.exps().get(2), inner), value(f.exps().get(3), inner), integer(p, 0)));
+        }
+        // Exact cardinality cases enumerate identities, never subsets of integer values.
+        long limit = bound(f.exps().get(1), env);
+        if (limit < 0 || limit > Integer.MAX_VALUE) throw new AlloyInput.Unsupported("filtered product requires a finite domain scope", p.inPos());
+        PExp result = local(p, TPrim.TInteger, fresh());
+        PExp cases = null;
+        for (int count = 0; count <= limit; count++) {
+            List<String> names = new ArrayList<>();
+            PExp total = integer(p, 1);
+            PExp members = null;
+            for (int i = 0; i < count; i++) {
+                String name = fresh(); names.add(name);
+                Map<String, Binding> inner = new HashMap<>(env);
+                PExp member = local(p, domain.type(), name);
+                members = members == null ? member : op(p, domain.type(), "++", members, member);
+                inner.put(original, new Binding(member, 1));
+                PExp term = op(p, TPrim.TInteger, "ifthenelse", value(f.exps().get(2), inner),
+                        value(f.exps().get(3), inner), integer(p, 1));
+                total = op(p, TPrim.TInteger, "*", total, term);
+            }
+            PExp equality = bool(p, "=", result, total);
+            PExp branch = names.isEmpty() ? and(p, quant(p, Ir.Quantifier.NO, List.of(), domain), equality)
+                    : quant(p, Ir.Quantifier.SOME, List.of(new IDecl(true, names, domain)),
+                            and(p, bool(p, "=", domain, members), equality));
+            cases = cases == null ? branch : bool(p, "||", cases, branch);
+        }
+        return op(p, TPrim.TInteger, "$comprehension", result, local(p, TPrim.TInteger, "Int"), cases);
     }
 
     private PExp bind(PExp at, ILet let, Map<String, Binding> env, Function<Map<String, Binding>, PExp> body) {
@@ -188,10 +233,21 @@ final class AlloyLet {
     }
 
     private PExp defined(PExp p, Map<String, Binding> env, boolean strict) {
-        if (!strict && !hasLet(p)) return truth(p);
+        if (!strict && !needsDefinedness(p)) return truth(p);
         if (p.exp() instanceof ILet l) return and(p, defined(l.value(), env, true),
                 bind(p, l, env, inner -> defined(l.body(), inner, strict)));
         if (p.exp() instanceof IDeclPExp q && !q.oDecls().isEmpty()) return definedQuantified(p, q, env, strict, 0);
+        if (p.exp() instanceof IFunExp f && filtered(f)) {
+            PExp domain = f.exps().get(1);
+            String original = ((IClaferId) f.exps().getFirst().exp()).sident();
+            String name = fresh();
+            Map<String, Binding> inner = new HashMap<>(env);
+            inner.put(original, new Binding(local(p, domain.type(), name), 1));
+            PExp required = and(p, defined(f.exps().get(2), inner, true),
+                    bool(p, "=>", value(f.exps().get(2), inner), defined(f.exps().get(3), inner, true)));
+            return and(p, defined(domain, env, true), quant(p, Ir.Quantifier.ALL,
+                    List.of(new IDecl(false, List.of(name), value(domain, env))), required));
+        }
         if (p.exp() instanceof IFunExp f) {
             List<PExp> args = f.exps();
             if (f.op().equals("$guard")) return and(p, defined(args.get(0), env, strict),

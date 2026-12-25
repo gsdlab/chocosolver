@@ -211,6 +211,8 @@ final class AlloyInput {
             case Binary x -> new Binary(x.span(), x.op(), x.operands().stream().map(t).toList());
             case Ir.IfThenElse x -> new Ir.IfThenElse(x.span(), t.apply(x.condition()), t.apply(x.then()),
                     t.apply(x.otherwise()));
+            case Ir.FilteredAggregate a -> new Ir.FilteredAggregate(a.span(), a.product(), a.local(),
+                    t.apply(a.domain()), t.apply(a.filter()), t.apply(a.body()));
             case Quantified x -> new Quantified(x.span(), x.quantifier(), x.decls().stream()
                     .map(d -> new Ir.Decl(d.span(), d.disjoint(), d.locals(), t.apply(d.set()))).toList(),
                     t.apply(x.body()));
@@ -622,6 +624,12 @@ final class AlloyInput {
         if (e instanceof Join j) {
             return new Join(j.span(), rootJoins(j.left(), locals), j.right());
         }
+        if (e instanceof Ir.FilteredAggregate a) {
+            Set<String> inner = new HashSet<>(locals);
+            inner.add(a.local().text());
+            return new Ir.FilteredAggregate(a.span(), a.product(), a.local(), rootJoins(a.domain(), locals),
+                    rootJoins(a.filter(), inner), rootJoins(a.body(), inner));
+        }
         if (e instanceof Quantified q) {
             Set<String> inner = new HashSet<>(locals);
             List<Ir.Decl> ds = new ArrayList<>();
@@ -815,6 +823,14 @@ final class AlloyInput {
                 PExp b = conv(x.otherwise(), ctx, locals);
                 IType t = a.type() == TPrim.TBoolean ? TPrim.TBoolean : a.type();
                 yield new PExp(t, x, s, new IFunExp("ifthenelse", List.of(c, a, b)));
+            }
+            case Ir.FilteredAggregate a -> {
+                PExp domain = conv(a.domain(), ctx, locals);
+                Map<String, IType> inner = new HashMap<>(locals);
+                inner.put(a.local().text(), domain.type());
+                PExp local = new PExp(domain.type(), a, s, new IClaferId(a.local().text(), false, true));
+                yield new PExp(TPrim.TInteger, a, s, new IFunExp(a.product() ? "$filteredProduct" : "$filteredSum",
+                        List.of(local, domain, conv(a.filter(), ctx, inner), conv(a.body(), ctx, inner))));
             }
             case Quantified x -> {
                 Map<String, IType> inner = new HashMap<>(locals);
