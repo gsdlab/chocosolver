@@ -1,7 +1,9 @@
 package org.clafer.frontend;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -148,6 +150,9 @@ final class StaticExpansion {
     private record IndexedInfo(String baseName, int[] dims, SourceSpan span, ScopeNode prototype) {
     }
 
+    private record PendingClafer(Clafer decl, Map<String, Value> env) {
+    }
+
     private static final class ScopeNode {
         final ScopeNode parent; // null for root model
         final String name;
@@ -171,12 +176,18 @@ final class StaticExpansion {
         final Map<String, TemplateDef> templates = new LinkedHashMap<>();
         final Map<String, IndexedInfo> indexed = new LinkedHashMap<>();
         final Map<String, ScopeNode> children = new LinkedHashMap<>();
+        final Map<String, PendingClafer> pendingClafers = new LinkedHashMap<>();
         final Set<String> usedNames = new HashSet<>();
+        final Set<String> reservedNames = new HashSet<>();
         final Map<InstKey, ScopeNode> instantiations = new LinkedHashMap<>();
 
-        // Linked after Phase 1 for Phase 2 type/member resolution
+        // Lazily linked during Phase 2 with cycle guards so declaration order never matters
         ScopeNode superScope;
+        boolean superLinked;
+        boolean superLinking;
         ScopeNode refTargetScope;
+        boolean refLinked;
+        boolean refLinking;
 
         ScopeNode(ScopeNode parent, String name, SourceSpan span) {
             this.parent = parent;
@@ -193,6 +204,8 @@ final class StaticExpansion {
 
     private static final class Expander {
         final List<Diagnostic> diagnostics = new ArrayList<>();
+        final Map<Clafer, ScopeNode> preExpanded = new IdentityHashMap<>();
+        final Set<Clafer> expandingClafers = Collections.newSetFromMap(new IdentityHashMap<>());
         ScopeNode root;
         int templateDepth = 0;
         int expandedCount = 0;
@@ -204,10 +217,8 @@ final class StaticExpansion {
             for (Declaration d : model.declarations()) {
                 expandDeclaration(d, root, Map.of());
             }
-            // Link super & reference scopes across all expanded ScopeNodes for Phase 2
-            linkScopes(root);
-            // Phase 2: lower IndexExp, slices, wildcards, and bare indexed clafer references,
-            // and materialize final Syntax.Model
+            // Phase 2: lazily link super/reference scopes, lower IndexExp/slices/wildcards
+            // and bare indexed clafer references, and materialize final Syntax.Model
             List<Declaration> out = materializeRoot(root);
             return new Model(model.span(), out);
         }
@@ -238,10 +249,27 @@ final class StaticExpansion {
                             registerTemplate(c, scope, env);
                         } else if (c.dimensions().isEmpty()) {
                             scope.usedNames.add(c.name().text());
+                            scope.pendingClafers.putIfAbsent(c.name().text(), new PendingClafer(c, env));
                         }
                     }
+                    case StaticIf s -> reserveConditionalNames(scope, s);
                     default -> {
                     }
+                }
+            }
+        }
+
+        private void reserveConditionalNames(ScopeNode scope, StaticIf s) {
+            reserveElementNames(scope, s.thenElements().elements());
+            s.elseElements().ifPresent(el -> reserveElementNames(scope, el.elements()));
+        }
+
+        private void reserveElementNames(ScopeNode scope, List<Element> elements) {
+            for (Element el : elements) {
+                if (el instanceof Clafer c && c.typeParams().isEmpty() && c.dimensions().isEmpty()) {
+                    scope.reservedNames.add(c.name().text());
+                } else if (el instanceof StaticIf nested) {
+                    reserveConditionalNames(scope, nested);
                 }
             }
         }
@@ -251,6 +279,10 @@ final class StaticExpansion {
             TemplateDef existing = scope.templates.get(name);
             if (existing != null && existing.decl == c) {
                 return existing;
+            }
+            if (ModelChecks.KeywordIdents.contains(name)) {
+                diagnostics.add(new Diagnostic(c.name().span(),
+                        "Parameterized abstract clafer '" + name + "' cannot be named after a reserved keyword"));
             }
             if (!c.isAbstract()) {
                 diagnostics.add(new Diagnostic(c.name().span(),
@@ -330,16 +362,20 @@ final class StaticExpansion {
             if (lo > hi) {
                 return; // empty range: 0 iterations
             }
-            long count = hi - lo + 1;
-            if (count < 0 || count > MAX_EXPANSION_ELEMENTS) {
+            // Overflow-safe check: hi - lo + 1 > MAX_EXPANSION_ELEMENTS iff hi - MAX_EXPANSION_ELEMENTS >= lo
+            if (hi >= Long.MIN_VALUE + MAX_EXPANSION_ELEMENTS && hi - MAX_EXPANSION_ELEMENTS >= lo) {
                 throw new EvalException(f.span(), "Loop range " + lo + ".." + hi
                         + " exceeds the maximum limit of " + MAX_EXPANSION_ELEMENTS + " iterations");
             }
-            for (long v = lo; v <= hi; v++) {
+            for (long v = lo; ; v++) {
+                countExpansion(f.span(), 1);
                 Map<String, Value> inner = new HashMap<>(env);
                 inner.put(varName, new IntVal(v));
                 for (Element child : f.elements().elements()) {
                     expandElement(child, scope, inner);
+                }
+                if (v == hi) {
+                    break;
                 }
             }
         }
@@ -358,23 +394,33 @@ final class StaticExpansion {
 
         private void expandClaferUse(ClaferUse u, ScopeNode scope, Map<String, Value> env) {
             countExpansion(u.span(), 1);
+            Name useName = u.name();
+            if (useName.path().size() == 1) {
+                Value bound = env.get(useName.path().get(0).text());
+                if (bound instanceof TypeVal tv && tv.exp() instanceof ClaferId cid) {
+                    SourceSpan nameSpan = useName.span();
+                    useName = new Name(nameSpan,
+                            cid.name().path().stream().map(p -> new Ident(nameSpan, p.text())).toList());
+                }
+            }
             Optional<Card> card = expandCard(u.card(), env);
+            String baseName = useName.path().get(useName.path().size() - 1).text();
+            ScopeNode childScope = new ScopeNode(scope, baseName, u.span());
+            childScope.superClafer = Optional.of(new Super(useName.span(), new ClaferId(useName.span(), useName)));
+            scope.children.putIfAbsent(baseName, childScope);
             if (u.elements().isEmpty()) {
-                scope.slots.add(new ClaferUse(u.span(), u.name(), card, Optional.empty()));
+                scope.slots.add(new ClaferUse(u.span(), useName, card, Optional.empty()));
                 return;
             }
-            // Expand body inside a temporary child scope to handle loops/ifs inside `A { ... }
-            String baseName = u.name().path().get(u.name().path().size() - 1).text();
-            ScopeNode childScope = new ScopeNode(scope, baseName, u.span());
-            childScope.superClafer = Optional.of(new Super(u.name().span(), new ClaferId(u.name().span(), u.name())));
+            // Expand body inside a child scope to handle loops/ifs inside `A { ... }
             childScope.hadElementsBlock = true;
             childScope.elementsSpan = u.elements().get().span();
             preRegisterScope(childScope, u.elements().get().elements(), env);
             for (Element el : u.elements().get().elements()) {
                 expandElement(el, childScope, env);
             }
-            scope.children.putIfAbsent(baseName, childScope);
-            scope.slots.add(new ExpandedClaferUse(u, card, childScope));
+            ClaferUse updated = new ClaferUse(u.span(), useName, card, u.elements());
+            scope.slots.add(new ExpandedClaferUse(updated, card, childScope));
         }
 
         private record ExpandedClaferUse(ClaferUse use, Optional<Card> card, ScopeNode bodyScope) {
@@ -392,15 +438,53 @@ final class StaticExpansion {
                 expandIndexedClafer(c, scope, env);
                 return;
             }
+            ScopeNode already = preExpanded.remove(c);
+            if (already != null) {
+                scope.slots.add(already);
+                return;
+            }
+            if (scope.indexed.containsKey(c.name().text())) {
+                diagnostics.add(new Diagnostic(c.name().span(),
+                        "Clafer '" + c.name().text() + "' collides with indexed clafer of the same name in the same scope"));
+            }
             countExpansion(c.span(), 1);
+            scope.pendingClafers.remove(c.name().text());
             ScopeNode node = buildClaferScope(c, c.name().text(), c.name().span(), scope, env, false);
             scope.usedNames.add(node.name);
             scope.children.putIfAbsent(node.name, node);
             scope.slots.add(node);
         }
 
+        private ScopeNode expandPendingClafer(PendingClafer pc, ScopeNode scope) {
+            Clafer c = pc.decl();
+            String name = c.name().text();
+            ScopeNode existing = scope.children.get(name);
+            if (existing != null) {
+                return existing;
+            }
+            if (!expandingClafers.add(c)) {
+                return scope.children.get(name);
+            }
+            try {
+                countExpansion(c.span(), 1);
+                ScopeNode node = new ScopeNode(scope, name, c.span());
+                scope.usedNames.add(name);
+                scope.children.putIfAbsent(name, node);
+                preExpanded.put(c, node);
+                populateClaferScope(node, c, name, c.name().span(), scope, pc.env(), false);
+                return node;
+            } finally {
+                expandingClafers.remove(c);
+            }
+        }
+
         private void expandIndexedClafer(Clafer c, ScopeNode scope, Map<String, Value> env) {
             String baseName = c.name().text();
+            if (ModelChecks.KeywordIdents.contains(baseName)) {
+                diagnostics.add(new Diagnostic(c.name().span(),
+                        "Indexed clafer '" + baseName + "' cannot be named after a reserved keyword"));
+                return;
+            }
             if (c.isAbstract()) {
                 diagnostics.add(new Diagnostic(c.name().span(),
                         "Abstract clafer '" + baseName + "' cannot be declared as an indexed sequence;"
@@ -410,6 +494,11 @@ final class StaticExpansion {
             if (scope.indexed.containsKey(baseName)) {
                 diagnostics.add(new Diagnostic(c.name().span(),
                         "Duplicate indexed clafer '" + baseName + "' in the same scope"));
+                return;
+            }
+            if (!scope.usedNames.add(baseName)) {
+                diagnostics.add(new Diagnostic(c.name().span(),
+                        "Indexed clafer '" + baseName + "' collides with another declaration of the same name in the same scope"));
                 return;
             }
             int[] dims = new int[c.dimensions().size()];
@@ -435,7 +524,7 @@ final class StaticExpansion {
                 }
             }
             if (total == 0) {
-                // Build a prototype scope (not emitted) so member/type lookup still works cleanly
+                // Build a structural prototype scope (not emitted) so member/bounds lookup works cleanly
                 ScopeNode proto = buildClaferScope(c, baseName + "_0", c.name().span(), scope, env, true);
                 scope.indexed.put(baseName, new IndexedInfo(baseName, dims, c.name().span(), proto));
                 return;
@@ -464,6 +553,15 @@ final class StaticExpansion {
         private ScopeNode buildClaferScope(Clafer c, String name, SourceSpan nameSpan, ScopeNode parentScope,
                 Map<String, Value> env, boolean isPrototype) {
             ScopeNode node = new ScopeNode(parentScope, name, c.span());
+            if (!isPrototype) {
+                parentScope.children.putIfAbsent(name, node);
+            }
+            populateClaferScope(node, c, name, nameSpan, parentScope, env, isPrototype);
+            return node;
+        }
+
+        private void populateClaferScope(ScopeNode node, Clafer c, String name, SourceSpan nameSpan,
+                ScopeNode parentScope, Map<String, Value> env, boolean isPrototype) {
             node.isAbstract = c.isAbstract();
             node.modifiers = c.modifiers();
             node.groupCard = expandGCard(c.groupCard(), env);
@@ -484,9 +582,56 @@ final class StaticExpansion {
                     for (Element el : c.elements().get().elements()) {
                         expandElement(el, node, env);
                     }
+                } else {
+                    expandPrototypeStructure(node, c.elements().get().elements(), env);
                 }
             }
-            return node;
+        }
+
+        private void expandPrototypeStructure(ScopeNode proto, List<Element> elements, Map<String, Value> env) {
+            preRegisterScope(proto, elements, env);
+            for (Element el : elements) {
+                try {
+                    switch (el) {
+                        case Clafer child -> {
+                            if (!child.typeParams().isEmpty()) {
+                                registerTemplate(child, proto, env);
+                            } else if (!child.dimensions().isEmpty()) {
+                                expandIndexedPrototype(child, proto, env);
+                            } else {
+                                ScopeNode n = buildClaferScope(child, child.name().text(), child.name().span(),
+                                        proto, env, true);
+                                proto.children.putIfAbsent(n.name, n);
+                            }
+                        }
+                        case StaticIf s -> {
+                            boolean taken = ConstEval.evalBool(s.condition(), env);
+                            Elements branch = taken ? s.thenElements() : s.elseElements().orElse(null);
+                            if (branch != null) {
+                                expandPrototypeStructure(proto, branch.elements(), env);
+                            }
+                        }
+                        default -> {
+                        }
+                    }
+                } catch (EvalException ex) {
+                    diagnostics.add(ex.diagnostic);
+                }
+            }
+        }
+
+        private void expandIndexedPrototype(Clafer c, ScopeNode proto, Map<String, Value> env) {
+            String baseName = c.name().text();
+            int[] dims = new int[c.dimensions().size()];
+            for (int d = 0; d < c.dimensions().size(); d++) {
+                long size = ConstEval.evalInt(c.dimensions().get(d), env, "Indexed sequence size");
+                if (size < 0 || size > MAX_EXPANSION_ELEMENTS) {
+                    return;
+                }
+                dims[d] = (int) size;
+            }
+            ScopeNode childProto = buildClaferScope(c, baseName + "_0", c.name().span(), proto, env, true);
+            proto.indexed.put(baseName, new IndexedInfo(baseName, dims, c.name().span(), childProto));
         }
 
         private Optional<GCard> expandGCard(Optional<GCard> gcard, Map<String, Value> env) {
@@ -553,13 +698,6 @@ final class StaticExpansion {
                                 case IntVal iv -> ConstEval.toSyntaxInt(id.span(), iv.value());
                                 case TypeVal tv -> withSpan(tv.exp(), id.span());
                             };
-                        }
-                        // Check if user wrote a parameterized template name without <...>
-                        TemplateDef uninst = lookupTemplateLexical(scope, text);
-                        if (uninst != null && lookupRegularLexical(scope, text) == null) {
-                            diagnostics.add(new Diagnostic(id.span(),
-                                    "Parameterized abstract clafer '" + text + "' requires "
-                                            + uninst.paramNames.size() + " argument(s) in '<...>'"));
                         }
                     }
                     yield id;
@@ -641,21 +779,25 @@ final class StaticExpansion {
                                 + " argument(s), got " + app.args().size());
             }
             List<Value> evalArgs = new ArrayList<>();
-            List<String> argKeys = new ArrayList<>();
+            List<String> keyParts = new ArrayList<>();
+            List<String> mangledParts = new ArrayList<>();
             for (Exp argExp : app.args()) {
                 Optional<Long> intVal = ConstEval.tryEvalIntArg(argExp, env);
                 if (intVal.isPresent()) {
                     long v = intVal.get();
                     evalArgs.add(new IntVal(v));
-                    argKeys.add(v < 0 ? "m" + Long.toUnsignedString(-v) : Long.toString(v));
+                    keyParts.add("I:" + v);
+                    mangledParts.add(v < 0 ? "m" + Long.toUnsignedString(-v) : Long.toString(v));
                 } else {
-                    Exp expandedArg = substExp(argExp, callScope, env);
-                    String canonical = canonicalTypeKey(expandedArg);
-                    evalArgs.add(new TypeVal(expandedArg, canonical));
-                    argKeys.add(canonical);
+                    Exp selected = ConstEval.resolveStaticIfArg(argExp, env);
+                    Exp expandedArg = substExp(selected, callScope, env);
+                    String display = SyntaxPrinter.print(expandedArg).trim();
+                    evalArgs.add(new TypeVal(expandedArg, display));
+                    keyParts.add("T:" + display);
+                    mangledParts.add(mangledTypePart(expandedArg));
                 }
             }
-            InstKey key = new InstKey(name, List.copyOf(argKeys));
+            InstKey key = new InstKey(name, List.copyOf(keyParts));
             ScopeNode owner = def.owner;
             ScopeNode existing = owner.instantiations.get(key);
             if (existing != null) {
@@ -664,9 +806,9 @@ final class StaticExpansion {
             if (templateDepth >= MAX_TEMPLATE_DEPTH) {
                 throw new EvalException(app.span(),
                         "Template instantiation depth limit (" + MAX_TEMPLATE_DEPTH
-                                + ") exceeded while instantiating '" + name + "<" + String.join(", ", argKeys) + ">'");
+                                + ") exceeded while instantiating '" + name + "<" + String.join(", ", mangledParts) + ">'");
             }
-            String mangled = allocateMangledName(owner, name, argKeys);
+            String mangled = allocateMangledName(owner, name, mangledParts);
             countExpansion(app.span(), 1);
 
             // Memoize BEFORE expanding body so self-referential templates like `next -> Node<N> ?` terminate cleanly
@@ -685,7 +827,7 @@ final class StaticExpansion {
             templateDepth++;
             try {
                 Clafer c = def.decl;
-                instNode.groupCard = expandGCard(c.groupCard(), instEnv);
+                instNode.groupCard = expandGCard(c.groupCard(), def.capturedEnv);
                 instNode.superClafer = c.superClafer()
                         .map(s -> new Super(s.span(), substExp(s.exp(), owner, instEnv)));
                 instNode.reference = c.reference()
@@ -711,18 +853,22 @@ final class StaticExpansion {
             return claferIdAt(app.name().span(), mangled);
         }
 
-        private static String allocateMangledName(ScopeNode owner, String base, List<String> argKeys) {
+        private static String allocateMangledName(ScopeNode owner, String base, List<String> mangledParts) {
             StringBuilder sb = new StringBuilder(base);
-            for (String key : argKeys) {
-                sb.append('_').append(sanitizeIdentPart(key));
+            for (String part : mangledParts) {
+                if (!sb.isEmpty() && sb.charAt(sb.length() - 1) != '_') {
+                    sb.append('_');
+                }
+                sb.append(sanitizeIdentPart(part));
             }
             String candidate = sb.toString();
-            if (owner.usedNames.add(candidate)) {
+            if (!owner.reservedNames.contains(candidate) && owner.usedNames.add(candidate)) {
                 return candidate;
             }
+            String sep = (!candidate.isEmpty() && candidate.charAt(candidate.length() - 1) == '_') ? "" : "_";
             for (int suffix = 1; ; suffix++) {
-                String alt = candidate + "_" + suffix;
-                if (owner.usedNames.add(alt)) {
+                String alt = candidate + sep + suffix;
+                if (!owner.reservedNames.contains(alt) && owner.usedNames.add(alt)) {
                     return alt;
                 }
             }
@@ -749,11 +895,11 @@ final class StaticExpansion {
             return sb.isEmpty() ? "T" : sb.toString();
         }
 
-        private static String canonicalTypeKey(Exp exp) {
+        private static String mangledTypePart(Exp exp) {
             return switch (exp) {
                 case ClaferId id -> id.name().path().get(id.name().path().size() - 1).text();
                 case Binary b when b.op() == BinaryOp.Join ->
-                        canonicalTypeKey(b.left()) + "_" + canonicalTypeKey(b.right());
+                        mangledTypePart(b.left()) + "_" + mangledTypePart(b.right());
                 default -> sanitizeIdentPart(SyntaxPrinter.print(exp).trim());
             };
         }
@@ -762,7 +908,7 @@ final class StaticExpansion {
             if (exp instanceof ClaferId id) {
                 String text = id.name().path().get(id.name().path().size() - 1).text();
                 for (ScopeNode s = fromScope; s != null; s = s.parent) {
-                    ScopeNode found = s.children.get(text);
+                    ScopeNode found = lookupStaticChild(s, text, Collections.newSetFromMap(new IdentityHashMap<>()));
                     if (found != null) {
                         return found;
                     }
@@ -774,7 +920,31 @@ final class StaticExpansion {
                 if (left == null) {
                     return null;
                 }
-                return left.children.get(rightId.name().path().get(rightId.name().path().size() - 1).text());
+                return lookupStaticChild(left,
+                        rightId.name().path().get(rightId.name().path().size() - 1).text(),
+                        Collections.newSetFromMap(new IdentityHashMap<>()));
+            }
+            return null;
+        }
+
+        private ScopeNode lookupStaticChild(ScopeNode scope, String name, Set<ScopeNode> visited) {
+            if (scope == null || !visited.add(scope)) {
+                return null;
+            }
+            ScopeNode direct = scope.children.get(name);
+            if (direct != null) {
+                return direct;
+            }
+            PendingClafer pc = scope.pendingClafers.remove(name);
+            if (pc != null) {
+                return expandPendingClafer(pc, scope);
+            }
+            if (scope.superClafer.isPresent()) {
+                ScopeNode sup = resolveStaticTargetScope(scope.superClafer.get().exp(),
+                        scope.parent != null ? scope.parent : root);
+                if (sup != null) {
+                    return lookupStaticChild(sup, name, visited);
+                }
             }
             return null;
         }
@@ -807,143 +977,229 @@ final class StaticExpansion {
             return null;
         }
 
-        private ScopeNode lookupRegularLexical(ScopeNode from, String name) {
+        private TemplateDef lookupTemplateOnScopePhase2(ScopeNode scope, String name, Set<ScopeNode> visited) {
+            for (ScopeNode cur = scope; cur != null && visited.add(cur); cur = superScopeOf(cur)) {
+                TemplateDef def = cur.templates.get(name);
+                if (def != null) {
+                    return def;
+                }
+            }
+            return null;
+        }
+
+        private TemplateDef lookupTemplateLexicalPhase2(ScopeNode from, String name) {
             for (ScopeNode s = from; s != null; s = s.parent) {
-                ScopeNode c = s.children.get(name);
-                if (c != null) {
-                    return c;
+                TemplateDef def = lookupTemplateOnScopePhase2(s, name,
+                        Collections.newSetFromMap(new IdentityHashMap<>()));
+                if (def != null) {
+                    return def;
                 }
             }
             return null;
         }
 
         // ------------------------------------------------------------------
-        // Phase 2: Scope Linking & Index / Slice Lowering
+        // Phase 2: Lazy Scope Linking & Index / Slice Lowering
         // ------------------------------------------------------------------
 
-        private void linkScopes(ScopeNode scope) {
-            for (ScopeNode child : scope.children.values()) {
-                linkHeader(child);
-                linkScopes(child);
-            }
-            for (IndexedInfo info : scope.indexed.values()) {
-                if (info.prototype() != null && !scope.children.containsValue(info.prototype())) {
-                    linkHeader(info.prototype());
-                    linkScopes(info.prototype());
-                }
-            }
-            for (Object slot : scope.slots) {
-                if (slot instanceof ExpandedClaferUse ecu) {
-                    linkHeader(ecu.bodyScope());
-                    linkScopes(ecu.bodyScope());
-                }
-            }
-        }
-
-        private void linkHeader(ScopeNode node) {
-            if (node.superClafer.isPresent()) {
-                node.superScope = resolveScopePath(node.superClafer.get().exp(), node.parent);
-            }
-            if (node.reference.isPresent()) {
-                node.refTargetScope = resolveScopePath(node.reference.get().exp(), node.parent);
-            }
-        }
-
-        private ScopeNode resolveScopePath(Exp exp, ScopeNode from) {
-            List<String> segs = new ArrayList<>();
-            if (!extractPath(exp, segs) || segs.isEmpty()) {
+        private ScopeNode superScopeOf(ScopeNode node) {
+            if (node == null) {
                 return null;
             }
-            String first = segs.get(0);
-            if (PrimitiveTypes.contains(first)) {
+            if (node.superLinked) {
+                return node.superScope;
+            }
+            if (node.superLinking) {
                 return null;
             }
-            ScopeNode cur = null;
-            // Lexical search upward, checking own children and inherited children
-            for (ScopeNode s = from; s != null && cur == null; s = s.parent) {
-                cur = lookupChildInScope(s, first, new HashSet<>());
+            node.superLinking = true;
+            try {
+                if (node.superClafer.isPresent()) {
+                    node.superScope = resolveScopePath(node.superClafer.get().exp(),
+                            node.parent != null ? node.parent : root, node);
+                }
+            } finally {
+                node.superLinking = false;
+                node.superLinked = true;
             }
-            if (cur == null) {
-                cur = root.children.get(first);
-            }
-            for (int i = 1; i < segs.size() && cur != null; i++) {
-                cur = lookupChildInScope(cur, segs.get(i), new HashSet<>());
-            }
-            return cur;
+            return node.superScope;
         }
 
-        private static boolean extractPath(Exp exp, List<String> out) {
+        private ScopeNode refTargetScopeOf(ScopeNode node) {
+            if (node == null) {
+                return null;
+            }
+            if (node.refLinked) {
+                return node.refTargetScope;
+            }
+            if (node.refLinking) {
+                return null;
+            }
+            node.refLinking = true;
+            try {
+                if (node.reference.isPresent()) {
+                    node.refTargetScope = resolveScopePath(node.reference.get().exp(),
+                            node.parent != null ? node.parent : root, null);
+                }
+            } finally {
+                node.refLinking = false;
+                node.refLinked = true;
+            }
+            return node.refTargetScope;
+        }
+
+        private ScopeNode resolveScopePath(Exp exp, ScopeNode from, ScopeNode skipSelf) {
+            if (exp instanceof IndexExp) {
+                Exp base = exp;
+                while (base instanceof IndexExp ix) {
+                    base = ix.target();
+                }
+                return resolveScopePath(base, from, skipSelf);
+            }
             if (exp instanceof ClaferId id) {
-                out.add(id.name().path().get(id.name().path().size() - 1).text());
-                return true;
-            }
-            if (exp instanceof Binary b && b.op() == BinaryOp.Join) {
-                return extractPath(b.left(), out) && extractPath(b.right(), out);
-            }
-            return false;
-        }
-
-        private ScopeNode lookupChildInScope(ScopeNode scope, String name, Set<ScopeNode> visited) {
-            if (scope == null || !visited.add(scope)) {
+                String name = id.name().path().get(id.name().path().size() - 1).text();
+                if (PrimitiveTypes.contains(name) || name.equals("root") || name.equals("noclafer")) {
+                    return null;
+                }
+                if (name.equals("this")) {
+                    return from;
+                }
+                if (name.equals("parent")) {
+                    return from != null ? from.parent : null;
+                }
+                for (ScopeNode s = from; s != null; s = s.parent) {
+                    LookupHit hit = lookupMemberHierarchy(s, name,
+                            Collections.newSetFromMap(new IdentityHashMap<>()), skipSelf);
+                    if (hit != null) {
+                        return hit.indexed() != null ? hit.indexed().prototype() : hit.clafer();
+                    }
+                }
                 return null;
             }
-            ScopeNode direct = scope.children.get(name);
-            if (direct != null) {
-                return direct;
-            }
-            if (scope.superScope != null) {
-                ScopeNode inherited = lookupChildInScope(scope.superScope, name, visited);
-                if (inherited != null) {
-                    return inherited;
+            if (exp instanceof Binary b && b.op() == BinaryOp.Join && b.right() instanceof ClaferId rightId) {
+                ScopeNode left = resolveScopePath(b.left(), from, null);
+                if (left == null) {
+                    return null;
                 }
+                String member = rightId.name().path().get(rightId.name().path().size() - 1).text();
+                if (member.equals("dref")) {
+                    return findRefTarget(left, Collections.newSetFromMap(new IdentityHashMap<>()));
+                }
+                if (member.equals("parent")) {
+                    return left.parent;
+                }
+                LookupHit hit = lookupMember(left, member, skipSelf);
+                return hit != null ? (hit.indexed() != null ? hit.indexed().prototype() : hit.clafer()) : null;
             }
             return null;
         }
 
         private LookupHit lookupMember(ScopeNode owner, String name) {
+            return lookupMember(owner, name, null);
+        }
+
+        private LookupHit lookupMember(ScopeNode owner, String name, ScopeNode skipSelf) {
             if (owner == null) {
                 return null;
             }
-            LookupHit hit = lookupMemberHierarchy(owner, name, Collections.newSetFromMap(new IdentityHashMap<>()));
+            LookupHit hit = lookupMemberHierarchy(owner, name,
+                    Collections.newSetFromMap(new IdentityHashMap<>()), skipSelf);
             if (hit != null) {
                 return hit;
             }
             // Follow reference target chain (Clafer resolves target children after own/inherited children)
             ScopeNode refTarget = findRefTarget(owner, Collections.newSetFromMap(new IdentityHashMap<>()));
             if (refTarget != null) {
-                return lookupMember(refTarget, name);
+                return lookupMember(refTarget, name, skipSelf);
             }
             return null;
         }
 
-        private LookupHit lookupMemberHierarchy(ScopeNode owner, String name, Set<ScopeNode> visited) {
-            for (ScopeNode cur = owner; cur != null && visited.add(cur); cur = cur.superScope) {
+        private LookupHit lookupMemberHierarchy(ScopeNode owner, String name, Set<ScopeNode> visited,
+                ScopeNode skipSelf) {
+            for (ScopeNode cur = owner; cur != null && visited.add(cur); cur = superScopeOf(cur)) {
                 IndexedInfo idx = cur.indexed.get(name);
                 if (idx != null) {
                     return new LookupHit(null, idx);
                 }
                 ScopeNode child = cur.children.get(name);
-                if (child != null) {
+                if (child != null && child != skipSelf) {
                     return new LookupHit(child, null);
                 }
             }
             return null;
         }
 
+        private LookupHit lookupDescendants(ScopeNode owner, String name) {
+            if (owner == null || owner == root) {
+                return null;
+            }
+            Deque<ScopeNode> queue = new ArrayDeque<>();
+            Set<ScopeNode> queued = Collections.newSetFromMap(new IdentityHashMap<>());
+            enqueueHierarchyChildren(owner, queue, queued);
+            while (!queue.isEmpty()) {
+                ScopeNode cur = queue.poll();
+                LookupHit hit = lookupMemberHierarchy(cur, name,
+                        Collections.newSetFromMap(new IdentityHashMap<>()), null);
+                if (hit != null) {
+                    return hit;
+                }
+                enqueueHierarchyChildren(cur, queue, queued);
+            }
+            return null;
+        }
+
+        private void enqueueHierarchyChildren(ScopeNode owner, Deque<ScopeNode> queue, Set<ScopeNode> queued) {
+            Set<ScopeNode> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+            for (ScopeNode cur = owner; cur != null && visited.add(cur); cur = superScopeOf(cur)) {
+                for (ScopeNode child : cur.children.values()) {
+                    if (queued.add(child)) {
+                        queue.add(child);
+                    }
+                }
+            }
+        }
+
         private ScopeNode findRefTarget(ScopeNode owner, Set<ScopeNode> visited) {
-            for (ScopeNode cur = owner; cur != null && visited.add(cur); cur = cur.superScope) {
-                if (cur.refTargetScope != null) {
-                    return cur.refTargetScope;
+            for (ScopeNode cur = owner; cur != null && visited.add(cur); cur = superScopeOf(cur)) {
+                ScopeNode target = refTargetScopeOf(cur);
+                if (target != null) {
+                    return target;
                 }
             }
             return null;
         }
 
+        /**
+         * Resolves a bare identifier matching Clafer's {@link Resolver#resolveName} order:
+         * (1) direct/inherited members and descendants of {@code ctx};
+         * (2) direct/inherited members of enclosing ancestors up to {@code root}
+         *     (without following ancestors' reference targets);
+         * (3) children of {@code ctx}'s own reference target.
+         */
         private LookupHit lookupLexical(ScopeNode ctx, String name) {
-            for (ScopeNode cur = ctx; cur != null; cur = cur.parent) {
-                LookupHit hit = lookupMember(cur, name);
-                if (hit != null) {
-                    return hit;
+            if (ctx != null) {
+                LookupHit own = lookupMemberHierarchy(ctx, name,
+                        Collections.newSetFromMap(new IdentityHashMap<>()), null);
+                if (own != null) {
+                    return own;
+                }
+                LookupHit desc = lookupDescendants(ctx, name);
+                if (desc != null) {
+                    return desc;
+                }
+                for (ScopeNode anc = ctx.parent; anc != null; anc = anc.parent) {
+                    LookupHit hit = lookupMemberHierarchy(anc, name,
+                            Collections.newSetFromMap(new IdentityHashMap<>()), null);
+                    if (hit != null) {
+                        return hit;
+                    }
+                }
+                if (ctx != root) {
+                    ScopeNode refTarget = findRefTarget(ctx, Collections.newSetFromMap(new IdentityHashMap<>()));
+                    if (refTarget != null) {
+                        return lookupMember(refTarget, name);
+                    }
                 }
             }
             return null;
@@ -991,6 +1247,8 @@ final class StaticExpansion {
 
         private Clafer materializeClafer(ScopeNode node) {
             ScopeNode headerCtx = node.parent != null ? node.parent : root;
+            Optional<Super> sup = node.superClafer.map(s -> new Super(s.span(),
+                    lowerExp(s.exp(), headerCtx, Map.of())));
             Optional<Reference> ref = node.reference.map(r -> new Reference(r.span(), r.bag(),
                     lowerExp(r.exp(), headerCtx, Map.of())));
             Optional<Init> init = node.init.map(i -> new Init(i.span(), i.how(),
@@ -1009,7 +1267,7 @@ final class StaticExpansion {
                 elements = Optional.of(new Elements(elSpan, els));
             }
             return new Clafer(node.span, node.isAbstract, node.modifiers, node.groupCard, node.nameIdent,
-                    List.of(), List.of(), node.superClafer, ref, node.card, init, trans, elements);
+                    List.of(), List.of(), sup, ref, node.card, init, trans, elements);
         }
 
         private Exp lowerExp(Exp exp, ScopeNode ctx, Map<String, Optional<ScopeNode>> locals) {
@@ -1075,6 +1333,20 @@ final class StaticExpansion {
                 case Binary b -> {
                     PathResult l = lowerPath(b.left(), ctx, locals);
                     PathResult r = lowerPath(b.right(), ctx, locals);
+                    if (b.op() == BinaryOp.Union) {
+                        if (l.exps().isEmpty()) {
+                            yield r;
+                        }
+                        if (r.exps().isEmpty()) {
+                            yield l;
+                        }
+                        if (l.elemScope() != null && l.elemScope() == r.elemScope()) {
+                            List<Exp> combined = new ArrayList<>(l.exps().size() + r.exps().size());
+                            combined.addAll(l.exps());
+                            combined.addAll(r.exps());
+                            yield new PathResult(combined, l.elemScope());
+                        }
+                    }
                     ScopeNode inferred = (b.op() == BinaryOp.Union || b.op() == BinaryOp.UnionCom
                             || b.op() == BinaryOp.Difference || b.op() == BinaryOp.Intersection)
                             ? commonScope(l.elemScope(), r.elemScope()) : null;
@@ -1094,7 +1366,7 @@ final class StaticExpansion {
             };
         }
 
-        private static ScopeNode commonScope(ScopeNode a, ScopeNode b) {
+        private ScopeNode commonScope(ScopeNode a, ScopeNode b) {
             if (a == null) {
                 return b;
             }
@@ -1102,10 +1374,10 @@ final class StaticExpansion {
                 return a;
             }
             Set<ScopeNode> ancA = Collections.newSetFromMap(new IdentityHashMap<>());
-            for (ScopeNode cur = a; cur != null && ancA.add(cur); cur = cur.superScope) {
+            for (ScopeNode cur = a; cur != null && ancA.add(cur); cur = superScopeOf(cur)) {
                 // collect
             }
-            for (ScopeNode cur = b; cur != null; cur = cur.superScope) {
+            for (ScopeNode cur = b; cur != null; cur = superScopeOf(cur)) {
                 if (ancA.contains(cur)) {
                     return cur;
                 }
@@ -1135,6 +1407,14 @@ final class StaticExpansion {
             }
             LookupHit hit = lookupLexical(ctx, text);
             if (hit == null) {
+                if (id.name().path().size() == 1) {
+                    TemplateDef uninst = lookupTemplateLexicalPhase2(ctx, text);
+                    if (uninst != null) {
+                        diagnostics.add(new Diagnostic(id.span(),
+                                "Parameterized abstract clafer '" + text + "' requires "
+                                        + uninst.paramNames.size() + " argument(s) in '<...>'"));
+                    }
+                }
                 return new PathResult(List.of(id), null);
             }
             if (hit.indexed() != null) {
@@ -1178,6 +1458,15 @@ final class StaticExpansion {
                     return new PathResult(out, nextScope);
                 }
                 LookupHit hit = left.elemScope() != null ? lookupMember(left.elemScope(), member) : null;
+                if (hit == null && left.elemScope() != null) {
+                    TemplateDef uninst = lookupTemplateOnScopePhase2(left.elemScope(), member,
+                            Collections.newSetFromMap(new IdentityHashMap<>()));
+                    if (uninst != null) {
+                        diagnostics.add(new Diagnostic(rightId.span(),
+                                "Parameterized abstract clafer '" + member + "' requires "
+                                        + uninst.paramNames.size() + " argument(s) in '<...>'"));
+                    }
+                }
                 if (hit != null && hit.indexed() != null) {
                     IndexedInfo info = hit.indexed();
                     if (left.exps().isEmpty()) {
@@ -1245,10 +1534,10 @@ final class StaticExpansion {
                                 "'" + member + "' in '" + recv.elemScope().name + "' is not an indexed clafer");
                     }
                     IndexedInfo info = hit.indexed();
-                    if (recv.exps().isEmpty()) {
+                    List<String> names = expandSliceNames(info, args, exp.span());
+                    if (recv.exps().isEmpty() || names.isEmpty()) {
                         return new PathResult(List.of(), info.prototype());
                     }
-                    List<String> names = expandSliceNames(info, args, exp.span());
                     List<Exp> out = new ArrayList<>(recv.exps().size() * names.size());
                     for (Exp r : recv.exps()) {
                         for (String n : names) {
@@ -1283,6 +1572,7 @@ final class StaticExpansion {
             }
             List<int[]> ranges = new ArrayList<>(dims.length);
             long total = 1;
+            boolean empty = false;
             for (int d = 0; d < dims.length; d++) {
                 int size = dims[d];
                 int lo;
@@ -1303,7 +1593,8 @@ final class StaticExpansion {
                     long rLo = ConstEval.evalInt(r.low(), Map.of(), "Slice lower bound");
                     long rHi = ConstEval.evalInt(r.high(), Map.of(), "Slice upper bound");
                     if (rLo > rHi) {
-                        return List.of(); // empty slice
+                        empty = true;
+                        continue;
                     }
                     if (rLo < 0 || rHi >= size) {
                         throw new EvalException(r.span(), "Slice " + rLo + ".." + rHi
@@ -1314,14 +1605,20 @@ final class StaticExpansion {
                     hi = (int) rHi;
                 }
                 if (lo > hi) {
-                    return List.of();
+                    empty = true;
+                    continue;
                 }
-                ranges.add(new int[]{lo, hi});
-                total *= (hi - lo + 1L);
-                if (total > MAX_EXPANSION_ELEMENTS) {
-                    throw new EvalException(span, "Slice over '" + info.baseName() + "' exceeds maximum limit of "
-                            + MAX_EXPANSION_ELEMENTS + " elements");
+                if (!empty) {
+                    ranges.add(new int[]{lo, hi});
+                    total *= (hi - lo + 1L);
+                    if (total > MAX_EXPANSION_ELEMENTS) {
+                        throw new EvalException(span, "Slice over '" + info.baseName() + "' exceeds maximum limit of "
+                                + MAX_EXPANSION_ELEMENTS + " elements");
+                    }
                 }
+            }
+            if (empty) {
+                return List.of();
             }
             List<String> out = new ArrayList<>((int) total);
             buildTupleNames(info.baseName(), ranges, 0, new int[dims.length], out);

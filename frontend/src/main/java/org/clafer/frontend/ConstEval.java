@@ -190,15 +190,33 @@ final class ConstEval {
      * identifier inside arithmetic).
      */
     static Optional<Long> tryEvalIntArg(Exp exp, Map<String, Value> env) {
+        if (exp instanceof IfThenElse ite) {
+            return evalBool(ite.condition(), env)
+                    ? tryEvalIntArg(ite.then(), env)
+                    : tryEvalIntArg(ite.otherwise(), env);
+        }
         if (isTypeLikeArg(exp, env)) {
             return Optional.empty();
         }
         return Optional.of(evalInt(exp, env, "Template integer argument"));
     }
 
+    /**
+     * Evaluates any outermost compile-time {@code if ... then ... else ...}
+     * conditional wrapping a template type argument, returning only the taken
+     * branch so untaken branches are never instantiated.
+     */
+    static Exp resolveStaticIfArg(Exp exp, Map<String, Value> env) {
+        while (exp instanceof IfThenElse ite) {
+            exp = evalBool(ite.condition(), env) ? ite.then() : ite.otherwise();
+        }
+        return exp;
+    }
+
     private static boolean isTypeLikeArg(Exp exp, Map<String, Value> env) {
         return switch (exp) {
             case TemplateApp t -> true;
+            case IndexExp ix -> true;
             case ClaferId id -> {
                 if (id.name().path().size() != 1) {
                     yield true;
@@ -208,8 +226,12 @@ final class ConstEval {
             }
             case Binary b -> b.op() == BinaryOp.Join
                     || b.op() == BinaryOp.Union
+                    || b.op() == BinaryOp.UnionCom
                     || b.op() == BinaryOp.Difference
-                    || b.op() == BinaryOp.Intersection;
+                    || b.op() == BinaryOp.Intersection
+                    || b.op() == BinaryOp.IntersectionDeprecated
+                    || b.op() == BinaryOp.Domain
+                    || b.op() == BinaryOp.Range;
             default -> false;
         };
     }

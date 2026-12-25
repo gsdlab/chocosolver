@@ -104,8 +104,8 @@ public final class ClaferParser {
     private boolean inTypeContext = false;
     // Nesting depth of '<...>' template argument lists for splitting '>>' in nested apps like Box<Word<8>>.
     private int templateDepth = 0;
-    private boolean pendingGt = false;
-    private SourceSpan pendingGtSpan = null;
+    private Token pendingGt = null;
+    private Token lastSplitGt = null;
 
     private ClaferParser(List<Token> tokens) {
         this.tokens = tokens;
@@ -154,14 +154,26 @@ public final class ClaferParser {
     // Tokens
     // ------------------------------------------------------------------
     private Token peek() {
-        return tokens.get(pos);
+        return pendingGt != null ? pendingGt : tokens.get(pos);
     }
 
     private Token peek(int offset) {
+        if (pendingGt != null) {
+            if (offset == 0) {
+                return pendingGt;
+            }
+            return tokens.get(Math.min(pos + offset - 1, tokens.size() - 1));
+        }
         return tokens.get(Math.min(pos + offset, tokens.size() - 1));
     }
 
     private Token take() {
+        if (pendingGt != null) {
+            Token t = pendingGt;
+            pendingGt = null;
+            lastSplitGt = null;
+            return t;
+        }
         Token t = tokens.get(pos);
         if (t.kind() != TokenKind.EOF) {
             pos++;
@@ -182,7 +194,7 @@ public final class ClaferParser {
 
     private boolean accept(String text) {
         if (at(text)) {
-            pos++;
+            take();
             return true;
         }
         return false;
@@ -207,28 +219,23 @@ public final class ClaferParser {
         return a.endLine() == b.line() && a.endColumn() == b.column();
     }
 
-    private boolean atGt() {
-        return pendingGt || at(">") || (templateDepth >= 2 && at(">>"));
-    }
-
     private Token consumeGt() {
-        if (pendingGt) {
-            pendingGt = false;
-            SourceSpan s = pendingGtSpan;
-            pendingGtSpan = null;
-            return new Token(TokenKind.SYMBOL, ">", s);
+        if (pendingGt != null) {
+            return take();
         }
         if (at(">")) {
             return take();
         }
         if (templateDepth >= 2 && at(">>")) {
             Token t = take();
-            SourceSpan first = new SourceSpan(t.span().line(), t.span().column(),
+            SourceSpan firstSpan = new SourceSpan(t.span().line(), t.span().column(),
                     t.span().line(), t.span().column() + 1);
-            pendingGt = true;
-            pendingGtSpan = new SourceSpan(t.span().line(), t.span().column() + 1,
+            SourceSpan secondSpan = new SourceSpan(t.span().line(), t.span().column() + 1,
                     t.span().endLine(), t.span().endColumn());
-            return new Token(TokenKind.SYMBOL, ">", first);
+            Token first = new Token(TokenKind.SYMBOL, ">", firstSpan);
+            pendingGt = new Token(TokenKind.SYMBOL, ">", secondSpan);
+            lastSplitGt = first;
+            return first;
         }
         throw error(peek(), "Expected '>' but found " + show(peek()));
     }
@@ -253,6 +260,9 @@ public final class ClaferParser {
      * inserted
      */
     private Token last() {
+        if (pendingGt != null && lastSplitGt != null) {
+            return lastSplitGt;
+        }
         for (int i = pos - 1; i > 0; i--) {
             TokenKind kind = tokens.get(i).kind();
             if (kind != TokenKind.INDENT && kind != TokenKind.DEDENT && kind != TokenKind.SEPARATOR) {
@@ -356,6 +366,8 @@ public final class ClaferParser {
      */
     private void recover(ParseError e, int before) {
         diagnostics.add(e.diagnostic);
+        pendingGt = null;
+        lastSplitGt = null;
         if (pos == before && peek().kind() != TokenKind.EOF) {
             Token t = take();
             if (isOpen(t)) {
@@ -1061,7 +1073,7 @@ public final class ClaferParser {
                 op = BinaryOp.NotIn;
             } else if ((t.kind() == TokenKind.SYMBOL || t.kind() == TokenKind.KEYWORD)
                     && Comparisons.containsKey(t.text())) {
-                pos++;
+                take();
                 op = Comparisons.get(t.text());
             } else {
                 return left;
@@ -1240,7 +1252,7 @@ public final class ClaferParser {
         switch (t.kind()) {
             case WORD -> {
                 Name name = name();
-                if (!pendingGt && at("<") && (inTypeContext || isAdjacent(last(), peek()))) {
+                if (at("<") && (inTypeContext || isAdjacent(last(), peek()))) {
                     Optional<TemplateApp> app = tryTemplateApp(name, inTypeContext);
                     if (app.isPresent()) {
                         return app.get();
@@ -1290,8 +1302,8 @@ public final class ClaferParser {
     private Optional<TemplateApp> tryTemplateApp(Name name, boolean commit) {
         int savedPos = pos;
         int savedTemplateDepth = templateDepth;
-        boolean savedPendingGt = pendingGt;
-        SourceSpan savedPendingGtSpan = pendingGtSpan;
+        Token savedPendingGt = pendingGt;
+        Token savedLastSplitGt = lastSplitGt;
         boolean savedComma = allowCommaUnion;
         boolean savedType = inTypeContext;
         int savedDiagnostics = diagnostics.size();
@@ -1317,7 +1329,7 @@ public final class ClaferParser {
             if (commit) {
                 templateDepth = savedTemplateDepth;
                 pendingGt = savedPendingGt;
-                pendingGtSpan = savedPendingGtSpan;
+                lastSplitGt = savedLastSplitGt;
                 allowCommaUnion = savedComma;
                 inTypeContext = savedType;
                 throw e;
@@ -1325,7 +1337,7 @@ public final class ClaferParser {
             pos = savedPos;
             templateDepth = savedTemplateDepth;
             pendingGt = savedPendingGt;
-            pendingGtSpan = savedPendingGtSpan;
+            lastSplitGt = savedLastSplitGt;
             allowCommaUnion = savedComma;
             inTypeContext = savedType;
             while (diagnostics.size() > savedDiagnostics) {

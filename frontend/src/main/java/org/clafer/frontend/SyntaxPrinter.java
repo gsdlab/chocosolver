@@ -181,7 +181,7 @@ public final class SyntaxPrinter {
             switch (c) {
                 case CardSymbol s -> doc(s.symbol());
                 case CardNum n -> doc(n.number());
-                case CardExp e -> exp(0, e.exp());
+                case CardExp e -> cardBound(e.exp());
                 case NCard n -> ncard(n);
                 case NCardExp n -> ncardExp(n);
             }
@@ -195,12 +195,22 @@ public final class SyntaxPrinter {
     }
 
     private void ncardExp(NCardExp n) {
-        exp(0, n.low());
+        cardBound(n.low());
         doc("..");
         if (n.high().isPresent()) {
-            exp(0, n.high().get());
+            cardBound(n.high().get());
         } else {
             doc("*");
+        }
+    }
+
+    private void cardBound(Exp e) {
+        if (e instanceof Literal || (e instanceof ClaferId id && id.name().path().size() == 1)) {
+            exp(0, e);
+        } else {
+            doc("(");
+            exp(0, e);
+            doc(")");
         }
     }
 

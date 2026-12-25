@@ -384,6 +384,245 @@ public class IndexedSequencesTest {
         assertDiagnostic("abstract Bag<S>\n  x 0..S\nb : Bag<-1>\n", "non-negative");
         assertDiagnostic("abstract Bag<S>\n  x 5..S\nb : Bag<2>\n", "exceeds upper bound");
         assertDiagnostic("for this in 0..2\n  [ 1 = 1 ]\n", "cannot be a reserved keyword");
+        assertDiagnostic("a ?\na[3] ?\n", "collides with another declaration");
+        assertDiagnostic("a[3] ?\na ?\n", "collides with");
+        assertDiagnostic("this[3] ?\n", "cannot be named after a reserved keyword");
+        assertDiagnostic("abstract integer<N>\n  bit[N] ?\n", "cannot be named after a reserved keyword");
+        assertDiagnostic("cell[3][3] ?\n[ some cell[2..1][99] ]\n", "out of bounds");
+        assertDiagnostic("for i in 0..50000\n  for j in 0..50000\n    if 1 = 2\n      a ?\n", "exceeded the maximum limit");
+        assertDiagnostic("for i in -9223372036854775807..9223372036854775807\n  if 1 = 2\n    a ?\n", "exceeds the maximum limit");
+        assertDiagnostic("abstract Outer\n  abstract Inner<M>\n    x[M] ?\nw : Outer.Inner\n", "requires 1 argument(s)");
+        assertDiagnostic("abstract Grid<R, C>\n  row[R]\n    c[C] ?\n  [ some row.c[99] ]\ng : Grid<0, 3>\n", "out of bounds");
+    }
+
+    @Test
+    public void nestedTemplateTrailingTokensAndSyntaxPrinterCardRoundTrip() {
+        String source = """
+                //# OPTIONS --minint=0 --maxint=10
+                abstract Word<N>
+                    bit[N] ?
+                abstract Box<T>
+                    item : T
+                x : Box<Word<4>> *
+                y : Box<Word<4>> +
+                z : Box<Box<Word<4>>> *
+                [ some Box<Word<4>>.item ]
+                [ #Box<Word<4>> + 1 >= 1 ]
+                [ some (Box<Word<4>> ++ Box<Word<4>>) ]
+                """;
+        ToIr.Result res = ToIr.toIr(source);
+        assertEquals(List.of(), res.messages());
+
+        // SyntaxPrinter preserves parentheses in CardExp / NCardExp so printed syntax parses back.
+        for (String cardSource : List.of(
+                "abstract Item\nabstract Bag<S>\n    exprCard -> Item (S - 1)\nb : Bag<3>\n",
+                "abstract Item\nabstract Bag<S>\n    bounded -> Item 0..(S - 1)\nb : Bag<3>\n")) {
+            ClaferParser.Result parsed = ClaferParser.parse(cardSource);
+            assertEquals(List.of(), parsed.diagnostics());
+            String printed = SyntaxPrinter.print(parsed.model());
+            assertEquals(List.of(), ClaferParser.parse(printed, true).diagnostics());
+            assertEquals(List.of(), ToIr.toIr("//# OPTIONS --no-layout\n" + printed).messages());
+        }
+    }
+
+    @Test
+    public void monomorphizationKeysAvoidCollisionsAcrossTypesIntsAndOperators() {
+        String source = """
+                //# OPTIONS --minint=-5 --maxint=10
+                abstract A_B
+                    v -> integer = 1
+                ab : A_B
+                abstract A
+                    B
+                        v -> integer = 2
+                aInst : A
+                abstract Holder<T>
+                    item -> T
+                h1 : Holder<A_B>
+                h2 : Holder<A.B>
+                [ h1.item.v = 1 ]
+                [ h2.item.v = 2 ]
+
+                abstract C
+                abstract D
+                c1 : C
+                d1 : D
+                abstract RefSet<T>
+                    r -> T ?
+                r1 : RefSet<C ++ D>
+                r2 : RefSet<C -- D>
+                r3 : RefSet<C ** D>
+
+                abstract m1
+                abstract Tag<K>
+                    val -> integer = 1
+                tInt : Tag<-1>
+                tType : Tag<m1>
+
+                abstract Pair_<N>
+                    p[N] ?
+                pr : Pair_<2>
+                """;
+        ToIr.Result res = ToIr.toIr(source);
+        assertEquals(List.of(), res.messages());
+        String explicit = ExplicitPrinter.print(res.model(), false);
+        // h1 and h2 must NOT alias the same monomorph.
+        assertTrue(explicit, explicit.contains("h1 : Holder_A_B"));
+        assertTrue(explicit, explicit.contains("h2 : Holder_A_B_1"));
+        // RefSet<C ++ D>, RefSet<C -- D>, RefSet<C ** D> must be 3 distinct monomorphs.
+        assertTrue(explicit, explicit.contains("r1 : RefSet_C_D"));
+        assertTrue(explicit, explicit.contains("r2 : RefSet_C_D_1"));
+        assertTrue(explicit, explicit.contains("r3 : RefSet_C_D_2"));
+        // Tag<-1> and Tag<m1> must NOT alias each other.
+        assertTrue(explicit, explicit.contains("tInt : Tag_m1"));
+        assertTrue(explicit, explicit.contains("tType : Tag_m1_1"));
+        // Trailing underscore template must not emit '__' warnings.
+        Syntax.Model expanded = StaticExpansion.expand(ClaferParser.parse(source).model()).model();
+        assertEquals("", Warnings.of(res, expanded, false));
+    }
+
+    @Test
+    public void lexicalResolutionMatchesClaferOrderForAncestorsDescendantsAndRefTargets() {
+        String source = """
+                //# OPTIONS --minint=0 --maxint=10
+                abstract Port
+                    c[3] -> integer
+                abstract Component
+                    c[2] -> integer
+                    link -> Port
+                        [ #c = 2 ]
+                        [ #this.c = 3 ]
+                        [ #this.dref.c = 3 ]
+                p : Port
+                comp : Component
+
+                cell[2] -> integer
+                System
+                    sub
+                        cell[3] -> integer
+                    [ #cell = 3 ]
+                """;
+        ToIr.Result res = ToIr.toIr(source);
+        assertEquals(List.of(), res.messages());
+        String explicit = ExplicitPrinter.print(res.model(), false);
+        // Inside Component.link, bare `c` resolves to Component's 2-element c (no c_2 from Port).
+        assertFalse("Component.link bare `c` must not pull Port.c_2:\n" + explicit,
+                explicit.contains("this.parent.c_0 ++ this.parent.c_1 ++ this.dref.c_2"));
+        // Inside System, bare `cell` resolves to descendant sub.cell (3 elements).
+        assertTrue(explicit, explicit.contains("this.sub.cell_2"));
+    }
+
+    @Test
+    public void forwardNestedTemplatesSuperPathsIndexedRefsConditionalTypesAndSliceUnions() {
+        String source = """
+                //# OPTIONS --minint=0 --maxint=10
+                // Forward references to nested and inherited nested templates and order-independent linking
+                fwdOuter : Outer
+                    fwd1 : Outer.Inner<2>
+                [ fwdOuter.fwd1.slot[1] ]
+                abstract SubOuter : Outer
+                    fwd2 : Inner<3>
+                subInst : SubOuter
+                [ subInst.fwd2.slot[2] ]
+                abstract Outer
+                    abstract Inner<M>
+                        slot[M] ?
+
+                subHolder : Sub
+                    a : Sub.Nested
+                [ subHolder.a.x[0] = 1 ]
+                abstract Sub : Base
+                abstract Base
+                    abstract Nested
+                        x[3] -> integer
+
+                // Super path through indexed clafer and ref target to indexed clafer
+                box[1]
+                    abstract Item
+                        v[3] -> integer
+                    bi : box[0].Item
+                [ box[0].bi.v[2] = 5 ]
+
+                abstract Node
+                    v[3] -> integer
+                n[2] : Node
+                p -> n[0]
+                [ p.v[1] = 2 ]
+                [ #p.v = 3 ]
+
+                // Conditional type argument (untaken branch must not instantiate) and indexed type argument
+                abstract Word<N>
+                    bit[N] ?
+                abstract Holder<T>
+                    item : T
+                abstract Pick<N>
+                    h : Holder<if N = 1 then Word<4> else Word<8>>
+                picked : Pick<1>
+                [ picked.h.item.bit[3] ]
+
+                abstract Ref<T>
+                    target -> T
+                ref0 : Ref<n[0]>
+                [ ref0.target.v[0] = 1 ]
+
+                // Union of slices distributes `.val` cleanly across siblings without common super
+                row[4]
+                    val -> integer
+                for i in 0..3
+                    [ !(row[i].val.dref in (row[0..i-1] ++ row[i+1..3]).val.dref) ]
+
+                // Zero-length outer array preserves nested indexed clafer schema
+                abstract EmptyGrid<R, C>
+                    gr[R]
+                        gc[C] -> integer
+                    [ #gr.gc[0..C-1] = 0 ]
+                eg : EmptyGrid<0, 3>
+
+                // ClaferUse with empty body and with type parameter
+                abstract RowT
+                    rc[2] -> integer
+                HolderUse
+                    `RowT
+                    [ #this.RowT.rc[*] = 2 ]
+                abstract UseBox<T>
+                    `T
+                ub : UseBox<RowT>
+                [ #ub.RowT.rc = 2 ]
+                """;
+        ToIr.Result res = ToIr.toIr(source);
+        assertEquals(List.of(), res.messages());
+        String explicit = ExplicitPrinter.print(res.model(), false);
+        assertTrue(explicit, explicit.contains("abstract 0..* Word_4"));
+        assertFalse("Untaken conditional branch Word<8> must not instantiate:\n" + explicit,
+                explicit.contains("Word_8"));
+        // ModelGraph.cvl emits distinct nodes for each expanded element.
+        String cvl = ModelGraph.cvl(res, "test");
+        assertTrue(cvl, cvl.contains("bit_0"));
+        assertTrue(cvl, cvl.contains("bit_3"));
+    }
+
+    @Test
+    public void uninstantiatedTemplateCheckRespectsLocalsAndRegularChildren() {
+        String source = """
+                //# OPTIONS --minint=0 --maxint=10
+                abstract Word<N>
+                    bit[N] ?
+                abstract Foo
+                f : Foo
+                [ all Word : Foo | some Word ]
+                [ let Word = f in some Word ]
+                abstract Other
+                    [ Word = 5 ]
+                    Word -> integer
+                abstract BaseW
+                    Word -> integer
+                abstract SubW : BaseW
+                    [ Word = 5 ]
+                o : Other
+                sw : SubW
+                """;
+        ToIr.Result res = ToIr.toIr(source);
+        assertEquals(List.of(), res.messages());
     }
 
     private static void assertDiagnostic(String source, String expectedSubstring) {

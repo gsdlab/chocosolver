@@ -233,8 +233,16 @@ final class Index {
         return locations;
     }
 
-    private static boolean same(Target a, Target b) {
-        return a instanceof Clafer ca && b instanceof Clafer cb ? ca.symbol() == cb.symbol() : a.equals(b);
+    private boolean same(Target a, Target b) {
+        if (a instanceof Clafer ca && b instanceof Clafer cb) {
+            if (ca.symbol() == cb.symbol()) {
+                return true;
+            }
+            Occurrence da = declarations.get(ca.symbol());
+            Occurrence db = declarations.get(cb.symbol());
+            return da != null && db != null && da.file() == db.file() && da.span().equals(db.span());
+        }
+        return a.equals(b);
     }
 
     /**
@@ -396,7 +404,6 @@ final class Index {
                         }
                     }
                 }
-                break;
             }
         }
         return out;
@@ -676,6 +683,7 @@ final class Index {
                 }
                 case Syntax.Clafer c -> {
                     syntaxClafers.add(c);
+                    c.groupCard().ifPresent(this::gcard);
                     int mark = scope.size();
                     for (Syntax.Ident param : c.typeParams()) {
                         declare(param, c, c.span());
@@ -684,7 +692,6 @@ final class Index {
                     c.superClafer().ifPresent(s -> exp(s.exp()));
                     c.reference().ifPresent(r -> exp(r.exp()));
                     c.card().ifPresent(this::card);
-                    c.groupCard().ifPresent(this::gcard);
                     c.init().ifPresent(i -> exp(i.exp()));
                     c.transition().ifPresent(t -> {
                         t.arrow().guard().ifPresent(this::exp);

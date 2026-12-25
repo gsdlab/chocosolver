@@ -88,4 +88,63 @@ public class IndexedSequencesLspTest {
         assertEquals(1, diag.getRange().getStart().getLine());
         assertTrue(diag.getMessage(), diag.getMessage().contains("out of bounds"));
     }
+
+    @Test
+    public void referencesAndRenameCoverAllIndexedElementsAndMonomorphs() {
+        String source = """
+                abstract Word<N>
+                    bit[N] ?
+                w1 : Word<4>
+                w2 : Word<8>
+                [ w1.bit[0] && w2.bit[1] ]
+                a[3] ?
+                [ a[0] && a[1] && a[2] ]
+                """;
+        String path = Path.of("refs.cfr").toAbsolutePath().toString();
+        String uri = Path.of(path).toUri().toString();
+        Analysis analysis = Analysis.of(uri, path, source, p -> Optional.empty());
+        assertEquals(List.of(), analysis.diagnostics());
+
+        // References on Word include declaration + both Word<4> and Word<8>.
+        Position wordDecl = new Position(0, 10);
+        List<Location> wordRefs = analysis.index().references(wordDecl, true);
+        assertEquals("Expected decl + 2 instantiations for Word: " + wordRefs, 3, wordRefs.size());
+
+        // References on bit include declaration + uses across both monomorphs.
+        Position bitDecl = new Position(1, 5);
+        List<Location> bitRefs = analysis.index().references(bitDecl, true);
+        assertEquals("Expected decl + 2 uses for bit: " + bitRefs, 3, bitRefs.size());
+
+        // References and rename on indexed clafer `a` include declaration + all 3 indexed uses.
+        Position aDecl = new Position(5, 0);
+        List<Location> aRefs = analysis.index().references(aDecl, true);
+        assertEquals("Expected decl + 3 uses for a: " + aRefs, 4, aRefs.size());
+        Location aDef = analysis.index().definition(new Position(6, 10)).orElseThrow();
+        List<Location> aRename = analysis.index().renameOccurrences(aDef);
+        assertEquals("Expected rename to cover decl + all 3 uses: " + aRename, 4, aRename.size());
+    }
+
+    @Test
+    public void groupCardinalityBindsOuterTemplateParamWhenInnerShadows() {
+        String source = """
+                abstract Outer<N>
+                    abstract 1..N Inner<N>
+                        x[N] ?
+                    in1 : Inner<2>
+                o : Outer<3>
+                """;
+        String path = Path.of("shadow-gcard.cfr").toAbsolutePath().toString();
+        String uri = Path.of(path).toUri().toString();
+        Analysis analysis = Analysis.of(uri, path, source, p -> Optional.empty());
+        assertEquals(List.of(), analysis.diagnostics());
+
+        // `N` in `1..N` (line 1, col 16) refers to Outer's N (line 0), not Inner's shadowing N (line 1).
+        Optional<Location> gcardNDef = analysis.index().definition(new Position(1, 16));
+        assertTrue(gcardNDef.isPresent());
+        assertEquals(0, gcardNDef.get().getRange().getStart().getLine());
+        // `N` in `x[N]` (line 2, col 10) refers to Inner's N (line 1).
+        Optional<Location> innerNDef = analysis.index().definition(new Position(2, 10));
+        assertTrue(innerNDef.isPresent());
+        assertEquals(1, innerNDef.get().getRange().getStart().getLine());
+    }
 }

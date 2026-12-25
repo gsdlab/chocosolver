@@ -174,8 +174,8 @@ public final class HtmlGenerator {
                 c.groupCard().ifPresent(g -> out.append(switch (g) {
                     case GroupKeyword k -> keyword(k.keyword()) + " ";
                     case NCard n -> interval(n) + " ";
-                    case NCardExp n -> exp(n.low(), 0) + ".."
-                            + n.high().map(h -> exp(h, 0)).orElse("*") + " ";
+                    case NCardExp n -> cardBoundHtml(n.low()) + ".."
+                            + n.high().map(this::cardBoundHtml).orElse("*") + " ";
                 }));
                 out.append(ident(c.name(), true));
                 if (!c.typeParams().isEmpty()) {
@@ -236,6 +236,7 @@ public final class HtmlGenerator {
                 out.append('\n');
                 si.thenElements().elements().forEach(e -> declaration(e, depth + 1));
                 si.elseElements().ifPresent(el -> {
+                    eventsBefore(el.span().line(), 0);
                     out.append(keyword("else")).append('\n');
                     el.elements().forEach(e -> declaration(e, depth + 1));
                 });
@@ -259,11 +260,21 @@ public final class HtmlGenerator {
         return c.map(x -> " " + switch (x) {
             case CardSymbol s -> s.symbol();
             case CardNum n -> n.number();
-            case CardExp e -> escape(SyntaxPrinter.print(e.exp()).trim());
+            case CardExp e -> escape(cardBoundText(e.exp()));
             case NCard n -> interval(n);
-            case NCardExp n -> escape(SyntaxPrinter.print(n.low()).trim() + ".."
-                    + n.high().map(h -> SyntaxPrinter.print(h).trim()).orElse("*"));
+            case NCardExp n -> escape(cardBoundText(n.low()) + ".."
+                    + n.high().map(HtmlGenerator::cardBoundText).orElse("*"));
         }).orElse("");
+    }
+
+    private String cardBoundHtml(Exp e) {
+        String s = exp(e, 0);
+        return (e instanceof Literal || (e instanceof ClaferId id && id.name().path().size() == 1)) ? s : "(" + s + ")";
+    }
+
+    private static String cardBoundText(Exp e) {
+        String s = SyntaxPrinter.print(e).trim();
+        return (e instanceof Literal || (e instanceof ClaferId id && id.name().path().size() == 1)) ? s : "(" + s + ")";
     }
 
     private String arrow(TransArrow a) {

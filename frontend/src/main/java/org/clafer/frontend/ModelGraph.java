@@ -37,14 +37,20 @@ import org.clafer.frontend.Syntax.*;
  * Based on Language.Clafer.Generator.Graph (Christopher Walker, 2012), MIT license.
  */
 public final class ModelGraph {
+    private record SymbolKey(SourceSpan span, String name) { }
+
     private final ToIr.Result model;
     private final StringBuilder dot = new StringBuilder();
     private final Map<SourceSpan, ClaferSymbol> symbols = new HashMap<>();
+    private final Map<SymbolKey, ClaferSymbol> symbolsByName = new HashMap<>();
 
     private ModelGraph(ToIr.Result model, String name, boolean cvl) {
         if (!model.messages().isEmpty()) throw new IllegalArgumentException("Cannot diagram an invalid model");
         this.model = model;
-        for (ClaferSymbol c : model.names().clafers()) symbols.putIfAbsent(c.declaration().span(), c);
+        for (ClaferSymbol c : model.names().clafers()) {
+            symbols.putIfAbsent(c.declaration().span(), c);
+            symbolsByName.putIfAbsent(new SymbolKey(c.declaration().span(), c.name()), c);
+        }
         dot.append("digraph ").append(quote(name)).append(" {\nrankdir=BT;\n")
                 .append("node [shape=box fontname=Sans fontsize=11];\nedge [fontname=Sans fontsize=11");
         if (cvl) dot.append(" arrowhead=none");
@@ -129,7 +135,9 @@ public final class ModelGraph {
     }
 
     private void cvl(Declaration declaration, String parent) {
-        ClaferSymbol symbol = symbols.get(declaration.span());
+        ClaferSymbol symbol = declaration instanceof Clafer c
+                ? symbolsByName.getOrDefault(new SymbolKey(c.span(), c.name().text()), symbols.get(c.span()))
+                : symbols.get(declaration.span());
         if (declaration instanceof EnumDecl e) {
             for (ClaferSymbol c : model.names().clafers()) {
                 if (c.declaration().span().equals(e.span())) {
