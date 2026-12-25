@@ -833,7 +833,7 @@ final class ExpressionEncoder {
                     for (Slot slot : pool(target)) choices.add(ctx.mkAnd(slot.alive(), ctx.mkEq(item, ctx.mkInt(slot.id()))));
                     guards.add(any(choices)); tuple.add(item);
                 } else {
-                    Scalar narrowed = narrow(numbers.scalar(source.kind(), item), target.kind());
+                    Scalar narrowed = narrow(e.span(), numbers.scalar(source.kind(), source.bitWidth(), item), target);
                     tuple.add(narrowed.value()); guards.add(narrowed.defined());
                 }
             }
@@ -841,20 +841,30 @@ final class ExpressionEncoder {
         }
         return new Value(types, out, value.defined());
     }
-    private Scalar narrow(Scalar value, Kind target) {
-        if (value.kind() == target) return value;
+    private Scalar narrow(SourceSpan span, Scalar value, Type target) {
+        if (value.kind() == target.kind()) {
+            if (target.kind() == BITVEC && value.bitWidth() != target.bitWidth()) {
+                throw new UnsupportedModel(span, "cannot downcast "
+                        + BitVec.typeName(value.bitWidth()) + " to " + BitVec.typeName(target.bitWidth()));
+            }
+            return value;
+        }
+        if (value.kind() == BITVEC || target.kind() == BITVEC) {
+            throw new UnsupportedModel(span, "cannot downcast " + value.kind() + " to " + target.kind());
+        }
+        Kind targetKind = target.kind();
         Scalar real = numbers.convert(value, REAL);
         RealExpr x = (RealExpr) real.value();
-        if (target == INTEGER || target == DECIMAL) {
-            RealExpr scaled = target == DECIMAL ? (RealExpr) ctx.mkMul(x, ctx.mkReal(numbers.scale.toString())) : x;
-            return new Scalar(target, ctx.mkReal2Int(scaled), ctx.mkAnd(real.defined(), ctx.mkIsInteger(scaled)));
+        if (targetKind == INTEGER || targetKind == DECIMAL) {
+            RealExpr scaled = targetKind == DECIMAL ? (RealExpr) ctx.mkMul(x, ctx.mkReal(numbers.scale.toString())) : x;
+            return new Scalar(targetKind, ctx.mkReal2Int(scaled), ctx.mkAnd(real.defined(), ctx.mkIsInteger(scaled)));
         }
-        if (target == DOUBLE) {
+        if (targetKind == DOUBLE) {
             FPExpr fp = ctx.mkFPToFP(ctx.mkFPRNE(), x, ctx.mkFPSort64());
             return new Scalar(DOUBLE, fp, ctx.mkAnd(real.defined(), ctx.mkNot(ctx.mkFPIsInfinite(fp)),
                     ctx.mkNot(ctx.mkFPIsNaN(fp)), ctx.mkEq(ctx.mkFPToReal(fp), x)));
         }
-        return numbers.convert(value, target);
+        return numbers.convert(value, targetKind);
     }
     private Value constant(ConstantSet e) {
         List<Type> types = e.type().stream().map(this::namedType).toList();

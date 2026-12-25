@@ -520,8 +520,13 @@ from false counterexamples; neither is reported as an assertion holding.
   unsigned (`udiv`, `urem`, `ult`, `ule`, `ugt`, `uge`), while `sdiv`, `srem`, `slt`,
   `sle`, `sgt`, and `sge` provide signed two's-complement semantics. Bitwise `~`, `&`,
   `|`, `^`, shifts `<<`, `>>` (arithmetic), `>>>` (logical), and rotations `rotl`/`rotr`
-  (static or symbolic amounts) lower directly to Z3 bitvector operations (`&` retains set
-  intersection on non-bitvectors). Division and remainder by zero are strictly undefined,
+  (static or symbolic unsigned `bv<N>` amounts, with negative literal shift/rotate counts
+  rejected at compile time) lower directly to Z3 bitvector operations. Built-in calls
+  require an immediately adjacent `(` (`extract(x, 7, 0)`) so whitespace-separated
+  constraints such as `[ extract (a = b) ]` remain unambiguous. `&` has bitwise precedence
+  (below `+`, `-`, shifts, `.`, and `++`) while retaining deprecated set intersection on
+  non-bitvectors (including `some A & B`); use `**` when mixing set intersection with `#`,
+  `++`, or `.`. Division and remainder by zero are strictly undefined,
   as is scalar extraction of an empty or multi-valued bitvector collection. `sum` and
   `product` fold modulo $2^N$ with identities `0` and `1`; `min`, `max`, and Pareto
   objectives compare unsigned. Bitvector values print in zero-padded hex (`0x...`) and

@@ -925,14 +925,14 @@ public final class ClaferParser {
     }
 
     private boolean startsGoalAhead() {
-        if (!at("<<")) {
+        if (inGoal || inDelimited || !at("<<")) {
+            return false;
+        }
+        if (peek().span().line() <= last().span().endLine()) {
             return false;
         }
         Token next = peek(1);
-        if (is(next, "minimize") || is(next, "maximize")) {
-            return true;
-        }
-        return !inDelimited && (is(next, "min") || is(next, "max"));
+        return is(next, "minimize") || is(next, "maximize") || is(next, "min") || is(next, "max");
     }
 
     private Exp expShift() {
@@ -1083,7 +1083,10 @@ public final class ClaferParser {
         Token t = peek();
         switch (t.kind()) {
             case WORD -> {
-                if (BitVec.isSyntaxCall(t.text()) && is(peek(1), "(")) {
+                Token next = peek(1);
+                if (BitVec.isSyntaxCall(t.text()) && is(next, "(")
+                        && t.span().endLine() == next.span().line()
+                        && t.span().endColumn() == next.span().column()) {
                     Token fn = take();
                     expect("(");
                     boolean prevCallArg = inCallArg;

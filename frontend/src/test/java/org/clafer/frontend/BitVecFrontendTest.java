@@ -162,6 +162,54 @@ public class BitVecFrontendTest {
         ToIr.Result badName = ToIr.toIr("bv32\n");
         assertFalse(badName.messages().isEmpty());
         assertTrue(badName.messages().toString(), badName.messages().getFirst().contains("keywords as names"));
+
+        // Negative literal rotate/shift amounts are rejected (especially ambiguous on non-power-of-2 widths)
+        ToIr.Result negRot = ToIr.toIr("x -> bv6\n[ rotl(x, -1) = 0 ]\n");
+        assertFalse(negRot.messages().isEmpty());
+        assertTrue(negRot.messages().toString(), negRot.messages().getFirst().contains("must be nonnegative"));
+
+        ToIr.Result negShift = ToIr.toIr("x -> bv8\n[ (x << -1) = 0 ]\n");
+        assertFalse(negShift.messages().isEmpty());
+        assertTrue(negShift.messages().toString(), negShift.messages().getFirst().contains("must be nonnegative"));
+    }
+
+    @Test
+    public void leanAuditAlignmentEdgeCases() {
+        // 1. Signed temporal polarity on if (initially p) then slt(a, b) else sge(a, b) under negation
+        String temporalIf = """
+                p ?
+                a -> bv8
+                b -> bv8
+                [ !(if (initially p) then slt(a, b) else sge(a, b)) ]
+                """;
+        ToIr.Result res = ToIr.toIr(temporalIf, ToIr.LetMode.CAPTURE);
+        assertEquals(res.messages().toString(), List.of(), res.messages());
+        Ir.Model core = ToCore.toCore(res.model(), span -> new Ir.Position("m.cfr", span.line(), span.column()), java.util.Set.of());
+        String coreText = ExplicitPrinter.print(core, false);
+        // Signed lowering expands formula-typed if-then-else with anchors into implications rather than classical
+        assertFalse("if-then-else with anchored formula branches must lower with signed polarity:\n" + coreText,
+                coreText.contains("if "));
+
+        // 2. Shift-left before min(...) inside a goal and on an initializer RHS
+        String goalAndInit = """
+                a -> bv8
+                b -> bv8
+                c -> bv8
+                d -> bv8 = bv8(1) << min (a, b)
+                << minimize a << min (b, c) >>
+                """;
+        ToIr.Result resGoal = ToIr.toIr(goalAndInit, ToIr.LetMode.CAPTURE);
+        assertEquals(resGoal.messages().toString(), List.of(), resGoal.messages());
+
+        // 3. Whitespace-separated constraint with clafer named 'extract' followed by '(a = b)'
+        String wsConstraint = """
+                extract ?
+                a -> int
+                b -> int
+                [ extract (a = b) ]
+                """;
+        ToIr.Result resWs = ToIr.toIr(wsConstraint, ToIr.LetMode.CAPTURE);
+        assertEquals(resWs.messages().toString(), List.of(), resWs.messages());
     }
 
     @Test

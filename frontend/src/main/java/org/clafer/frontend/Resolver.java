@@ -2247,7 +2247,8 @@ final class Resolver {
         sorted.sort(java.util.Comparator.comparingInt(a -> {
             String m = a.err().diagnostic.message();
             if (m.contains("width mismatch") || m.contains("does not fit") || m.contains("Cannot mix bitvector")
-                    || m.contains("out of bounds") || m.contains("target width")) {
+                    || m.contains("out of bounds") || m.contains("target width")
+                    || m.contains("must be nonnegative")) {
                 return 0;
             }
             return 1;
@@ -2311,6 +2312,20 @@ final class Resolver {
         }
         return new Coerced(null, "Function '" + op + "' expected " + BitVec.typeName(width)
                 + " but got " + showType(arg));
+    }
+
+    private static final Set<String> BvShiftOrRotateOps = Set.of(
+            "bvshl", "bvlshr", "bvashr", "rotl", "rotr", "<<", ">>", ">>>");
+
+    private static Coerced coerceShiftOrRotateAmount(P arg, int width, String op) {
+        BigInteger literal = extractIntLiteral(arg);
+        if (literal != null && literal.signum() < 0) {
+            String kind = (op.equals("rotl") || op.equals("rotr")) ? "Rotate" : "Shift";
+            BigInteger maxUnsigned = BigInteger.ONE.shiftLeft(width).subtract(BigInteger.ONE);
+            return new Coerced(null, kind + " amount " + literal + " in '" + op
+                    + "' must be nonnegative (0.." + maxUnsigned + ")");
+        }
+        return coerceToBitVec(arg, width, op);
     }
 
     private static final Set<String> BvBinaryValueOps = Set.of(
@@ -2399,7 +2414,9 @@ final class Resolver {
                     }
                     int w = bv1 != null ? bv1.width() : bv2.width();
                     Coerced c1 = coerceToBitVec(a1, w, op);
-                    Coerced c2 = coerceToBitVec(a2, w, op);
+                    Coerced c2 = BvShiftOrRotateOps.contains(op)
+                            ? coerceShiftOrRotateAmount(a2, w, op)
+                            : coerceToBitVec(a2, w, op);
                     if (c1.error() != null) {
                         specificErrors.add(Alt.err(a1.span(), c1.error()));
                     } else if (c2.error() != null) {
@@ -2641,7 +2658,9 @@ final class Resolver {
                     }
                     int w = bv1 != null ? bv1.width() : bv2.width();
                     Coerced c1 = coerceToBitVec(a1, w, op);
-                    Coerced c2 = coerceToBitVec(a2, w, op);
+                    Coerced c2 = BvShiftOrRotateOps.contains(op)
+                            ? coerceShiftOrRotateAmount(a2, w, op)
+                            : coerceToBitVec(a2, w, op);
                     if (c1.error() != null) {
                         bvErrors.add(Alt.err(a1.span(), c1.error()));
                     } else if (c2.error() != null) {

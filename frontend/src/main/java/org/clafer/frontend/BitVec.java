@@ -31,6 +31,22 @@ public final class BitVec {
             "toUInt", "toSInt");
 
     /**
+     * Canonical explicit-IR call names for Boolean-returning bitvector
+     * comparisons.
+     */
+    public static final Set<String> ComparisonCalls = Set.of(
+            "bvult", "bvule", "bvugt", "bvuge",
+            "bvslt", "bvsle", "bvsgt", "bvsge");
+
+    /**
+     * @return whether {@code name} is a canonical Boolean-returning bitvector
+     * comparison call in explicit IR
+     */
+    public static boolean isComparisonCall(String name) {
+        return ComparisonCalls.contains(name);
+    }
+
+    /**
      * Built-in function names recognized in full Clafer syntax when immediately
      * followed by {@code (}. Includes both concise user aliases (e.g.
      * {@code udiv}, {@code slt}, {@code lshr}) and canonical explicit-IR names

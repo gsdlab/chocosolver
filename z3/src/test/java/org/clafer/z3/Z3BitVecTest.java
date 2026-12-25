@@ -387,4 +387,57 @@ public class Z3BitVecTest {
         }
         assertEquals(vRich, vExplicit);
     }
+
+    @Test
+    public void leanAuditSignedTemporalPolarityAndDowncastWidthChecks() throws Exception {
+        // 1. Signed temporal polarity: X (if (initially p) then slt(a, b) else sge(a, b))
+        // With a = 1, b = 0xFF (-1 signed): slt(a, b) is FALSE, sge(a, b) is TRUE.
+        // At t = 1 (not initial):
+        //   Signed polarity: (C_neg => slt) && (!C_pos => sge) where C_neg = (!prev && p) = false
+        //   and !C_pos = !(!prev => p) = false -> both implications are vacuously TRUE -> SAT.
+        //   Classical lowering (without signed polarity): (if (!prev => p) then slt else sge)
+        //   evaluates (!prev => p) = true -> selects slt(1, -1) = FALSE -> UNSAT.
+        String signedVsClassical = """
+                p ?
+                a -> bv8
+                b -> bv8
+                [ a = 1 && b = 0xFF ]
+                [ X (if (initially p) then slt(a, b) else sge(a, b)) ]
+                """;
+        try (Z3Backend b = backend(signedVsClassical, Z3Options.DEFAULT.withTraceLength(2))) {
+            assertNotNull("Signed polarity lowering of anchored BV comparison if-then-else must be SAT",
+                    b.nextTrace());
+        }
+
+        // 2. Explicit-IR downcast between mismatched bitvector widths must be rejected cleanly
+        String badDowncast = """
+                //# OPTIONS --explicit --core
+                0..* x -> bv8 1..1 {}
+                [(downcast(x.dref, bv16)) = bv16(0x0000)]
+                """;
+        var parsed = org.clafer.frontend.ExplicitParser.parse(badDowncast);
+        assertEquals(parsed.diagnostics().toString(), List.of(), parsed.diagnostics());
+        ToIr.Result explicitRes = new ToIr.Result(parsed.model(), List.of(), List.of(),
+                Optional.of(new org.clafer.frontend.Scopes(Map.of("x", 1L), -128, 127, 16, 0)),
+                org.clafer.frontend.ModelFiles.of("bad.cfr", badDowncast),
+                org.clafer.frontend.Names.None, List.of());
+        UnsupportedModel err = assertThrows(UnsupportedModel.class, () -> {
+            try (Z3Backend b = new Z3Backend(explicitRes)) {
+                b.nextInstance();
+            }
+        });
+        assertTrue(err.getMessage(), err.getMessage().contains("bv8") && err.getMessage().contains("bv16"));
+
+        // 3. Bitvector sum over set difference (x -- y) works cleanly without IntLit(0) injection
+        String bvDiffSum = """
+                x -> bv8 2
+                y -> bv8
+                [ x = 0x05, 0x0A ]
+                [ y = 0x05 ]
+                [ sum (x -- y) = 0x0A ]
+                """;
+        try (Z3Backend b = backend(bvDiffSum)) {
+            assertNotNull(b.nextInstance());
+        }
+    }
 }
