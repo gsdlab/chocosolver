@@ -272,6 +272,16 @@ public final class HtmlGenerator {
         return (e instanceof Literal || (e instanceof ClaferId id && id.name().path().size() == 1)) ? s : "(" + s + ")";
     }
 
+    private String templateArgHtml(Exp e) {
+        if (e instanceof IfThenElse ite) {
+            return keyword("if") + " " + exp(ite.condition(), 1) + " " + keyword("then") + " "
+                    + templateArgHtml(ite.then()) + " " + keyword("else") + " " + templateArgHtml(ite.otherwise());
+        }
+        boolean parens = (e instanceof Binary b && b.op() == BinaryOp.UnionCom) || e.level() < 17;
+        String s = exp(e, 0);
+        return parens ? "(" + s + ")" : s;
+    }
+
     private static String cardBoundText(Exp e) {
         String s = SyntaxPrinter.print(e).trim();
         return (e instanceof Literal || (e instanceof ClaferId id && id.name().path().size() == 1)) ? s : "(" + s + ")";
@@ -312,7 +322,7 @@ public final class HtmlGenerator {
                 case IndexRange r -> exp(r.low(), 0) + ".." + exp(r.high(), 0);
             } + "]";
             case TemplateApp t -> t.name().path().stream().map(x -> ident(x, false)).collect(Collectors.joining("\\"))
-                    + "&lt;" + t.args().stream().map(a -> exp(a, 0)).collect(Collectors.joining(", ")) + "&gt;";
+                    + "&lt;" + t.args().stream().map(this::templateArgHtml).collect(Collectors.joining(", ")) + "&gt;";
             case Quantified q -> keyword(q.quant().syntax() + (q.disj() ? " disj" : "")) + " "
                     + q.decl().locals().stream().map(x -> escape(x.text())).collect(Collectors.joining("; "))
                     + keyword(" : ") + exp(q.decl().exp(), 21) + " | " + exp(q.body(), 1);

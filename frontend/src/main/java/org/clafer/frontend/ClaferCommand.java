@@ -851,14 +851,17 @@ public final class ClaferCommand {
     }
 
     private static void clocklessValues(Syntax.Element e, Set<SourceSpan> spans) {
-        Optional<Syntax.Elements> elements = Optional.empty();
         if (e instanceof Syntax.Clafer c) {
             c.init().filter(i -> i.how() == Syntax.InitHow.Default).ifPresent(i -> spans.add(i.exp().span()));
-            elements = c.elements();
+            c.elements().ifPresent(es -> es.elements().forEach(x -> clocklessValues(x, spans)));
         } else if (e instanceof Syntax.ClaferUse u) {
-            elements = u.elements();
+            u.elements().ifPresent(es -> es.elements().forEach(x -> clocklessValues(x, spans)));
+        } else if (e instanceof Syntax.ForLoop f) {
+            f.elements().elements().forEach(x -> clocklessValues(x, spans));
+        } else if (e instanceof Syntax.StaticIf s) {
+            s.thenElements().elements().forEach(x -> clocklessValues(x, spans));
+            s.elseElements().ifPresent(es -> es.elements().forEach(x -> clocklessValues(x, spans)));
         }
-        elements.ifPresent(es -> es.elements().forEach(x -> clocklessValues(x, spans)));
     }
 
     /**

@@ -3,6 +3,7 @@ package org.clafer.frontend;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import org.clafer.frontend.Syntax.*;
 
 /**
@@ -48,6 +49,33 @@ public final class SyntaxPrinter {
         docs.add(s);
     }
 
+    private void attach(String suffix) {
+        if (!docs.isEmpty()) {
+            int last = docs.size() - 1;
+            docs.set(last, docs.get(last) + suffix);
+        } else {
+            docs.add(suffix);
+        }
+    }
+
+    private static String printInlineExp(int level, Exp e) {
+        SyntaxPrinter sub = new SyntaxPrinter();
+        sub.exp(level, e);
+        return render(sub.docs);
+    }
+
+    private static String printTemplateArg(Exp e) {
+        if (e instanceof IfThenElse ite) {
+            return "if " + printInlineExp(1, ite.condition())
+                    + " then " + printTemplateArg(ite.then())
+                    + " else " + printTemplateArg(ite.otherwise());
+        }
+        boolean parens = (e instanceof Binary b && b.op() == BinaryOp.UnionCom)
+                || e.level() < 17;
+        String s = printInlineExp(0, e);
+        return parens ? "(" + s + ")" : s;
+    }
+
     private void declaration(Declaration d) {
         switch (d) {
             case EnumDecl e -> {
@@ -85,14 +113,11 @@ public final class SyntaxPrinter {
                 });
                 doc(c.name().text());
                 if (!c.typeParams().isEmpty()) {
-                    doc("<");
-                    separated(c.typeParams(), ",");
-                    doc(">");
+                    attach("<" + c.typeParams().stream().map(Ident::text)
+                            .collect(Collectors.joining(", ")) + ">");
                 }
                 for (Exp dim : c.dimensions()) {
-                    doc("[");
-                    exp(0, dim);
-                    doc("]");
+                    attach("[" + printInlineExp(0, dim) + "]");
                 }
                 c.superClafer().ifPresent(s -> {
                     doc(":");
@@ -329,28 +354,24 @@ public final class SyntaxPrinter {
             }
             case IndexExp ix -> {
                 exp(26, ix.target());
-                doc("[");
-                switch (ix.arg()) {
-                    case IndexAll a -> doc("*");
-                    case IndexSingle s -> exp(0, s.index());
-                    case IndexRange r -> {
-                        exp(0, r.low());
-                        doc("..");
-                        exp(0, r.high());
-                    }
-                }
-                doc("]");
+                String inner = switch (ix.arg()) {
+                    case IndexAll a -> "*";
+                    case IndexSingle s -> printInlineExp(0, s.index());
+                    case IndexRange r -> printInlineExp(0, r.low()) + " .. " + printInlineExp(0, r.high());
+                };
+                attach("[" + inner + "]");
             }
             case TemplateApp t -> {
                 name(t.name());
-                doc("<");
+                StringBuilder sb = new StringBuilder("<");
                 for (int k = 0; k < t.args().size(); k++) {
                     if (k > 0) {
-                        doc(",");
+                        sb.append(", ");
                     }
-                    exp(0, t.args().get(k));
+                    sb.append(printTemplateArg(t.args().get(k)));
                 }
-                doc(">");
+                sb.append('>');
+                attach(sb.toString());
             }
             case ClaferId c -> name(c.name());
             case Literal l -> doc(l.text());

@@ -666,15 +666,15 @@ public final class ClaferParser {
     private Exp cardBoundExp() {
         Token t = peek();
         if (t.kind() == TokenKind.INT) {
-            pos++;
+            take();
             return new Literal(t.span(), LiteralKind.Int, t.text());
         }
         if (t.kind() == TokenKind.WORD) {
-            pos++;
+            take();
             return new ClaferId(t.span(), new Name(t.span(), List.of(new Ident(t.span(), t.text()))));
         }
         if (is(t, "(")) {
-            pos++;
+            take();
             Exp e = exp1();
             expect(")");
             parenthesized.add(e);
@@ -686,17 +686,17 @@ public final class ClaferParser {
     private Optional<Card> card() {
         Token t = peek();
         if (is(t, "?") || is(t, "+") || is(t, "*")) {
-            pos++;
+            take();
             return Optional.of(new CardSymbol(t.span(), t.text()));
         }
         if (t.kind() == TokenKind.INT) {
             if (is(peek(1), "..")) {
                 return Optional.of((Card) ncard());
             }
-            pos++;
+            take();
             return Optional.of(new CardNum(t.span(), t.text()));
         }
-        if (t.kind() == TokenKind.WORD && isActiveParam(t.text())) {
+        if (t.kind() == TokenKind.WORD && isActiveParam(t.text()) && t.span().line() == last().span().line()) {
             if (is(peek(1), "..")) {
                 return Optional.of(ncardExp());
             }
@@ -705,7 +705,7 @@ public final class ClaferParser {
                 return Optional.of(new CardExp(e.span(), e));
             }
         }
-        if (!activeParamScopes.isEmpty() && is(t, "(")) {
+        if (!activeParamScopes.isEmpty() && is(t, "(") && t.span().line() == last().span().line()) {
             Token start = t;
             Exp e = cardBoundExp();
             if (accept("..")) {

@@ -24,7 +24,8 @@ byte[32] -> integer
 - Each element lowers to a static sibling clafer named `name_i0` (or
   `name_i0_i1_...` for multi-dimensional sequences), inheriting the declaration's
   modifiers, group cardinality, super clafer, reference, cardinality,
-  initializer, transition, and body.
+  initializer, transition, and body. Expanded element names must not collide
+  with sibling or inherited declarations in the same scope hierarchy.
 - Abstract clafers cannot declare array dimensions; nest indexed sequences
   inside an abstract clafer instead.
 - A zero-length sequence (`extra[0] ?`) emits zero clafers while still recording
@@ -110,6 +111,10 @@ abstract Group<S>
   (`members -> Golfer S`, `1..S`, `0..(S - 1)`, `S..*`).
 - Instantiations are monomorphized on demand and deduplicated by canonical
   argument value (`Word<4>` and `Word<2 + 2>` share one `abstract Word_4`).
+  Distinct instantiations (`Word<4>` and `Word<8>`) lower to independent
+  `abstract` clafers, so any abstract multiplicity on a parameterized abstract
+  applies independently per monomorphization; to enforce a shared multiplicity
+  across sizes, extend a common non-parameterized super-abstract.
 - Templates support inheritance (`abstract SquareGrid<N, T> : Grid<N, N, T>`),
   nested templates (`Outer<2>.Inner<3>`), self-references (`peer -> SelfRef<N> ?`),
   recursive instantiation with a static `if` base case, and cross-file `--import`.

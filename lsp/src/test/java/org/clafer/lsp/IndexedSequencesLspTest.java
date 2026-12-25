@@ -147,4 +147,29 @@ public class IndexedSequencesLspTest {
         assertTrue(innerNDef.isPresent());
         assertEquals(1, innerNDef.get().getRange().getStart().getLine());
     }
+
+    @Test
+    public void claferUseTypeParameterNavigatesToTemplateParam() {
+        String source = """
+                abstract RowT
+                    c[2] -> integer
+                abstract UseBox<T>
+                    `T
+                ub : UseBox<RowT>
+                """;
+        String path = Path.of("use-param.cfr").toAbsolutePath().toString();
+        String uri = Path.of(path).toUri().toString();
+        Analysis analysis = Analysis.of(uri, path, source, p -> Optional.empty());
+        assertEquals(List.of(), analysis.diagnostics());
+
+        Position tUse = new Position(3, 5);
+        Optional<Location> tDef = analysis.index().definition(tUse);
+        assertTrue("Expected definition for `T parameter", tDef.isPresent());
+        assertEquals(2, tDef.get().getRange().getStart().getLine());
+        Optional<String> tHover = analysis.index().hover(tUse);
+        assertTrue(tHover.isPresent());
+        assertTrue(tHover.get(), tHover.get().contains("parameter T of UseBox"));
+        List<Location> tRefs = analysis.index().references(tUse, true);
+        assertEquals(2, tRefs.size());
+    }
 }

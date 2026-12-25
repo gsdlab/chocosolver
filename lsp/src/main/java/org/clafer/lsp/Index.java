@@ -701,6 +701,17 @@ final class Index {
                     unwind(mark);
                 }
                 case Syntax.ClaferUse u -> {
+                    if (u.name().path().size() == 1) {
+                        Syntax.Ident name = u.name().path().get(0);
+                        for (int i = scope.size() - 1; i >= 0; i--) {
+                            if (scope.get(i).declaration().text().equals(name.text())) {
+                                occurrences.removeIf(o -> o.file() == self && !o.declaration()
+                                        && o.span().equals(name.span()));
+                                occurrences.add(new Occurrence(self, name.span(), scope.get(i), false));
+                                break;
+                            }
+                        }
+                    }
                     u.card().ifPresent(this::card);
                     u.elements().ifPresent(es -> es.elements().forEach(this::declaration));
                 }

@@ -393,6 +393,14 @@ public class IndexedSequencesTest {
         assertDiagnostic("for i in -9223372036854775807..9223372036854775807\n  if 1 = 2\n    a ?\n", "exceeds the maximum limit");
         assertDiagnostic("abstract Outer\n  abstract Inner<M>\n    x[M] ?\nw : Outer.Inner\n", "requires 1 argument(s)");
         assertDiagnostic("abstract Grid<R, C>\n  row[R]\n    c[C] ?\n  [ some row.c[99] ]\ng : Grid<0, 3>\n", "out of bounds");
+        assertDiagnostic("abstract C\n  x[100] ?\nabstract B\n  c[100] -> C\nabstract A\n  b[100] -> B\na : A\n[ some a.b.c.x ]\n", "exceeds maximum limit");
+        assertDiagnostic("abstract Word<N>\n  bit[N] ?\n`Word\n", "requires 1 argument(s)");
+        assertDiagnostic("abstract UseInt<N>\n  `N\nu : UseInt<3>\n", "requires a clafer type");
+        assertDiagnostic("abstract A\nabstract B\nabstract UseUnion<T>\n  `T\nu : UseUnion<A ++ B>\n", "requires a single clafer name");
+        assertDiagnostic("s : FwdBad\n  x : Inner<2>\nabstract 0..(0 - 1) FwdBad\n  abstract Inner<M>\n    a[M] ?\n", "non-negative");
+        assertDiagnostic("a[1000][1000][-1] ?\n", "non-negative");
+        assertDiagnostic("abstract Base\n  x_0 -> integer = 1\nSub : Base\n  x[2] -> integer\n", "collides with inherited clafer in 'Base'");
+        assertDiagnostic("abstract Base\n  x[2] -> integer\nSub : Base\n  x_0 -> integer = 99\n", "collides with expanded element of inherited indexed clafer in 'Base'");
     }
 
     @Test
@@ -623,6 +631,195 @@ public class IndexedSequencesTest {
                 """;
         ToIr.Result res = ToIr.toIr(source);
         assertEquals(List.of(), res.messages());
+    }
+
+    @Test
+    public void syntaxPrinterRoundTripsIndexedDeclsSlicesNestedTemplatesAndCommaTypeArgs() {
+        String source = """
+                //# OPTIONS --minint=0 --maxint=10
+                abstract Digit -> integer
+                    [ this >= 1 && this <= 9 ]
+                abstract Word<N>
+                    bit[N] ?
+                abstract Box<T>
+                    item : T
+                abstract C
+                abstract D
+                abstract RefSet<T>
+                    r -> T ?
+                abstract Bag1<S>
+                    exprCard -> C (S - 1)
+                abstract Bag2<S>
+                    bounded -> C 0..(S - 1)
+                cell[2][2] : Digit
+                b : Box<Word<4>>
+                rs : RefSet<(C, D)>
+                bg1 : Bag1<3>
+                bg2 : Bag2<3>
+                for i in 0..1
+                    if i = 0
+                        [ #(cell[i][0..1].dref) = 2 ]
+                    else
+                        [ #(cell[*][i].dref) = 2 ]
+                [ some Box<Word<4>>.item ]
+                """;
+        ClaferParser.Result parsed = ClaferParser.parse(source);
+        assertEquals(List.of(), parsed.diagnostics());
+        String printed = SyntaxPrinter.print(parsed.model());
+        // SyntaxPrinter keeps adjacent '[' and '<' and parenthesizes comma-union type args.
+        assertTrue(printed, printed.contains("Word<N>"));
+        assertTrue(printed, printed.contains("cell[2][2]"));
+        assertTrue(printed, printed.contains("Box<Word<4>>"));
+        assertTrue(printed, printed.contains("RefSet<(C, D)>"));
+        // Parse printed syntax back cleanly and compile to IR.
+        // Add line breaks between top-level bodyless clafers since BNFC render puts sibling headers on one line.
+        ClaferParser.Result reparsed = ClaferParser.parse(printed, true);
+        assertEquals("Re-parse failed for:\n" + printed, List.of(), reparsed.diagnostics());
+        assertEquals(printed, SyntaxPrinter.print(reparsed.model()));
+        // Also verify HtmlGenerator parenthesizes comma union inside TemplateApp.
+        ToIr.Result res = ToIr.toIr(source);
+        assertEquals(List.of(), res.messages());
+        String html = HtmlGenerator.render(res, false);
+        assertTrue(html, html.contains("RefSet</span></a>&lt;(C, D)&gt;"));
+    }
+
+    @Test
+    public void inheritedMonomorphShadowingHygieneAndClaferUseCollisions() {
+        String source = """
+                //# OPTIONS --minint=0 --maxint=10
+                // 1. Sub template monomorph avoids colliding with inherited Base.Inner_2
+                abstract Base1
+                    abstract Inner_2
+                        y -> integer = 9
+                abstract Sub1 : Base1
+                    abstract Inner<N>
+                        x[N] ?
+                    a : Inner_2
+                    b : Inner<2>
+                s1 : Sub1
+                [ s1.a.y = 9 ]
+                [ s1.b.x[1] ]
+
+                // 2. Sub2 declares its own Inner_2 while calling inherited Base2.Inner<2>
+                //    (including when Base2.Inner<2> was already instantiated elsewhere)
+                abstract Base2
+                    abstract Inner<N>
+                        x[N] ?
+                    pre : Inner<2>
+                abstract Sub2 : Base2
+                    abstract Inner_2
+                        y -> integer = 7
+                    a : Inner_2
+                    b : Inner<2>
+                s2 : Sub2
+                [ s2.a.y = 7 ]
+                [ s2.b.x[1] ]
+
+                // 3. Top-level Word<4> avoids being shadowed by nested abstract or concrete Word_4
+                abstract Word<N>
+                    bit[N] ?
+                wTop : Word<4>
+                Holder
+                    abstract Word_4
+                        z -> integer = 5
+                    a : Word_4
+                    b : Word<4>
+                ConcreteShadow
+                    Word_4 -> integer = 6
+                    [ Word_4 = 6 && some Word<4> ]
+                [ Holder.a.z = 5 ]
+                [ Holder.b.bit[3] ]
+
+                // 4. ClaferUse name in same scope does not collide with monomorph
+                abstract Tag_2
+                    v -> integer = 3
+                TagScope
+                    abstract Tag<N>
+                        t[N] ?
+                    tInst : Tag<2>
+                    `Tag_2
+                [ TagScope.Tag_2.v = 3 ]
+                [ TagScope.tInst.t[1] ]
+                """;
+        ToIr.Result res = ToIr.toIr(source);
+        assertEquals(List.of(), res.messages());
+        String explicit = ExplicitPrinter.print(res.model(), false);
+        assertTrue(explicit, explicit.contains("Inner_2_1"));
+        assertTrue(explicit, explicit.contains("Word_4_1"));
+        assertTrue(explicit, explicit.contains("Tag_2_1"));
+    }
+
+    @Test
+    public void commaUnionSlicesSetRefTargetsIndexedNestedTemplatesAndNoLayoutCardBoundaries() throws Exception {
+        String source = """
+                //# OPTIONS --minint=0 --maxint=10
+                // Comma union distributes join across slices without common super
+                row[4]
+                    val -> integer
+                [ #(row[0..1], row[2..3]).val.dref = 4 ]
+                [ #(row[1] ++ row[3]).val.dref = 2 ]
+
+                // Set-expression reference target resolves target scope for indexed members
+                abstract Node
+                    v[3] -> integer
+                n[2] : Node
+                p -> n[0] ++ n[1]
+                [ #p.v[*] = 3 ]
+
+                // Nested template inside a specific indexed clafer element
+                box[2]
+                    abstract Inner<N>
+                        k[N] ?
+                abstract Box1Inner : box[1].Inner<3>
+                [ #Box1Inner.k = 3 ]
+                [ #box[1].Inner<3>.k[*] = 3 ]
+
+                // Zero-length dimension after large dimensions succeeds with 0 elements
+                zeroTail[1000][1000][0] ?
+                [ no zeroTail ]
+                """;
+        ToIr.Result res = ToIr.toIr(source);
+        assertEquals(List.of(), res.messages());
+
+        // --no-layout: next-line parameterized groupCard and sibling clafer named after param are not stolen by card()
+        String noLayout = """
+                //# OPTIONS --no-layout
+                abstract Bag<S> {
+                    a
+                    (S - 1)..S choice {
+                        x[S] ?
+                    }
+                    b
+                    S -> integer
+                }
+                bag : Bag<2>
+                """;
+        ToIr.Result nlRes = ToIr.toIr(noLayout);
+        assertEquals(List.of(), nlRes.messages());
+        String nlExplicit = ExplicitPrinter.print(nlRes.model(), false);
+        assertTrue(nlExplicit, nlExplicit.contains("1..2 choice"));
+
+        // clocklessValues handles ':=' inside static for/if blocks cleanly under ClaferCommand --core
+        Path dir = Files.createTempDirectory("clafer-cmd-clockless");
+        try {
+            Path model = dir.resolve("clockless.cfr");
+            Files.writeString(model, """
+                    //# OPTIONS --minint=0 --maxint=10
+                    for i in 0..1
+                        if i = 0
+                            x -> integer := 1
+                    """);
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            int code = new ClaferCommand(new ByteArrayInputStream(new byte[0]),
+                    new PrintStream(baos, true, StandardCharsets.UTF_8))
+                    .run(List.of("-m", "clafer", "--core", "-o", model.toString()));
+            assertEquals("ClaferCommand failed: " + baos, 0, code);
+        } finally {
+            for (Path p : Files.list(dir).toList()) {
+                Files.deleteIfExists(p);
+            }
+            Files.deleteIfExists(dir);
+        }
     }
 
     private static void assertDiagnostic(String source, String expectedSubstring) {
