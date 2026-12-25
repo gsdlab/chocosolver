@@ -34,6 +34,22 @@ final class L2SChecker {
 
     record Result(Outcome outcome, int depth, Solution.Trace certifiedTrace, String detail) {}
 
+    enum ModelFeasibility { HAS_RUN, NO_RUN, UNKNOWN }
+
+    record FeasibilityResult(ModelFeasibility status, int depth, Solution.Trace witness, String detail) {
+        static FeasibilityResult hasRun(int depth, Solution.Trace witness, String detail) {
+            return new FeasibilityResult(ModelFeasibility.HAS_RUN, depth, witness, detail);
+        }
+
+        static FeasibilityResult noRun(int depth, String detail) {
+            return new FeasibilityResult(ModelFeasibility.NO_RUN, depth, null, detail);
+        }
+
+        static FeasibilityResult unknown(int depth, String detail) {
+            return new FeasibilityResult(ModelFeasibility.UNKNOWN, depth, null, detail);
+        }
+    }
+
     private static final int PRE_SPACER_K_CAP = 6;
 
     private final ToIr.Result source;
@@ -44,7 +60,8 @@ final class L2SChecker {
     private final BigInteger high;
     private final Sugarer.Naming naming;
     private Boolean cachedFiniteState;
-    private Boolean cachedModelHasNoFairRun;
+    private FeasibilityResult cachedModelFeasibility;
+    private int cachedModelFeasibilityDepth = -1;
 
     L2SChecker(ToIr.Result source, Ir.Model core, GuardedLowering lowering,
             Z3Options options, BigInteger low, BigInteger high, Sugarer.Naming naming) {
@@ -338,19 +355,43 @@ final class L2SChecker {
     }
 
     /**
-     * Checks whether the base model itself has no fair infinite trace (cached per model).
-     * Only attempts a proof on provably finite-state models; returns {@code false} if a fair
-     * lasso exists or if the model is infinite-state / inconclusive.
+     * Checks whether the base model itself has a fair infinite trace (cached per model).
+     * Distinguishes three outcomes:
+     * <ul>
+     *   <li>{@link ModelFeasibility#HAS_RUN}: a certified fair infinite lasso of the model was found
+     *       (sound on both finite-state and infinite-state models),</li>
+     *   <li>{@link ModelFeasibility#NO_RUN}: no fair infinite trace exists, proved either by
+     *       {@code NoInitPath} or by finite-state {@code l2s},</li>
+     *   <li>{@link ModelFeasibility#UNKNOWN}: neither a fair lasso nor emptiness could be established
+     *       within {@code maxDepth} and the solver/encoding time budgets (for example, an infinite-state
+     *       model without a fair lasso, or a finite-state model whose emptiness check timed out).</li>
+     * </ul>
      */
-    boolean modelHasNoFairRun(int maxDepth) {
-        if (cachedModelHasNoFairRun != null) return cachedModelHasNoFairRun;
-        if (!isProvablyFiniteState()) {
-            cachedModelHasNoFairRun = false;
-            return false;
+    FeasibilityResult checkModelFeasibility(int maxDepth) {
+        if (cachedModelFeasibility != null
+                && (cachedModelFeasibility.status() != ModelFeasibility.UNKNOWN
+                    || cachedModelFeasibilityDepth >= maxDepth)) {
+            return cachedModelFeasibility;
         }
         Result res = checkInternal(null, false, maxDepth);
-        cachedModelHasNoFairRun = res.outcome() == Outcome.PROVED || res.outcome() == Outcome.VACUOUS_NO_RUN;
-        return cachedModelHasNoFairRun;
+        FeasibilityResult out = switch (res.outcome()) {
+            case CERTIFIED_FAIL -> FeasibilityResult.hasRun(res.depth(), res.certifiedTrace(), res.detail());
+            case VACUOUS_NO_RUN -> FeasibilityResult.noRun(res.depth(), res.detail());
+            case PROVED -> FeasibilityResult.noRun(res.depth(),
+                    "model has no fair infinite trace (proved by finite-state l2s)");
+            case INCONCLUSIVE -> FeasibilityResult.unknown(res.depth(), res.detail());
+        };
+        cachedModelFeasibility = out;
+        cachedModelFeasibilityDepth = maxDepth;
+        return out;
+    }
+
+    /**
+     * Finite-state only: uses Z3 Spacer CHC on the model-only {@code l2s} product to prove
+     * that no infinite run exists even beyond bounded {@code NoInitPath} depth.
+     */
+    boolean tryProveNoModelRunBySpacer() {
+        return isProvablyFiniteState() && tryProveBySpacer(null, false);
     }
 
     /**
@@ -399,8 +440,11 @@ final class L2SChecker {
                         Model model = solver.getModel();
                         int hitStep = earliestTrue(model, base.badLasso, 1, k);
                         Solution.Trace certified = base.decodeFairLasso(model, hitStep, naming);
+                        String label = assertion == null
+                                ? "certified fair infinite lasso"
+                                : "certified fair infinite lasso counterexample";
                         return new Result(Outcome.CERTIFIED_FAIL, hitStep - 1, certified,
-                                "certified fair infinite lasso counterexample (l2s, cycle closed at step "
+                                label + " (l2s, cycle closed at step "
                                         + hitStep + ", loop=" + certified.loopState() + ")");
                     }
                 }
@@ -429,9 +473,11 @@ final class L2SChecker {
             }
 
             if (!finite) {
+                String what = assertion == null ? "fair lasso" : "fair lasso counterexample";
+                String req = assertion == null ? "l2s emptiness proof" : "l2s liveness proof";
                 return new Result(Outcome.INCONCLUSIVE, maxDepth, null,
-                        "no fair lasso counterexample found within depth " + maxDepth
-                                + "; l2s liveness proof requires a provably finite-state model");
+                        "no " + what + " found within depth " + maxDepth
+                                + "; " + req + " requires a provably finite-state model");
             }
             return new Result(Outcome.INCONCLUSIVE, maxDepth, null,
                     "finite-state l2s reached depth " + maxDepth + " without proof or fair lasso");
