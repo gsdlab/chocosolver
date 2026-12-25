@@ -964,7 +964,7 @@ final class ExpressionEncoder {
             defined = and2(defined, occurrences.defined());
         }
         Value result = body.apply(new Environment(env.self(), locals));
-        return new Value(result.types(), result.terms(), ctx.mkAnd(defined, result.defined()));
+        return new Value(result.types(), result.terms(), and2(defined, result.defined()));
     }
 
     private Value call(Call e, Environment env) {

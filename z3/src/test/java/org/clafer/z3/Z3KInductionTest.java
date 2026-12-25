@@ -1831,13 +1831,26 @@ public class Z3KInductionTest {
                 assert [ let s = (1 ++ 1) in let t = s in G (sum t = 2) ]
                 assert [ let s = (1 ++ 1) in let s = (s ++ 1) in G (sum s = 3) ]
                 assert [ let s = (1 ++ 1) in let s = (s ++ 1) in G (sum s = 2) ]
+                assert [ let s = (1.5 ++ 1.5) in G (sum s = 3.0) ]
+                assert [ let s = (1.5 ++ 1.5) in G (sum s = 1.5) ]
+                assert [ let s = (1.5e0 ++ 1.5e0) in G (sum s = 3.0e0) ]
+                assert [ let s = (1.5e0 ++ 1.5e0) in G (sum s = 1.5e0) ]
+                assert [ let s = (1 ++ 1) in let s = 5 in once (sum s = 5) ]
+                assert [ let s = (1 ++ 1) in let s = 5 in once (sum s = 2) ]
+                assert [ !(let s = (1 ++ 1) in once (sum s = 1)) ]
+                assert [ !(let s = (1 ++ 1) in once (sum s = 2)) ]
+                assert [ once (let s = (1 ++ 1) in once (sum s = 2)) ]
                 """;
         try (var b = backend(finiteDup)) {
             List<Z3Backend.AssertionResult> bounded = b.checkAssertions();
             List<InductionResult> ki = b.checkAssertionsByKInduction(5);
-            assertEquals(9, bounded.size());
-            assertEquals(9, ki.size());
-            boolean[] expectedTrue = { true, false, true, false, true, false, true, true, false };
+            boolean[] expectedTrue = {
+                true, false, true, false, true, false, true, true, false,
+                true, false, true, false,
+                true, false, true, false, true
+            };
+            assertEquals(expectedTrue.length, bounded.size());
+            assertEquals(expectedTrue.length, ki.size());
             for (int i = 0; i < expectedTrue.length; i++) {
                 if (expectedTrue[i]) {
                     assertEquals("bounded " + i, Z3Backend.AssertionStatus.HOLDS, bounded.get(i).status());
@@ -1888,6 +1901,8 @@ public class Z3KInductionTest {
                 assert [ let s = (1 ++ 1) in all s : A | G (sum s = 5) ]
                 assert [ let s = (1 ++ 1) in all s : A | G (sum s = 2) ]
                 assert [ let s = (1 ++ 1) in all s : A | G (sum s.dref = 5) ]
+                assert [ let s = (1 ++ 1) in no s : A | F (sum s = 2) ]
+                assert [ let s = (1 ++ 1) in no s : A | F (sum s = 5) ]
                 assert [ let s = (1 ++ 1) in all s : (5 ++ 6) | X (sum s >= 5) ]
                 assert [ let s = (1 ++ 1) in all s : (5 ++ 6) | X (sum s = 2) ]
                 assert [ let s = (1 ++ 1) in all s : (5 ++ 6) | G (sum s >= 5) ]
@@ -1895,7 +1910,7 @@ public class Z3KInductionTest {
         try (var b = backend(shadowing)) {
             List<Z3Backend.AssertionResult> bounded = b.checkAssertions();
             List<InductionResult> ki = b.checkAssertionsByKInduction(5);
-            boolean[] expectedTrue = { true, false, true, true, true, false, true, true, false, true };
+            boolean[] expectedTrue = { true, false, true, true, true, false, true, true, false, true, false, true };
             assertEquals(expectedTrue.length, bounded.size());
             assertEquals(expectedTrue.length, ki.size());
             for (int i = 0; i < expectedTrue.length; i++) {
@@ -1917,6 +1932,26 @@ public class Z3KInductionTest {
             assertEquals(InductionStatus.COUNTEREXAMPLE, plainCheck(shadowing, 5, 3).status());
             assertEquals(InductionStatus.PROVED, plainCheck(shadowing, 7, 3).status());
             assertEquals(InductionStatus.COUNTEREXAMPLE, plainCheck(shadowing, 8, 3).status());
+            assertEquals(InductionStatus.PROVED, plainCheck(shadowing, 9, 3).status());
+            assertEquals(InductionStatus.COUNTEREXAMPLE, plainCheck(shadowing, 10, 3).status());
+        }
+
+        // Shadowing an outer frame-constant occurrence-bearing let with a frame-dependent 1-step let.
+        String shadowByDynamicLet = """
+                x -> integer
+                [ initially x = 5 ]
+                [ G (let old = x.dref in X (x = old + 1)) ]
+                assert [ let s = (1 ++ 1) in G (let s = x.dref in X (sum s >= 5)) ]
+                assert [ let s = (1 ++ 1) in G (let s = x.dref in X (sum s = 2)) ]
+                """;
+        try (var b = backend(shadowByDynamicLet)) {
+            List<InductionResult> ki = b.checkAssertionsByKInduction(5);
+            assertEquals(2, ki.size());
+            assertEquals(ki.get(0).toString(), InductionStatus.PROVED, ki.get(0).status());
+            assertEquals(ki.get(1).toString(), InductionStatus.UNCONFIRMED_COUNTEREXAMPLE, ki.get(1).status());
+            assertEquals(1, ki.get(1).depth());
+            assertEquals(InductionStatus.PROVED, plainCheck(shadowByDynamicLet, 0, 3).status());
+            assertEquals(InductionStatus.UNCONFIRMED_COUNTEREXAMPLE, plainCheck(shadowByDynamicLet, 1, 3).status());
         }
 
         // 3. D3 strict definedness preserved in definedMode for both body aggregates and let RHS.
@@ -1960,12 +1995,23 @@ public class Z3KInductionTest {
                 [ initially x = 1 ]
                 [ G (X (x = 0)) ]
                 assert [ let s = (let d = 1 / x in (1 ++ 1)) in G (sum s = 2) ]
+                assert [ initially (let s = (let d = 1 / x in (1 ++ 1)) in G (sum s = 2)) ]
+                assert [ initially (let s = (let d = 1 / x in (1 ++ 1)) in G (sum s = 1)) ]
                 """;
         try (var b = backend(rhsUndefinedAt1)) {
-            InductionResult r = b.checkAssertionsByKInduction(5).getFirst();
-            assertEquals(r.toString(), InductionStatus.UNDEFINED, r.status());
-            assertEquals(1, r.depth());
-            assertNotNull(r.witness());
+            List<Z3Backend.AssertionResult> bounded = b.checkAssertions();
+            List<InductionResult> ki = b.checkAssertionsByKInduction(5);
+            assertEquals(Z3Backend.AssertionStatus.UNDEFINED, bounded.get(0).status());
+            assertEquals(ki.get(0).toString(), InductionStatus.UNDEFINED, ki.get(0).status());
+            assertEquals(1, ki.get(0).depth());
+            assertNotNull(ki.get(0).witness());
+            assertEquals(Z3Backend.AssertionStatus.HOLDS, bounded.get(1).status());
+            assertEquals(ki.get(1).toString(), InductionStatus.PROVED, ki.get(1).status());
+            assertEquals(InductionStatus.PROVED, plainCheck(rhsUndefinedAt1, 1, 3).status());
+            assertEquals(Z3Backend.AssertionStatus.COUNTEREXAMPLE, bounded.get(2).status());
+            assertEquals(ki.get(2).toString(), InductionStatus.COUNTEREXAMPLE, ki.get(2).status());
+            assertEquals(0, ki.get(2).depth());
+            assertEquals(InductionStatus.COUNTEREXAMPLE, plainCheck(rhsUndefinedAt1, 2, 3).status());
         }
 
         String rhsAlwaysDefined = """
@@ -1981,8 +2027,8 @@ public class Z3KInductionTest {
 
         // 4. Non-frame-constant let unions (including constant set value `{1}` with frame-dependent
         //    occurrences `1 ++ (if x = 0 then 1 else (1 ++ 1))`) must NOT take the frame-constant
-        //    fast path: 1-step X assertions use the 1-step path, and unbounded G assertions on an
-        //    infinite-state model report INCONCLUSIVE (or COUNTEREXAMPLE on finite-state via l2s).
+        //    fast path: 1-step X assertions use the 1-step path, and unbounded G/once assertions
+        //    report INCONCLUSIVE (freeze-LTL over captured occurrences).
         String nonConstantUnion = """
                 x -> integer
                 [ initially x = 0 ]
@@ -2016,11 +2062,12 @@ public class Z3KInductionTest {
                 assert [ let s = (1 ++ (if x = 0 then 1 else (1 ++ 1))) in G (sum s = 2) ]
                 assert [ G (let s = (1 ++ (if x = 0 then 1 else (1 ++ 1))) in X (sum s = 2)) ]
                 assert [ G (let s = (1 ++ (if x = 0 then 1 else (1 ++ 1))) in X (sum s >= 2)) ]
+                assert [ let s = (1 ++ (if x = 0 then 1 else (1 ++ 1))) in once (sum s = 2) ]
                 """;
         try (var b = backend(finiteNonConstOcc)) {
             List<Z3Backend.AssertionResult> bounded = b.checkAssertions();
             List<InductionResult> ki = b.checkAssertionsByKInduction(5);
-            // Constant set `{1}` with frame-dependent occurrences crossing G is freeze-LTL:
+            // Constant set `{1}` with frame-dependent occurrences crossing G or once is freeze-LTL:
             // must NEVER enter the frame-constant fast path and falsely prove `sum s = 2`.
             assertEquals(Z3Backend.AssertionStatus.COUNTEREXAMPLE, bounded.get(0).status());
             assertEquals(ki.get(0).toString(), InductionStatus.INCONCLUSIVE, ki.get(0).status());
@@ -2031,6 +2078,9 @@ public class Z3KInductionTest {
             assertNotNull(ki.get(1).witness());
             assertEquals(Z3Backend.AssertionStatus.HOLDS, bounded.get(2).status());
             assertEquals(ki.get(2).toString(), InductionStatus.PROVED, ki.get(2).status());
+            assertEquals(Z3Backend.AssertionStatus.COUNTEREXAMPLE, bounded.get(3).status());
+            assertEquals(ki.get(3).toString(), InductionStatus.INCONCLUSIVE, ki.get(3).status());
+            assertEquals(InductionStatus.INCONCLUSIVE, plainCheck(finiteNonConstOcc, 3, 3).status());
         }
     }
 }
