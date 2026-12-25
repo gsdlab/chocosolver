@@ -50,6 +50,25 @@ public class Z3TemporalTest {
             assertTrue(trace.states().get(1).topLevel().isEmpty());
         }
     }
+    @Test public void pigeonholeCapacityPreservesReplacementExactlyWhenScopeHasSlack() throws Exception {
+        String model = "final P 2\n  C\n"
+                + "[ initially (some p : P | some old : p.C | X (some p.C && no (p.C ** old))) ]\n";
+        try (var b = backend(model, 2, Map.of("P", 2L, "C", 3L))) { assertNotNull(b.nextTrace()); }
+        try (var b = backend(model, 2, Map.of("P", 2L, "C", 2L))) { assertNull(b.nextTrace()); }
+        try (var b = backend(model, 2, Map.of("P", 2L, "C", 1L))) { assertNull(b.nextTrace()); }
+    }
+    @Test public void finalChildCanUseANewIdentityAfterItsDynamicParentReappears() throws Exception {
+        String model = "P ?\n  final C\n[ initially some P ]\n[ initially X no P ]\n"
+                + "[ initially (some old : P.C | X X (some P.C && no (P.C ** old))) ]\n";
+        try (var b = backend(model, 3, Map.of("P", 1L, "C", 2L))) { assertNotNull(b.nextTrace()); }
+        try (var b = backend(model, 3, Map.of("P", 1L, "C", 1L))) { assertNull(b.nextTrace()); }
+    }
+    @Test public void laterParentsStillConsumeTheTraceWideChildScope() throws Exception {
+        String model = "P 1..2\n  C\n[ initially #P = 2 ]\n"
+                + "[ initially (all old : P | X no (P ** old)) ]\n";
+        try (var b = backend(model, 2, Map.of("P", 3L, "C", 3L))) { assertNotNull(b.nextTrace()); }
+        try (var b = backend(model, 2, Map.of("P", 3L, "C", 2L))) { assertNull(b.nextTrace()); }
+    }
     @Test public void pastBeforeChildBirthAndParentGapReset() throws Exception {
         sat("P\n  alarm ?\n  C ?\n    [ once parent.alarm ]\n"
                 + "[ initially (some P.alarm && no P.C) ]\n[ initially X (no P.alarm && some P.C) ]\n", 2);
