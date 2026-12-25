@@ -195,7 +195,11 @@ Optimization and k-induction solver checks default to a 10-second timeout each
 (Spacer CHC defaults to 5 seconds), and optimization allows at most 256 guided
 improvements per vector. Use `--timeout` (milliseconds per solver check) and `--z3-improvement-limit`, or
 `Z3Options`, to adjust those limits. A zero timeout uses these defaults
-and leaves ordinary feasibility checks without a timeout. Exhausting either limit
+and leaves ordinary feasibility checks without a timeout. On the CLI, Z3
+optimization announces the active per-check timeout on startup (including a
+`--timeout <ms>` hint when the 10-second default is active), and timeout
+cancellations (`UNKNOWN: timeout` or `UNKNOWN: canceled`) report the active
+per-check limit and how to raise it via `--timeout`. Exhausting either limit
 raises `Inconclusive`; it does not claim infeasibility, optimality, or completion.
 An open or unbounded objective may therefore report inconclusive rather than a
 separate proof of nonattainment. The CLI exits unsuccessfully and keeps any

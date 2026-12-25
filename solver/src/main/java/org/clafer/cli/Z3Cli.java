@@ -209,6 +209,7 @@ final class Z3Cli {
             if (options.has("v")) {
                 return backend.checkStatus(io, null, shown -> display(backend, shown.solution(), options, out, 1));
             } else if (options.has("all")) {
+                reportDefaultOptimizationTimeout(backend, limits);
                 // An absolute input path must still save under --savedir.
                 File saveName = options.has("savedir") ? new File(file.getName()) : file;
                 All.Saver saver = new All.Saver(saveName, options, backend::jsonInfo, limit);
@@ -221,10 +222,11 @@ final class Z3Cli {
                 }
                 if (!found && (limit == null || limit != 0)) backend.definednessDiagnostics().forEach(System.err::println);
             } else if (options.has("repl")) {
+                reportDefaultOptimizationTimeout(backend, limits);
                 new Repl(new ScopedRepl(backend, overrides, file,
                         options.has("scope") ? (Integer) options.valueOf("scope") : 1), io, options.has("diff"),
                         REPL.view(options)).run();
-            } else normal(backend, options, out, limit);
+            } else normal(backend, options, limits, out, limit);
             return 0;
         }
     }
@@ -237,8 +239,22 @@ final class Z3Cli {
         return 100;
     }
 
-    private static void normal(Z3Backend backend, OptionSet options, PrintStream out, Integer limit) throws Exception {
-        System.out.println(backend.hasObjectives() ? "Optimizing with Z3..." : "Instantiating with Z3...");
+    private static void reportDefaultOptimizationTimeout(Z3Backend backend, Z3Options limits) {
+        if (backend.hasObjectives() && limits.timeoutMillis() == 0) {
+            System.err.println("Z3 optimization defaults to a " + limits.effectiveOptimizationTimeoutMillis()
+                    + " ms timeout per solver check. Pass --timeout <ms> to change it.");
+        }
+    }
+
+    private static void normal(Z3Backend backend, OptionSet options, Z3Options limits, PrintStream out, Integer limit) throws Exception {
+        if (backend.hasObjectives()) {
+            int effective = limits.effectiveOptimizationTimeoutMillis();
+            System.out.println(limits.timeoutMillis() == 0
+                    ? "Optimizing with Z3 (default solver-check timeout: " + effective + " ms; pass --timeout <ms> to change)..."
+                    : "Optimizing with Z3 (solver-check timeout: " + effective + " ms)...");
+        } else {
+            System.out.println("Instantiating with Z3...");
+        }
         int n = limit == null ? -1 : limit;
         int count = 0;
         long start = System.nanoTime();

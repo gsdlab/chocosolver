@@ -14,6 +14,7 @@ public record Z3Options(Map<String, Long> scopes, BigInteger minInt, BigInteger 
         int maxImprovementSteps, int traceLength, TemporalObjectivePolicy temporalObjectives, int encodingTimeoutMillis,
         boolean chocoText, int kInductionDepth) {
     public enum TemporalObjectivePolicy { REJECT, INITIAL, WORST }
+    public static final int DEFAULT_OPTIMIZATION_TIMEOUT_MS = 10000;
     public static final Z3Options DEFAULT = new Z3Options(Map.of(), null, null, 0, 0, 10000, false, false);
 
     public Z3Options(Map<String, Long> scopes, BigInteger minInt, BigInteger maxInt,
@@ -70,6 +71,10 @@ public record Z3Options(Map<String, Long> scopes, BigInteger minInt, BigInteger 
     public Z3Options withEncodingTimeoutMillis(int newEncodingTimeoutMillis) {
         return new Z3Options(scopes, minInt, maxInt, timeoutMillis, resourceLimit, maxSlots, useUids, addTypes,
                 maxImprovementSteps, traceLength, temporalObjectives, newEncodingTimeoutMillis, chocoText, kInductionDepth);
+    }
+
+    public int effectiveOptimizationTimeoutMillis() {
+        return timeoutMillis == 0 ? DEFAULT_OPTIMIZATION_TIMEOUT_MS : timeoutMillis;
     }
 
     public Z3Options withKInductionDepth(int newKInductionDepth) {
