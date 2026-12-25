@@ -123,6 +123,9 @@ public class GlobalCardAnalyzer implements Analyzer {
                 model.arithm(lowCards.get(inverse.getKey()), "=", lowCards.get(inverse.getValue())).post();
                 model.arithm(highCards.get(inverse.getKey()), "=", highCards.get(inverse.getValue())).post();
             }
+            for (FunctionalPartition partition : analysis.getPartitionMap().values()) {
+                model.arithm(highCards.get(partition.clafer()), "<=", highCards.get(partition.target())).post();
+            }
             boolean feasible = true;
             try {
                 model.getSolver().propagate();
@@ -304,6 +307,11 @@ public class GlobalCardAnalyzer implements Analyzer {
                 return false;
             }
         }
+        for (FunctionalPartition partition : analysis.getPartitionMap().values()) {
+            if (vals.get(partition.clafer()) > vals.get(partition.target())) {
+                return false;
+            }
+        }
         return true;
     }
 
@@ -354,16 +362,29 @@ public class GlobalCardAnalyzer implements Analyzer {
                 parentGlobalCard = new Card(0, analysis.getScope(clafer.getParent()));
             }
         }
-        // Cap by scope
+        // Cap by scope and functional-partition target cardinality
         Card globalCard = parentGlobalCard.mult(getCard(clafer, analysis, globalCardMap));
         int scope = analysis.getScope(clafer);
+        int highCap = scope;
+        FunctionalPartition partition = analysis.getPartition(clafer);
+        if (partition != null) {
+            Card targetCard = globalCardMap.get(partition.target());
+            if (targetCard != null) {
+                highCap = Math.min(highCap, targetCard.getHigh());
+            }
+        }
+        int cappedHigh = Math.min(globalCard.getHigh(), highCap);
         if (scope < globalCard.getLow()) {
             insufficientScopes.add(new Pair<>(clafer, globalCard.getLow()));
-            globalCard = new Card(0, scope);
-        } else {
+            globalCard = new Card(0, cappedHigh);
+        } else if (globalCard.getLow() > cappedHigh) {
             globalCard = new Card(
                     globalCard.getLow(),
                     Math.min(globalCard.getHigh(), scope));
+        } else {
+            globalCard = new Card(
+                    globalCard.getLow(),
+                    cappedHigh);
         }
         globalCardMap.put(clafer, globalCard);
     }
