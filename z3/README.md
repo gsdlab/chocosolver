@@ -343,7 +343,11 @@ The verifier follows the soundness contract formalized in
     combinations) and fairness-dependent safety assertions on models with
     dropped fairness, `L2SChecker` applies Biere's liveness-to-safety
     transformation (`saved` loop snapshot + generalized Büchi `seenFair` +
-    `seenViol`) and solves `~BadLasso` via `l2s` k-induction and Z3 Spacer CHC.
+    `seenViol`), strengthens both `cur` and `saved` snapshots with
+    observable-state-invariant (`FairObsCongruence`-preserving) 1-inductive
+    slot bounds, Houdini `LemmaTemplate`s (synthesized lazily for pure-liveness
+    models too), and already-proved state-local safety assertions, and solves
+    `~BadLasso` via `l2s` k-induction and Z3 Spacer CHC.
   - **Finite-state proof boundary (`finite_buchi_l2s_sound`):** `l2s` proofs
     (`PROVED`) are gated to provably finite-state models (pure object/boolean
     models, explicitly `--minint`/`--maxint`-bounded integers, or discrete
