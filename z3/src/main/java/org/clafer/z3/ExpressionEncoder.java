@@ -552,8 +552,8 @@ final class ExpressionEncoder {
             throw new IllegalArgumentException("Expected a primitive operand");
         int bitWidth = value.bitWidth();
         Expr<?> result = numbers.zero(value.kind(), bitWidth);
-        List<Term> terms = distinct(value);
         if (value.kind() == BITVEC) {
+            List<Term> terms = distinct(value);
             // Keep pure QF_BV formulas free of LIA integer terms when extracting scalar bitvectors.
             if (terms.size() == 1 && terms.getFirst().active().isTrue()) {
                 return new Scalar(BITVEC, bitWidth, terms.getFirst().value(), value.defined());
@@ -581,6 +581,7 @@ final class ExpressionEncoder {
                 return new Scalar(value.kind(), ite, compacted.defined());
             }
         }
+        List<Term> terms = distinct(value);
         if (value.kind() == STRING || value.kind() == DOUBLE) {
             SourceSpan source = sourceSpans.get(value);
             if (source != null) extractions.add(value.kind().name().toLowerCase(Locale.ROOT)

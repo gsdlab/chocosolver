@@ -838,5 +838,42 @@ public class Z3BitVecTest {
                 Z3Backend.AssertionStatus.UNDEFINED);
         assertAssertionStatus("x -> bv4 2\n[ x = 1, 2 ]\nassert [ toUInt(x) = 3 ]\n",
                 Z3Backend.AssertionStatus.UNDEFINED);
+
+        // Mutually-exclusive bv8 lookup over an optional reference must stay strictly undefined when absent
+        // (must not fall through to the integer mutuallyExclusiveGuards shortcut returning 0),
+        // including under equal-operand comparisons (p.v <= p.v).
+        String optLookupBase = """
+                abstract Item
+                  v -> bv8
+                a : Item
+                  [ v = 5 ]
+                b : Item
+                  [ v = 9 ]
+                p -> Item ?
+                """;
+        assertAssertionStatus(optLookupBase + "[ no p ]\nassert [ p.v + 1 = 1 ]\n",
+                Z3Backend.AssertionStatus.UNDEFINED);
+        assertAssertionStatus(optLookupBase + "[ no p ]\nassert [ p.v <= p.v ]\n",
+                Z3Backend.AssertionStatus.UNDEFINED);
+        assertAssertionStatus(optLookupBase + "[ no p ]\nassert [ p.v < p.v ]\n",
+                Z3Backend.AssertionStatus.UNDEFINED);
+        try (Z3Backend b = backend(optLookupBase + "[ no p ]\n[ p.v + 1 = 1 ]\n")) {
+            assertNull(b.nextInstance());
+            List<String> diags = b.definednessDiagnostics();
+            assertFalse(diags.isEmpty());
+            assertTrue(diags.toString(), diags.getFirst().contains("bv8 extraction"));
+        }
+        assertAssertionStatus(optLookupBase + "[ p = a ]\nassert [ p.v + 1 = 6 && p.v <= p.v && !(p.v < p.v) ]\n",
+                Z3Backend.AssertionStatus.HOLDS);
+
+        // Bitvector set intersection and cardinality lowering alongside FiniteSetEncoding
+        String bvInter = """
+                a -> bv4 2
+                b -> bv4 2
+                [ a = 1, 2 ]
+                [ b = 2, 3 ]
+                assert [ #(a ** b) = 1 && one (a ** b) && lone (a ** b) && some (a ** b) && !(no (a ** b)) ]
+                """;
+        assertAssertionStatus(bvInter, Z3Backend.AssertionStatus.HOLDS);
     }
 }
