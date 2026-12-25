@@ -3,6 +3,7 @@ package org.clafer.z3;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.*;
+import org.clafer.frontend.Core;
 import org.clafer.frontend.Ir.*;
 import org.clafer.frontend.Lexer;
 import org.clafer.z3.ExpressionEncoder.Type;
@@ -390,8 +391,7 @@ final class StaticConstantAnalysis {
         return switch (exp) {
             case This ignored -> selfType;
             case NameExp e -> {
-                Type local = localTypes.get(e.name());
-                if (local != null) yield local;
+                if (localTypes.containsKey(e.name())) yield localTypes.get(e.name());
                 if (e.name().equals("root")) yield new Type(Kind.OBJECT, "root");
                 yield slots.declarations.containsKey(e.name()) ? new Type(Kind.OBJECT, e.name()) : null;
             }
@@ -600,10 +600,7 @@ final class StaticConstantAnalysis {
                 for (Name name : later.locals()) if (name.text().equals(u) || name.text().equals(v)) return false;
                 if (!isSwapped(later.set(), later.set(), u, v, selfType, scoped, false)) return false;
                 Type laterType = staticDefinedType(later.set(), selfType, scoped);
-                for (Name name : later.locals()) {
-                    if (laterType != null) scoped.put(name.text(), laterType);
-                    else scoped.remove(name.text());
-                }
+                for (Name name : later.locals()) scoped.put(name.text(), laterType);
             }
         }
         return isSwapped(q.body(), q.body(), u, v, selfType, scoped, false);
@@ -625,21 +622,25 @@ final class StaticConstantAnalysis {
             }
             case Join x -> {
                 Join y = (Join) b;
-                yield isSwapped(x.left(), y.left(), u, v, selfType, localTypes, false)
-                        && isSwapped(x.right(), y.right(), u, v, selfType, localTypes, false);
+                yield isSwapped(x.left(), y.left(), u, v, selfType, localTypes, preserveUnionOrder)
+                        && isSwapped(x.right(), y.right(), u, v, selfType, localTypes, preserveUnionOrder);
             }
-            case Dref x -> isSwapped(x.left(), ((Dref) b).left(), u, v, selfType, localTypes, false);
-            case ParentOf x -> isSwapped(x.left(), ((ParentOf) b).left(), u, v, selfType, localTypes, false);
+            case Dref x -> isSwapped(x.left(), ((Dref) b).left(), u, v, selfType, localTypes, preserveUnionOrder);
+            case ParentOf x -> isSwapped(x.left(), ((ParentOf) b).left(), u, v, selfType, localTypes, preserveUnionOrder);
             case Unary x -> {
                 Unary y = (Unary) b;
                 if (x.op() != y.op()) yield false;
-                boolean argPreserve = preserveUnionOrder;
-                if (x.op() == UnaryOp.PRODUCT || x.op() == UnaryOp.PRODUCT_VALUES) {
-                    // Fixed-point decimal multiplication rounds per step and is not associative;
-                    // preserve union operand order inside decimal (or untyped) products.
-                    Type t = staticDefinedType(x, selfType, localTypes);
-                    if (t == null || t.kind() == Kind.DECIMAL) argPreserve = true;
-                }
+                boolean argPreserve = switch (x.op()) {
+                    case PRODUCT, PRODUCT_VALUES -> {
+                        // Fixed-point decimal multiplication rounds per step and is not associative;
+                        // preserve collection order unless the aggregate is provably pure INTEGER
+                        // (REAL products can still fold nested DECIMAL unions before promoting).
+                        Type t = staticDefinedType(x, selfType, localTypes);
+                        yield t == null || t.kind() != Kind.INTEGER || preserveUnionOrder;
+                    }
+                    case INVERSE, MIN, MAX -> preserveUnionOrder;
+                    default -> false;
+                };
                 yield isSwapped(x.arg(), y.arg(), u, v, selfType, localTypes, argPreserve);
             }
             case Binary x -> isSwappedBinary(x, (Binary) b, u, v, selfType, localTypes, preserveUnionOrder);
@@ -667,10 +668,7 @@ final class StaticConstantAnalysis {
                     }
                     if (!isSwapped(dx.set(), dy.set(), u, v, selfType, nested, false)) yield false;
                     Type setType = staticDefinedType(dx.set(), selfType, nested);
-                    for (Name local : dx.locals()) {
-                        if (setType != null) nested.put(local.text(), setType);
-                        else nested.remove(local.text());
-                    }
+                    for (Name local : dx.locals()) nested.put(local.text(), setType);
                 }
                 yield isSwapped(x.body(), y.body(), u, v, selfType, nested, false);
             }
@@ -681,12 +679,14 @@ final class StaticConstantAnalysis {
                     String name = ((NameExp) x.args().getFirst()).name();
                     if (!name.equals(((NameExp) y.args().getFirst()).name()) || name.equals(u) || name.equals(v))
                         yield false;
-                    if (!isSwapped(x.args().get(1), y.args().get(1), u, v, selfType, localTypes, preserveUnionOrder))
+                    // ExpressionEncoder.let() captures occurrences in operand order when the body aggregates;
+                    // preserve collection order on the RHS if it can flow into a product aggregate.
+                    boolean rhsPreserve = preserveUnionOrder || containsProduct(x.args().get(2));
+                    if (!isSwapped(x.args().get(1), y.args().get(1), u, v, selfType, localTypes, rhsPreserve))
                         yield false;
                     Map<String, Type> nested = new HashMap<>(localTypes);
                     Type bound = staticDefinedType(x.args().get(1), selfType, localTypes);
-                    if (bound != null) nested.put(name, bound);
-                    else nested.remove(name);
+                    nested.put(name, bound);
                     yield isSwapped(x.args().get(2), y.args().get(2), u, v, selfType, nested, preserveUnionOrder);
                 }
                 boolean argPreserve = lowering.markers.contains(x.function()) && preserveUnionOrder;
@@ -697,7 +697,7 @@ final class StaticConstantAnalysis {
             case Cast x -> {
                 Cast y = (Cast) b;
                 yield x.up() == y.up() && sameNames(x.type(), y.type())
-                        && isSwapped(x.base(), y.base(), u, v, selfType, localTypes, false);
+                        && isSwapped(x.base(), y.base(), u, v, selfType, localTypes, preserveUnionOrder);
             }
             case RelationOf x -> {
                 RelationOf y = (RelationOf) b;
@@ -739,7 +739,9 @@ final class StaticConstantAnalysis {
         if (x.op() != y.op()) return false;
         if (x.op() == BinaryOp.IMPLIES && lowering.guards.contains(x) != lowering.guards.contains(y)) return false;
 
-        boolean childPreserve = x.op() == BinaryOp.UNION && preserveUnionOrder;
+        boolean collectionOp = x.op() == BinaryOp.UNION || x.op() == BinaryOp.INTER
+                || x.op() == BinaryOp.DIFF || x.op() == BinaryOp.DOMAIN || x.op() == BinaryOp.RANGE;
+        boolean childPreserve = collectionOp && preserveUnionOrder;
         if (isAssociativeCommutative(x, selfType, localTypes, preserveUnionOrder)) {
             List<Exp> xs = new ArrayList<>(), ys = new ArrayList<>();
             flattenOp(x, x.op(), xs);
@@ -756,7 +758,7 @@ final class StaticConstantAnalysis {
         }
 
         if (x.operands().size() != y.operands().size()) return false;
-        if (x.operands().size() == 2 && isBinaryCommutative(x, selfType, localTypes)) {
+        if (x.operands().size() == 2 && isBinaryCommutative(x, selfType, localTypes, preserveUnionOrder)) {
             return (isSwapped(x.operands().get(0), y.operands().get(0), u, v, selfType, localTypes, childPreserve)
                     && isSwapped(x.operands().get(1), y.operands().get(1), u, v, selfType, localTypes, childPreserve))
                     || (isSwapped(x.operands().get(0), y.operands().get(1), u, v, selfType, localTypes, childPreserve)
@@ -794,11 +796,25 @@ final class StaticConstantAnalysis {
                 || a == BinaryOp.LE && b == BinaryOp.GE || a == BinaryOp.GE && b == BinaryOp.LE;
     }
 
+    private static boolean containsProduct(Node node) {
+        if (node instanceof Unary u && (u.op() == UnaryOp.PRODUCT || u.op() == UnaryOp.PRODUCT_VALUES))
+            return true;
+        for (Node child : Core.children(node)) if (containsProduct(child)) return true;
+        return false;
+    }
+
     private boolean isAssociativeCommutative(Binary x, Type selfType, Map<String, Type> localTypes,
             boolean preserveUnionOrder) {
-        if (x.op() == BinaryOp.AND || x.op() == BinaryOp.OR || x.op() == BinaryOp.INTER)
-            return true;
-        if (x.op() == BinaryOp.UNION) return !preserveUnionOrder;
+        if (x.op() == BinaryOp.AND || x.op() == BinaryOp.OR) return true;
+        if (x.op() == BinaryOp.UNION || x.op() == BinaryOp.INTER) {
+            if (preserveUnionOrder) return false;
+            // Reassociating UNION/INTER is unsound when DOUBLE is involved:
+            // common(INTEGER, DOUBLE) = DOUBLE rounds integers > 2^53 whereas
+            // common(INTEGER, DECIMAL/REAL) is exact, and INTER before vs after
+            // DOUBLE -> REAL conversion can change NaN/Infinity definedness.
+            Type t = staticDefinedType(x, selfType, localTypes);
+            return t != null && t.kind() != Kind.DOUBLE;
+        }
         if (x.op() == BinaryOp.ADD) {
             Type t = staticDefinedType(x, selfType, localTypes);
             return t != null && isExactNumeric(t.kind());
@@ -806,11 +822,13 @@ final class StaticConstantAnalysis {
         return false;
     }
 
-    private boolean isBinaryCommutative(Binary x, Type selfType, Map<String, Type> localTypes) {
+    private boolean isBinaryCommutative(Binary x, Type selfType, Map<String, Type> localTypes,
+            boolean preserveUnionOrder) {
         return switch (x.op()) {
             case EQ, NE, IFF, XOR, MUL, DECIMAL_MUL -> true;
+            case UNION, INTER -> !preserveUnionOrder;
             case ADD -> {
-                // BinaryOp.ADD is non-commutative on strings (concatenation), commutative on numbers.
+                // BinaryOp.ADD is non-commutative on strings (concatenation), commutative on exact numbers.
                 Type t = staticDefinedType(x, selfType, localTypes);
                 yield t != null && isExactNumeric(t.kind());
             }

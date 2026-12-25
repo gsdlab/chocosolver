@@ -56,7 +56,7 @@ final class ExpressionEncoder {
     private record StaticResult(TriBool value, boolean strengthened) {
         static final StaticResult UNKNOWN = new StaticResult(TriBool.UNKNOWN, false);
     }
-    private record SlotAccess(Slot slot, boolean guaranteedLive) {}
+    private record SlotAccess(Slot slot, boolean guaranteedLive, boolean usedFact) {}
     private record StaticSingleton(ConstantValue value, boolean nonEmpty, boolean usedFact) {}
 
     private final StaticConstantAnalysis analysis;
@@ -68,6 +68,8 @@ final class ExpressionEncoder {
     private boolean usedNonWeakeningPruning;
     private Polarity currentPolarity = Polarity.POSITIVE;
     private final List<Slot> knownAlive = new ArrayList<>();
+    /** Slots whose {@code alive()} is directly assumed by the constraint guard or enclosing quantifier binder. */
+    private final List<Slot> directlyAlive = new ArrayList<>();
     private Map<Exp, Boolean> alwaysDefinedCache = new IdentityHashMap<>();
 
     void analyzeStaticConstants(org.clafer.frontend.Ir.Model model) {
@@ -81,7 +83,11 @@ final class ExpressionEncoder {
         usedNonWeakeningPruning = false;
         currentPolarity = Polarity.POSITIVE;
         knownAlive.clear();
-        if (self != null && !analysis.alwaysAlive(self)) knownAlive.add(self);
+        directlyAlive.clear();
+        if (self != null) {
+            directlyAlive.add(self);
+            if (!analysis.alwaysAlive(self)) knownAlive.add(self);
+        }
         alwaysDefinedCache = new IdentityHashMap<>();
     }
     boolean usedNonWeakeningPruning() { return usedNonWeakeningPruning; }
@@ -92,6 +98,7 @@ final class ExpressionEncoder {
         Polarity prevPolarity = currentPolarity;
         boolean prevUsed = usedNonWeakeningPruning;
         List<Slot> prevAlive = new ArrayList<>(knownAlive);
+        List<Slot> prevDirect = new ArrayList<>(directlyAlive);
         Map<Exp, Boolean> prevCache = alwaysDefinedCache;
         try {
             allowFixedRefPruning = false;
@@ -100,6 +107,7 @@ final class ExpressionEncoder {
             currentPolarity = Polarity.POSITIVE;
             usedNonWeakeningPruning = false;
             knownAlive.clear();
+            directlyAlive.clear();
             alwaysDefinedCache = new IdentityHashMap<>();
             return evaluate(exp, env);
         } finally {
@@ -110,6 +118,8 @@ final class ExpressionEncoder {
             usedNonWeakeningPruning = prevUsed;
             knownAlive.clear();
             knownAlive.addAll(prevAlive);
+            directlyAlive.clear();
+            directlyAlive.addAll(prevDirect);
             alwaysDefinedCache = prevCache;
         }
     }
@@ -117,6 +127,7 @@ final class ExpressionEncoder {
         collectingSearchEqualities = false;
         currentConstraint = null;
         knownAlive.clear();
+        directlyAlive.clear();
         alwaysDefinedCache = new IdentityHashMap<>();
         BoolExpr original = guard.isTrue() ? truth(value) : ctx.mkImplies(guard, truth(value));
         if (searchEqualities.isEmpty()) return original;
@@ -349,7 +360,7 @@ final class ExpressionEncoder {
 
     private Value evaluateBinary(Binary e, Environment env, boolean relation) {
         Polarity saved = currentPolarity;
-        if (temporal == null && !relation) {
+        if (temporal == null && !relation && allowFixedRefPruning) {
             if (e.op() == BinaryOp.IMPLIES && e.operands().size() == 2) {
                 Exp lhsExp = e.operands().get(0), rhsExp = e.operands().get(1);
                 StaticResult lhsStatic = staticTruth(lhsExp, env, saved.flip(), null);
@@ -1137,7 +1148,7 @@ final class ExpressionEncoder {
             Function<Environment, Value> body, boolean staticDirect, Polarity bodyPolarity, Map<String, Type> localTypes) {
         EncodingBudget.check();
         if (declaration == q.decls().size()) {
-            if (staticDirect) {
+            if (staticDirect && allowFixedRefPruning) {
                 StaticResult sr = staticTruth(q.body(), env, bodyPolarity, localTypes);
                 if (sr.value() != TriBool.UNKNOWN) {
                     if (sr.strengthened()) usedNonWeakeningPruning = true;
@@ -1186,10 +1197,7 @@ final class ExpressionEncoder {
             domainTerms = distinct(set);
             declLocalTypes = new HashMap<>(localTypes);
             Type elemType = set.types().size() == 1 ? set.types().getFirst() : null;
-            for (Name name : decl.locals()) {
-                if (elemType != null) declLocalTypes.put(name.text(), elemType);
-                else declLocalTypes.remove(name.text());
-            }
+            for (Name name : decl.locals()) declLocalTypes.put(name.text(), elemType);
             symPrev = new boolean[decl.locals().size()];
             Type selfType = selfType(env.self());
             for (int k = 1; k < decl.locals().size(); k++)
@@ -1202,7 +1210,7 @@ final class ExpressionEncoder {
                     Term t = domainTerms.get(i);
                     Slot s = slotOf(t.value());
                     termSlots[i] = s;
-                    termImpliesAlive[i] = s != null && (analysis.alwaysAlive(s) || impliesSlotAlive(t.active(), s.alive()));
+                    termImpliesAlive[i] = s != null && impliesSlotAlive(t.active(), s.alive());
                 }
             }
         }
@@ -1228,7 +1236,9 @@ final class ExpressionEncoder {
             }
             Value boundVal = new Value(set.types(), List.of(new Term(ctx.mkTrue(), term.tuple())), ctx.mkTrue());
             chosen.add(term);
-            boolean pushedAlive = termImpliesAlive != null && termImpliesAlive[i] && !analysis.alwaysAlive(termSlots[i]);
+            boolean pushedDirect = termImpliesAlive != null && termImpliesAlive[i];
+            boolean pushedAlive = pushedDirect && !analysis.alwaysAlive(termSlots[i]);
+            if (pushedDirect) directlyAlive.add(termSlots[i]);
             if (pushedAlive) knownAlive.add(termSlots[i]);
             if (staticDirect) {
                 Map<String, Value> locals = env.locals();
@@ -1241,6 +1251,7 @@ final class ExpressionEncoder {
                     if (prevVal == null) locals.remove(localName); else locals.put(localName, prevVal);
                     if (prevOcc != null) locals.put(occName, prevOcc);
                     if (pushedAlive) knownAlive.removeLast();
+                    if (pushedDirect) directlyAlive.removeLast();
                     chosen.removeLast();
                 }
             } else {
@@ -1253,6 +1264,7 @@ final class ExpressionEncoder {
                             false, bodyPolarity, declLocalTypes);
                 } finally {
                     if (pushedAlive) knownAlive.removeLast();
+                    if (pushedDirect) directlyAlive.removeLast();
                     chosen.removeLast();
                 }
             }
@@ -1277,9 +1289,15 @@ final class ExpressionEncoder {
         Map<String, Type> out = new HashMap<>(env.locals().size());
         for (var entry : env.locals().entrySet()) {
             Value v = entry.getValue();
-            if (v.types().size() == 1) out.put(entry.getKey(), v.types().getFirst());
+            out.put(entry.getKey(), v.types().size() == 1 ? v.types().getFirst() : null);
         }
         return out;
+    }
+
+    private boolean isDirectlyAlive(Slot s) {
+        if (s == slots.root) return true;
+        for (int i = 0; i < directlyAlive.size(); i++) if (directlyAlive.get(i) == s) return true;
+        return false;
     }
 
     private boolean isAlwaysDefined(Exp exp, Environment env, Map<String, Type> localTypes) {
@@ -1308,6 +1326,7 @@ final class ExpressionEncoder {
 
     /** Evaluates static constant truth using fixed singleton references, without constructing Z3 ASTs. */
     private StaticResult staticTruth(Exp exp, Environment env, Polarity pol, Map<String, Type> localTypes) {
+        if (!allowFixedRefPruning) return StaticResult.UNKNOWN;
         if (exp instanceof Call c && lowering.markers.contains(c.function()))
             return staticTruth(c.args().getFirst(), env, pol, localTypes);
         if (exp instanceof Unary u && u.op() == UnaryOp.NOT) {
@@ -1426,19 +1445,19 @@ final class ExpressionEncoder {
                     }
                 }
                 SlotAccess access = resolveSlotAccess(exp, env);
-                yield access == null ? null : new StaticSingleton(new ConstantValue(OBJECT, access.slot().id()), access.guaranteedLive(), false);
+                yield access == null ? null : new StaticSingleton(new ConstantValue(OBJECT, access.slot().id()), access.guaranteedLive(), access.usedFact());
             }
             case This ignored -> {
                 SlotAccess access = resolveSlotAccess(exp, env);
-                yield access == null ? null : new StaticSingleton(new ConstantValue(OBJECT, access.slot().id()), access.guaranteedLive(), false);
+                yield access == null ? null : new StaticSingleton(new ConstantValue(OBJECT, access.slot().id()), access.guaranteedLive(), access.usedFact());
             }
             case Join ignored -> {
                 SlotAccess access = resolveSlotAccess(exp, env);
-                yield access == null ? null : new StaticSingleton(new ConstantValue(OBJECT, access.slot().id()), access.guaranteedLive(), false);
+                yield access == null ? null : new StaticSingleton(new ConstantValue(OBJECT, access.slot().id()), access.guaranteedLive(), access.usedFact());
             }
             case ParentOf ignored -> {
                 SlotAccess access = resolveSlotAccess(exp, env);
-                yield access == null ? null : new StaticSingleton(new ConstantValue(OBJECT, access.slot().id()), access.guaranteedLive(), false);
+                yield access == null ? null : new StaticSingleton(new ConstantValue(OBJECT, access.slot().id()), access.guaranteedLive(), access.usedFact());
             }
             default -> null;
         };
@@ -1468,7 +1487,10 @@ final class ExpressionEncoder {
 
     private SlotAccess resolveSlotAccess(Exp exp, Environment env) {
         return switch (exp) {
-            case This ignored -> new SlotAccess(env.self(), analysis.isKnownAlive(env.self(), knownAlive));
+            case This ignored -> {
+                boolean live = analysis.isKnownAlive(env.self(), knownAlive);
+                yield new SlotAccess(env.self(), live, live && !isDirectlyAlive(env.self()));
+            }
             case NameExp e -> {
                 Value local = env.locals().get(e.name());
                 if (local != null) {
@@ -1476,23 +1498,25 @@ final class ExpressionEncoder {
                     Term t = local.terms().getFirst();
                     Slot s = slotOf(t.value());
                     if (s == null) yield null;
-                    boolean live = t.active().isTrue()
-                            || (t.active().equals(s.alive()) && analysis.isKnownAlive(s, knownAlive));
-                    yield new SlotAccess(s, live);
+                    if (t.active().isTrue()) yield new SlotAccess(s, true, false);
+                    boolean live = t.active().equals(s.alive()) && analysis.isKnownAlive(s, knownAlive);
+                    yield new SlotAccess(s, live, live && !isDirectlyAlive(s));
                 }
-                if (e.name().equals("root")) yield new SlotAccess(slots.root, true);
+                if (e.name().equals("root")) yield new SlotAccess(slots.root, true, false);
                 ClaferDecl d = slots.declarations.get(e.name());
                 if (d == null) yield null;
                 List<Slot> extent = slots.extent(d);
                 if (extent.size() != 1) yield null;
                 Slot s = extent.getFirst();
-                yield new SlotAccess(s, analysis.isKnownAlive(s, knownAlive));
+                boolean live = analysis.isKnownAlive(s, knownAlive);
+                yield new SlotAccess(s, live, live && !isDirectlyAlive(s));
             }
             case ParentOf e -> {
                 SlotAccess inner = resolveSlotAccess(e.left(), env);
                 if (inner == null || inner.slot() == slots.root) yield null;
                 boolean live = inner.guaranteedLive() && analysis.isKnownAlive(inner.slot(), knownAlive);
-                yield new SlotAccess(inner.slot().parent(), live);
+                boolean usedFact = live && (inner.usedFact() || !isDirectlyAlive(inner.slot()));
+                yield new SlotAccess(inner.slot().parent(), live, usedFact);
             }
             case Join e -> {
                 if (!(e.right() instanceof NameExp child) || env.locals().containsKey(child.name())) yield null;
@@ -1501,7 +1525,8 @@ final class ExpressionEncoder {
                 Slot c = analysis.uniqueChild(parent.slot(), child.name());
                 if (c == null) yield null;
                 boolean live = parent.guaranteedLive() && analysis.isKnownAlive(c, knownAlive);
-                yield new SlotAccess(c, live);
+                boolean usedFact = live && (parent.usedFact() || !isDirectlyAlive(c));
+                yield new SlotAccess(c, live, usedFact);
             }
             default -> null;
         };

@@ -711,4 +711,221 @@ public class QuantifierPruningTest {
             assertNull(b.nextInstance());
         }
     }
+
+    @Test public void letBoundUnionInDecimalProductIsNotReordered() throws Exception {
+        // 1 decimal digit: round(round(0.4 * 0.6) * 0.7) = 0.1 for (a, b),
+        // but round(round(0.7 * 0.6) * 0.4) = 0.2 != 0.1 for (b, a).
+        String letProductValues = """
+                //# OPTIONS --explicit --core
+                abstract 0..* N -> decimal 0..* {}
+                0..* a : N 1..1 { [this.dref = 0.4] }
+                0..* b : N 1..1 { [this.dref = 0.7] }
+                0..* c : N 1..1 { [this.dref = 0.6] }
+                [all disj u; v : N | (((u != c) && (v != c)) => (let z = ((u.dref ++ c.dref) ++ v.dref) in ((product z) = 0.1)))]
+                """;
+        var parsed = ExplicitParser.parse(letProductValues);
+        assertEquals(List.of(), parsed.diagnostics());
+        try (var b = new Z3Backend(new ToIr.Result(parsed.model(), List.of(), List.of(),
+                Optional.of(new Scopes(Map.of("N", 3L, "a", 1L, "b", 1L, "c", 1L), -128, 127, 16, 1)),
+                ModelFiles.of("", letProductValues), Names.None))) {
+            assertNull(b.nextInstance());
+        }
+
+        // Prefix + 2-way union inside product_values: round(round(0.3 * 0.3) * 10.0) = 1.0,
+        // but round(round(0.3 * 10.0) * 0.3) = 0.9.
+        String prefixedUnion = """
+                //# OPTIONS --explicit --core
+                abstract 0..* N -> decimal 0..* {}
+                0..* a : N 1..1 { [this.dref = 0.3] }
+                0..* b : N 1..1 { [this.dref = 10.0] }
+                0..* c : N 1..1 { [this.dref = 0.3] }
+                [all disj u; v : N | (((u != c) && (v != c)) => ((product (c.dref ++ (u.dref ++ v.dref))) = 1.0))]
+                """;
+        var parsedPrefixed = ExplicitParser.parse(prefixedUnion);
+        assertEquals(List.of(), parsedPrefixed.diagnostics());
+        try (var b = new Z3Backend(new ToIr.Result(parsedPrefixed.model(), List.of(), List.of(),
+                Optional.of(new Scopes(Map.of("N", 3L, "a", 1L, "b", 1L, "c", 1L), -128, 127, 16, 1)),
+                ModelFiles.of("", prefixedUnion), Names.None))) {
+            assertNull(b.nextInstance());
+        }
+
+        // Object union folded with decimal product promoted to real via a real peer:
+        // ((0.3 * 0.3) * 1.0r) * 10.0 = 1.0, whereas ((10.0 * 0.3) * 1.0r) * 0.3 = 0.9.
+        String decimalRealProduct = """
+                //# OPTIONS --explicit --core
+                abstract 0..* N -> decimal 0..* {}
+                0..* a : N 1..1 { [this.dref = 0.3] }
+                0..* b : N 1..1 { [this.dref = 10.0] }
+                0..* c : N 1..1 { [this.dref = 0.3] }
+                0..* r -> real 1..1 { [this.dref = 1.0] }
+                [all disj u; v : N | (((u != c) && (v != c)) => ((product (((u ++ c) ++ r) ++ v).dref) = 1.0))]
+                """;
+        var parsedReal = ExplicitParser.parse(decimalRealProduct);
+        assertEquals(List.of(), parsedReal.diagnostics());
+        try (var b = new Z3Backend(new ToIr.Result(parsedReal.model(), List.of(), List.of(),
+                Optional.of(new Scopes(Map.of("N", 3L, "a", 1L, "b", 1L, "c", 1L, "r", 1L), -128, 127, 16, 1)),
+                ModelFiles.of("", decimalRealProduct), Names.None))) {
+            assertNull(b.nextInstance());
+        }
+    }
+
+    @Test public void mixedIntegerDecimalDoubleUnionAndIntersectionAreNotReassociated() throws Exception {
+        // 2^53 + 1 = 9007199254740993 rounds to 2^53 = 9007199254740992 when combined with double first,
+        // but converts to exact real when combined after decimal+double promotion.
+        String mixedUnion = """
+                abstract A
+                  i -> integer
+                a : A
+                  [ i = 9007199254740993 ]
+                b : A
+                  [ i = 1 ]
+                d -> double
+                  [ d = 0.0e0 ]
+                dec -> decimal
+                  [ dec = 0.0 ]
+                [ all disj u; v : A | 9007199254740992 in (((u.i ++ d) ++ dec) ++ v.i) ]
+                """;
+        unsat(mixedUnion);
+
+        // Same non-associativity for intersection (**):
+        // (a.i ** d) rounds 2^53+1 to 2^53 matching d, dec, and b.i (nonempty);
+        // (b.i ** d) ** dec ** a.i compares exact real 2^53 with 2^53+1 (empty).
+        String mixedInter = """
+                abstract A
+                  i -> integer
+                a : A
+                  [ i = 9007199254740993 ]
+                b : A
+                  [ i = 9007199254740992 ]
+                d -> double
+                  [ d = 9007199254740992.0e0 ]
+                dec -> decimal
+                  [ dec = 9007199254740992.0 ]
+                [ all disj u; v : A | some (((u.i.dref ** d.dref) ** dec.dref) ** v.i.dref) ]
+                """;
+        unsat(mixedInter);
+    }
+
+    @Test public void unsatCoresRetainMultiplicitiesForMandatorySingletonSimplifications() throws Exception {
+        // 1. Mandatory parent/child contradiction: must report lower bounds of `a` (line 1) and `b` (line 2) plus constraint (line 3).
+        String parentChild = """
+                a
+                    b
+                [ (a.b.parent != a) && (1 = 1) ]
+                """;
+        try (var b = backend(parentChild)) {
+            assertNull(b.nextInstance());
+            var core = b.unsatCore();
+            var lines = core.stream().map(ci -> ci.span().line()).toList();
+            assertTrue("core should include `a` lower bound (line 1): " + core, lines.contains(1));
+            assertTrue("core should include `b` lower bound (line 2): " + core, lines.contains(2));
+            assertTrue("core should include constraint (line 3): " + core, lines.contains(3));
+        }
+
+        // 2. Distinct mandatory singletons from ordinary Clafer source (via common abstract parent type)
+        // and explicit IR: without lower bounds, absent m0 and m1 satisfy `empty = empty`.
+        String distinctMandatorySource = """
+                abstract M
+                    child
+                m0 : M
+                m1 : M
+                [ (m0.child.parent = m1.child.parent) && (1 = 1) ]
+                """;
+        try (var b = backend(distinctMandatorySource)) {
+            assertNull(b.nextInstance());
+            var core = b.unsatCore();
+            var lines = core.stream().map(ci -> ci.span().line()).toList();
+            assertTrue("core should include a multiplicity lower bound (line 2, 3, or 4): " + core,
+                    lines.contains(2) || lines.contains(3) || lines.contains(4));
+            assertTrue("core should include constraint (line 5): " + core, lines.contains(5));
+        }
+
+        String distinctMandatoryExplicit = """
+                //# OPTIONS --explicit --core
+                abstract 0..* M 0..* {}
+                0..* m0 : M 1..1 {}
+                0..* m1 : M 1..1 {}
+                [(m0 = m1) && (1 = 1)]
+                """;
+        var parsedDistinct = ExplicitParser.parse(distinctMandatoryExplicit);
+        assertEquals(List.of(), parsedDistinct.diagnostics());
+        try (var b = new Z3Backend(new ToIr.Result(parsedDistinct.model(), List.of(), List.of(),
+                Optional.of(new Scopes(Map.of("M", 2L, "m0", 1L, "m1", 1L), -128, 127, 16, 0)),
+                ModelFiles.of("", distinctMandatoryExplicit), Names.None))) {
+            assertNull(b.nextInstance());
+            var core = b.unsatCore();
+            var descriptions = core.stream().map(Z3Backend.CoreItem::description).toList();
+            assertTrue("core should include multiplicity lower bound: " + core,
+                    descriptions.contains("multiplicity lower bound"));
+            assertTrue("core should include constraint: " + core,
+                    descriptions.contains("constraint"));
+        }
+
+        // 3. Quantified mandatory child contradiction: `x` is directly alive, `x.b` relies on `b`'s multiplicity lower bound.
+        String quantifiedChild = """
+                a
+                    b
+                [ all x : a | (x.b.parent != x) && (1 = 1) ]
+                """;
+        try (var b = backend(quantifiedChild)) {
+            assertNull(b.nextInstance());
+            var core = b.unsatCore();
+            var lines = core.stream().map(ci -> ci.span().line()).toList();
+            assertTrue("core should include `b` lower bound (line 2): " + core, lines.contains(2));
+            assertTrue("core should include constraint (line 3): " + core, lines.contains(3));
+        }
+    }
+
+    @Test public void nonUnaryLocalShadowingDoesNotFallThroughToDeclarations() {
+        String prefix = """
+                //# OPTIONS --explicit --core
+                abstract 0..* M 0..* {}
+                0..* m0 : M 1..1 {}
+                0..* m1 : M 1..1 {}
+                abstract 0..* Op 0..* {
+                  0..* machine -> M 1..1 {}
+                }
+                0..* a : Op 1..1 { [this.machine.dref = m0] }
+                0..* b : Op 1..1 { [this.machine.dref = m1] }
+                0..* d -> int 1..1 {}
+                """;
+        Scopes scopes = new Scopes(Map.of("M", 2L, "m0", 1L, "m1", 1L, "Op", 2L, "machine", 2L, "a", 1L, "b", 1L, "d", 1L),
+                -128, 127, 16, 0);
+
+        // Arity-2 `let` local named `d` shadows clafer `d -> int`: dead branch `d.dref = 1` must throw UnsupportedModel.
+        String letShadow = prefix
+                + "[all disj p; q : Op | let d = (dref(d)) in (((p.machine.dref) = (q.machine.dref)) => ((d.dref) = 1))]\n";
+        var parsedLet = ExplicitParser.parse(letShadow);
+        assertEquals(List.of(), parsedLet.diagnostics());
+        assertThrows(UnsupportedModel.class, () -> {
+            try (var b = new Z3Backend(new ToIr.Result(parsedLet.model(), List.of(), List.of(),
+                    Optional.of(scopes), ModelFiles.of("", letShadow), Names.None))) {
+                b.nextInstance();
+            }
+        });
+
+        // Arity-2 quantifier local named `d` shadows clafer `d -> int`: dead branch `d.dref = 1` must throw UnsupportedModel.
+        String quantShadow = prefix
+                + "[all disj p; q : Op | all d : (dref(d)) | (((p.machine.dref) = (q.machine.dref)) => ((d.dref) = 1))]\n";
+        var parsedQuant = ExplicitParser.parse(quantShadow);
+        assertEquals(List.of(), parsedQuant.diagnostics());
+        assertThrows(UnsupportedModel.class, () -> {
+            try (var b = new Z3Backend(new ToIr.Result(parsedQuant.model(), List.of(), List.of(),
+                    Optional.of(scopes), ModelFiles.of("", quantShadow), Names.None))) {
+                b.nextInstance();
+            }
+        });
+
+        // Arity-2 `let` local named `root` shadows `root`: dead branch `root.dref = 1` must throw UnsupportedModel.
+        String rootShadow = prefix
+                + "[all disj p; q : Op | let root = (dref(d)) in (((p.machine.dref) = (q.machine.dref)) => ((root.dref) = 1))]\n";
+        var parsedRoot = ExplicitParser.parse(rootShadow);
+        assertEquals(List.of(), parsedRoot.diagnostics());
+        assertThrows(UnsupportedModel.class, () -> {
+            try (var b = new Z3Backend(new ToIr.Result(parsedRoot.model(), List.of(), List.of(),
+                    Optional.of(scopes), ModelFiles.of("", rootShadow), Names.None))) {
+                b.nextInstance();
+            }
+        });
+    }
 }
