@@ -638,4 +638,77 @@ public class QuantifierPruningTest {
             }
         }
     }
+
+    @Test public void parentGuardUnionDrefDefinednessAndDecimalProductOrderAreSound() throws Exception {
+        // 1. `(some child.parent) => (a = m0)` must NOT extract a fixed ref for `a` because
+        // `a.alive()` does not imply `child.alive()` (when `child` is absent, `a` is unconstrained).
+        String parentGuard = """
+                abstract M
+                m0 : M
+                m1 : M
+                abstract Op -> M
+                a : Op
+                  child ?
+                b : Op
+                  [ b = m1 ]
+                [ (some child.parent) => (a = m0) ]
+                [ no child ]
+                """;
+        sat(parentGuard + "[ some disj p; q : Op | p.dref = q.dref ]\n");
+        try (var b = backend(parentGuard + "assert [ all disj p; q : Op | p.dref = q.dref => 1 = 0 ]\n")) {
+            assertEquals(Z3Backend.AssertionStatus.COUNTEREXAMPLE, b.checkAssertions().getFirst().status());
+        }
+
+        String parentJoinGuard = """
+                abstract M
+                m0 : M
+                m1 : M
+                abstract Op
+                  machine -> M
+                a : Op
+                  child ?
+                b : Op
+                  [ machine = m1 ]
+                [ (some child.parent.machine) => (a.machine = m0) ]
+                [ no child ]
+                [ some disj p; q : Op | p.machine = q.machine ]
+                """;
+        sat(parentJoinGuard);
+
+        // 2. Dereferencing a local whose union type includes a `double` reference must NOT bypass
+        // `buildRefRelation`'s NaN/Infinity definedness guard even when the active slot has a fixed decimal.
+        String doubleUnion = """
+                //# OPTIONS --explicit --core
+                0..* a -> decimal 1..1 {}
+                0..* c -> double 1..1 {}
+                [a.dref = 1.0]
+                assert [all x : (a ++ (c ** a)) | ((x.dref = 2.0) => (1 = 1))]
+                """;
+        var parsedDouble = ExplicitParser.parse(doubleUnion);
+        assertEquals(List.of(), parsedDouble.diagnostics());
+        try (var b = new Z3Backend(new ToIr.Result(parsedDouble.model(), List.of(), List.of(),
+                Optional.of(new Scopes(Map.of("a", 1L, "c", 1L), -128, 127, 16, 1)),
+                ModelFiles.of("", doubleUnion), Names.None))) {
+            assertEquals(Z3Backend.AssertionStatus.UNDEFINED, b.checkAssertions().getFirst().status());
+        }
+
+        // 3. Fixed-point decimal multiplication rounds per step and is not associative;
+        // `product ((p.dref ++ c.dref) ++ q.dref)` is NOT symmetric in (p, q):
+        // ((0.3 * 0.3) * 10.0) = 0.1 * 10.0 = 1.0, whereas ((10.0 * 0.3) * 0.3) = 3.0 * 0.3 = 0.9.
+        String decimalProduct = """
+                //# OPTIONS --explicit --core
+                abstract 0..* N -> decimal 0..* {}
+                0..* a : N 1..1 { [this.dref = 0.3] }
+                0..* b : N 1..1 { [this.dref = 10.0] }
+                0..* c : N 1..1 { [this.dref = 0.3] }
+                [all disj p; q : N | (((p != c) && (q != c)) => ((product ((p.dref ++ c.dref) ++ q.dref)) = 1.0))]
+                """;
+        var parsedProd = ExplicitParser.parse(decimalProduct);
+        assertEquals(List.of(), parsedProd.diagnostics());
+        try (var b = new Z3Backend(new ToIr.Result(parsedProd.model(), List.of(), List.of(),
+                Optional.of(new Scopes(Map.of("N", 3L, "a", 1L, "b", 1L, "c", 1L), -128, 127, 16, 1)),
+                ModelFiles.of("", decimalProduct), Names.None))) {
+            assertNull(b.nextInstance());
+        }
+    }
 }

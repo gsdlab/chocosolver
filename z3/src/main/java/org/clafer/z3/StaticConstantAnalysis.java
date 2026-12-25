@@ -44,6 +44,8 @@ final class StaticConstantAnalysis {
     private final FixedRef[] fixedRefs;
     /** Cached unique child lookup: {@code uniqueChildren.get(parent.id()).get(declName)} -> unique slot or null. */
     private final List<Map<String, Slot>> uniqueChildren;
+    /** Cached check that dereferencing a declared object type (or union) is valid and always defined. */
+    private final Map<String, Boolean> totalRefTargets = new HashMap<>();
     private static final Slot AMBIGUOUS_CHILD = new Slot(-1, null, null, null, null, Kind.OBJECT);
     private boolean analyzedConstraints;
 
@@ -134,9 +136,11 @@ final class StaticConstantAnalysis {
                         return;
                     }
                     // Optional initializer form: `(some base) => (base.dref = const)`.
-                    // Even when `base` is optional, whenever `self` AND `base` are alive, `base.dref = const`.
+                    // Sound only when `guardedRef.alive()` structurally implies `some qs.set()`
+                    // (excluding e.g. `some child.parent`, where `child` may be absent while `parent` is alive).
                     Slot guardedRef = resolveUniqueSlot(qs.set(), self);
-                    if (guardedRef != null && guardedRef.reference() != null)
+                    if (guardedRef != null && guardedRef.reference() != null
+                            && slotAliveImpliesPath(qs.set(), self, guardedRef))
                         extractGuardedEquality(rhs, self, guardedRef, source);
                 }
                 return;
@@ -201,11 +205,13 @@ final class StaticConstantAnalysis {
             fixedRefs[refSlot.id()] = CONFLICT;
             return;
         }
-        // Same target value: keep the stronger fact (structural, or always-alive guard, or mustBeAlive).
+        // Same target value: keep the stronger fact (structural > always-alive guard > mustBeAlive).
         if (existing.structural()) return;
+        boolean candAlways = alwaysAlive(candidate.guard());
+        boolean existAlways = alwaysAlive(existing.guard());
         if (candidate.structural()
-                || (!existing.mustBeAlive() && candidate.mustBeAlive())
-                || (alwaysAlive(candidate.guard()) && !alwaysAlive(existing.guard()))) {
+                || (candAlways && !existAlways)
+                || (candAlways == existAlways && !existing.mustBeAlive() && candidate.mustBeAlive())) {
             fixedRefs[refSlot.id()] = candidate;
         }
     }
@@ -529,7 +535,7 @@ final class StaticConstantAnalysis {
         return null;
     }
 
-    private Type declaredParentType(Type source) {
+    Type declaredParentType(Type source) {
         Type target = null;
         if (source.objectType() != null) for (String uid : source.objectType().split("\\|")) {
             String parent = slots.parents.get(uid);
@@ -538,6 +544,14 @@ final class StaticConstantAnalysis {
             if (target == null) return null;
         }
         return target == null ? new Type(Kind.OBJECT, null) : target;
+    }
+
+    /** Returns {@code true} iff dereferencing {@code source} is valid and guaranteed to have {@code defined == true}. */
+    boolean isTotalRefTarget(Type source) {
+        if (source == null || source.kind() != Kind.OBJECT
+                || source.objectType() == null || source.objectType().isEmpty()) return false;
+        return totalRefTargets.computeIfAbsent(source.objectType(),
+                ignored -> definedRefTarget(source) != null);
     }
 
     /** Returns the reference target type if dereferencing {@code source} is guaranteed valid and total. */
@@ -578,15 +592,25 @@ final class StaticConstantAnalysis {
         Quantifier kind = q.quantifier();
         if (kind != Quantifier.ALL && kind != Quantifier.SOME && kind != Quantifier.NO) return false;
         if (u.equals(v)) return false;
-        for (int i = declaration + 1; i < q.decls().size(); i++) {
-            Decl later = q.decls().get(i);
-            for (Name name : later.locals()) if (name.text().equals(u) || name.text().equals(v)) return false;
-            if (!isSwapped(later.set(), later.set(), u, v, selfType, localTypes)) return false;
+        Map<String, Type> scoped = localTypes;
+        if (declaration + 1 < q.decls().size()) {
+            scoped = new HashMap<>(localTypes);
+            for (int i = declaration + 1; i < q.decls().size(); i++) {
+                Decl later = q.decls().get(i);
+                for (Name name : later.locals()) if (name.text().equals(u) || name.text().equals(v)) return false;
+                if (!isSwapped(later.set(), later.set(), u, v, selfType, scoped, false)) return false;
+                Type laterType = staticDefinedType(later.set(), selfType, scoped);
+                for (Name name : later.locals()) {
+                    if (laterType != null) scoped.put(name.text(), laterType);
+                    else scoped.remove(name.text());
+                }
+            }
         }
-        return isSwapped(q.body(), q.body(), u, v, selfType, localTypes);
+        return isSwapped(q.body(), q.body(), u, v, selfType, scoped, false);
     }
 
-    private boolean isSwapped(Exp a, Exp b, String u, String v, Type selfType, Map<String, Type> localTypes) {
+    private boolean isSwapped(Exp a, Exp b, String u, String v, Type selfType, Map<String, Type> localTypes,
+            boolean preserveUnionOrder) {
         if (a.getClass() != b.getClass()) return false;
         return switch (a) {
             case This ignored -> true;
@@ -601,29 +625,39 @@ final class StaticConstantAnalysis {
             }
             case Join x -> {
                 Join y = (Join) b;
-                yield isSwapped(x.left(), y.left(), u, v, selfType, localTypes)
-                        && isSwapped(x.right(), y.right(), u, v, selfType, localTypes);
+                yield isSwapped(x.left(), y.left(), u, v, selfType, localTypes, false)
+                        && isSwapped(x.right(), y.right(), u, v, selfType, localTypes, false);
             }
-            case Dref x -> isSwapped(x.left(), ((Dref) b).left(), u, v, selfType, localTypes);
-            case ParentOf x -> isSwapped(x.left(), ((ParentOf) b).left(), u, v, selfType, localTypes);
+            case Dref x -> isSwapped(x.left(), ((Dref) b).left(), u, v, selfType, localTypes, false);
+            case ParentOf x -> isSwapped(x.left(), ((ParentOf) b).left(), u, v, selfType, localTypes, false);
             case Unary x -> {
                 Unary y = (Unary) b;
-                yield x.op() == y.op() && isSwapped(x.arg(), y.arg(), u, v, selfType, localTypes);
+                if (x.op() != y.op()) yield false;
+                boolean argPreserve = preserveUnionOrder;
+                if (x.op() == UnaryOp.PRODUCT || x.op() == UnaryOp.PRODUCT_VALUES) {
+                    // Fixed-point decimal multiplication rounds per step and is not associative;
+                    // preserve union operand order inside decimal (or untyped) products.
+                    Type t = staticDefinedType(x, selfType, localTypes);
+                    if (t == null || t.kind() == Kind.DECIMAL) argPreserve = true;
+                }
+                yield isSwapped(x.arg(), y.arg(), u, v, selfType, localTypes, argPreserve);
             }
-            case Binary x -> isSwappedBinary(x, (Binary) b, u, v, selfType, localTypes);
+            case Binary x -> isSwappedBinary(x, (Binary) b, u, v, selfType, localTypes, preserveUnionOrder);
             case IfThenElse x -> {
                 IfThenElse y = (IfThenElse) b;
-                yield isSwapped(x.condition(), y.condition(), u, v, selfType, localTypes)
-                        && isSwapped(x.then(), y.then(), u, v, selfType, localTypes)
-                        && isSwapped(x.otherwise(), y.otherwise(), u, v, selfType, localTypes);
+                yield isSwapped(x.condition(), y.condition(), u, v, selfType, localTypes, false)
+                        && isSwapped(x.then(), y.then(), u, v, selfType, localTypes, preserveUnionOrder)
+                        && isSwapped(x.otherwise(), y.otherwise(), u, v, selfType, localTypes, preserveUnionOrder);
             }
             case QuantifiedSet x -> {
                 QuantifiedSet y = (QuantifiedSet) b;
-                yield x.quantifier() == y.quantifier() && isSwapped(x.set(), y.set(), u, v, selfType, localTypes);
+                yield x.quantifier() == y.quantifier()
+                        && isSwapped(x.set(), y.set(), u, v, selfType, localTypes, false);
             }
             case Quantified x -> {
                 Quantified y = (Quantified) b;
                 if (x.quantifier() != y.quantifier() || x.decls().size() != y.decls().size()) yield false;
+                Map<String, Type> nested = new HashMap<>(localTypes);
                 for (int i = 0; i < x.decls().size(); i++) {
                     Decl dx = x.decls().get(i), dy = y.decls().get(i);
                     if (dx.disjoint() != dy.disjoint() || dx.locals().size() != dy.locals().size()) yield false;
@@ -631,9 +665,14 @@ final class StaticConstantAnalysis {
                         String n = dx.locals().get(j).text();
                         if (!n.equals(dy.locals().get(j).text()) || n.equals(u) || n.equals(v)) yield false;
                     }
-                    if (!isSwapped(dx.set(), dy.set(), u, v, selfType, localTypes)) yield false;
+                    if (!isSwapped(dx.set(), dy.set(), u, v, selfType, nested, false)) yield false;
+                    Type setType = staticDefinedType(dx.set(), selfType, nested);
+                    for (Name local : dx.locals()) {
+                        if (setType != null) nested.put(local.text(), setType);
+                        else nested.remove(local.text());
+                    }
                 }
-                yield isSwapped(x.body(), y.body(), u, v, selfType, localTypes);
+                yield isSwapped(x.body(), y.body(), u, v, selfType, nested, false);
             }
             case Call x -> {
                 Call y = (Call) b;
@@ -642,17 +681,23 @@ final class StaticConstantAnalysis {
                     String name = ((NameExp) x.args().getFirst()).name();
                     if (!name.equals(((NameExp) y.args().getFirst()).name()) || name.equals(u) || name.equals(v))
                         yield false;
-                    yield isSwapped(x.args().get(1), y.args().get(1), u, v, selfType, localTypes)
-                            && isSwapped(x.args().get(2), y.args().get(2), u, v, selfType, localTypes);
+                    if (!isSwapped(x.args().get(1), y.args().get(1), u, v, selfType, localTypes, preserveUnionOrder))
+                        yield false;
+                    Map<String, Type> nested = new HashMap<>(localTypes);
+                    Type bound = staticDefinedType(x.args().get(1), selfType, localTypes);
+                    if (bound != null) nested.put(name, bound);
+                    else nested.remove(name);
+                    yield isSwapped(x.args().get(2), y.args().get(2), u, v, selfType, nested, preserveUnionOrder);
                 }
+                boolean argPreserve = lowering.markers.contains(x.function()) && preserveUnionOrder;
                 for (int i = 0; i < x.args().size(); i++)
-                    if (!isSwapped(x.args().get(i), y.args().get(i), u, v, selfType, localTypes)) yield false;
+                    if (!isSwapped(x.args().get(i), y.args().get(i), u, v, selfType, localTypes, argPreserve)) yield false;
                 yield true;
             }
             case Cast x -> {
                 Cast y = (Cast) b;
                 yield x.up() == y.up() && sameNames(x.type(), y.type())
-                        && isSwapped(x.base(), y.base(), u, v, selfType, localTypes);
+                        && isSwapped(x.base(), y.base(), u, v, selfType, localTypes, false);
             }
             case RelationOf x -> {
                 RelationOf y = (RelationOf) b;
@@ -661,8 +706,8 @@ final class StaticConstantAnalysis {
             case Connected x -> {
                 Connected y = (Connected) b;
                 yield x.directed() == y.directed()
-                        && isSwapped(x.nodes(), y.nodes(), u, v, selfType, localTypes)
-                        && isSwapped(x.relation(), y.relation(), u, v, selfType, localTypes);
+                        && isSwapped(x.nodes(), y.nodes(), u, v, selfType, localTypes, false)
+                        && isSwapped(x.relation(), y.relation(), u, v, selfType, localTypes, false);
             }
             case ConstantSet x -> {
                 ConstantSet y = (ConstantSet) b;
@@ -672,61 +717,66 @@ final class StaticConstantAnalysis {
                 Temporal y = (Temporal) b;
                 if (x.op() != y.op() || x.args().size() != y.args().size()) yield false;
                 for (int i = 0; i < x.args().size(); i++)
-                    if (!isSwapped(x.args().get(i), y.args().get(i), u, v, selfType, localTypes)) yield false;
+                    if (!isSwapped(x.args().get(i), y.args().get(i), u, v, selfType, localTypes, false)) yield false;
                 yield true;
             }
             case Anchor x -> {
                 Anchor y = (Anchor) b;
-                yield x.initially() == y.initially() && isSwapped(x.body(), y.body(), u, v, selfType, localTypes);
+                yield x.initially() == y.initially()
+                        && isSwapped(x.body(), y.body(), u, v, selfType, localTypes, false);
             }
             case Pattern ignored -> false;
             case Transition ignored -> false;
         };
     }
 
-    private boolean isSwappedBinary(Binary x, Binary y, String u, String v, Type selfType, Map<String, Type> localTypes) {
+    private boolean isSwappedBinary(Binary x, Binary y, String u, String v, Type selfType,
+            Map<String, Type> localTypes, boolean preserveUnionOrder) {
         if (x.operands().size() == 2 && y.operands().size() == 2 && isConverse(x.op(), y.op())) {
-            return isSwapped(x.operands().get(0), y.operands().get(1), u, v, selfType, localTypes)
-                    && isSwapped(x.operands().get(1), y.operands().get(0), u, v, selfType, localTypes);
+            return isSwapped(x.operands().get(0), y.operands().get(1), u, v, selfType, localTypes, false)
+                    && isSwapped(x.operands().get(1), y.operands().get(0), u, v, selfType, localTypes, false);
         }
         if (x.op() != y.op()) return false;
         if (x.op() == BinaryOp.IMPLIES && lowering.guards.contains(x) != lowering.guards.contains(y)) return false;
 
-        if (isAssociativeCommutative(x, selfType, localTypes)) {
+        boolean childPreserve = x.op() == BinaryOp.UNION && preserveUnionOrder;
+        if (isAssociativeCommutative(x, selfType, localTypes, preserveUnionOrder)) {
             List<Exp> xs = new ArrayList<>(), ys = new ArrayList<>();
             flattenOp(x, x.op(), xs);
             flattenOp(y, y.op(), ys);
             if (xs.size() != ys.size()) return false;
             if (xs.size() == 2) {
-                return (isSwapped(xs.get(0), ys.get(0), u, v, selfType, localTypes)
-                        && isSwapped(xs.get(1), ys.get(1), u, v, selfType, localTypes))
-                        || (isSwapped(xs.get(0), ys.get(1), u, v, selfType, localTypes)
-                        && isSwapped(xs.get(1), ys.get(0), u, v, selfType, localTypes));
+                return (isSwapped(xs.get(0), ys.get(0), u, v, selfType, localTypes, childPreserve)
+                        && isSwapped(xs.get(1), ys.get(1), u, v, selfType, localTypes, childPreserve))
+                        || (isSwapped(xs.get(0), ys.get(1), u, v, selfType, localTypes, childPreserve)
+                        && isSwapped(xs.get(1), ys.get(0), u, v, selfType, localTypes, childPreserve));
             }
-            if (xs.size() <= 8) return matchPermutation(xs, ys, 0, new boolean[ys.size()], u, v, selfType, localTypes);
+            if (xs.size() <= 8)
+                return matchPermutation(xs, ys, 0, new boolean[ys.size()], u, v, selfType, localTypes, childPreserve);
         }
 
         if (x.operands().size() != y.operands().size()) return false;
         if (x.operands().size() == 2 && isBinaryCommutative(x, selfType, localTypes)) {
-            return (isSwapped(x.operands().get(0), y.operands().get(0), u, v, selfType, localTypes)
-                    && isSwapped(x.operands().get(1), y.operands().get(1), u, v, selfType, localTypes))
-                    || (isSwapped(x.operands().get(0), y.operands().get(1), u, v, selfType, localTypes)
-                    && isSwapped(x.operands().get(1), y.operands().get(0), u, v, selfType, localTypes));
+            return (isSwapped(x.operands().get(0), y.operands().get(0), u, v, selfType, localTypes, childPreserve)
+                    && isSwapped(x.operands().get(1), y.operands().get(1), u, v, selfType, localTypes, childPreserve))
+                    || (isSwapped(x.operands().get(0), y.operands().get(1), u, v, selfType, localTypes, childPreserve)
+                    && isSwapped(x.operands().get(1), y.operands().get(0), u, v, selfType, localTypes, childPreserve));
         }
         for (int i = 0; i < x.operands().size(); i++)
-            if (!isSwapped(x.operands().get(i), y.operands().get(i), u, v, selfType, localTypes)) return false;
+            if (!isSwapped(x.operands().get(i), y.operands().get(i), u, v, selfType, localTypes, childPreserve))
+                return false;
         return true;
     }
 
     private boolean matchPermutation(List<Exp> xs, List<Exp> ys, int index, boolean[] used,
-            String u, String v, Type selfType, Map<String, Type> localTypes) {
+            String u, String v, Type selfType, Map<String, Type> localTypes, boolean preserveUnionOrder) {
         if (index == xs.size()) return true;
         Exp x = xs.get(index);
         for (int j = 0; j < ys.size(); j++) {
             if (used[j]) continue;
-            if (isSwapped(x, ys.get(j), u, v, selfType, localTypes)) {
+            if (isSwapped(x, ys.get(j), u, v, selfType, localTypes, preserveUnionOrder)) {
                 used[j] = true;
-                if (matchPermutation(xs, ys, index + 1, used, u, v, selfType, localTypes)) return true;
+                if (matchPermutation(xs, ys, index + 1, used, u, v, selfType, localTypes, preserveUnionOrder)) return true;
                 used[j] = false;
             }
         }
@@ -744,9 +794,11 @@ final class StaticConstantAnalysis {
                 || a == BinaryOp.LE && b == BinaryOp.GE || a == BinaryOp.GE && b == BinaryOp.LE;
     }
 
-    private boolean isAssociativeCommutative(Binary x, Type selfType, Map<String, Type> localTypes) {
-        if (x.op() == BinaryOp.AND || x.op() == BinaryOp.OR || x.op() == BinaryOp.UNION || x.op() == BinaryOp.INTER)
+    private boolean isAssociativeCommutative(Binary x, Type selfType, Map<String, Type> localTypes,
+            boolean preserveUnionOrder) {
+        if (x.op() == BinaryOp.AND || x.op() == BinaryOp.OR || x.op() == BinaryOp.INTER)
             return true;
+        if (x.op() == BinaryOp.UNION) return !preserveUnionOrder;
         if (x.op() == BinaryOp.ADD) {
             Type t = staticDefinedType(x, selfType, localTypes);
             return t != null && isExactNumeric(t.kind());

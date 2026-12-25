@@ -1052,8 +1052,17 @@ final class ExpressionEncoder {
             defined = and2(defined, occurrences.defined());
         }
         currentPolarity = saved;
-        Value result = body.apply(new Environment(env.self(), locals));
-        return new Value(result.types(), result.terms(), and2(defined, result.defined()));
+        Map<Exp, Boolean> prevCache = null;
+        if (temporal == null) {
+            prevCache = alwaysDefinedCache;
+            alwaysDefinedCache = new IdentityHashMap<>();
+        }
+        try {
+            Value result = body.apply(new Environment(env.self(), locals));
+            return new Value(result.types(), result.terms(), and2(defined, result.defined()));
+        } finally {
+            if (prevCache != null) alwaysDefinedCache = prevCache;
+        }
     }
 
     private Value call(Call e, Environment env) {
@@ -1155,8 +1164,17 @@ final class ExpressionEncoder {
         }
         Decl decl = q.decls().get(declaration);
         if (local == decl.locals().size()) {
-            bind(q, declaration + 1, 0, env, active, null, null, null, null, null, 0,
-                    new ArrayList<>(), hits, domains, allBodies, body, staticDirect, bodyPolarity, localTypes);
+            Map<Exp, Boolean> prevCache = null;
+            if (staticDirect && declaration + 1 < q.decls().size()) {
+                prevCache = alwaysDefinedCache;
+                alwaysDefinedCache = new IdentityHashMap<>();
+            }
+            try {
+                bind(q, declaration + 1, 0, env, active, null, null, null, null, null, 0,
+                        new ArrayList<>(), hits, domains, allBodies, body, staticDirect, bodyPolarity, localTypes);
+            } finally {
+                if (prevCache != null) alwaysDefinedCache = prevCache;
+            }
             return;
         }
         Value set = capturedDomain;
@@ -1377,18 +1395,22 @@ final class ExpressionEncoder {
             case Dref d -> {
                 Slot refSlot;
                 boolean parentLive;
+                Type leftType;
                 if (d.left() instanceof Join j && j.right() instanceof NameExp child && !env.locals().containsKey(child.name())) {
                     SlotAccess parent = resolveSlotAccess(j.left(), env);
                     if (parent == null) yield null;
                     refSlot = analysis.uniqueChild(parent.slot(), child.name());
                     parentLive = parent.guaranteedLive();
+                    leftType = objectType(child.name());
                 } else {
                     SlotAccess access = resolveSlotAccess(d.left(), env);
                     if (access == null) yield null;
                     refSlot = access.slot();
                     parentLive = access.guaranteedLive();
+                    leftType = staticAccessType(d.left(), env);
                 }
                 if (refSlot == null || refSlot.reference() == null) yield null;
+                if (!analysis.isTotalRefTarget(leftType)) yield null;
                 FixedRef ref = analysis.fixedRef(refSlot, currentConstraint, allowFixedRefPruning);
                 if (ref == null || !analysis.isKnownAlive(ref.guard(), knownAlive)) yield null;
                 boolean nonEmpty = parentLive && (analysis.isKnownAlive(refSlot, knownAlive) || ref.mustBeAlive());
@@ -1417,6 +1439,28 @@ final class ExpressionEncoder {
             case ParentOf ignored -> {
                 SlotAccess access = resolveSlotAccess(exp, env);
                 yield access == null ? null : new StaticSingleton(new ConstantValue(OBJECT, access.slot().id()), access.guaranteedLive(), false);
+            }
+            default -> null;
+        };
+    }
+
+    private Type staticAccessType(Exp exp, Environment env) {
+        return switch (exp) {
+            case This ignored -> selfType(env.self());
+            case NameExp e -> {
+                Value local = env.locals().get(e.name());
+                if (local != null) yield local.types().size() == 1 ? local.types().getFirst() : null;
+                if (e.name().equals("root")) yield objectType("root");
+                yield slots.declarations.containsKey(e.name()) ? objectType(e.name()) : null;
+            }
+            case Join e -> {
+                if (!(e.right() instanceof NameExp child) || env.locals().containsKey(child.name())
+                        || !slots.declarations.containsKey(child.name())) yield null;
+                yield objectType(child.name());
+            }
+            case ParentOf e -> {
+                Type inner = staticAccessType(e.left(), env);
+                yield inner == null ? null : analysis.declaredParentType(inner);
             }
             default -> null;
         };
