@@ -86,7 +86,7 @@ public class Main
                 accepts("z3-improvement-limit", "Maximum guided Pareto improvements before reporting inconclusive (default 256).")
                     .withRequiredArg().ofType(Integer.class);
                 accepts("z3-temporal-objectives", "Explicit temporal objective policy: initial or worst.").withRequiredArg();
-                accepts("z3-encoding-timeout", "Cooperative Z3 encoding timeout in milliseconds (default: unlimited).")
+                accepts("z3-encoding-timeout", "Cooperative total Z3 encoding/checking budget in milliseconds; k-induction preserves decided results. Does not interrupt an active solver query; use --timeout for each query (default: unlimited total budget).")
                     .withRequiredArg().ofType(Integer.class);
                 accepts("z3-k-induction", "Check temporal assertions via unbounded k-induction up to depth MAX_K (default 20; requires --backend z3 and -v).")
                     .withOptionalArg().ofType(Integer.class).defaultsTo(20).describedAs("MAX_K");

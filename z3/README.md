@@ -417,11 +417,29 @@ The verifier follows the soundness contract formalized in
     liveness assertion without a lasso counterexample, or construct outside the
     supported fragment. Earlier decided assertions are preserved when an
     encoding timeout occurs later in a multi-assertion run.
+- **Streaming results:** the CLI and REPL print and flush each proved or certified
+  assertion as it is decided, so later slow assertions do not hide earlier results.
+  Until an infinite model trace is certified, proofs carry the trace-existence
+  qualifier above. Later evidence of a trace or model emptiness produces an
+  `Updated result:` diagnostic at the same source location. Unconfirmed failures
+  and inconclusive outcomes are printed when checking finishes. The API overload
+  `checkAssertionsByKInduction(maxDepth, maxSuffixLength, listener)` sends the same
+  updates synchronously; the latest notification for an assertion is authoritative.
+  Its returned list retains final results in source order, regardless of notification
+  order. Validation exit codes use these final results.
 - **Timeouts and CI exit codes:**
-  - K-induction solver checks default to 10,000 ms each (Spacer CHC to 5,000 ms).
-    On larger models, pass `--timeout MS` (per solver check),
-    `--z3-encoding-timeout MS` (cooperative unrolling/encoding budget), or a
-    smaller `MAX_K` to bound total runtime.
+  - `--timeout MS` limits each Z3 solver query separately, not the whole run.
+    K-induction defaults to 10,000 ms per query (Spacer CHC to 5,000 ms).
+  - `--z3-encoding-timeout MS` sets a cooperative total elapsed-time budget for
+    one k-induction call, shared across assertions, phases and the final feasibility
+    check (default: unlimited). Elapsed solver time counts toward this budget,
+    but expiration is checked between queries and during encoding: it does not
+    interrupt an active Z3 query. Pair it with `--timeout` to bound query overruns.
+    Completed results are preserved; unfinished assertions become `INCONCLUSIVE`
+    unless model emptiness was proved. For example:
+    `clafersg --backend z3 --file model.cfr -v --z3-k-induction 20 --timeout 5000 --z3-encoding-timeout 60000`.
+    An external process kill cannot produce those remaining diagnostics, although
+    already-flushed results remain available.
   - By default, `clafersg -v` exits with `0` even when assertions fail or are
     inconclusive. Pass `--exit-code` with `-v` (supported on Choco, Alloy, and
     Z3) for script/CI status codes: `0` when all assertions hold or are proved
