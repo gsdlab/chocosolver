@@ -282,13 +282,21 @@ public final class Z3Backend implements Backend, AutoCloseable {
      */
     public List<InductionResult> checkAssertionsByKInduction() {
         int depth = options.kInductionDepth() > 0 ? options.kInductionDepth() : 20;
-        return checkAssertionsByKInduction(depth, Math.max(10, depth));
+        return checkAssertionsByKInduction(depth, certificationDepth(depth));
     }
 
     public List<InductionResult> checkAssertionsByKInduction(int maxDepth) {
-        return checkAssertionsByKInduction(maxDepth, Math.max(10, maxDepth));
+        return checkAssertionsByKInduction(maxDepth, certificationDepth(maxDepth));
     }
 
+    private int certificationDepth(int maxDepth) {
+        return Math.max(Math.max(10, options.traceLength()), maxDepth);
+    }
+
+    /**
+     * Uses an explicit safety suffix bound and a fair-lasso certification horizon of
+     * {@code max(maxDepth, maxSuffixLength)}, independently of the configured trace length.
+     */
     public List<InductionResult> checkAssertionsByKInduction(int maxDepth, int maxSuffixLength) {
         return checkAssertionsByKInduction(null, maxDepth, maxSuffixLength);
     }
@@ -408,7 +416,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
 
     private int checkKInduction(Repl.Io io, Integer line, int maxDepth, Repl.Displayer display) {
         int status = 0;
-        for (InductionResult result : checkAssertionsByKInduction(line, maxDepth, Math.max(10, maxDepth))) {
+        for (InductionResult result : checkAssertionsByKInduction(line, maxDepth, certificationDepth(maxDepth))) {
             io.out().println(input.files().format(new Diagnostic(result.assertion().span(), switch (result.status()) {
                 case PROVED -> "Assertion proved for all infinite traces within the scopes (k=" + result.depth() + "; " + result.detail() + ")"
                         + (result.traceEstablished() ? "." : "; it was not established that the model has an infinite trace.");

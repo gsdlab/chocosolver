@@ -303,6 +303,15 @@ infinite traces (`t : Nat`) within the non-primitive identity scopes while
 keeping primitive domains (`integer`, `decimal`, `real`, `double`, `string`)
 unbounded unless explicitly bounded.
 
+`MAX_K` limits proof induction. Counterexample certification can search farther:
+its default horizon is `max(10, MAX_K, --tl)` (with `--tl` omitted when unset),
+for both safety lasso suffixes and fair `l2s` lassos. For example,
+`--z3-k-induction 3 --tl 14` permits certification through depth 14 without
+running induction steps beyond 3; finite-state `l2s` still tries Spacer at
+`min(MAX_K, 6)`. The Java overload taking `(maxDepth, maxSuffixLength)` uses
+the explicit suffix bound, with fair-lasso search through at least `maxDepth`.
+Exhausting certification depth without a witness does not prove the assertion.
+
 The verifier follows the soundness contract formalized in
 [`clafer-semantics`](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-k-induction.md):
 
