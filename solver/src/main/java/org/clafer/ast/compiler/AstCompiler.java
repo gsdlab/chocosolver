@@ -1112,6 +1112,9 @@ public class AstCompiler {
                         ? boundDomain(cardLow, cardHigh)
                         : EmptyDomain;
                 cardDomain = partialParentSolution.hasClafer(i) ? cardDomain : cardDomain.insert(0);
+                if (cardDomain.isEmpty()) {
+                    throw new UnsatisfiableException();
+                }
                 childSet[i] = set(clafer.getName() + "#" + i, env, EmptyDomain, cardDomain);
                 if (!childSet[i].isConstant()) {
                     targetGroupSiblingSets.put(childSet[i], new Pair<>(clafer, i));
@@ -2241,6 +2244,7 @@ public class AstCompiler {
             assert members.length <= refs.length;
 
             int uninitializedRef = getUninitalizedRef(setType.getRef().getTargetType());
+            IrBoolVar[] setMembers = memberships.get(setType);
             if (isSum) {
                 List<IrIntExpr> terms = new ArrayList<>(members.length);
                 for (int i = 0; i < members.length; i++) {
@@ -2250,7 +2254,6 @@ public class AstCompiler {
                     Domain refDomain = refs[i].getDomain();
                     Domain liveDomain = refDomain.remove(uninitializedRef);
                     if (liveDomain.isEmpty()) {
-                        module.addConstraint(not(members[i]));
                         continue;
                     }
                     if (liveDomain.isConstant()) {
@@ -2267,18 +2270,26 @@ public class AstCompiler {
                         } else if (weight != Integer.MIN_VALUE) {
                             terms.add(mul(constant(weight), members[i], enumDomain(0, weight)));
                         } else {
+                            IrBoolExpr active = refDomain.contains(uninitializedRef)
+                                    && !members[i].equals(setMembers[i])
+                                    ? and(members[i], setMembers[i])
+                                    : members[i];
                             Domain domain = liveDomain.union(Domains.ZeroDomain);
                             IrIntVar score = domainInt(name + count + "@" + i, domain);
-                            module.addConstraint(ifThenElse(members[i],
+                            module.addConstraint(ifThenElse(active,
                                     equal(score, refs[i]), equal(score, Zero)));
                             terms.add(score);
                         }
                     } else if (members[i].getDomain().isTrue() && !refDomain.contains(uninitializedRef)) {
                         terms.add(refs[i]);
                     } else {
+                        IrBoolExpr active = refDomain.contains(uninitializedRef)
+                                && !members[i].equals(setMembers[i])
+                                ? and(members[i], setMembers[i])
+                                : members[i];
                         Domain domain = liveDomain.union(Domains.ZeroDomain);
                         IrIntVar score = domainInt(name + count + "@" + i, domain);
-                        module.addConstraint(ifThenElse(members[i],
+                        module.addConstraint(ifThenElse(active,
                                 equal(score, refs[i]), equal(score, Zero)));
                         terms.add(score);
                     }
@@ -2299,9 +2310,18 @@ public class AstCompiler {
                 if (members[i].getDomain().isFalse()) {
                     continue;
                 }
-                Domain domain = refs[i].getDomain().remove(uninitializedRef).union(identity.getDomain());
+                Domain refDomain = refs[i].getDomain();
+                Domain liveDomain = refDomain.remove(uninitializedRef);
+                if (liveDomain.isEmpty()) {
+                    continue;
+                }
+                IrBoolExpr active = refDomain.contains(uninitializedRef)
+                        && !members[i].equals(setMembers[i])
+                        ? and(members[i], setMembers[i])
+                        : members[i];
+                Domain domain = liveDomain.union(identity.getDomain());
                 IrIntVar score = domainInt(name + count + "@" + i, domain);
-                module.addConstraint(ifThenElse(members[i],
+                module.addConstraint(ifThenElse(active,
                         equal(score, refs[i]), equal(score, identity)));
                 scores.add(score);
             }

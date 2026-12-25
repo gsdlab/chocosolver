@@ -534,6 +534,7 @@ public class FBBT {
                     addOccurrence(setOccurrences, ir, id);
                     IrIntVar cardVar = ir.getCardVar();
                     if (!cardVar.isConstant()) {
+                        addOccurrence(intOccurrences, cardVar, id);
                         cardVarToSets.computeIfAbsent(cardVar, k -> new HashSet<>()).add(ir);
                     }
                 }
@@ -744,6 +745,12 @@ public class FBBT {
                 if (targetSets != null && targetSets.contains(ir)) {
                     addOccurrence(setOcc, ir, id);
                 }
+                if (targetInts != null && !ir.isConstant()) {
+                    IrIntVar cardVar = ir.getCardVar();
+                    if (!cardVar.isConstant() && targetInts.contains(cardVar)) {
+                        addOccurrence(intOcc, cardVar, id);
+                    }
+                }
                 return null;
             }
 
@@ -878,6 +885,10 @@ public class FBBT {
                 public Void visit(IrSetVar ir, Integer cid) {
                     if (!ir.isConstant()) {
                         addOccurrence(extraSetOcc, ir, cid);
+                        IrIntVar cardVar = ir.getCardVar();
+                        if (!cardVar.isConstant()) {
+                            addOccurrence(extraIntOcc, cardVar, cid);
+                        }
                     }
                     return null;
                 }

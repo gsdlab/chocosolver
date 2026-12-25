@@ -3,10 +3,26 @@ package org.clafer.frontend;
 import java.util.*;
 import org.clafer.ast.AstClafer;
 import org.clafer.ast.AstConcreteClafer;
+import org.clafer.ast.AstLocal;
+import org.clafer.ast.AstModel;
 import org.clafer.ast.AstUtil;
+import org.clafer.ast.Asts;
+import org.clafer.ast.Card;
 import org.clafer.ast.ToAst;
+import org.clafer.ast.analysis.AbstractOffsetAnalyzer;
+import org.clafer.ast.analysis.Analyzer;
 import org.clafer.ast.analysis.Format;
+import org.clafer.ast.analysis.FormatAnalyzer;
+import org.clafer.ast.analysis.InverseAnalyzer;
+import org.clafer.ast.analysis.OptimizerAnalyzer;
+import org.clafer.ast.analysis.PartialIntAnalyzer;
+import org.clafer.ast.analysis.PartialSolutionAnalyzer;
+import org.clafer.ast.analysis.PartitionAnalyzer;
+import org.clafer.ast.analysis.ScopeAnalyzer;
+import org.clafer.ast.analysis.SymmetryAnalyzer;
+import org.clafer.ast.analysis.TypeAnalyzer;
 import org.clafer.ast.compiler.AstCompiler;
+import org.clafer.common.UnsatisfiableException;
 import org.clafer.compiler.ClaferAsserter;
 import org.clafer.compiler.ClaferCompiler;
 import org.clafer.compiler.ClaferOption;
@@ -756,6 +772,152 @@ public class FunctionalPartitionSetSumTest {
                 [ all v : VM | one s : Server | v in s.hosted.dref ]
                 """;
         assertMatchesZ3AcrossOptions(optionalSingletonParentGroup, true);
+    }
+
+    @Test(timeout = 60000)
+    public void optionalParentSelfIntersectionSumAndProductPreserveAbsentInstance() throws Exception {
+        String emptyLiveSum = """
+                //# OPTIONS --minint=0 --maxint=10
+                Opt ?
+                  x -> integer
+                    [ this = 1 && this = 2 ]
+                  [ sum (x ** x).dref <= 5 ]
+                """;
+        assertMatchesZ3AcrossOptions(emptyLiveSum, true);
+
+        String emptyLiveProduct = """
+                //# OPTIONS --minint=0 --maxint=10
+                Opt ?
+                  x -> integer
+                    [ this = 1 && this = 2 ]
+                  [ product (x ** x).dref <= 5 ]
+                """;
+        assertMatchesZ3AcrossOptions(emptyLiveProduct, true);
+
+        String variableSum = """
+                //# OPTIONS --minint=0 --maxint=3
+                Opt ?
+                  x -> integer
+                  [ sum (x ** x).dref <= 2 ]
+                """;
+        assertMatchesZ3AcrossOptions(variableSum, true);
+
+        String variableProduct = """
+                //# OPTIONS --minint=0 --maxint=3
+                Opt ?
+                  x -> integer
+                  [ product (x ** x).dref <= 2 ]
+                """;
+        assertMatchesZ3AcrossOptions(variableProduct, true);
+
+        String unsatWhenPresentSum = """
+                //# OPTIONS --minint=0 --maxint=3
+                Opt ?
+                  x -> integer
+                  [ x >= 1 ]
+                  [ sum (x ** x).dref < 1 ]
+                """;
+        assertMatchesZ3AcrossOptions(unsatWhenPresentSum, true);
+    }
+
+    @Test(timeout = 60000)
+    public void infeasibleTargetGroupCardThrowsUnsatisfiableNotIllegalArgument() {
+        AstModel mandatoryModel = Asts.newModel();
+        AstConcreteClafer vm = mandatoryModel.addChild("VM").withCard(1, 1);
+        AstConcreteClafer srv = mandatoryModel.addChild("Server").withCard(1, 1);
+        AstConcreteClafer hosted = srv.addChild("hosted").refToUnique(vm).withCard(2, 3);
+        AstLocal v = Asts.local("v");
+        AstLocal s = Asts.local("s");
+        mandatoryModel.addConstraint(Asts.all(Asts.decl(v, Asts.global(vm)),
+                Asts.one(Asts.decl(s, Asts.global(srv)),
+                        Asts.in(v, Asts.joinRef(Asts.join(s, hosted))))));
+        Scope sc = Scope.setScope(vm, 1).setScope(srv, 1).setScope(hosted, 1).toScope();
+        Analyzer[] analyzers = new Analyzer[]{
+            new TypeAnalyzer(),
+            new InverseAnalyzer(),
+            new PartitionAnalyzer(),
+            a -> a.setGlobalCardMap(Map.of(
+                    mandatoryModel.getRoot(), new Card(1, 1),
+                    mandatoryModel.getAbstractRoot(), new Card(0, 0),
+                    mandatoryModel.getTypeRoot(), new Card(2, 3),
+                    vm, new Card(1, 1),
+                    srv, new Card(1, 1),
+                    hosted, new Card(0, 1))),
+            new ScopeAnalyzer(),
+            new FormatAnalyzer(),
+            new AbstractOffsetAnalyzer(),
+            new OptimizerAnalyzer(),
+            new PartialSolutionAnalyzer(),
+            new TypeAnalyzer(),
+            PartialIntAnalyzer::analyze,
+            new SymmetryAnalyzer()
+        };
+        try {
+            AstCompiler.compile(mandatoryModel, sc, new IrModule(), analyzers, true);
+            fail("Expected UnsatisfiableException for infeasible mandatory TargetGroup cardinality");
+        } catch (UnsatisfiableException expected) {
+            // Cleanly reported as UNSAT rather than IllegalArgumentException / IllegalIntException.
+        }
+
+        AstModel optionalModel = Asts.newModel();
+        AstConcreteClafer optVm = optionalModel.addChild("VM").withCard(1, 1);
+        AstConcreteClafer optSrv = optionalModel.addChild("Server").withCard(0, 1);
+        AstConcreteClafer optHosted = optSrv.addChild("hosted").refToUnique(optVm).withCard(2, 3);
+        AstLocal v2 = Asts.local("v");
+        AstLocal s2 = Asts.local("s");
+        optionalModel.addConstraint(Asts.all(Asts.decl(v2, Asts.global(optVm)),
+                Asts.lone(Asts.decl(s2, Asts.global(optSrv)),
+                        Asts.in(v2, Asts.joinRef(Asts.join(s2, optHosted))))));
+        Scope optSc = Scope.setScope(optVm, 1).setScope(optSrv, 1).setScope(optHosted, 1).toScope();
+        Analyzer[] optAnalyzers = new Analyzer[]{
+            new TypeAnalyzer(),
+            new InverseAnalyzer(),
+            new PartitionAnalyzer(),
+            a -> a.setGlobalCardMap(Map.of(
+                    optionalModel.getRoot(), new Card(1, 1),
+                    optionalModel.getAbstractRoot(), new Card(0, 0),
+                    optionalModel.getTypeRoot(), new Card(1, 3),
+                    optVm, new Card(1, 1),
+                    optSrv, new Card(0, 1),
+                    optHosted, new Card(0, 1))),
+            new ScopeAnalyzer(),
+            new FormatAnalyzer(),
+            new AbstractOffsetAnalyzer(),
+            new OptimizerAnalyzer(),
+            new PartialSolutionAnalyzer(),
+            new TypeAnalyzer(),
+            PartialIntAnalyzer::analyze,
+            new SymmetryAnalyzer()
+        };
+        var optMap = AstCompiler.compile(optionalModel, optSc, new IrModule(), optAnalyzers, true);
+        assertEquals(Format.TargetGroup, optMap.getAnalysis().getFormat(optHosted));
+    }
+
+    @Test(timeout = 60000)
+    public void optionalTargetPartitionDoesNotEmitDuplicateInstances() throws Exception {
+        String source = """
+                //# OPTIONS --minint=-20 --maxint=20
+                abstract V
+                  w -> integer
+                v0 : V
+                  [ w = 1 ]
+                v1 : V
+                  [ w = 1 ]
+                v2 : V ?
+                S 1..2
+                  h -> V 0..2
+                  [ #h != 1 ]
+                [ all x : V | one y : S | x in y.h.dref ]
+                [ all disj a; b : S | !(lone (a.h.dref ** b.h.dref)) ]
+                """;
+        Compiled compiled = compile(source);
+        IrModule module = new IrModule();
+        var map = AstCompiler.compile(compiled.ast.model(), compiled.scope, module, true);
+        assertEquals(Format.TargetGroup, map.getAnalysis().getFormat(findConcrete(compiled, "h")));
+
+        Set<String> instances = enumerateChoco(compiled, ClaferOption.Default, true);
+        assertEquals(1, instances.size());
+        assertMatchesZ3AcrossOptions(source, true);
     }
 
     @Test(timeout = 10000)
