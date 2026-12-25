@@ -837,6 +837,7 @@ final class AlloyLtl {
         if (x.exp() instanceof IFunExp f) {
             String op = f.op();
             List<PExp> es = f.exps();
+            if (op.equals("$let")) return mk(x, op, es.get(0), es.get(1), push.apply(es.get(2)));
             if (es.size() == 1) {
                 PExp a = es.get(0);
                 if (op.equals(iNot)) {
@@ -1066,6 +1067,8 @@ final class AlloyLtl {
         String op = f.op();
         List<PExp> exps = f.exps();
         IrTrace trace = new IrPExp(pid);
+        if (op.equals("$let")) return cat(trace, List.of(cs("(let "), genPExp2(resPath, exps.get(0)),
+                cs(" = "), genPExp2(resPath, exps.get(1)), cs(" | "), genPExp2(resPath, exps.get(2)), cs(")")));
         if (op.equals("$value")) return brArg(genPExp(resPath, exps.getFirst()));
         if (op.equals("$comprehension")) return cconcat(cs("{"), genPExp2(resPath, exps.get(0)),
                 cs(" : "), genPExp2(resPath, exps.get(1)), cs(" | "), genPExp(resPath, exps.get(2)), cs("}"));

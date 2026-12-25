@@ -8,7 +8,11 @@ import org.clafer.frontend.Ir;
 
 /** Finite first-order value capture. Tuple padding represents the empty set without set quantifiers. */
 final class AlloyLet {
-    private record Binding(PExp value, long bound) {}
+    // Native aliases can still depend on the state; quantified/captured aliases cannot.
+    // Non-empty identities may outlive their membership in the current live extent.
+    private record Binding(PExp value, long bound, boolean rigid, boolean nonEmpty, boolean live) {}
+    private static final Set<String> TEMPORAL = Set.of("X", "F", "G", "U", "W", "previous",
+            "weakprevious", "once", "historically", "since", "triggered", "initially", "finally");
     private final Map<String, IClafer> clafers;
     private final Map<String, Long> scopes = new HashMap<>();
     private final Set<String> taken = new HashSet<>();
@@ -50,7 +54,11 @@ final class AlloyLet {
             if (e instanceof IClafer sub) lowerConstraints(sub);
             else if (e instanceof IConstraint k) {
                 PExp p = k.pexp();
-                PExp result = hasLet(p) ? and(p, defined(p, Map.of(), false), value(p, Map.of())) : unguard(p);
+                // The attached instance is live here, but need not survive a temporal step.
+                Map<String, Binding> env = Map.of("this", new Binding(
+                        new PExp(new TClafer(List.of(c.uid)), p.pid(), p.inPos(),
+                                new IClaferId("this", true, false)), 1, false, true, true));
+                PExp result = hasLet(p) ? and(p, defined(p, env, false), value(p, env)) : unguard(p);
                 c.elements.set(i, new IConstraint(k.isHard(), result, k.origin()));
             }
         }
@@ -102,23 +110,25 @@ final class AlloyLet {
         return switch (p.exp()) {
             case IClaferId n when n.local() && env.containsKey(n.sident()) -> env.get(n.sident()).value();
             case ILet l -> {
-                if (p.type() == TPrim.TBoolean) yield bind(p, l, env, inner -> value(l.body(), inner));
+                if (p.type() == TPrim.TBoolean || nativeLet(l, env))
+                    yield bind(p, l, env, inner -> value(l.body(), inner));
                 PExp result = local(p, p.type(), fresh());
                 PExp domain = local(p, p.type(), p.type() instanceof TPrim ? "Int" : "(univ - Int)");
                 PExp body = bind(p, l, env, inner -> bool(p, "in", result, value(l.body(), inner)));
                 yield op(p, p.type(), "$comprehension", result, domain, body);
             }
             case IFunExp f -> p.withExp(new IFunExp(f.op().equals("$guard") ? "=>" : f.op(),
-                    f.exps().stream().map(a -> value(a, env)).toList()));
+                    f.exps().stream().map(a -> value(a, temporalEnv(f.op(), env))).toList()));
             case IDeclPExp q -> {
                 Map<String, Binding> inner = new HashMap<>(env);
                 List<IDecl> declarations = new ArrayList<>();
                 for (IDecl d : q.oDecls()) {
                     PExp domain = value(d.body(), inner);
                     List<String> names = new ArrayList<>();
+                    boolean domainLive = live(d.body(), inner);
                     for (String name : d.decls()) {
                         String renamed = fresh(); names.add(renamed);
-                        inner.put(name, new Binding(local(p, d.body().type(), renamed), 1));
+                        inner.put(name, new Binding(local(p, d.body().type(), renamed), 1, true, true, domainLive));
                     }
                     declarations.add(new IDecl(d.isDisj(), names, domain));
                 }
@@ -129,9 +139,20 @@ final class AlloyLet {
     }
 
     private PExp bind(PExp at, ILet let, Map<String, Binding> env, Function<Map<String, Binding>, PExp> body) {
+        if (nativeLet(let, env)) {
+            PExp evaluated = value(let.value(), env);
+            String name = fresh();
+            PExp alias = local(at, evaluated.type(), name);
+            Map<String, Binding> inner = new HashMap<>(env);
+            inner.put(let.name(), new Binding(alias, bound(let.value(), env), rigid(let.value(), env),
+                    nonEmpty(let.value(), env), live(let.value(), env)));
+            PExp result = body.apply(inner);
+            return isTrue(result) ? result : op(at, result.type(), "$let", alias,
+                    op(evaluated, evaluated.type(), "$value", evaluated), result);
+        }
         return freeze(let.value(), env, (captured, count) -> {
             Map<String, Binding> inner = new HashMap<>(env);
-            inner.put(let.name(), new Binding(captured, count));
+            inner.put(let.name(), new Binding(captured, count, true, nonEmpty(let.value(), env), live(let.value(), env)));
             return body.apply(inner);
         });
     }
@@ -140,7 +161,7 @@ final class AlloyLet {
         PExp evaluated = value(source, env);
         long count = bound(source, env);
         PExp at = source;
-        if (rigid(evaluated) || count == 0) return body.apply(evaluated, count);
+        if (rigid(source, env) || count == 0) return body.apply(evaluated, count);
         // The integer universe has no scope-independent tuple bound. Freeze the
         // state-dependent operands instead; set algebra on those values is rigid.
         if (count < 0) {
@@ -157,6 +178,13 @@ final class AlloyLet {
             PExp result = body.apply(flag, 1L);
             return isTrue(result) ? result : quant(at, Ir.Quantifier.SOME,
                     List.of(new IDecl(false, List.of(name), domain)), and(at, match, result));
+        }
+        // A singleton needs neither an empty-set sentinel nor an equality guard.
+        if (count == 1 && nonEmpty(source, env)) {
+            String name = fresh();
+            PExp result = body.apply(local(at, evaluated.type(), name), 1L);
+            return isTrue(result) ? result : quant(at, Ir.Quantifier.SOME,
+                    List.of(new IDecl(false, List.of(name), frozenRhs)), result);
         }
         if (count > Integer.MAX_VALUE) throw new AlloyInput.Unsupported("let capture exceeds the supported finite scope");
         boolean primitive = evaluated.type() instanceof TPrim;
@@ -196,7 +224,7 @@ final class AlloyLet {
             List<PExp> args = f.exps();
             if (f.op().equals("$guard")) return and(p, defined(args.get(0), env, strict),
                     bool(p, "=>", value(args.get(0), env), defined(args.get(1), env, strict)));
-            List<PExp> ds = args.stream().map(a -> defined(a, env, strict)).toList();
+            List<PExp> ds = args.stream().map(a -> defined(a, temporalEnv(f.op(), env), strict)).toList();
             PExp demand = truth(p);
             for (PExp d : ds) demand = and(p, demand, d);
             if (List.of("initially", "finally", "X").contains(f.op()))
@@ -222,9 +250,10 @@ final class AlloyLet {
         PExp domain = value(d.body(), env);
         Map<String, Binding> inner = new HashMap<>(env);
         List<String> names = new ArrayList<>();
+        boolean domainLive = live(d.body(), env);
         for (String name : d.decls()) {
             String renamed = fresh(); names.add(renamed);
-            inner.put(name, new Binding(local(p, d.body().type(), renamed), 1));
+            inner.put(name, new Binding(local(p, d.body().type(), renamed), 1, true, true, domainLive));
         }
         PExp body = definedQuantified(p, q, inner, strict, i + 1);
         PExp required = isTrue(body) ? body
@@ -234,12 +263,93 @@ final class AlloyLet {
         return and(p, defined(d.body(), env, strict), required);
     }
 
-    private static boolean rigid(PExp p) {
-        if (p.exp() instanceof IInt) return true;
-        if (p.exp() instanceof IClaferId n) return n.local() || Set.of("root", "Int", "int", "integer", "string", "noclafer").contains(n.sident());
-        if (p.exp() instanceof IFunExp f) return !Set.of(".", "X", "F", "G", "U", "W", "previous", "once", "historically", "since", "triggered", "initially", "finally").contains(f.op())
-                && f.exps().stream().allMatch(AlloyLet::rigid);
+    // initially/finally guard the current state; the other operators can leave it.
+    private static Map<String, Binding> temporalEnv(String op, Map<String, Binding> env) {
+        if (!TEMPORAL.contains(op) || op.equals("initially") || op.equals("finally")) return env;
+        Map<String, Binding> shifted = new HashMap<>();
+        env.forEach((name, b) -> shifted.put(name,
+                new Binding(b.value(), b.bound(), b.rigid(), b.rigid() && b.nonEmpty(), false)));
+        return shifted;
+    }
+
+    // Mirrors Full.LetAnalysis / Partial.letBind in clafer-compiler-lean.
+    // defined() independently retains the strict RHS obligation, even if unused.
+    private static boolean nativeLet(ILet let, Map<String, Binding> env) {
+        return rigid(let.value(), env) || !usedUnderTemporal(let.body(), let.name(), false);
+    }
+
+    /** Lexical scope matters in both nested let RHSs and sequential quantifier domains. */
+    private static boolean usedUnderTemporal(PExp p, String name, boolean under) {
+        if (p.exp() instanceof IClaferId n) return under && n.local() && n.sident().equals(name);
+        if (p.exp() instanceof IFunExp f) return f.exps().stream()
+                .anyMatch(a -> usedUnderTemporal(a, name, under || TEMPORAL.contains(f.op())));
+        if (p.exp() instanceof ILet l) return usedUnderTemporal(l.value(), name, under)
+                || !l.name().equals(name) && usedUnderTemporal(l.body(), name, under);
+        if (p.exp() instanceof IDeclPExp q) {
+            for (IDecl d : q.oDecls()) {
+                if (usedUnderTemporal(d.body(), name, under)) return true;
+                if (d.decls().contains(name)) return false;
+            }
+            return usedUnderTemporal(q.bpexp(), name, under);
+        }
         return false;
+    }
+
+    private static boolean rigid(PExp p, Map<String, Binding> env) {
+        if (p.exp() instanceof IInt) return true;
+        if (p.exp() instanceof IClaferId n) {
+            if (n.local()) return env.containsKey(n.sident()) && env.get(n.sident()).rigid();
+            return Set.of("root", "Int", "int", "integer", "string", "noclafer").contains(n.sident());
+        }
+        if (p.exp() instanceof IFunExp f) return !f.op().equals(".") && !TEMPORAL.contains(f.op())
+                && f.exps().stream().allMatch(a -> rigid(a, env));
+        return false;
+    }
+
+    /** True only for values guaranteed non-empty at this evaluation state. */
+    private boolean nonEmpty(PExp p, Map<String, Binding> env) {
+        if (p.exp() instanceof IInt) return true;
+        if (p.exp() instanceof IClaferId n) {
+            if (n.local() || n.sident().equals("this"))
+                return env.containsKey(n.sident()) && env.get(n.sident()).nonEmpty();
+            if (n.sident().equals("root")) return true;
+            IClafer c = clafers.get(n.sident());
+            return c != null && !c.isAbstract && c.isTopLevel() && c.card.low() >= 1;
+        }
+        if (p.exp() instanceof IFunExp f) {
+            List<PExp> a = f.exps();
+            if (Set.of("+", "-", "*", "/", "%", "#").contains(f.op())) return true;
+            if (f.op().equals("ifthenelse")) return nonEmpty(a.get(1), env) && nonEmpty(a.get(2), env);
+            if (f.op().equals(".") && nonEmpty(a.get(0), env)
+                    && a.get(1).exp() instanceof IClaferId n) {
+                if (n.sident().equals("dref")) return live(a.get(0), env);
+                if (n.sident().equals("parent")) return a.get(0).type() instanceof TClafer t
+                        && !t.hi().isEmpty() && !t.hi().contains("root");
+                IClafer child = childOf(a.get(0), n.sident());
+                return child != null && child.card.low() >= 1 && live(a.get(0), env);
+            }
+        }
+        return false;
+    }
+
+    /** Frozen identities remain non-empty after a time shift, but may no longer be live. */
+    private boolean live(PExp p, Map<String, Binding> env) {
+        if (p.exp() instanceof IClaferId n) {
+            if (n.local() || n.sident().equals("this"))
+                return env.containsKey(n.sident()) && env.get(n.sident()).live();
+            return n.sident().equals("root") || clafers.containsKey(n.sident());
+        }
+        if (p.exp() instanceof IFunExp f && f.op().equals(".")
+                && f.exps().get(1).exp() instanceof IClaferId n) {
+            return !n.sident().equals("parent") && live(f.exps().get(0), env);
+        }
+        return false;
+    }
+
+    private IClafer childOf(PExp parent, String name) {
+        IClafer child = clafers.get(name);
+        return child != null && !child.isAbstract && parent.type() instanceof TClafer t
+                && t.hi().contains(child.parentUid) ? child : null;
     }
     private long bound(PExp p, Map<String, Binding> env) {
         if (p.type() == TPrim.TBoolean || p.exp() instanceof IInt) return 1;
@@ -252,7 +362,7 @@ final class AlloyLet {
         }
         if (p.exp() instanceof ILet l) {
             Map<String, Binding> inner = new HashMap<>(env);
-            inner.put(l.name(), new Binding(l.value(), bound(l.value(), env)));
+            inner.put(l.name(), new Binding(l.value(), bound(l.value(), env), rigid(l.value(), env), nonEmpty(l.value(), env), live(l.value(), env)));
             return bound(l.body(), inner);
         }
         if (p.exp() instanceof IFunExp f) {
@@ -261,10 +371,16 @@ final class AlloyLet {
                 case "++" -> unionBound(bound(a.get(0), env), bound(a.get(1), env));
                 case "**" -> intersectionBound(bound(a.get(0), env), bound(a.get(1), env));
                 case "--", "min", "max" -> bound(a.get(0), env);
-                case "ifthenelse" -> unionBound(bound(a.get(1), env), bound(a.get(2), env));
+                case "ifthenelse" -> maxBound(bound(a.get(1), env), bound(a.get(2), env));
                 case "." -> {
                     PExp right = a.get(1);
                     if (right.exp() instanceof IClaferId n && Set.of("dref", "parent").contains(n.sident())) yield bound(a.get(0), env);
+                    if (right.exp() instanceof IClaferId n) {
+                        IClafer child = childOf(a.get(0), n.sident());
+                        long left = bound(a.get(0), env);
+                        if (child != null && child.card.high() == 1 && left >= 0)
+                            yield intersectionBound(left, bound(right, env));
+                    }
                     yield bound(right, env);
                 }
                 default -> 1;
@@ -280,6 +396,10 @@ final class AlloyLet {
             if (uid.equals(sub.superUid)) bound = unionBound(bound, extentBound(sub.uid));
         }
         return Math.max(bound, scopes.getOrDefault(uid, 0L));
+    }
+
+    private static long maxBound(long a, long b) {
+        return a < 0 || b < 0 ? -1 : Math.max(a, b);
     }
 
     private static long unionBound(long a, long b) {

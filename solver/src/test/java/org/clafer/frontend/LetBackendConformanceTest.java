@@ -293,4 +293,41 @@ public class LetBackendConformanceTest {
         }
     }
 
+    @Test public void optimizedAlloyCapturesPreserveValuesAndNativeAliasDependencies() throws Exception {
+        String steps = "v -> integer\n[ initially (v = 1 && X (v = 2)) ]\n";
+        for (String body : List.of(
+                "let a = v.dref in let b = a in X (b = %d)",
+                "let a = v.dref in X (let b = a + 1 in b = %d + 1)",
+                "let a = (if some v then v.dref else 3) in X (a = %d)",
+                "let a = v.dref in X (all b : a | b = %d)",
+                "let a = v.dref in X (let a = a + 1 in a = %d + 1)")) {
+            temporalSat(steps + "[ initially (" + body.formatted(1) + ") ]\n", 2, true);
+            temporalSat(steps + "[ initially (" + body.formatted(2) + ") ]\n", 2, false);
+        }
+        temporalSat(steps + "[ initially (let a = v.dref in "
+                + "a = 1 && X (let a = v.dref in a = 2)) ]\n", 2, true);
+        temporalSat(steps + "[ initially (let a = v.dref in "
+                + "a = 1 && X (all a : v.dref | a = 2)) ]\n", 2, true);
+        temporalSat(steps + "[ initially (let a = v.dref in "
+                + "let b = a in X (let unused = 1 / (b - 1) in 1 = 1)) ]\n", 2, false);
+    }
+
+    @Test public void nativeLetKeepsSignedLifetimeCancellation() throws Exception {
+        temporalSat("P ?\n  C ?\n    [ !(let n = 1 in X (n = 1)) ]\n"
+                + "[ initially (some P.C && X no P) ]\n[ X G no P ]\n", 2, true);
+        temporalSat("v -> integer\n[ v = 0 ]\n"
+                + "[ let unused = 1 / v in X (1 = 1) ]\n", 2, false);
+    }
+
+    @Test public void singletonAnalysisDoesNotAssumeFrozenObjectsStayAlive() throws Exception {
+        String steps = "P ?\n  v -> integer\n[ initially (some P && P.v = 1 && X no P) ]\n";
+        temporalSat(steps + "[ initially (let p = P in X (let old = p.v.dref in X no old)) ]\n", 3, true);
+        temporalSat(steps + "[ initially (all v : P.v | X (let old = v.dref in X no old)) ]\n", 3, true);
+        temporalSat("v -> integer ?\n  [ X (let old = this.dref in X no old) ]\n"
+                + "[ initially (some v && X G no v) ]\n", 3, true);
+        temporalSat("v -> integer ?\n[ initially (no v && X some v) ]\n"
+                + "[ initially (let old = v.dref in X no old) ]\n", 2, true);
+        temporalSat("v -> integer 2\n[ v = 1, 2 ]\n[ let old = v.dref in X (#old = 2) ]\n", 2, true);
+    }
+
 }
