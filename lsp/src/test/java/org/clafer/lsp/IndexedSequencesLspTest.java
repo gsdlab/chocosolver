@@ -249,4 +249,32 @@ public class IndexedSequencesLspTest {
                 .map(Index.Completion::label).toList();
         assertTrue("Typing Word<4>. should complete bit: " + wordDotTyping, wordDotTyping.contains("bit"));
     }
+
+    @Test
+    public void emptySliceBindingsAndAdjacentBracketHintInLsp() {
+        String valid = """
+                //# OPTIONS --minint=0 --maxint=5
+                a[3] -> integer
+                    [ this >= 0 && this <= 2 ]
+                for i in 0..2
+                    [ all x : a[0..i-1] | x.dref != a[i].dref ]
+                [ let x = a[1..0] in (some x => x.dref = 0) ]
+                abstract Wd<N>
+                    t[N] -> integer
+                    [ all x : t | x.dref >= 0 ]
+                w : Wd<0>
+                """;
+        String path = Path.of("empty-slice-lsp.cfr").toAbsolutePath().toString();
+        String uri = Path.of(path).toUri().toString();
+        Analysis ok = Analysis.of(uri, path, valid, p -> Optional.empty());
+        assertEquals(List.of(), ok.diagnostics());
+
+        Analysis diag1 = Analysis.of(uri, path, "a -> integer[ this > 3 ]\n", p -> Optional.empty());
+        assertFalse(diag1.diagnostics().isEmpty());
+        assertTrue(diag1.diagnostics().get(0).getMessage().contains("add a space before '['"));
+
+        Analysis diag2 = Analysis.of(uri, path, "a -> integer = 3[ this = 3 ]\n", p -> Optional.empty());
+        assertFalse(diag2.diagnostics().isEmpty());
+        assertTrue(diag2.diagnostics().get(0).getMessage().contains("add a space before '['"));
+    }
 }

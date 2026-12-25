@@ -573,6 +573,157 @@ public class IndexedSequencesBackendTest {
         }
     }
 
+    /**
+     * End-to-end verification across Choco, Z3, and Alloy for variables bound
+     * to empty slices in quantifiers (including {@code disj}) and {@code let}
+     * expressions, as well as zero-length arrays inside parameterized abstracts.
+     */
+    @Test(timeout = 60000)
+    public void boundVariablesOverEmptySlicesSolveConsistentlyAcrossAllBackends() throws Exception {
+        // 1. Pairwise distinct values over {0, 1} for 3 slots: UNSAT (with empty a[0..-1] at i = 0).
+        // Z3 supports unions of distinct sibling references directly; Choco and Alloy require a shared super-ref.
+        String unsatPairwise = """
+                //# OPTIONS --minint=0 --maxint=5
+                a[3] -> integer
+                    [ this >= 0 && this <= 1 ]
+                for i in 0..2
+                    [ all x : a[0..i-1] | x.dref != a[i].dref ]
+                """;
+        ToIr.Result unsatIr = compile(unsatPairwise);
+        assertEquals("Z3 should be UNSAT", 0, countZ3(unsatIr, 5));
+
+        String unsatPairwiseSuper = """
+                //# OPTIONS --minint=0 --maxint=5
+                abstract Slot -> integer
+                    [ this >= 0 && this <= 1 ]
+                a[3] : Slot
+                for i in 0..2
+                    [ all x : a[0..i-1] | x.dref != a[i].dref ]
+                """;
+        ToIr.Result unsatSuperIr = compile(unsatPairwiseSuper);
+        assertEquals("Choco should be UNSAT", 0, countChoco(unsatSuperIr, 5));
+        assertEquals("Z3 should be UNSAT", 0, countZ3(unsatSuperIr, 5));
+        assertEquals("Alloy should be UNSAT", 0, countAlloy(unsatSuperIr, 5));
+
+        // 2. Pairwise distinct values over {0, 1, 2} for 3 slots: 3! = 6 instances
+        String satPairwise = """
+                //# OPTIONS --minint=0 --maxint=5
+                a[3] -> integer
+                    [ this >= 0 && this <= 2 ]
+                for i in 0..2
+                    [ all x : a[0..i-1] | x.dref != a[i].dref ]
+                """;
+        ToIr.Result satIr = compile(satPairwise);
+        assertEquals("Z3 should find 6 permutations", 6, countZ3(satIr, 10));
+
+        String satPairwiseSuper = """
+                //# OPTIONS --minint=0 --maxint=5
+                abstract Slot -> integer
+                    [ this >= 0 && this <= 2 ]
+                a[3] : Slot
+                for i in 0..2
+                    [ all x : a[0..i-1] | x.dref != a[i].dref ]
+                """;
+        ToIr.Result satSuperIr = compile(satPairwiseSuper);
+        assertEquals("Choco should find 6 permutations", 6, countChoco(satSuperIr, 10));
+        assertEquals("Z3 should find 6 permutations", 6, countZ3(satSuperIr, 10));
+        assertEquals("Alloy should find 6 permutations", 6, countAlloy(satSuperIr, 10));
+
+        // 3. Disjoint quantifiers, let bindings, child navigation, and Wd<0> zero-length template
+        String combined = """
+                //# OPTIONS --minint=0 --maxint=5
+                a[3] -> integer
+                    [ this = 1 ]
+                row[2]
+                    c ?
+                    [ c ]
+                abstract Wd<N>
+                    t[N] -> integer
+                    [ all x : t | x.dref >= 0 ]
+                    [ let x = t in (some x => x.dref = 0) ]
+                w0 : Wd<0>
+                abstract Grid<R, C>
+                    r[R]
+                        c[C] -> integer
+                    [ all x : r | all y : x.c | y.dref >= 0 ]
+                g0 : Grid<0, 2>
+                g1 : Grid<2, 0>
+
+                assert [ all disj x; y : a[1..0] | x.dref != y.dref ]
+                assert [ no x : a[1..0] | x.dref = 1 ]
+                assert [ lone x : a[1..0] | x.dref = 1 ]
+                assert [ !(some x : a[1..0] | x.dref = 1) ]
+                assert [ !(one x : a[1..0] | x.dref = 1) ]
+                assert [ let x = a[1..0] in (some x => x.dref = 0) ]
+                assert [ all x : row[1..0] | some x.c ]
+                assert [ let x = a[1..0] in (sum x = 0 && product x = 1) ]
+                assert [ all x : a[1..0] | x >= 0 && x + 1 > 0 ]
+                """;
+        ToIr.Result combinedIr = compile(combined);
+        assertEquals("Choco combined empty-slice model should have 1 instance", 1, countChoco(combinedIr, 5));
+        assertAssertionHoldsChoco(combinedIr);
+        try (Z3Backend z3 = new Z3Backend(combinedIr)) {
+            assertNotNull("Z3 combined empty-slice model must be SAT", z3.nextInstance());
+            for (var check : z3.checkAssertions()) {
+                assertEquals("Z3 assertion should hold: " + check, Z3Backend.AssertionStatus.HOLDS, check.status());
+            }
+        }
+        assertEquals("Alloy combined empty-slice model should have 1 instance", 1, countAlloy(combinedIr, 5));
+        assertAssertionHoldsAlloy(combinedIr, 4);
+
+        // 4. Standalone Wd<0> with no other concrete clafers
+        String standaloneWd0 = """
+                abstract Wd<N>
+                    t[N] -> integer
+                    [ all x : t | x.dref >= 0 ]
+                w : Wd<0>
+                """;
+        ToIr.Result wd0Ir = compile(standaloneWd0);
+        assertEquals("Choco standalone Wd<0> should have 1 instance", 1, countChoco(wd0Ir, 5));
+        assertEquals("Z3 standalone Wd<0> should have 1 instance", 1, countZ3(wd0Ir, 5));
+        assertEquals("Alloy standalone Wd<0> should have 1 instance", 1, countAlloy(wd0Ir, 5));
+
+        // 5. Double, decimal, real, and string on Wd<0> in Z3
+        String primWd0 = """
+                abstract WdDbl<N>
+                    t[N] -> double
+                    [ all x : t | x.dref >= 0.0e0 ]
+                    [ let x = t in (some x => x.dref = 0.0e0) ]
+                abstract WdDec<N>
+                    t[N] -> decimal
+                    [ all x : t | x.dref >= 0.0 ]
+                    [ let x = t in (some x => x.dref = 0.0) ]
+                abstract WdReal<N>
+                    t[N] -> real
+                    [ all x : t | x.dref >= 0 ]
+                    [ let x = t in (some x => x.dref = 0) ]
+                abstract WdStr<N>
+                    t[N] -> string
+                    [ all x : t | x.dref = "ok" ]
+                    [ let x = t in (some x => x.dref = "ok") ]
+                d : WdDbl<0>
+                c : WdDec<0>
+                r : WdReal<0>
+                s : WdStr<0>
+                """;
+        ToIr.Result primWd0Ir = compile(primWd0);
+        assertEquals("Z3 primitive Wd<0> should have 1 instance", 1, countZ3(primWd0Ir, 5));
+
+        // 6. Nested let-to-quantifier loop: let x = a[0..i-1] in (some x => (all y : x | y.dref != a[i].dref))
+        String letToQuant = """
+                //# OPTIONS --minint=0 --maxint=5
+                abstract Slot -> integer
+                    [ this >= 0 && this <= 2 ]
+                a[3] : Slot
+                for i in 0..2
+                    [ let x = a[0..i-1] in (some x => (all y : x | y.dref != a[i].dref)) ]
+                """;
+        ToIr.Result letToQuantIr = compile(letToQuant);
+        assertEquals("Choco let-to-quant should find 6 permutations", 6, countChoco(letToQuantIr, 10));
+        assertEquals("Z3 let-to-quant should find 6 permutations", 6, countZ3(letToQuantIr, 10));
+        assertEquals("Alloy let-to-quant should find 6 permutations", 6, countAlloy(letToQuantIr, 10));
+    }
+
     private static void assertAssertionHoldsChoco(ToIr.Result ir) throws Exception {
         var built = ToAst.toAst(ir.model());
         assertEquals(List.of(), built.diagnostics());

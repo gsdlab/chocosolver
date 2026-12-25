@@ -212,13 +212,27 @@ final class StaticExpansion {
     private record LookupHit(ScopeNode clafer, IndexedInfo indexed) {
     }
 
-    private record PathResult(List<Exp> exps, ScopeNode elemScope, String primType, boolean fromSlice) {
+    private record LocalBinding(ScopeNode elemScope, String primType, boolean alwaysEmpty,
+            ScopeNode drefScope, String drefPrim) {
+    }
+
+    private record PathResult(List<Exp> exps, ScopeNode elemScope, String primType, boolean fromSlice,
+            boolean alwaysEmpty, ScopeNode drefScope, String drefPrim) {
         PathResult(List<Exp> exps, ScopeNode elemScope) {
-            this(exps, elemScope, null, false);
+            this(exps, elemScope, null, false, exps.isEmpty(), null, null);
         }
 
         PathResult(List<Exp> exps, ScopeNode elemScope, String primType) {
-            this(exps, elemScope, primType, false);
+            this(exps, elemScope, primType, false, exps.isEmpty(), null, null);
+        }
+
+        PathResult(List<Exp> exps, ScopeNode elemScope, String primType, boolean fromSlice) {
+            this(exps, elemScope, primType, fromSlice, exps.isEmpty(), null, null);
+        }
+
+        PathResult withFromSlice(boolean slice) {
+            return slice == fromSlice ? this
+                    : new PathResult(exps, elemScope, primType, slice, alwaysEmpty, drefScope, drefPrim);
         }
     }
 
@@ -645,7 +659,8 @@ final class StaticExpansion {
             if (c.isAbstract()) {
                 diagnostics.add(new Diagnostic(c.name().span(),
                         "Abstract clafer '" + baseName + "' cannot be declared as an indexed sequence;"
-                                + " nest an indexed sequence inside an abstract clafer instead"));
+                                + " nest an indexed sequence inside an abstract clafer instead,"
+                                + " or add a space before '[' if you meant a constraint"));
                 return;
             }
             if (scope.indexed.containsKey(baseName)) {
@@ -662,7 +677,13 @@ final class StaticExpansion {
             boolean hasZero = false;
             for (int d = 0; d < c.dimensions().size(); d++) {
                 Exp dimExp = c.dimensions().get(d);
-                long size = ConstEval.evalInt(dimExp, env, "Indexed sequence size");
+                long size;
+                try {
+                    size = ConstEval.evalInt(dimExp, env, "Indexed sequence size");
+                } catch (EvalException ex) {
+                    throw new EvalException(ex.diagnostic.span(),
+                            ex.diagnostic.message() + "; add a space before '[' if you meant a constraint");
+                }
                 if (size < 0) {
                     diagnostics.add(new Diagnostic(dimExp.span(),
                             "Indexed sequence size must be non-negative, got " + size));
@@ -2604,7 +2625,7 @@ final class StaticExpansion {
             return qualifiedClaferIdAt(span, node.parent != null ? node.parent : root, node.name);
         }
 
-        private Exp lowerExp(Exp exp, ScopeNode ctx, Map<String, Optional<ScopeNode>> locals) {
+        private Exp lowerExp(Exp exp, ScopeNode ctx, Map<String, LocalBinding> locals) {
             try {
                 return collapsePath(lowerPath(exp, ctx, locals), exp.span());
             } catch (EvalException ex) {
@@ -2613,7 +2634,7 @@ final class StaticExpansion {
             }
         }
 
-        private PathResult lowerPath(Exp exp, ScopeNode ctx, Map<String, Optional<ScopeNode>> locals) {
+        private PathResult lowerPath(Exp exp, ScopeNode ctx, Map<String, LocalBinding> locals) {
             if (exp instanceof IndexExp) {
                 return lowerIndexChain(exp, ctx, locals);
             }
@@ -2626,11 +2647,14 @@ final class StaticExpansion {
             return switch (exp) {
                 case Quantified q -> {
                     PathResult dom = lowerPath(q.decl().exp(), ctx, locals);
-                    Exp domExp = collapsePath(dom, q.decl().exp().span());
-                    Map<String, Optional<ScopeNode>> inner = new HashMap<>(locals);
-                    Optional<ScopeNode> localType = Optional.ofNullable(dom.elemScope());
+                    Exp domExp = dom.exps().isEmpty()
+                            ? claferIdAt(q.decl().exp().span(), "noclafer")
+                            : collapsePath(dom, q.decl().exp().span());
+                    Map<String, LocalBinding> inner = new HashMap<>(locals);
+                    LocalBinding localBinding = new LocalBinding(dom.elemScope(), dom.primType(),
+                            dom.alwaysEmpty(), dom.drefScope(), dom.drefPrim());
                     for (Ident local : q.decl().locals()) {
-                        inner.put(local.text(), localType);
+                        inner.put(local.text(), localBinding);
                     }
                     Exp body = lowerExp(q.body(), ctx, inner);
                     yield new PathResult(List.of(new Quantified(q.span(), q.quant(), q.disj(),
@@ -2639,11 +2663,16 @@ final class StaticExpansion {
                 case Let l -> {
                     PathResult val = lowerPath(l.value(), ctx, locals);
                     Exp valExp = collapsePath(val, l.value().span());
-                    Map<String, Optional<ScopeNode>> inner = new HashMap<>(locals);
-                    inner.put(l.local().text(), Optional.ofNullable(val.elemScope()));
+                    Map<String, LocalBinding> inner = new HashMap<>(locals);
+                    inner.put(l.local().text(), new LocalBinding(val.elemScope(), val.primType(),
+                            val.alwaysEmpty(), val.drefScope(), val.drefPrim()));
                     PathResult body = lowerPath(l.body(), ctx, inner);
+                    if (val.exps().isEmpty()) {
+                        yield body;
+                    }
                     yield new PathResult(List.of(new Let(l.span(), l.local(), valExp,
-                            collapsePath(body, l.body().span()))), body.elemScope(), body.primType());
+                            collapsePath(body, l.body().span()))), body.elemScope(), body.primType(),
+                            false, body.alwaysEmpty(), body.drefScope(), body.drefPrim());
                 }
                 case TransitionExp t -> new PathResult(List.of(new TransitionExp(t.span(),
                         lowerExp(t.from(), ctx, locals),
@@ -2656,9 +2685,12 @@ final class StaticExpansion {
                     PathResult el = lowerPath(i.otherwise(), ctx, locals);
                     Exp thExp = collapseEmptyAgainstPrim(th, el.primType(), i.then().span());
                     Exp elExp = collapseEmptyAgainstPrim(el, th.primType(), i.otherwise().span());
+                    ScopeNode cs = commonScope(th.elemScope(), el.elemScope());
+                    ScopeNode ds = cs == null ? commonDrefScope(th, el) : null;
+                    String dp = cs == null && ds == null ? commonDrefPrim(th, el) : null;
                     yield new PathResult(List.of(new IfThenElse(i.span(), cond, thExp, elExp)),
-                            commonScope(th.elemScope(), el.elemScope()),
-                            commonPrimType(th.primType(), el.primType()));
+                            cs, commonPrimType(th.primType(), el.primType()), false,
+                            th.alwaysEmpty() && el.alwaysEmpty(), ds, dp);
                 }
                 case Pattern p -> new PathResult(List.of(new Pattern(p.span(), p.kind(),
                         p.exps().stream().map(x -> lowerExp(x, ctx, locals)).toList(),
@@ -2672,14 +2704,17 @@ final class StaticExpansion {
                     if (b.op() == BinaryOp.Union || b.op() == BinaryOp.UnionCom) {
                         boolean mergedFromSlice = l.fromSlice() || r.fromSlice();
                         if (l.exps().isEmpty() && r.exps().isEmpty()) {
-                            yield new PathResult(List.of(), commonScope(l.elemScope(), r.elemScope()),
-                                    commonPrimType(l.primType(), r.primType()), mergedFromSlice);
+                            ScopeNode cs = commonScope(l.elemScope(), r.elemScope());
+                            ScopeNode ds = cs == null ? commonDrefScope(l, r) : null;
+                            String dp = cs == null && ds == null ? commonDrefPrim(l, r) : null;
+                            yield new PathResult(List.of(), cs,
+                                    commonPrimType(l.primType(), r.primType()), mergedFromSlice, true, ds, dp);
                         }
                         if (l.exps().isEmpty()) {
-                            yield new PathResult(r.exps(), r.elemScope(), r.primType(), mergedFromSlice);
+                            yield r.withFromSlice(mergedFromSlice);
                         }
                         if (r.exps().isEmpty()) {
-                            yield new PathResult(l.exps(), l.elemScope(), l.primType(), mergedFromSlice);
+                            yield l.withFromSlice(mergedFromSlice);
                         }
                         boolean sameClaferFamily = l.elemScope() != null && r.elemScope() != null
                                 && sameLogicalSlotFamily(l.elemScope(), r.elemScope());
@@ -2723,11 +2758,31 @@ final class StaticExpansion {
                                 commonScope(l.elemScope(), r.elemScope());
                         default -> null;
                     };
+                    ScopeNode inferredDrefScope = switch (b.op()) {
+                        case Difference -> inferred == null ? l.drefScope() : null;
+                        case Union, UnionCom, Intersection, IntersectionDeprecated ->
+                                inferred == null ? commonDrefScope(l, r) : null;
+                        default -> null;
+                    };
+                    String inferredDrefPrim = switch (b.op()) {
+                        case Difference -> inferred == null && inferredDrefScope == null ? l.drefPrim() : null;
+                        case Union, UnionCom, Intersection, IntersectionDeprecated ->
+                                inferred == null && inferredDrefScope == null ? commonDrefPrim(l, r) : null;
+                        default -> null;
+                    };
                     String inferredPrim = switch (b.op()) {
                         case Difference -> l.primType();
-                        case Union, UnionCom, Intersection, IntersectionDeprecated,
-                                Add, Sub, Mul, Div, Rem -> commonPrimType(l.primType(), r.primType());
+                        case Union, UnionCom, Intersection, IntersectionDeprecated ->
+                                commonPrimType(l.primType(), r.primType());
+                        case Add, Sub, Mul, Div, Rem ->
+                                commonPrimType(effectivePrimOf(l), effectivePrimOf(r));
                         default -> null;
+                    };
+                    boolean inferredEmpty = switch (b.op()) {
+                        case Difference -> l.alwaysEmpty();
+                        case Intersection, IntersectionDeprecated -> l.alwaysEmpty() || r.alwaysEmpty();
+                        case Union, UnionCom -> l.alwaysEmpty() && r.alwaysEmpty();
+                        default -> false;
                     };
                     Exp lExp;
                     Exp rExp;
@@ -2737,25 +2792,31 @@ final class StaticExpansion {
                             || b.op() == BinaryOp.IntersectionDeprecated) {
                         lExp = collapseEmptyAgainstPrim(l, r.primType(), b.left().span());
                         rExp = collapseEmptyAgainstPrim(r, l.primType(), b.right().span());
+                    } else if (b.op() == BinaryOp.Lt || b.op() == BinaryOp.Lte
+                            || b.op() == BinaryOp.Gt || b.op() == BinaryOp.Gte
+                            || b.op() == BinaryOp.Add || b.op() == BinaryOp.Sub
+                            || b.op() == BinaryOp.Mul || b.op() == BinaryOp.Div
+                            || b.op() == BinaryOp.Rem) {
+                        lExp = collapseEmptyAsPrim(l, b.left().span());
+                        rExp = collapseEmptyAsPrim(r, b.right().span());
                     } else {
                         lExp = collapsePath(l, b.left().span());
                         rExp = collapsePath(r, b.right().span());
                     }
-                    yield new PathResult(List.of(new Binary(b.span(), b.op(), lExp, rExp)), inferred, inferredPrim);
+                    yield new PathResult(List.of(new Binary(b.span(), b.op(), lExp, rExp)), inferred, inferredPrim,
+                            false, inferredEmpty, inferredDrefScope, inferredDrefPrim);
                 }
                 case Unary u -> {
                     PathResult arg = lowerPath(u.exp(), ctx, locals);
                     if (arg.exps().isEmpty()) {
                         if (u.op() == UnaryOp.Sum || u.op() == UnaryOp.Product) {
-                            String prim = arg.primType() != null
-                                    ? arg.primType() : findEffectivePrimitiveType(arg.elemScope());
+                            String prim = effectivePrimOf(arg);
                             Exp neutral = emptyAggregateIdentity(u.span(), u.op(), prim);
                             if (neutral != null) {
                                 yield new PathResult(List.of(neutral), null, prim);
                             }
                         } else if (u.op() == UnaryOp.GMin || u.op() == UnaryOp.GMax) {
-                            String prim = arg.primType() != null
-                                    ? arg.primType() : findEffectivePrimitiveType(arg.elemScope());
+                            String prim = effectivePrimOf(arg);
                             if (isNumericPrim(prim)) {
                                 Exp emptySet = emptyPrimitiveSet(u.exp().span(), prim);
                                 if (emptySet != null) {
@@ -2766,15 +2827,13 @@ final class StaticExpansion {
                     }
                     String resultPrim = switch (u.op()) {
                         case Card -> "integer";
-                        case Minus, GMin, GMax -> arg.primType() != null
-                                ? arg.primType() : findEffectivePrimitiveType(arg.elemScope());
-                        case Sum -> arg.primType() != null
-                                ? arg.primType() : findEffectivePrimitiveType(arg.elemScope());
-                        case Product -> arg.primType() != null
-                                ? arg.primType() : findEffectivePrimitiveType(arg.elemScope());
+                        case Minus, GMin, GMax, Sum, Product -> effectivePrimOf(arg);
                         default -> null;
                     };
-                    yield new PathResult(List.of(new Unary(u.span(), u.op(), collapsePath(arg, u.exp().span()))),
+                    Exp argExp = u.op() == UnaryOp.Minus
+                            ? collapseEmptyAsPrim(arg, u.exp().span())
+                            : collapsePath(arg, u.exp().span());
+                    yield new PathResult(List.of(new Unary(u.span(), u.op(), argExp)),
                             null, resultPrim);
                 }
                 case QuantExp q -> new PathResult(List.of(
@@ -2788,9 +2847,61 @@ final class StaticExpansion {
             };
         }
 
+        private ScopeNode directRefScopeOf(PathResult pr) {
+            if (pr.elemScope() != null) {
+                return findRefTarget(pr.elemScope(), Collections.newSetFromMap(new IdentityHashMap<>()));
+            }
+            return pr.drefScope();
+        }
+
+        private String directRefPrimOf(PathResult pr) {
+            if (pr.elemScope() != null) {
+                return findDirectPrimitiveRefType(pr.elemScope());
+            }
+            return pr.drefPrim();
+        }
+
+        private String effectivePrimOf(PathResult pr) {
+            if (pr.primType() != null) {
+                return pr.primType();
+            }
+            if (pr.elemScope() != null) {
+                return findEffectivePrimitiveType(pr.elemScope());
+            }
+            if (pr.drefScope() != null) {
+                return findEffectivePrimitiveType(pr.drefScope());
+            }
+            return pr.drefPrim();
+        }
+
+        private ScopeNode commonDrefScope(PathResult l, PathResult r) {
+            ScopeNode ls = directRefScopeOf(l);
+            ScopeNode rs = directRefScopeOf(r);
+            return ls != null && rs != null ? commonScope(ls, rs) : null;
+        }
+
+        private String commonDrefPrim(PathResult l, PathResult r) {
+            String lp = directRefPrimOf(l);
+            String rp = directRefPrimOf(r);
+            return lp != null && rp != null ? commonPrimType(lp, rp) : null;
+        }
+
         private Exp collapseEmptyAgainstPrim(PathResult side, String peerPrim, SourceSpan span) {
-            if (side.exps().isEmpty() && side.primType() == null && peerPrim != null && side.elemScope() != null) {
-                String eff = findEffectivePrimitiveType(side.elemScope());
+            if (side.exps().isEmpty() && side.primType() == null && peerPrim != null) {
+                String eff = effectivePrimOf(side);
+                if (eff != null) {
+                    Exp emptyPrim = emptyPrimitiveSet(span, eff);
+                    if (emptyPrim != null) {
+                        return emptyPrim;
+                    }
+                }
+            }
+            return collapsePath(side, span);
+        }
+
+        private Exp collapseEmptyAsPrim(PathResult side, SourceSpan span) {
+            if (side.exps().isEmpty() && side.primType() == null) {
+                String eff = effectivePrimOf(side);
                 if (eff != null) {
                     Exp emptyPrim = emptyPrimitiveSet(span, eff);
                     if (emptyPrim != null) {
@@ -3056,7 +3167,7 @@ final class StaticExpansion {
             return null;
         }
 
-        private PathResult lowerBareIdent(ClaferId id, ScopeNode ctx, Map<String, Optional<ScopeNode>> locals) {
+        private PathResult lowerBareIdent(ClaferId id, ScopeNode ctx, Map<String, LocalBinding> locals) {
             String text = id.name().path().get(id.name().path().size() - 1).text();
             if (id.name().path().size() == 1) {
                 if (text.equals("this")) {
@@ -3077,7 +3188,13 @@ final class StaticExpansion {
                     return new PathResult(List.of(id), null, prim);
                 }
                 if (locals.containsKey(text)) {
-                    return new PathResult(List.of(id), locals.get(text).orElse(null));
+                    LocalBinding binding = locals.get(text);
+                    if (binding.alwaysEmpty()) {
+                        return new PathResult(List.of(), binding.elemScope(), binding.primType(), true, true,
+                                binding.drefScope(), binding.drefPrim());
+                    }
+                    return new PathResult(List.of(id), binding.elemScope(), binding.primType(), false, false,
+                            binding.drefScope(), binding.drefPrim());
                 }
             }
             LookupHit hit = lookupLexical(ctx, text);
@@ -3110,16 +3227,13 @@ final class StaticExpansion {
             return new PathResult(List.of(id), hit.clafer());
         }
 
-        private PathResult lowerJoin(Binary join, ScopeNode ctx, Map<String, Optional<ScopeNode>> locals) {
+        private PathResult lowerJoin(Binary join, ScopeNode ctx, Map<String, LocalBinding> locals) {
             PathResult left = lowerPath(join.left(), ctx, locals);
             if (join.right() instanceof ClaferId rightId) {
                 String member = rightId.name().path().get(rightId.name().path().size() - 1).text();
                 if (member.equals("dref")) {
-                    ScopeNode nextScope = left.elemScope() != null
-                            ? findRefTarget(left.elemScope(), Collections.newSetFromMap(new IdentityHashMap<>()))
-                            : null;
-                    String nextPrim = nextScope == null && left.elemScope() != null
-                            ? findDirectPrimitiveRefType(left.elemScope()) : null;
+                    ScopeNode nextScope = directRefScopeOf(left);
+                    String nextPrim = nextScope == null ? directRefPrimOf(left) : null;
                     if (left.exps().isEmpty()) {
                         return new PathResult(List.of(), nextScope, nextPrim, left.fromSlice());
                     }
@@ -3140,9 +3254,10 @@ final class StaticExpansion {
                     }
                     return new PathResult(out, nextScope, null, left.fromSlice());
                 }
-                LookupHit hit = left.elemScope() != null ? lookupMember(left.elemScope(), member) : null;
-                if (hit == null && left.elemScope() != null) {
-                    TemplateDef uninst = lookupTemplateOnScopePhase2(left.elemScope(), member,
+                ScopeNode memberBase = left.elemScope() != null ? left.elemScope() : left.drefScope();
+                LookupHit hit = memberBase != null ? lookupMember(memberBase, member) : null;
+                if (hit == null && memberBase != null) {
+                    TemplateDef uninst = lookupTemplateOnScopePhase2(memberBase, member,
                             Collections.newSetFromMap(new IdentityHashMap<>()));
                     if (uninst != null) {
                         diagnostics.add(new Diagnostic(rightId.span(),
@@ -3176,9 +3291,9 @@ final class StaticExpansion {
                 }
                 ScopeNode nextScope = hit != null ? hit.clafer() : null;
                 String fallbackPrim = null;
-                if (nextScope == null && left.exps().isEmpty() && left.elemScope() != null
-                        && left.elemScope().prototypeSuperTemplate != null) {
-                    fallbackPrim = findChildPrimitiveTypeInTemplate(left.elemScope().prototypeSuperTemplate, member,
+                if (nextScope == null && left.exps().isEmpty() && memberBase != null
+                        && memberBase.prototypeSuperTemplate != null) {
+                    fallbackPrim = findChildPrimitiveTypeInTemplate(memberBase.prototypeSuperTemplate, member,
                             Collections.newSetFromMap(new IdentityHashMap<>()));
                 }
                 if (left.exps().isEmpty()) {
@@ -3209,7 +3324,7 @@ final class StaticExpansion {
             return false;
         }
 
-        private PathResult lowerIndexChain(Exp exp, ScopeNode ctx, Map<String, Optional<ScopeNode>> locals) {
+        private PathResult lowerIndexChain(Exp exp, ScopeNode ctx, Map<String, LocalBinding> locals) {
             List<IndexArg> args = new ArrayList<>();
             Exp base = exp;
             while (base instanceof IndexExp ix) {
@@ -3221,11 +3336,14 @@ final class StaticExpansion {
             if (base instanceof ClaferId id) {
                 String name = id.name().path().get(id.name().path().size() - 1).text();
                 if (id.name().path().size() == 1 && locals.containsKey(name)) {
-                    throw new EvalException(exp.span(), "'" + name + "' is a local variable, not an indexed clafer");
+                    throw new EvalException(exp.span(), "'" + name
+                            + "' is a local variable, not an indexed clafer;"
+                            + " add a space before '[' if you meant a constraint");
                 }
                 LookupHit hit = lookupLexical(ctx, name);
                 if (hit == null || hit.indexed() == null) {
-                    throw new EvalException(id.span(), "'" + name + "' is not an indexed clafer");
+                    throw new EvalException(id.span(), "'" + name
+                            + "' is not an indexed clafer; add a space before '[' if you meant a constraint");
                 }
                 IndexedInfo info = hit.indexed();
                 boolean slice = isSliceArgs(args, info.dims().length);
@@ -3246,11 +3364,14 @@ final class StaticExpansion {
             if (base instanceof Binary join && join.op() == BinaryOp.Join && join.right() instanceof ClaferId rightId) {
                 String member = rightId.name().path().get(rightId.name().path().size() - 1).text();
                 PathResult recv = lowerPath(join.left(), ctx, locals);
-                if (recv.elemScope() != null) {
-                    LookupHit hit = lookupMember(recv.elemScope(), member);
+                ScopeNode recvBase = recv.elemScope() != null ? recv.elemScope() : recv.drefScope();
+                if (recvBase != null) {
+                    LookupHit hit = lookupMember(recvBase, member);
                     if (hit == null || hit.indexed() == null) {
                         throw new EvalException(rightId.span(),
-                                "'" + member + "' in '" + recv.elemScope().name + "' is not an indexed clafer");
+                                "'" + member + "' in '" + recvBase.name
+                                        + "' is not an indexed clafer;"
+                                        + " add a space before '[' if you meant a constraint");
                     }
                     IndexedInfo info = hit.indexed();
                     boolean slice = recv.fromSlice() || isSliceArgs(args, info.dims().length);
@@ -3299,7 +3420,9 @@ final class StaticExpansion {
                 return new PathResult(out, null, null, slice);
             }
 
-            throw new EvalException(exp.span(), "Only indexed clafers can be subscripted with '[...]'");
+            throw new EvalException(exp.span(),
+                    "Only indexed clafers can be subscripted with '[...]';"
+                            + " add a space before '[' if you meant a constraint");
         }
 
         private List<String> expandSliceNames(IndexedInfo info, List<IndexArg> args, SourceSpan span) {

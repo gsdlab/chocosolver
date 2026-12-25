@@ -1145,11 +1145,152 @@ public class IndexedSequencesTest {
                 2, explicitDupLine.split("a_0", -1).length - 1);
     }
 
+    @Test
+    public void boundVariablesOverEmptySlicesPreserveElementAndPrimitiveTypes() {
+        String source = """
+                //# OPTIONS --minint=0 --maxint=10
+                a[3] -> integer
+                    [ this >= 0 && this <= 2 ]
+                for i in 0..2
+                    [ all x : a[0..i-1] | x.dref != a[i].dref ]
+                [ all disj x; y : a[1..0] | x.dref != y.dref ]
+                [ some x : a[1..0] | x.dref >= 0 => 1 = 0 ]
+                [ no x : a[1..0] | x.dref < 0 ]
+                [ lone x : a[1..0] | x.dref = 0 ]
+                [ !(one x : a[1..0] | x.dref = 0) ]
+                [ let x = a[1..0] in (some x => x.dref = 0) ]
+                [ let x = a[1..0] in (sum x = 0 && product x = 1) ]
+                [ sum (let x = a[1..0] in x) = 0 ]
+                [ let y = (let x = a[1..0] in x) in (some y => y.dref = 0) ]
+                [ all x : a[1..0] | x >= 0 && x + 1 > 0 && -x <= 0 && x = 5 ]
+                [ all x : a[1..0] | x = a[0] + a[1] ]
+                [ all disj x; y : a[1..0] | x < y ]
+                [ let p = a[0].dref in (some a[1..0] => a[1..0] = p) ]
+                [ all x : a[1..0].dref | x >= 0 ]
+                [ let x = a[1..0].dref in (sum x = 0) ]
+
+                row[3]
+                    c ?
+                    v -> integer
+                [ all x : row[1..0] | some x.c && x.v.dref >= 0 ]
+                [ let x = row[1..0] in (some x => some x.c) ]
+                [ let x = row[1..0] in (let y = x.v in sum y = 0) ]
+
+                // Compound empty domains: union of unrelated ref arrays, difference, intersection, if-then-else
+                b[2] -> integer
+                flag ?
+                [ all x : (a[1..0] ++ b[1..0]) | x.dref >= 0 ]
+                [ all x : (a[1..0] -- a[0]) | x.dref >= 0 ]
+                [ all x : (a[0..2] ** a[1..0]) | x.dref >= 0 ]
+                [ all x : (if flag then a[1..0] else a[1..0]) | x.dref >= 0 ]
+                [ let x = (if flag then a[1..0] else a[1..0]) in (some x => x.dref = 0) ]
+
+                // Shadowing between empty and non-empty quantifier bindings
+                [ all x : a[1..0] | all x : a[0..2] | x.dref >= 0 ]
+                [ all x : a[0..2] | all x : a[1..0] | x.dref >= 0 ]
+
+                // Zero-length arrays in parameterized abstract clafers
+                abstract Wd<N>
+                    t[N] -> integer
+                    [ all x : t | x.dref >= 0 ]
+                    [ all x : t | x >= 0 ]
+                    [ all x : t | x.parent = this ]
+                w0 : Wd<0>
+                w2 : Wd<2>
+
+                abstract WdLet<N>
+                    t[N] -> integer
+                    [ let x = t in (some x => x.dref = 0) ]
+                wl0 : WdLet<0>
+
+                abstract Elem -> integer
+                abstract WdElem<N>
+                    t[N] : Elem
+                    [ let x = t in (some x => x.dref = 0) ]
+                we0 : WdElem<0>
+                we2 : WdElem<2>
+
+                abstract Grid<R, C>
+                    r[R]
+                        c[C] -> integer
+                    [ all x : r | all y : x.c | y.dref >= 0 ]
+                    [ all x : r | sum x.c = 0 || some x.c ]
+                g02 : Grid<0, 2>
+                g20 : Grid<2, 0>
+                g00 : Grid<0, 0>
+                """;
+        ToIr.Result res = ToIr.toIr(source);
+        assertEquals(List.of(), res.messages());
+    }
+
+    @Test
+    public void boundVariablesOverEmptySlicesStillDiagnoseTypeAndBoundsErrors() {
+        // Type mismatch inside zero-length template quantifier body
+        assertDiagnostic("""
+                abstract Wd<N>
+                    t[N] -> integer
+                    [ all x : t | x.dref = "bad" ]
+                w : Wd<0>
+                """, "cannot be performed");
+        // Dereferencing a non-reference zero-length array in numeric comparison
+        assertDiagnostic("""
+                abstract Wd<N>
+                    t[N] ?
+                    [ all x : t | x.dref >= 0 ]
+                w : Wd<0>
+                """, "cannot be performed");
+        // Subscripting a local variable bound to an empty slice
+        assertDiagnostic("""
+                a[3] -> integer
+                [ all x : a[1..0] | x[0] = 0 ]
+                """, "local variable");
+        // Out-of-bounds child subscript through empty bound variable
+        assertDiagnostic("""
+                row[2]
+                    c[2] -> integer
+                [ all x : row[1..0] | x.c[5].dref = 0 ]
+                """, "out of bounds");
+    }
+
+    @Test
+    public void adjacentBracketAfterDeclarationSuggestsSpaceForConstraint() {
+        assertDiagnostics("a -> integer[ this > 3 ]\n",
+                "'integer' is not an indexed clafer", "add a space before '['");
+        assertDiagnostics("abstract A\nb : A[ 1 = 1 ]\n",
+                "'A' is not an indexed clafer", "add a space before '['");
+        assertDiagnostics("a -> integer = 3[ this = 3 ]\n",
+                "Only indexed clafers can be subscripted with '[...]'", "add a space before '['");
+        assertDiagnostics("Outer\n    abstract A\nb : Outer.A[ 1 = 1 ]\n",
+                "'A' in 'Outer' is not an indexed clafer", "add a space before '['");
+        assertDiagnostics("a[ this > 3 ]\n",
+                "add a space before '['");
+        assertDiagnostics("abstract A[ 1 = 1 ]\n",
+                "add a space before '['");
+        assertDiagnostics("a -> integer[ this > 0 this < 5 ]\n",
+                "add a space before '['");
+
+        // Adding a space before '[' parses as a constraint as before
+        ToIr.Result ok = ToIr.toIr("""
+                //# OPTIONS --minint=0 --maxint=10
+                abstract A
+                a -> integer [ a > 3 ]
+                b : A [ 1 = 1 ]
+                c -> integer = 3 [ c = 3 ]
+                """);
+        assertEquals(List.of(), ok.messages());
+    }
+
     private static void assertDiagnostic(String source, String expectedSubstring) {
+        assertDiagnostics(source, expectedSubstring);
+    }
+
+    private static void assertDiagnostics(String source, String... expectedSubstrings) {
         ToIr.Result res = ToIr.toIr(source);
         assertFalse("Expected error for:\n" + source, res.messages().isEmpty());
         String joined = String.join("\n", res.messages());
-        assertTrue("Expected '" + expectedSubstring + "' in:\n" + joined,
-                joined.contains(expectedSubstring));
+        for (String expectedSubstring : expectedSubstrings) {
+            assertTrue("Expected '" + expectedSubstring + "' in:\n" + joined,
+                    joined.contains(expectedSubstring));
+        }
     }
 }

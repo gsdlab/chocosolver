@@ -566,8 +566,14 @@ public final class ClaferParser {
             List<Exp> dimensions = new ArrayList<>();
             while (at("[") && isAdjacent(last(), peek())) {
                 take();
+                if (at("]")) {
+                    throw error(peek(), "Expected an indexed sequence size before ']' (add a space before '[' if you meant a constraint)");
+                }
                 Exp dim = exp1();
-                expect("]");
+                if (!accept("]")) {
+                    throw error(peek(), "Expected ']' after indexed sequence size but found " + show(peek())
+                            + "; add a space before '[' if you meant a constraint");
+                }
                 dimensions.add(dim);
             }
             Optional<Super> superClafer = Optional.empty();
@@ -1217,6 +1223,9 @@ public final class ClaferParser {
             } else if (at("[") && isAdjacent(last(), peek())) {
                 take();
                 IndexArg arg;
+                if (at("]")) {
+                    throw error(peek(), "Expected an index expression before ']' (add a space before '[' if you meant a constraint)");
+                }
                 if (at("*") && is(peek(1), "]")) {
                     Token star = take();
                     arg = new IndexAll(star.span());
@@ -1238,7 +1247,11 @@ public final class ClaferParser {
                         inTypeContext = prevType;
                     }
                 }
-                Token close = expect("]");
+                if (!at("]")) {
+                    throw error(peek(), "Expected ']' after subscript but found " + show(peek())
+                            + "; add a space before '[' if you meant a constraint");
+                }
+                Token close = take();
                 left = new IndexExp(new SourceSpan(left.span().line(), left.span().column(),
                         close.span().endLine(), close.span().endColumn()), left, arg);
             } else {

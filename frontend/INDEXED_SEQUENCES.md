@@ -32,6 +32,23 @@ byte[32] -> integer
   its dimension metadata so out-of-bounds accesses are diagnosed and boundary
   instantiations (such as `extra[N - 1]` at `N = 1`) work cleanly.
 
+### Whitespace Before Constraints
+
+Because `[` immediately adjacent (with no whitespace) after a clafer name or
+expression parses as an indexed sequence dimension (`bit[8]`) or subscript
+(`cell[r][c]`), an inline constraint written directly after a declaration must
+include whitespace (a space or newline) before `[`:
+
+```clafer
+a -> integer [ this > 3 ]
+b : A [ 1 = 1 ]
+a -> integer = 3 [ this = 3 ]
+```
+
+Writing the constraint without a space (such as `a -> integer[ this > 3 ]`,
+`b : A[ 1 = 1 ]`, or `a -> integer = 3[ this = 3 ]`) is now rejected as an
+invalid subscript or dimension with a diagnostic suggesting a space before `[`.
+
 ## Indexing, Slicing, and Wildcards
 
 In expressions (constraints, assertions, objectives, initializers, transitions,
@@ -129,5 +146,6 @@ abstract Group<S>
 - Expanded nodes keep their original `SourceSpan` so diagnostics, `--core
   --record-provenance`, unsat cores, and `clafer-ls` navigation point back to
   the authored source lines.
-- Models that do not use these constructs bypass `StaticExpansion` in O(n) with
-  identical parse trees, IR, scopes, and backend encodings.
+- Models that do not use these constructs (with whitespace before inline `[`
+  constraints) bypass `StaticExpansion` in O(n) with identical parse trees,
+  IR, scopes, and backend encodings.
