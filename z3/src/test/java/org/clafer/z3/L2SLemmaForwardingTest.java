@@ -63,9 +63,13 @@ public class L2SLemmaForwardingTest {
     }
 
     private Z3Backend backend(String source, Map<String, Long> scopes) throws Exception {
+        return backend(source, scopes, null, null);
+    }
+
+    private Z3Backend backend(String source, Map<String, Long> scopes, BigInteger minInt, BigInteger maxInt) throws Exception {
         var input = ToIr.toIr(source, ToIr.LetMode.CAPTURE);
         assertEquals(input.messages().toString(), List.of(), input.messages());
-        return new Z3Backend(input, new Z3Options(scopes, null, null, 15000, 0, 10000, true, false, 256, 2));
+        return new Z3Backend(input, new Z3Options(scopes, minInt, maxInt, 15000, 0, 10000, true, false, 256, 2));
     }
 
     @Test public void retainsPerSlotAndGlobalBoundsAndProvesPureLivenessWithHoudini() throws Exception {
@@ -484,6 +488,154 @@ public class L2SLemmaForwardingTest {
             assertEquals("Infinite-state NO_RUN must remain gated on isProvablyFiniteState(): " + r,
                     InductionStatus.PROVED, r.status());
             assertFalse(r.toString(), r.traceEstablished());
+        }
+    }
+
+    @Test public void stageBL2SProvedAssertionAndProvedDefinedForwardIntoL2S() throws Exception {
+        // 1. Fairness-dependent state-local safety assertion proved in Stage B l2s
+        //    (`KInductionChecker` adds Stage B l2s PROVED assertions to `provedTruth`,
+        //    matching `fairInvariant_of_finite_l2s`):
+        //    Unfair transitions allow jumping from (2,4) into a trap 4-cycle where x + y != 6,
+        //    so unfair Stage B runPhase cannot prove `x + y = 6`; model fairness `G F (x = 2 && y = 4)`
+        //    rules out the trap, so Stage B l2s proves `x + y = 6` and chains it into subsequent
+        //    l2s assertions without over-constraining genuine counterexamples.
+        String fairDependentSafety = """
+                x -> integer
+                y -> integer
+                [ x >= 2 && x <= 4 ]
+                [ y >= 2 && y <= 4 ]
+                [ initially (x = 2 && y = 4) ]
+                [ let ox = x.dref in let oy = y.dref in
+                    if ox + oy = 6 then (X (x = oy && y = ox) || X (x = 2 && y = 2))
+                    else if ox = 2 && oy = 2 then X (x = 2 && y = 3)
+                    else if ox = 2 && oy = 3 then X (x = 3 && y = 4)
+                    else if ox = 3 && oy = 4 then X (x = 4 && y = 4)
+                    else X (x = 2 && y = 2) ]
+                [ G (F (x = 2 && y = 4)) ]
+                assert [ x + y = 6 ]
+                assert [ G (F (x = 4 && y = 2)) ]
+                assert [ F (x = 3 && y = 3) ]
+                """;
+        try (var b = backend(fairDependentSafety)) {
+            List<InductionResult> results = b.checkAssertionsByKInduction(6);
+            assertEquals(3, results.size());
+            assertEquals(results.get(0).toString(), InductionStatus.PROVED, results.get(0).status());
+            assertTrue("Fairness-dependent safety assertion must prove via Stage B l2s: " + results.get(0),
+                    results.get(0).detail().contains("l2s"));
+            assertEquals(results.get(1).toString(), InductionStatus.PROVED, results.get(1).status());
+            assertTrue(results.get(1).detail(), results.get(1).detail().contains("l2s"));
+            assertEquals("Chained Stage B l2s truth must still preserve invalid liveness counterexample: " + results.get(2),
+                    InductionStatus.COUNTEREXAMPLE, results.get(2).status());
+            assertNotNull(results.get(2).witness());
+            assertTrue(results.get(0).traceEstablished());
+        }
+
+        // 2. Differential witness for Stage A `provedDefined` forwarding (`d != 0` from integer
+        //    division `4 / d != 0`): reachable states oscillate `(d=-1, x=2) <-> (d=1, x=4)` so
+        //    Houdini unary/pairwise templates cannot exclude `d = 0` (since `d` visits both -1 and 1).
+        //    An unreachable 4-cycle at `d = 0` forces Spacer with Houdini alone, whereas forwarding
+        //    `provedDefined` (`d != 0`) onto `cur` and `saved` closes l2s k-induction before Spacer.
+        String provedDefinedModel = """
+                d -> integer
+                x -> integer
+                [ d >= -1 && d <= 1 ]
+                [ x >= 2 && x <= 5 ]
+                [ initially (d = -1 && x = 2) ]
+                [ let od = d.dref in let ox = x.dref in
+                    if od != 0 then X (d = -od && x = (if ox = 2 then 4 else 2))
+                    else if ox = 2 then X (d = 0 && x = 3)
+                    else if ox = 3 then X (d = 0 && x = 4)
+                    else if ox = 4 then X (d = 0 && x = 5)
+                    else X (d = 0 && x = 2) ]
+                assert [ 4 / d != 0 ]
+                assert [ F (d != 0) ]
+                """;
+        Prepared pDef = prepare(provedDefinedModel);
+        List<LemmaTemplate> defHoudini = new CandidateInvariantSynthesizer(
+                pDef.input, pDef.core, pDef.lowering, Z3Options.DEFAULT, null, null).synthesize();
+        L2SChecker.StrengtheningProvider houdiniOnly = new L2SChecker.StrengtheningProvider() {
+            @Override public List<LemmaTemplate> currentHoudiniLemmas() { return defHoudini; }
+            @Override public List<LemmaTemplate> synthesizeHoudiniIfNeeded() { return defHoudini; }
+            @Override public boolean houdiniHasRun() { return true; }
+            @Override public List<Ir.Assertion> provedDefined() { return List.of(); }
+            @Override public List<Ir.Assertion> provedTruth() { return List.of(); }
+        };
+        L2SChecker houdiniOnlyL2s = new L2SChecker(pDef.input, pDef.core, pDef.lowering,
+                Z3Options.DEFAULT, null, null, pDef.naming, houdiniOnly);
+        L2SChecker.Result houdiniOnlyRes = houdiniOnlyL2s.check(pDef.core.assertions().get(1), false, 5);
+        assertEquals(houdiniOnlyRes.toString(), L2SChecker.Outcome.PROVED, houdiniOnlyRes.outcome());
+        assertTrue("With Houdini alone (no provedDefined `d != 0`), unreachable d=0 4-cycle forces Spacer: "
+                + houdiniOnlyRes, houdiniOnlyRes.detail().contains("Spacer"));
+
+        L2SChecker.StrengtheningProvider withProvedDef = new L2SChecker.StrengtheningProvider() {
+            @Override public List<LemmaTemplate> currentHoudiniLemmas() { return defHoudini; }
+            @Override public List<LemmaTemplate> synthesizeHoudiniIfNeeded() { return defHoudini; }
+            @Override public boolean houdiniHasRun() { return true; }
+            @Override public List<Ir.Assertion> provedDefined() { return List.of(pDef.core.assertions().get(0)); }
+            @Override public List<Ir.Assertion> provedTruth() { return List.of(); }
+        };
+        L2SChecker defForwardL2s = new L2SChecker(pDef.input, pDef.core, pDef.lowering,
+                Z3Options.DEFAULT, null, null, pDef.naming, withProvedDef);
+        L2SChecker.Result defForwardRes = defForwardL2s.check(pDef.core.assertions().get(1), false, 5);
+        assertEquals(defForwardRes.toString(), L2SChecker.Outcome.PROVED, defForwardRes.outcome());
+        assertTrue("Forwarding provedDefined (`d != 0`) onto cur & saved should close l2s k-induction before Spacer: "
+                + defForwardRes, defForwardRes.detail().contains("l2s k-induction"));
+    }
+
+    @Test public void explicitMinMaxBoundsAndStaticObjectRefToDynamicTargetPreserveSoundness() throws Exception {
+        // 1. Explicit `--minint 2 --maxint 4` (`explicitOnCur == true`, excluding dead-slot default 0!)
+        //    with a dying/rebirthing optional integer slot and captured `previous`:
+        //    bounds must be retained with `explicitOnCur == true` and live-guarded on `cur`, `saved`,
+        //    `prev0`, and `savePrev` so loops through `no x` are never spuriously pruned.
+        String explicitOptCapturedPrev = """
+                x -> integer ?
+                [ initially (some x && x = 2) ]
+                [ G (some x && x = 2 => X (some x && x = 3)) ]
+                [ G (some x && x = 3 => X no x) ]
+                [ G (no x => X (no x || (some x && x = 2))) ]
+                [ some x => (let now = x.dref in !(previous (some x && x = now))) ]
+                assert [ G (F (no x || (some x && x >= 2))) ]
+                assert [ G (F some x) ]
+                """;
+        Prepared pExp = prepare(explicitOptCapturedPrev);
+        Z3Options expOpts = new Z3Options(Map.of("x", 1L), BigInteger.valueOf(2), BigInteger.valueOf(4),
+                15000, 0, 10000, true, false, 256, 2);
+        L2SChecker expL2s = new L2SChecker(pExp.input, pExp.core, pExp.lowering, expOpts,
+                BigInteger.valueOf(2), BigInteger.valueOf(4), pExp.naming);
+        assertTrue(expL2s.isProvablyFiniteState());
+        List<L2SChecker.SlotBound> expBounds = expL2s.provedSlotBounds();
+        assertEquals("Expected single explicit SlotBound [2..4]: " + expBounds, 1, expBounds.size());
+        assertEquals(BigInteger.valueOf(2), expBounds.getFirst().lower());
+        assertEquals(BigInteger.valueOf(4), expBounds.getFirst().upper());
+        assertTrue("Explicit --minint/--maxint bound should set explicitOnCur=true",
+                expBounds.getFirst().explicitOnCur());
+
+        try (var b = backend(explicitOptCapturedPrev, Map.of("x", 1L), BigInteger.valueOf(2), BigInteger.valueOf(4))) {
+            List<InductionResult> results = b.checkAssertionsByKInduction(8);
+            assertEquals(2, results.size());
+            assertEquals(results.get(0).toString(), InductionStatus.PROVED, results.get(0).status());
+            assertEquals("Dead optional slot with --minint 2 --maxint 4 must preserve counterexample: " + results.get(1),
+                    InductionStatus.COUNTEREXAMPLE, results.get(1).status());
+            assertNotNull(results.get(1).witness());
+        }
+
+        // 2. Static (`final`) OBJECT reference pointing to a dynamic target type:
+        //    `saved` / `savePrev` live target-extent strengthening must also constrain static refs
+        //    targeting dynamic extents without breaking counterexample certification.
+        String staticRefToDynamicTarget = """
+                Node 0..2
+                final ptr -> Node ?
+                [ initially (some ptr && some Node) ]
+                assert [ G (F some Node) ]
+                assert [ G (F (#Node = 2)) ]
+                """;
+        try (var b = backend(staticRefToDynamicTarget, Map.of("Node", 2L, "ptr", 1L))) {
+            List<InductionResult> results = b.checkAssertionsByKInduction(8);
+            assertEquals(2, results.size());
+            assertEquals(results.get(0).toString(), InductionStatus.PROVED, results.get(0).status());
+            assertEquals("Only one Node needs to stay live for ptr: " + results.get(1),
+                    InductionStatus.COUNTEREXAMPLE, results.get(1).status());
+            assertNotNull(results.get(1).witness());
         }
     }
 }

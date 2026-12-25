@@ -942,29 +942,40 @@ final class L2SChecker {
 
             // 1. Structural live target-extent invariant for OBJECT reference slots on `saved` / `savePrev`
             //    (StructuralEncoder already constrains `cur` and `prevFrame0`; dead references stay unguarded).
-            for (int d = 0; d < numDyn; d++) {
-                Slot s = first.slots.get(dynamicSlotIndices.get(d));
+            for (int i = 0; i < first.slots.size(); i++) {
+                Slot s = first.slots.get(i);
                 if (s.reference() == null || s.kind() != Kind.OBJECT) continue;
                 Ir.RefDecl refDecl = first.reference(s.declaration());
                 if (refDecl == null) continue;
                 Ir.ClaferDecl targetDecl = first.declarations.get(refDecl.target().text());
                 if (targetDecl == null) continue;
                 List<Slot> targets = first.extent(targetDecl);
+                if (slotToDyn[i] < 0) {
+                    boolean anyDynTarget = false;
+                    for (Slot target : targets) {
+                        if (slotToDyn[target.id() - 1] >= 0) { anyDynTarget = true; break; }
+                    }
+                    if (!anyDynTarget) continue;
+                }
                 for (int t = 0; t <= horizon; t++) {
+                    BoolExpr sAlive = savedStates[t].alive(i);
+                    Expr<?> sRef = savedStates[t].reference(i);
                     List<BoolExpr> choices = new ArrayList<>(targets.size());
                     for (Slot target : targets) {
                         choices.add(tester.and2(savedStates[t].alive(target.id() - 1),
-                                ctx.mkEq(saveRef[d][t], ctx.mkInt(target.id()))));
+                                ctx.mkEq(sRef, ctx.mkInt(target.id()))));
                     }
-                    addStateInvariant(t, ctx.mkImplies(tester.and2(saved[t], saveAlive[d][t]), tester.any(choices)));
+                    addStateInvariant(t, ctx.mkImplies(tester.and2(saved[t], sAlive), tester.any(choices)));
                     if (hasCapturedPrev) {
+                        BoolExpr spAlive = savePrevStates[t].alive(i);
+                        Expr<?> spRef = savePrevStates[t].reference(i);
                         List<BoolExpr> prevChoices = new ArrayList<>(targets.size());
                         for (Slot target : targets) {
                             prevChoices.add(tester.and2(savePrevStates[t].alive(target.id() - 1),
-                                    ctx.mkEq(savePrevRef[d][t], ctx.mkInt(target.id()))));
+                                    ctx.mkEq(spRef, ctx.mkInt(target.id()))));
                         }
                         addStateInvariant(t, ctx.mkImplies(
-                                tester.and2(saveHasPrev[t], savePrevAlive[d][t]), tester.any(prevChoices)));
+                                tester.and2(saveHasPrev[t], spAlive), tester.any(prevChoices)));
                     }
                 }
             }
@@ -972,6 +983,15 @@ final class L2SChecker {
             // 2. Proved 1-inductive (and explicit low/high) per-slot numeric bounds on `cur` AND `saved`.
             for (SlotBound bound : slotBounds) {
                 boolean isDyn = slotToDyn[bound.slotIdx()] >= 0;
+                if (!isDyn) {
+                    BoolExpr cur0 = bound.instantiate(ctx, curStates[0]);
+                    if (!bound.explicitOnCur()) {
+                        addStateInvariant(0, cur0);
+                    } else if (!cur0.isTrue()) {
+                        l2sStrengthenedAt0.add(cur0);
+                    }
+                    continue;
+                }
                 for (int t = 0; t <= horizon; t++) {
                     BoolExpr curExpr = bound.instantiate(ctx, curStates[t]);
                     if (!bound.explicitOnCur()) {
@@ -979,13 +999,16 @@ final class L2SChecker {
                     } else if (t == 0 && !curExpr.isTrue()) {
                         l2sStrengthenedAt0.add(curExpr);
                     }
-                    if (isDyn) {
-                        addStateInvariant(t, ctx.mkImplies(saved[t], bound.instantiate(ctx, savedStates[t])));
-                    }
+                    addStateInvariant(t, ctx.mkImplies(saved[t], bound.instantiate(ctx, savedStates[t])));
                 }
-                if (hasCapturedPrev && isDyn) {
-                    if (prev0State != null && !bound.explicitOnCur()) {
-                        addStateInvariant(0, ctx.mkImplies(hp0, bound.instantiate(ctx, prev0State)));
+                if (hasCapturedPrev) {
+                    if (prev0State != null) {
+                        BoolExpr prevExpr = ctx.mkImplies(hp0, bound.instantiate(ctx, prev0State));
+                        if (!bound.explicitOnCur()) {
+                            addStateInvariant(0, prevExpr);
+                        } else if (!prevExpr.isTrue()) {
+                            l2sStrengthenedAt0.add(prevExpr);
+                        }
                     }
                     for (int t = 0; t <= horizon; t++) {
                         addStateInvariant(t, ctx.mkImplies(saveHasPrev[t], bound.instantiate(ctx, savePrevStates[t])));
@@ -998,10 +1021,16 @@ final class L2SChecker {
                 BoolExpr cur0 = lemma.instantiate(ctx, curStates[0]);
                 if (cur0.isTrue()) continue;
                 if (forSpacer && !SpacerChcChecker.isFormulaEligible(cur0)) continue;
+                BoolExpr saved0 = lemma.instantiate(ctx, savedStates[0]);
+                if (saved0.equals(cur0)) {
+                    addStateInvariant(0, cur0);
+                    continue;
+                }
                 for (int t = 0; t <= horizon; t++) {
                     BoolExpr curT = t == 0 ? cur0 : lemma.instantiate(ctx, curStates[t]);
+                    BoolExpr savedT = t == 0 ? saved0 : lemma.instantiate(ctx, savedStates[t]);
                     addStateInvariant(t, curT);
-                    addStateInvariant(t, ctx.mkImplies(saved[t], lemma.instantiate(ctx, savedStates[t])));
+                    addStateInvariant(t, ctx.mkImplies(saved[t], savedT));
                 }
                 if (hasCapturedPrev) {
                     if (prev0State != null) {
@@ -1074,20 +1103,24 @@ final class L2SChecker {
                 }
             }
 
+            Set<BoolExpr> seenH0 = new HashSet<>(stateLocalMonitors.size());
             for (Monitor m : stateLocalMonitors) {
                 BoolExpr h0 = m.holds()[0];
-                if (h0.isTrue()) continue;
+                if (h0.isTrue() || !seenH0.add(h0)) continue;
                 if (!usesOnlyAllowedConsts(h0, frame0SlotVars)) continue;
                 if (forSpacer && !SpacerChcChecker.isFormulaEligible(h0)) continue;
 
+                BoolExpr saved0 = dynFrom.length > 0 ? (BoolExpr) h0.substitute(dynFrom, savedTo[0]) : h0;
+                if (saved0.equals(h0)) {
+                    addStateInvariant(0, h0);
+                    continue;
+                }
                 for (int t = 0; t <= horizon; t++) {
                     addStateInvariant(t, m.holds()[t]);
-                    if (dynFrom.length > 0) {
-                        BoolExpr savedH = (BoolExpr) h0.substitute(dynFrom, savedTo[t]);
-                        addStateInvariant(t, ctx.mkImplies(saved[t], savedH));
-                    }
+                    BoolExpr savedH = t == 0 ? saved0 : (BoolExpr) h0.substitute(dynFrom, savedTo[t]);
+                    addStateInvariant(t, ctx.mkImplies(saved[t], savedH));
                 }
-                if (hasCapturedPrev && dynFrom.length > 0) {
+                if (hasCapturedPrev) {
                     if (prev0To != null) {
                         BoolExpr prevH = (BoolExpr) h0.substitute(dynFrom, prev0To);
                         addStateInvariant(0, ctx.mkImplies(hp0, prevH));
