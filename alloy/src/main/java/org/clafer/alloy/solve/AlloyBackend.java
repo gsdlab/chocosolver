@@ -1167,6 +1167,8 @@ public final class AlloyBackend implements Backend {
             }
         }
         raiseAbstractScopes(explicit, false);
+        // Refresh capture scopes and group-count bitwidth, then restart enumeration.
+        solve();
         io.out().println("Scopes loaded from the `.cfr-scope` file.");
         showScopes(io);
     }
