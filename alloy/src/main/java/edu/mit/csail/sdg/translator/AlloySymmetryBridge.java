@@ -8,7 +8,6 @@ import edu.mit.csail.sdg.alloy4.Pos;
 import edu.mit.csail.sdg.ast.Command;
 import edu.mit.csail.sdg.ast.Expr;
 import edu.mit.csail.sdg.ast.Sig;
-import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -25,13 +24,24 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import kodkod.ast.BinaryExpression;
+import kodkod.ast.BinaryFormula;
+import kodkod.ast.ComparisonFormula;
 import kodkod.ast.Decl;
 import kodkod.ast.Decls;
 import kodkod.ast.Expression;
 import kodkod.ast.Formula;
 import kodkod.ast.IntConstant;
+import kodkod.ast.MultiplicityFormula;
+import kodkod.ast.NaryExpression;
+import kodkod.ast.QuantifiedFormula;
 import kodkod.ast.Relation;
 import kodkod.ast.Variable;
+import kodkod.ast.operator.ExprCompOperator;
+import kodkod.ast.operator.ExprOperator;
+import kodkod.ast.operator.FormulaOperator;
+import kodkod.ast.operator.Multiplicity;
+import kodkod.ast.operator.Quantifier;
 import kodkod.engine.CapacityExceededException;
 import kodkod.engine.fol2sat.HigherOrderDeclException;
 import kodkod.instance.PardinusBounds;
@@ -105,6 +115,7 @@ public final class AlloySymmetryBridge {
     private static final Method MAKE_FACTS;
     private static final Field FRAME_FIELD;
     private static final Field BOUNDS_FIELD;
+    private static final Field FORMULAS_FIELD;
 
     static {
         try {
@@ -113,10 +124,12 @@ public final class AlloySymmetryBridge {
             MAKE_FACTS = TranslateAlloyToKodkod.class.getDeclaredMethod("makeFacts", Expr.class);
             FRAME_FIELD = TranslateAlloyToKodkod.class.getDeclaredField("frame");
             BOUNDS_FIELD = A4Solution.class.getDeclaredField("bounds");
+            FORMULAS_FIELD = A4Solution.class.getDeclaredField("formulas");
             TRANSLATOR_CTOR.setAccessible(true);
             MAKE_FACTS.setAccessible(true);
             FRAME_FIELD.setAccessible(true);
             BOUNDS_FIELD.setAccessible(true);
+            FORMULAS_FIELD.setAccessible(true);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("Incompatible Alloy translator API", e);
         }
@@ -136,8 +149,14 @@ public final class AlloySymmetryBridge {
         if (rep == null) {
             rep = A4Reporter.NOP;
         }
-        if (cmd.parent != null || !cmd.getGrowableSigs().isEmpty()
-                || (metadata == null && (traceSpecs == null || traceSpecs.isEmpty()))) {
+        boolean hasTraces = traceSpecs != null && !traceSpecs.isEmpty();
+        if (metadata == null && !hasTraces) {
+            return TranslateAlloyToKodkod.execute_command(rep, sigs, cmd, options);
+        }
+        if (cmd.parent != null || !cmd.getGrowableSigs().isEmpty()) {
+            if (hasTraces) {
+                throw new ErrorFatal("Trace blocking is not supported for growable or parent commands.");
+            }
             return TranslateAlloyToKodkod.execute_command(rep, sigs, cmd, options);
         }
         A4Solution frame = null;
@@ -152,31 +171,31 @@ public final class AlloySymmetryBridge {
             if (metadata != null) {
                 sym.emitTemporalOrdering();
             }
-            if (traceSpecs != null && !traceSpecs.isEmpty()) {
+            if (hasTraces) {
                 sym.emitTraceSpecs(traceSpecs);
             }
             return frame.solve(rep, cmd, new Simplifier(), false);
-        } catch (InvocationTargetException e) {
-            Throwable cause = e.getCause();
-            if (cause instanceof Err err) {
+        } catch (Throwable raw) {
+            Throwable ex = raw instanceof InvocationTargetException ite && ite.getCause() != null
+                    ? ite.getCause() : raw;
+            if (ex instanceof Err err) {
                 throw err;
             }
-            if (cause instanceof RuntimeException runtime) {
-                throw runtime;
+            if (ex instanceof UnsatisfiedLinkError ule) {
+                throw new ErrorFatal("The required JNI library cannot be found: " + ule.toString().trim(), ule);
             }
-            throw new ErrorFatal("Alloy translation failed: " + cause, cause);
-        } catch (ReflectiveOperationException e) {
-            throw new ErrorFatal("Alloy translation failed: " + e, e);
-        } catch (UnsatisfiedLinkError ex) {
-            throw new ErrorFatal("The required JNI library cannot be found: " + ex.toString().trim(), ex);
-        } catch (CapacityExceededException ex) {
-            throw TranslateAlloyToKodkod.rethrow(ex);
-        } catch (HigherOrderDeclException ex) {
-            Pos p = frame != null ? frame.kv2typepos(ex.decl().variable()).b : Pos.UNKNOWN;
-            throw new ErrorType(p,
-                    "Analysis cannot be performed since it requires higher-order quantification that could not be skolemized.");
-        } catch (IOException ex) {
-            throw new ErrorFatal("Alloy solving failed: " + ex.getMessage(), ex);
+            if (ex instanceof CapacityExceededException cee) {
+                throw TranslateAlloyToKodkod.rethrow(cee);
+            }
+            if (ex instanceof HigherOrderDeclException hode) {
+                Pos p = frame != null ? frame.kv2typepos(hode.decl().variable()).b : Pos.UNKNOWN;
+                throw new ErrorType(p,
+                        "Analysis cannot be performed since it requires higher-order quantification that could not be skolemized.");
+            }
+            if (ex instanceof VirtualMachineError vme) {
+                throw vme;
+            }
+            throw new ErrorFatal("Alloy translation failed: " + ex, ex);
         }
     }
 
@@ -223,7 +242,7 @@ public final class AlloySymmetryBridge {
             }
         }
 
-        void applyBoundsPartitioning(SymmetryMetadata metadata) throws Err {
+        void applyBoundsPartitioning(SymmetryMetadata metadata) throws Err, ReflectiveOperationException {
             partitionDisjointSubSigs();
             // Track atoms shared across multiple concrete leaf sigs (e.g., when a user
             // tightens an abstract super-sig's scope below the sum of its sub-sig scopes).
@@ -245,7 +264,7 @@ public final class AlloySymmetryBridge {
                     continue;
                 }
                 for (Sig.Field f : sig.getFields()) {
-                    if (f.label.startsWith("r_")) {
+                    if (isContainmentField(sig, f)) {
                         String targetLabel = "this/" + f.label.substring(2);
                         Sig.PrimSig target = primByLabel.get(targetLabel);
                         if (target != null) {
@@ -316,7 +335,14 @@ public final class AlloySymmetryBridge {
          * signature across its pairwise-disjoint non-exact concrete sub-sigs
          * whenever the sum of their scopes fits within the pool.
          */
-        private void partitionDisjointSubSigs() throws Err {
+        private void partitionDisjointSubSigs() throws Err, ReflectiveOperationException {
+            // Skip any top-level abstract hierarchy targeted by a SubsetSig.
+            Set<Sig.PrimSig> subsetTargets = Collections.newSetFromMap(new IdentityHashMap<>());
+            for (Sig sig : sigs) {
+                if (sig instanceof Sig.SubsetSig ss) {
+                    collectTopPrimAncestors(ss, subsetTargets);
+                }
+            }
             // Collect concrete leaf PrimSigs grouped by their top-level abstract ancestor.
             Map<Sig.PrimSig, List<Sig.PrimSig>> byTopAbstract = new LinkedHashMap<>();
             for (Sig.PrimSig ps : primByLabel.values()) {
@@ -332,10 +358,12 @@ public final class AlloySymmetryBridge {
                         break;
                     }
                 }
-                if (allIntermediateAbstract && top.isAbstract != null && top.isVariable == null) {
+                if (allIntermediateAbstract && top.isAbstract != null && top.isVariable == null
+                        && !subsetTargets.contains(top)) {
                     byTopAbstract.computeIfAbsent(top, k -> new ArrayList<>()).add(ps);
                 }
             }
+            Map<Relation, Integer> shrunkSubSigs = new IdentityHashMap<>();
             for (var entry : byTopAbstract.entrySet()) {
                 Sig.PrimSig top = entry.getKey();
                 List<Sig.PrimSig> leaves = entry.getValue();
@@ -430,9 +458,101 @@ public final class AlloySymmetryBridge {
                         }
                         TupleSet lb = frame.query(false, rel, false);
                         frame.shrink(rel, lb, slice);
+                        shrunkSubSigs.put(rel, sc);
                     }
                 }
             }
+            if (!shrunkSubSigs.isEmpty()) {
+                pruneRedundantSizeFormulas(shrunkSubSigs);
+            }
+        }
+
+        private static void collectTopPrimAncestors(Sig sig, Set<Sig.PrimSig> out) {
+            if (sig instanceof Sig.PrimSig ps) {
+                Sig.PrimSig top = ps;
+                while (!top.isTopLevel()) {
+                    top = top.parent;
+                }
+                out.add(top);
+            } else if (sig instanceof Sig.SubsetSig ss) {
+                for (Sig parent : ss.parents) {
+                    collectTopPrimAncestors(parent, out);
+                }
+            }
+        }
+
+        /**
+         * Removes tautological upper-scope {@code BoundsComputer.size(leaf, sc, false)}
+         * formulas for concrete sub-sigs whose upper bound was shrunk to size
+         * {@code <= sc}, avoiding {@code O(sc^sc)} quantifier expansion in Kodkod.
+         */
+        @SuppressWarnings("unchecked")
+        private void pruneRedundantSizeFormulas(Map<Relation, Integer> shrunkSubSigs)
+                throws ReflectiveOperationException {
+            List<Formula> formulas = (List<Formula>) FORMULAS_FIELD.get(frame);
+            if (formulas == null || formulas.isEmpty()) {
+                return;
+            }
+            formulas.removeIf(f -> isRedundantUpperSizeFormula(f, shrunkSubSigs));
+        }
+
+        private static boolean isRedundantUpperSizeFormula(Formula f, Map<Relation, Integer> shrunkSubSigs) {
+            if (f instanceof MultiplicityFormula mf
+                    && mf.multiplicity() == Multiplicity.LONE
+                    && mf.expression() instanceof Relation rel) {
+                Integer sc = shrunkSubSigs.get(rel);
+                return sc != null && sc <= 1;
+            }
+            if (!(f instanceof BinaryFormula bf) || bf.op() != FormulaOperator.OR) {
+                return false;
+            }
+            if (!(bf.left() instanceof MultiplicityFormula leftNo)
+                    || leftNo.multiplicity() != Multiplicity.NO
+                    || !(leftNo.expression() instanceof Relation rel)) {
+                return false;
+            }
+            Integer sc = shrunkSubSigs.get(rel);
+            if (sc == null || sc < 2) {
+                return false;
+            }
+            if (!(bf.right() instanceof QuantifiedFormula qf)
+                    || qf.quantifier() != Quantifier.SOME
+                    || qf.decls().size() != sc) {
+                return false;
+            }
+            Set<Variable> declared = Collections.newSetFromMap(new IdentityHashMap<>());
+            for (Decl d : qf.decls()) {
+                if (d.multiplicity() != Multiplicity.ONE || d.expression() != rel) {
+                    return false;
+                }
+                declared.add(d.variable());
+            }
+            if (!(qf.formula() instanceof ComparisonFormula cf)
+                    || cf.op() != ExprCompOperator.EQUALS
+                    || cf.right() != rel) {
+                return false;
+            }
+            Set<Variable> used = Collections.newSetFromMap(new IdentityHashMap<>());
+            return collectUnionVars(cf.left(), used) && used.equals(declared);
+        }
+
+        private static boolean collectUnionVars(Expression expr, Set<Variable> out) {
+            if (expr instanceof Variable v) {
+                out.add(v);
+                return true;
+            }
+            if (expr instanceof BinaryExpression be && be.op() == ExprOperator.UNION) {
+                return collectUnionVars(be.left(), out) && collectUnionVars(be.right(), out);
+            }
+            if (expr instanceof NaryExpression ne && ne.op() == ExprOperator.UNION) {
+                for (Expression child : ne) {
+                    if (!collectUnionVars(child, out)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            return false;
         }
 
         private boolean hasNonAbstractIntermediate(Sig.PrimSig sig) throws Err {
@@ -720,7 +840,7 @@ public final class AlloySymmetryBridge {
             Expression alive = null;
             for (Sig sig : sigs) {
                 for (Sig.Field field : sig.getFields()) {
-                    if (field.label.startsWith("r_")) {
+                    if (isContainmentField(sig, field)) {
                         Expression children = Expression.UNIV.join(frame.a2k(field));
                         alive = alive == null ? children : alive.union(children);
                     }
@@ -924,8 +1044,14 @@ public final class AlloySymmetryBridge {
             if (sig.isOne != null && sig.isVariable == null) {
                 return frame.a2k(sig);
             }
-            if (sig.builtin) {
+            if (sig == Sig.SIGINT || sig == Sig.SEQIDX) {
                 return IntConstant.constant(Integer.parseInt(atom.atom().toString())).toExpression();
+            }
+            if (sig.builtin) {
+                if (factory.universe().contains(atom.atom())) {
+                    return atomConstant(atom.atom());
+                }
+                return frame.a2k(sig);
             }
             if (pinnedSigs.contains(sig) && factory.universe().contains(atom.atom())) {
                 return atomConstant(atom.atom());
@@ -1010,6 +1136,10 @@ public final class AlloySymmetryBridge {
                 }
             }
             return null;
+        }
+
+        private static boolean isContainmentField(Sig sig, Sig.Field field) {
+            return field.label.startsWith("r_") && !field.label.equals(stripThis(sig.label) + "_ref");
         }
 
         private static String stripThis(String label) {

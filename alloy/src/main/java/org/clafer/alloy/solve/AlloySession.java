@@ -708,12 +708,23 @@ public final class AlloySession {
         List<Sig.Field> fields = new ArrayList<>();
         for (Sig sig : sigs) {
             for (Sig.Field field : sig.getFields()) {
-                if (field.label.startsWith("r_") || field.label.endsWith("_ref")) {
+                if (isContainmentField(field) || isReferenceField(field)) {
                     fields.add(field);
                 }
             }
         }
         return fields;
+    }
+
+    private static boolean isReferenceField(Sig.Field field) {
+        String owner = field.sig.label;
+        String shortOwner = owner.startsWith("this/") ? owner.substring(5) : owner;
+        return field.label.equals(shortOwner + "_ref")
+                || (field.label.endsWith("_ref") && !field.label.startsWith("r_"));
+    }
+
+    private static boolean isContainmentField(Sig.Field field) {
+        return field.label.startsWith("r_") && !isReferenceField(field);
     }
 
     // The given relations as they are seen in a state: the references of the clafers in it. The
@@ -724,14 +735,14 @@ public final class AlloySession {
     private static List<Expr> visible(List<Sig.Field> fields, List<Sig.Field> all) {
         Expr alive = null;
         for (Sig.Field field : all) {
-            if (field.label.startsWith("r_")) {
+            if (isContainmentField(field)) {
                 Expr children = Sig.UNIV.join(field);
                 alive = alive == null ? children : alive.plus(children);
             }
         }
         List<Expr> visible = new ArrayList<>();
         for (Sig.Field field : fields) {
-            visible.add(alive != null && field.label.endsWith("_ref") ? alive.domain(field) : field);
+            visible.add(alive != null && isReferenceField(field) ? alive.domain(field) : field);
         }
         return visible;
     }
@@ -750,10 +761,10 @@ public final class AlloySession {
     private static TraceSpec captureTrace(A4Solution ans, List<Sig.Field> fields, List<Sig.Field> all,
             int count, boolean withLoop, boolean positive, boolean fullTrace) throws Err {
         List<Expr> evalExprs = visible(fields, all);
-        boolean hasContainment = all.stream().anyMatch(f -> f.label.startsWith("r_"));
+        boolean hasContainment = all.stream().anyMatch(AlloySession::isContainmentField);
         List<Observable> observables = new ArrayList<>(fields.size());
         for (Sig.Field field : fields) {
-            observables.add(new Observable.FieldObs(field, hasContainment && field.label.endsWith("_ref")));
+            observables.add(new Observable.FieldObs(field, hasContainment && isReferenceField(field)));
         }
         return captureSnapshot(ans, observables, evalExprs, count, withLoop, positive, fullTrace);
     }
@@ -767,7 +778,7 @@ public final class AlloySession {
                 evalExprs.add(sig);
             }
             for (Sig.Field field : sig.getFields()) {
-                if (field.label.startsWith("r_")) {
+                if (isContainmentField(field)) {
                     observables.add(new Observable.FieldObs(field, false));
                     evalExprs.add(field);
                 }

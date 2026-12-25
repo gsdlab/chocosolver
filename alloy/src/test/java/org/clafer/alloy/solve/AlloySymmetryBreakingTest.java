@@ -1,5 +1,6 @@
 package org.clafer.alloy.solve;
 
+import edu.mit.csail.sdg.alloy4.Err;
 import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
@@ -9,6 +10,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import kodkod.engine.satlab.SATFactory;
+import kodkod.engine.satlab.SATSolver;
 import org.clafer.alloy.AlloyGenerator;
 import org.clafer.frontend.Symbols.ClaferSymbol;
 import org.clafer.frontend.ToIr;
@@ -443,6 +446,102 @@ public class AlloySymmetryBreakingTest {
         } finally {
             ub.quit();
         }
+    }
+
+    @Test(timeout = 30000)
+    public void largeDisjointSubSigScopesPruneRedundantBoundsComputerSize() throws Exception {
+        // Without pruning tautological BoundsComputer.size(leaf, sc, false) formulas after
+        // partitioning disjoint concrete sub-sigs, sc=10 triggers O(10^10) expansion in Kodkod.
+        String large = """
+                abstract Box
+                  x ?
+                A : Box 0..10
+                B : Box 0..10
+                [ #A = 10 && #B = 10 ]
+                """;
+        AlloyBackend b = backend(large, null, true);
+        try {
+            b.prepare();
+            assertNotNull("Large disjoint sub-sig model should solve immediately", b.next(QUIET));
+        } finally {
+            b.quit();
+        }
+
+        // Exact count check for sc = 3 (4 choices for #A x 4 choices for #B = 16).
+        String medium = """
+                abstract Box
+                A : Box 0..3
+                B : Box 0..3
+                """;
+        assertEquals(16, enumerateAll(medium, null, true, Map.of(), 50));
+    }
+
+    @Test(timeout = 30000)
+    public void failingSolverIsWrappedAsErrWithSymmetryEnabled() throws Exception {
+        SATFactory failingSolver = new SATFactory() {
+            @Override public String id() { return "failing-symmetry-test-solver"; }
+            @Override public String type() { return "java"; }
+            @Override public boolean prover() { return false; }
+            @Override public boolean incremental() { return false; }
+            @Override public boolean isPresent() { return true; }
+            @Override protected SATSolver createSolver() {
+                throw new IllegalStateException("simulated solver failure");
+            }
+        };
+        ToIr.Result ir = ToIr.toIr("abstract Box\n  x ?\nA : Box\nB : Box\n");
+        assertEquals(ir.messages().toString(), List.of(), ir.messages());
+        AlloySession session = new AlloySession(failingSolver);
+        AlloyBackend b = new AlloyBackend(() -> ir, "failing.cfr", AlloyBackend.Options.Default, session);
+        try {
+            Err err = assertThrows(Err.class, b::prepare);
+            assertTrue(err.toString(), err.toString().contains("simulated solver failure"));
+        } finally {
+            b.quit();
+        }
+    }
+
+    @Test(timeout = 30000)
+    public void stringAtomsAndRefNamedClafersEnumerateCleanly() throws Exception {
+        // Raw Alloy dynamic model with String atoms must not crash with NumberFormatException.
+        AlloySession session = new AlloySession();
+        session.load("""
+                one sig root { var r_s : set String }
+                fact { always (r_s in root -> ("a" + "b")) and always (lone root.r_s) }
+                run {} for 1 but 1..1 steps
+                """);
+        session.resolve();
+        int rawTraces = 0;
+        while (session.next().isPresent()) {
+            rawTraces++;
+            assertTrue("Unexpected trace count", rawTraces <= 5);
+        }
+        assertEquals(3, rawTraces);
+
+        // Top-level clafer named *_ref has containment field r_my_ref on root, which must not
+        // be misclassified as a reference field restricted by alive (root is not in alive).
+        String refNamed = """
+                xor tick
+                  initial t0 --> t1
+                  t1 --> t1
+                my_ref ?
+                """;
+        assertMatchesUnbroken("top-level-my_ref", refNamed, 2, Map.of(), 4);
+
+        // Clafers named r_a -> int and a_ref under a shared abstract must not collide in
+        // containment-field detection.
+        String rPrefixed = """
+                xor tick
+                  initial t0 --> t1
+                  t1 --> t1
+                abstract final Box
+                  r_a -> int ?
+                  [ some r_a => r_a = 1 ]
+                  a_ref ?
+                  [ tick.t0 => (no r_a && no a_ref) ]
+                final P : Box
+                final Q : Box
+                """;
+        assertMatchesUnbroken("r-prefixed-and-ref-suffixed-shared", rPrefixed, 2, Map.of(), 16);
     }
 
     private static String crc16AbstractLaneModel() {
