@@ -2,10 +2,12 @@ package org.clafer.ir;
 
 import java.util.Arrays;
 import org.clafer.common.Check;
+import org.clafer.common.IntegerRangeException;
 import org.clafer.domain.BoolDomain;
 
 /**
- * Bin-packing constraint with non-negative item sizes: for each bin {@code b},
+ * Bin-packing constraint with non-negative item sizes summing to at most
+ * {@link Integer#MAX_VALUE}: for each bin {@code b},
  * {@code binLoads[b] = sum_{i : itemBins[i] == b} itemSizes[i]}.
  */
 public class IrBinPacking extends IrAbstractBool {
@@ -22,10 +24,15 @@ public class IrBinPacking extends IrAbstractBool {
         if (itemBins.length != itemSizes.length) {
             throw new IllegalArgumentException();
         }
+        long totalSize = 0;
         for (int size : itemSizes) {
             if (size < 0) {
                 throw new IllegalArgumentException("Negative bin-packing item size: " + size);
             }
+            totalSize += size;
+        }
+        if (totalSize > Integer.MAX_VALUE) {
+            throw new IntegerRangeException("bin-packing total item size", 0, totalSize);
         }
     }
 

@@ -2256,37 +2256,30 @@ public class AstCompiler {
                     if (liveDomain.isEmpty()) {
                         continue;
                     }
-                    if (liveDomain.isConstant()) {
+                    IrBoolExpr active = refDomain.contains(uninitializedRef)
+                            && !members[i].equals(setMembers[i])
+                            ? and(members[i], setMembers[i])
+                            : members[i];
+                    if (active.getDomain().isFalse()) {
+                        continue;
+                    }
+                    if (liveDomain.isConstant() && liveDomain.getLowBound() != Integer.MIN_VALUE) {
                         int weight = liveDomain.getLowBound();
                         if (weight == 0) {
                             continue;
                         }
-                        if (members[i].getDomain().isTrue()) {
+                        if (active.getDomain().isTrue()) {
                             terms.add(constant(weight));
                         } else if (weight == 1) {
-                            terms.add(members[i]);
+                            terms.add(active);
                         } else if (weight == -1) {
-                            terms.add(minus(members[i]));
-                        } else if (weight != Integer.MIN_VALUE) {
-                            terms.add(mul(constant(weight), members[i], enumDomain(0, weight)));
+                            terms.add(minus(active));
                         } else {
-                            IrBoolExpr active = refDomain.contains(uninitializedRef)
-                                    && !members[i].equals(setMembers[i])
-                                    ? and(members[i], setMembers[i])
-                                    : members[i];
-                            Domain domain = liveDomain.union(Domains.ZeroDomain);
-                            IrIntVar score = domainInt(name + count + "@" + i, domain);
-                            module.addConstraint(ifThenElse(active,
-                                    equal(score, refs[i]), equal(score, Zero)));
-                            terms.add(score);
+                            terms.add(mul(constant(weight), active, enumDomain(0, weight)));
                         }
-                    } else if (members[i].getDomain().isTrue() && !refDomain.contains(uninitializedRef)) {
+                    } else if (active.getDomain().isTrue() && !refDomain.contains(uninitializedRef)) {
                         terms.add(refs[i]);
                     } else {
-                        IrBoolExpr active = refDomain.contains(uninitializedRef)
-                                && !members[i].equals(setMembers[i])
-                                ? and(members[i], setMembers[i])
-                                : members[i];
                         Domain domain = liveDomain.union(Domains.ZeroDomain);
                         IrIntVar score = domainInt(name + count + "@" + i, domain);
                         module.addConstraint(ifThenElse(active,
@@ -2319,6 +2312,9 @@ public class AstCompiler {
                         && !members[i].equals(setMembers[i])
                         ? and(members[i], setMembers[i])
                         : members[i];
+                if (active.getDomain().isFalse()) {
+                    continue;
+                }
                 Domain domain = liveDomain.union(identity.getDomain());
                 IrIntVar score = domainInt(name + count + "@" + i, domain);
                 module.addConstraint(ifThenElse(active,

@@ -818,6 +818,40 @@ public class FunctionalPartitionSetSumTest {
                   [ sum (x ** x).dref < 1 ]
                 """;
         assertMatchesZ3AcrossOptions(unsatWhenPresentSum, true);
+
+        String constantWeightPresentAndAbsent = """
+                //# OPTIONS --minint=-10 --maxint=10
+                Opt ?
+                  a -> integer
+                    [ this = 5 ]
+                  b -> integer
+                    [ this = 1 ]
+                  c -> integer
+                    [ this = -1 ]
+                  d -> integer
+                    [ this = 0 ]
+                  [ sum (a ** a).dref <= 5 ]
+                  [ sum (b ** b).dref + sum (c ** c).dref + sum (d ** d).dref = 0 ]
+                """;
+        assertMatchesZ3AcrossOptions(constantWeightPresentAndAbsent, true);
+
+        String constantWeightUnsatWhenPresent = """
+                //# OPTIONS --minint=-10 --maxint=10
+                Opt ?
+                  x -> integer
+                    [ this = 5 ]
+                  [ sum (x ** x).dref <= 2 ]
+                """;
+        assertMatchesZ3AcrossOptions(constantWeightUnsatWhenPresent, true);
+
+        String constantWeightOptionalChildMulti = """
+                //# OPTIONS --minint=-10 --maxint=10
+                Opt ?
+                  x -> integer 2..2
+                    [ this = 3 ]
+                  [ sum x.dref <= 6 ]
+                """;
+        assertMatchesZ3AcrossOptions(constantWeightOptionalChildMulti, true);
     }
 
     @Test(timeout = 60000)

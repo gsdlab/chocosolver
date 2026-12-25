@@ -1,7 +1,9 @@
 package org.clafer.ir;
 
 import org.chocosolver.solver.Model;
+import org.clafer.common.IntegerRangeException;
 import org.clafer.common.UnsatisfiableException;
+import org.clafer.domain.Domains;
 import org.clafer.ir.analysis.deduction.FBBT;
 import org.clafer.ir.compiler.IrCompiler;
 import org.clafer.ir.compiler.IrSolutionMap;
@@ -118,5 +120,42 @@ public class IrBinPackingTest {
                 new IrIntExpr[]{constant(0), freeItem},
                 new int[]{6, 2},
                 new IrIntExpr[]{load0, load1}));
+    }
+
+    @Test
+    public void testRejectsNonConstantTotalItemSizeOverflow() {
+        IrIntVar item0 = boundInt("item0", 0, 1);
+        IrIntVar item1 = boundInt("item1", 0, 1);
+        IrIntVar load0 = boundInt("load0", 0, 1_500_000_000);
+        IrIntVar load1 = boundInt("load1", 0, 1_500_000_000);
+
+        assertThrows(IntegerRangeException.class, () -> binPacking(
+                new IrIntExpr[]{item0, item1},
+                new int[]{1_500_000_000, 1_500_000_000},
+                new IrIntExpr[]{load0, load1}));
+
+        assertThrows(IntegerRangeException.class, () -> binPacking(
+                new IrIntExpr[]{item0, item1},
+                new int[]{Integer.MAX_VALUE, Integer.MAX_VALUE},
+                new IrIntExpr[]{load0, load1}));
+
+        assertThrows(IntegerRangeException.class, () -> binPacking(
+                new IrIntExpr[]{constant(0), item1},
+                new int[]{1_500_000_000, 1_500_000_000},
+                new IrIntExpr[]{load0, load1}));
+
+        assertThrows(IntegerRangeException.class, () -> new IrBinPacking(
+                new IrIntExpr[]{item0, item1},
+                new int[]{Integer.MAX_VALUE, 1},
+                new IrIntExpr[]{load0, load1},
+                Domains.TrueFalseDomain));
+
+        // All-constant bins fold without constructing IrBinPacking and do not overflow.
+        assertEquals(
+                and(equal(load0, 1_500_000_000), equal(load1, 1_500_000_000)),
+                binPacking(
+                        new IrIntExpr[]{constant(0), constant(1)},
+                        new int[]{1_500_000_000, 1_500_000_000},
+                        new IrIntExpr[]{load0, load1}));
     }
 }
