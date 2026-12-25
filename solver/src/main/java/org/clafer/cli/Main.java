@@ -78,7 +78,7 @@ public class Main
                 accepts( "search", "PreferSmallerInstances/PreferLargerInstances/Random" ).withRequiredArg().ofType( ClaferSearchStrategy.class );
                 accepts( "time", "Time how long it takes to find all instances (and print if it is turned on");
                 accepts("tl", "Maximum trace length for Alloy temporal models or --backend z3.").withRequiredArg().ofType(Integer.class);
-                accepts("timeout", "Z3 timeout per solver check, in milliseconds (optimization and k-induction default to 10000).")
+                accepts("timeout", "Z3 timeout per solver check, in milliseconds (default: unlimited for feasibility, 10000 for optimization and k-induction; 0 uses defaults).")
                     .withRequiredArg().ofType(Integer.class);
                 accepts("z3-max-slots", "Maximum Z3 candidate slots (default 10000); raise this or lower scopes for larger models.")
                     .withRequiredArg().ofType(Integer.class);

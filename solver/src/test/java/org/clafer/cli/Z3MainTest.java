@@ -581,4 +581,60 @@ public class Z3MainTest {
         rejected.contains("Name resolver: 'missing' not found");
     }
 
+    @Test public void optimizationTimeoutSurfacedInCliHelpStartupAndErrors() throws Exception {
+        String help = run("", "--help").success().output().replaceAll("\\s+", " ");
+        assertTrue(help, help.contains("default: unlimited for feasibility, 10000 for optimization and k-induction; 0 uses defaults"));
+
+        Path opt = model("x -> integer\n[ x >= 0 && x <= 2 ]\n<< maximize x >>\nassert [ x >= 0 ]\n");
+        z3(opt, "--moo", "--noprint").success()
+                .contains("Optimizing with Z3 (default solver-check timeout: 10000 ms; pass --timeout <ms> to change)...")
+                .contains("Generated 1 Pareto-optimal instance(s)");
+        z3(opt, "--moo", "--noprint", "--timeout", "0").success()
+                .contains("Optimizing with Z3 (default solver-check timeout: 10000 ms; pass --timeout <ms> to change)...")
+                .contains("Generated 1 Pareto-optimal instance(s)");
+        Run explicit = z3(opt, "--moo", "--noprint", "--timeout", "5000").success()
+                .contains("Optimizing with Z3 (solver-check timeout: 5000 ms)...")
+                .contains("Generated 1 Pareto-optimal instance(s)");
+        assertFalse(explicit.output(), explicit.output().contains("default solver-check timeout"));
+
+        Path saved = temporary.getRoot().toPath().resolve("opt-timeout-all");
+        z3(opt, "--all", "--savedir", saved.toString()).success()
+                .contains("Z3 optimization defaults to a 10000 ms timeout per solver check. Pass --timeout <ms> to change it.");
+        run("q\n", "--backend", "z3", "--file", opt.toString(), "--repl").success()
+                .contains("Z3 optimization defaults to a 10000 ms timeout per solver check. Pass --timeout <ms> to change it.");
+        Run validation = z3(opt, "-v").success().contains("Assertion holds");
+        assertFalse(validation.output(), validation.output().contains("10000 ms"));
+
+        // Hard 0-1 subset-sum optimization timing out with UNKNOWN: canceled surfaces the effective
+        // timeout and --timeout hint on both guided timeout and native-timeout improvement-limit paths.
+        int[] primes = {
+            1009, 1013, 1019, 1021, 1031, 1033, 1039, 1049, 1051, 1061,
+            1063, 1069, 1087, 1091, 1093, 1097, 1103, 1109, 1117, 1123,
+            1129, 1151, 1153, 1163, 1171, 1181, 1187, 1193, 1201, 1213
+        };
+        StringBuilder hard = new StringBuilder();
+        List<String> terms = new ArrayList<>();
+        for (int i = 0; i < primes.length; i++) {
+            hard.append("x").append(i).append(" -> integer\n[ x").append(i).append(" >= 0 && x").append(i).append(" <= 1 ]\n");
+            terms.add(primes[i] + " * x" + i);
+        }
+        String sum = String.join(" + ", terms);
+        hard.append("[ ").append(sum).append(" <= 16500 ]\n");
+        hard.append("<< maximize ").append(sum).append(" >>\n");
+        Path hardFile = model(hard.toString());
+        Run timedOut = z3(hardFile, "--timeout", "150", "-n", "1");
+        assertNotEquals(timedOut.output(), 0, timedOut.status());
+        timedOut.contains("Optimizing with Z3 (solver-check timeout: 150 ms)...")
+                .contains("UNKNOWN: canceled")
+                .contains("solver-check timeout=150 ms")
+                .contains("--timeout");
+        Run nativeFallback = z3(hardFile, "--timeout", "150", "--z3-improvement-limit", "0", "-n", "1");
+        assertNotEquals(nativeFallback.output(), 0, nativeFallback.status());
+        nativeFallback.contains("Pareto improvement limit reached; no attained optimum was certified (the objective may be unbounded or have an unattained bound)")
+                .contains("native optimization earlier timed out")
+                .contains("UNKNOWN: canceled")
+                .contains("solver-check timeout=150 ms")
+                .contains("--timeout");
+    }
+
 }

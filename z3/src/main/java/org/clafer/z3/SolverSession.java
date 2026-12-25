@@ -69,22 +69,52 @@ final class SolverSession implements AutoCloseable {
         enumeration.add(searchCondition);
     }
 
-    boolean sat(Solver solver) { return sat(solver, options.timeoutMillis()); }
+    boolean sat(Solver solver) { return sat(solver, options.timeoutMillis(), false); }
 
-    boolean satOptimization(Solver solver) { return sat(solver, optimizationTimeout()); }
+    boolean satOptimization(Solver solver) { return sat(solver, optimizationTimeout(), true); }
 
-    private boolean sat(Solver solver, int millis) {
+    private boolean sat(Solver solver, int millis, boolean optimization) {
         Status status = solver.check();
         String reason = solver.getReasonUnknown();
-        if (status == Status.UNKNOWN && reason.toLowerCase(java.util.Locale.ROOT).contains("timeout")) {
-            throw new Z3Backend.Inconclusive("UNKNOWN: " + reason + " (solver-check timeout=" + millis
-                    + " ms). Raise --timeout (milliseconds) to allow more time per check; "
-                    + "this is not a limit on total encoding or enumeration time.");
+        if (status == Status.UNKNOWN && isTimeoutReason(reason, millis, options.resourceLimit())) {
+            throw timeoutInconclusive(reason, millis, optimization, options.timeoutMillis() == 0);
         }
         return Z3Backend.isSat(status, reason);
     }
 
-    private int optimizationTimeout() { return options.timeoutMillis() == 0 ? 10000 : options.timeoutMillis(); }
+    boolean isOptimizationTimeout(String reason) {
+        return isTimeoutReason(reason, optimizationTimeout(), options.resourceLimit());
+    }
+
+    String optimizationTimeoutDetail(String reason) {
+        return timeoutDetail(reason, optimizationTimeout(), true, options.timeoutMillis() == 0);
+    }
+
+    static boolean isTimeoutReason(String reason, int millis, int rlimit) {
+        if (reason == null || millis <= 0) return false;
+        String lower = reason.toLowerCase(java.util.Locale.ROOT);
+        if (lower.contains("timeout")) return true;
+        return rlimit == 0 && (lower.contains("canceled") || lower.contains("cancelled"));
+    }
+
+    static Z3Backend.Inconclusive timeoutInconclusive(String reason, int millis, boolean optimization,
+            boolean isDefault) {
+        return new Z3Backend.Inconclusive(timeoutDetail(reason, millis, optimization, isDefault));
+    }
+
+    private static String timeoutDetail(String reason, int millis, boolean optimization, boolean isDefault) {
+        if (optimization && isDefault) {
+            return "UNKNOWN: " + reason
+                    + " (default optimization solver-check timeout=" + millis
+                    + " ms). Pass --timeout <ms> (e.g. --timeout 60000) to allow more time per check; "
+                    + "this is not a limit on total encoding or enumeration time.";
+        }
+        return "UNKNOWN: " + reason + " (solver-check timeout=" + millis
+                + " ms). Raise --timeout (milliseconds) to allow more time per check; "
+                + "this is not a limit on total encoding or enumeration time.";
+    }
+
+    int optimizationTimeout() { return options.effectiveOptimizationTimeoutMillis(); }
 
     boolean hasNonTrivialDefinedness() {
         List<Tracked> defs = new ArrayList<>();
