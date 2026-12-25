@@ -3,6 +3,7 @@ package org.clafer.z3;
 import com.microsoft.z3.*;
 import java.math.BigInteger;
 import java.util.*;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 import org.clafer.frontend.*;
 import org.clafer.ig.*;
@@ -298,10 +299,23 @@ public final class Z3Backend implements Backend, AutoCloseable {
      * {@code max(maxDepth, maxSuffixLength)}, independently of the configured trace length.
      */
     public List<InductionResult> checkAssertionsByKInduction(int maxDepth, int maxSuffixLength) {
-        return checkAssertionsByKInduction(null, maxDepth, maxSuffixLength);
+        return checkAssertionsByKInduction(maxDepth, maxSuffixLength, null);
     }
 
-    private List<InductionResult> checkAssertionsByKInduction(Integer line, int maxDepth, int maxSuffixLength) {
+    /**
+     * Streams proved/certified outcomes on the calling thread as they are decided. An assertion
+     * may be reported again if subsequent model-feasibility evidence establishes a trace or
+     * vacuity; use the latest result for that assertion. Unresolved outcomes are reported at
+     * completion. The returned immutable list always contains final results in source order.
+     * A null listener disables notifications.
+     */
+    public List<InductionResult> checkAssertionsByKInduction(int maxDepth, int maxSuffixLength,
+            Consumer<InductionResult> listener) {
+        return checkAssertionsByKInduction(null, maxDepth, maxSuffixLength, listener);
+    }
+
+    private List<InductionResult> checkAssertionsByKInduction(Integer line, int maxDepth, int maxSuffixLength,
+            Consumer<InductionResult> listener) {
         open();
         if (temporal == null) throw new IllegalStateException("k-induction requires a temporal model");
         List<Ir.Assertion> targets = new ArrayList<>();
@@ -310,7 +324,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
             targets.add(assertion);
         }
         return new KInductionChecker(input, core, lowering, options, intLow, intHigh, naming)
-                .checkAssertions(targets, maxDepth, maxSuffixLength);
+                .checkAssertions(targets, maxDepth, maxSuffixLength, listener);
     }
 
     /**
@@ -415,9 +429,11 @@ public final class Z3Backend implements Backend, AutoCloseable {
     }
 
     private int checkKInduction(Repl.Io io, Integer line, int maxDepth, Repl.Displayer display) {
-        int status = 0;
-        for (InductionResult result : checkAssertionsByKInduction(line, maxDepth, certificationDepth(maxDepth))) {
-            io.out().println(input.files().format(new Diagnostic(result.assertion().span(), switch (result.status()) {
+        Set<Ir.Assertion> reported = Collections.newSetFromMap(new IdentityHashMap<>());
+        List<InductionResult> results = checkAssertionsByKInduction(line, maxDepth, certificationDepth(maxDepth), result -> {
+            boolean update = !reported.add(result.assertion());
+            io.out().println(input.files().format(new Diagnostic(result.assertion().span(),
+                    (update ? "Updated result: " : "") + switch (result.status()) {
                 case PROVED -> "Assertion proved for all infinite traces within the scopes (k=" + result.depth() + "; " + result.detail() + ")"
                         + (result.traceEstablished() ? "." : "; it was not established that the model has an infinite trace.");
                 case VACUOUS -> "Assertion holds vacuously: the model has no infinite traces (" + result.detail() + ").";
@@ -427,12 +443,16 @@ public final class Z3Backend implements Backend, AutoCloseable {
                 case UNCONFIRMED_UNDEFINED -> "Assertion is undefined at step " + result.depth() + " (unconfirmed: " + result.detail() + ").";
                 case INCONCLUSIVE -> "Assertion is inconclusive by k-induction (" + result.detail() + ").";
             })));
+            if (result.witness() != null && display != null) display.display(new Shown(result.witness(), null));
+            io.out().flush();
+        });
+        int status = 0;
+        for (InductionResult result : results) {
             switch (result.status()) {
                 case PROVED, VACUOUS -> {}
                 case COUNTEREXAMPLE, UNDEFINED, UNCONFIRMED_COUNTEREXAMPLE, UNCONFIRMED_UNDEFINED -> status = 2;
                 case INCONCLUSIVE -> { if (status == 0) status = 3; }
             }
-            if (result.witness() != null && display != null) display.display(new Shown(result.witness(), null));
         }
         return status;
     }

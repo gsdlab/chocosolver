@@ -76,7 +76,66 @@ public class Z3MainTest {
                 """);
         Run fairProved = z3(fairWithLasso, "--z3-k-induction", "10", "-v").success()
                 .contains("Assertion proved for all infinite traces within the scopes (k=1; definedness k=1, truth k=1).");
-        assertFalse(fairProved.output(), fairProved.output().contains("it was not established"));
+        fairProved.contains("it was not established that the model has an infinite trace.")
+                .contains("Updated result: Assertion proved for all infinite traces");
+    }
+
+    @Test public void kInductionPrintsProofWhileAnotherAssertionIsStillRunning() throws Exception {
+        Path file = model("""
+                x -> integer
+                [ initially x = 0 ]
+                [ G (let old = x.dref in X (x = old + 1)) ]
+                assert [ x < 2000 ]
+                assert [ G (x >= 0) ]
+                """);
+        Process process = new ProcessBuilder(
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "--enable-native-access=ALL-UNNAMED", "-cp", System.getProperty("java.class.path"),
+                Main.class.getName(), "--backend", "z3", "--file", file.toString(),
+                "-v", "--z3-k-induction", "2000", "--timeout", "1000")
+                .redirectErrorStream(true).start();
+        var firstProof = new java.util.concurrent.CompletableFuture<String>();
+        Thread reader = Thread.ofVirtual().start(() -> {
+            try (var output = process.inputReader(StandardCharsets.UTF_8)) {
+                String line;
+                while ((line = output.readLine()) != null) {
+                    if (line.contains("Assertion proved for all infinite traces")) {
+                        firstProof.complete(line);
+                        return;
+                    }
+                }
+                firstProof.completeExceptionally(new AssertionError("CLI ended without a proof"));
+            } catch (Exception e) {
+                firstProof.completeExceptionally(e);
+            }
+        });
+        try {
+            String proof = firstProof.get(30, TimeUnit.SECONDS);
+            assertTrue(proof, proof.contains("k=1"));
+            assertTrue(proof, proof.contains("it was not established that the model has an infinite trace"));
+            assertTrue("Proof must be observable before the slow assertion finishes", process.isAlive());
+        } finally {
+            process.destroyForcibly();
+            process.waitFor(5, TimeUnit.SECONDS);
+            reader.join(5000);
+        }
+    }
+
+    @Test public void kInductionEncodingBudgetHelpAndVacuityUpdate() throws Exception {
+        String help = run("", "--help").success().output().replaceAll("\\s+", " ");
+        assertTrue(help, help.contains("Cooperative total Z3 encoding/checking budget"));
+        assertTrue(help, help.contains("k-induction preserves decided results"));
+        assertTrue(help, help.contains("Does not interrupt an active solver query"));
+        Path file = model("""
+                a ?
+                b ?
+                [ initially (sometime b) ]
+                [ no b ]
+                assert [ some a || no a ]
+                """);
+        z3(file, "-v", "--z3-k-induction", "3", "--exit-code").success()
+                .contains("it was not established that the model has an infinite trace.")
+                .contains("Updated result: Assertion holds vacuously");
     }
 
     @Test public void kInductionIssue186ModelsAndValidationExitCodes() throws Exception {
