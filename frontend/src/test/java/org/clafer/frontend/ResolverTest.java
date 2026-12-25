@@ -41,6 +41,158 @@ public class ResolverTest {
         assertTrue(diagnostics.getFirst(), diagnostics.getFirst().contains("Set union requires non-Boolean operands"));
     }
 
+    @Test
+    public void doubleReferenceWithDecimalLiteralExplainsScientificNotation() {
+        for (String source : List.of(
+                "val -> double\n[ val = 10.0 ]\n",
+                "val -> double\n[ 10.0 = val ]\n",
+                "val -> double\n[ val != 10.0 ]\n",
+                "val -> double = 10.0\n",
+                "val -> double := 10.0\n")) {
+            List<String> diagnostics = errors(source);
+            assertEquals(source, 1, diagnostics.size());
+            String msg = diagnostics.getFirst();
+            assertTrue(msg, msg.contains("TDouble"));
+            assertTrue(msg, msg.contains("TDecimal"));
+            assertTrue(msg, msg.contains("scientific notation"));
+            assertTrue(msg, msg.contains("'10.0e0'"));
+        }
+
+        List<String> neg = errors("val -> double\n[ val = -10.0 ]\n");
+        assertEquals(1, neg.size());
+        assertTrue(neg.getFirst(), neg.getFirst().contains("'-10.0e0'"));
+
+        List<String> inSet = errors("val -> double\n[ val in (1.0, 2.0) ]\n");
+        assertEquals(1, inSet.size());
+        assertTrue(inSet.getFirst(), inSet.getFirst().contains("'1.0e0'"));
+
+        List<String> mixedArith = errors("a -> double\nb -> double\n[ a = b + 1.0 ]\n");
+        assertEquals(1, mixedArith.size());
+        assertTrue(mixedArith.getFirst(), mixedArith.getFirst().contains("yields 'real'"));
+        assertTrue(mixedArith.getFirst(), mixedArith.getFirst().contains("'1.0e0'"));
+
+        assertEquals(List.of(), errors("val -> double\n[ val = 10.0e0 ]\n"));
+        assertEquals(List.of(), errors("a -> double\nb -> double\n[ a = b + 1.0e0 ]\n"));
+    }
+
+    @Test
+    public void decimalReferenceWithDoubleLiteralExplainsFixedPointNotation() {
+        for (String source : List.of(
+                "val -> decimal\n[ val = 1.0e1 ]\n",
+                "val -> decimal\n[ 1.0e1 = val ]\n",
+                "val -> decimal = 1.0e1\n",
+                "val -> decimal\n[ val in (1.0e1, 2.0e1) ]\n")) {
+            List<String> diagnostics = errors(source);
+            assertEquals(source, 1, diagnostics.size());
+            String msg = diagnostics.getFirst();
+            assertTrue(msg, msg.contains("TDecimal"));
+            assertTrue(msg, msg.contains("TDouble"));
+            assertTrue(msg, msg.contains("scientific-notation"));
+            assertTrue(msg, msg.contains("'10.0'"));
+        }
+
+        List<String> neg = errors("val -> decimal\n[ val = -1.0e1 ]\n");
+        assertEquals(1, neg.size());
+        assertTrue(neg.getFirst(), neg.getFirst().contains("'-10.0'"));
+
+        List<String> mixedArith = errors("a -> decimal\nb -> decimal\n[ a = b + 1.0e0 ]\n");
+        assertEquals(1, mixedArith.size());
+        assertTrue(mixedArith.getFirst(), mixedArith.getFirst().contains("yields 'real'"));
+        assertTrue(mixedArith.getFirst(), mixedArith.getFirst().contains("'1.0'"));
+
+        assertEquals(List.of(), errors("val -> decimal\n[ val = 10.0 ]\n"));
+    }
+
+    @Test
+    public void realOperandDoesNotEmitSpuriousDecimalLiteralHint() {
+        for (String source : List.of(
+                "a -> double\nr -> real\n[ a = r + 1.0 ]\n",
+                "a -> double\nr -> real\n[ let x = r + 1.0 in a = x ]\n",
+                "a -> double\nb -> double\nr -> real\n[ a = (let x = b + 1.0 in let x = r.dref in x) ]\n",
+                "a -> double\nb -> double\nr -> real\n[ let x = b + 1.0 in all x : r | a = x.dref ]\n",
+                "a -> integer\n[ a = 10.0 ]\n",
+                "a -> integer\n[ a = 1.0e1 ]\n")) {
+            List<String> diagnostics = errors(source);
+            assertEquals(source, 1, diagnostics.size());
+            assertTrue(source + " -> " + diagnostics.getFirst(), !diagnostics.getFirst().contains("Hint:"));
+        }
+    }
+
+    @Test
+    public void letBindingsCardinalityAndDifferenceKeepAccurateLiteralHints() {
+        for (String source : List.of(
+                "a -> double\nb -> double\n[ a = (let x = b + 1.0 in x) ]\n",
+                "a -> double\nb -> double\n[ let x = b + 1.0 in a = x ]\n",
+                "a -> double\nb -> double\n[ let x = 1.0 in a = b + x ]\n",
+                "a -> double\nb -> double\n[ let x = 1.0 in let ok = (a = b + x) in ok ]\n",
+                "a -> double\nb -> double\nr -> real\n[ a = (let ok = (r > 0) in b + 1.0) ]\n",
+                "a -> double\nb -> double\nr -> real\n[ a = (let x = r.dref in b + 1.0) ]\n",
+                "a -> double\nb -> double\nr -> real\n[ a = (let x = r in let x = b + 1.0 in x) ]\n",
+                "a -> double\nb -> double\nr -> real\n[ a = b + 1.0 + #(r.dref) ]\n",
+                "a -> double\nb -> double\nr -> real\n[ a = (b + 1.0) -- r.dref ]\n",
+                "a -> double\nb -> double\n[ a = (let unused = 9.9 in b + 1.0) ]\n",
+                "a -> double\nb -> double\n[ a = #(9.9) + b + 1.0 ]\n",
+                "a -> double\nb -> double\n[ a = (b.dref -- 9.9) + 1.0 ]\n",
+                "a -> double\nb -> double\n[ G (a = (let x = b + 1.0 in x)) ]\n")) {
+            List<String> diagnostics = errors(source);
+            assertEquals(source, 1, diagnostics.size());
+            String msg = diagnostics.getFirst();
+            assertTrue(source + " -> " + msg, msg.contains("TDouble"));
+            assertTrue(source + " -> " + msg, msg.contains("yields 'real'"));
+            assertTrue(source + " -> " + msg, msg.contains("'1.0e0'"));
+            assertTrue(source + " -> " + msg, !msg.contains("'9.9"));
+        }
+
+        List<String> outerLetDec = errors("a -> double\n[ let x = 2.5 in a = x ]\n");
+        assertEquals(1, outerLetDec.size());
+        assertTrue(outerLetDec.getFirst(), outerLetDec.getFirst().contains("'2.5e0'"));
+
+        List<String> outerLetDbl = errors("a -> decimal\n[ let x = 2.5e1 in a = x ]\n");
+        assertEquals(1, outerLetDbl.size());
+        assertTrue(outerLetDbl.getFirst(), outerLetDbl.getFirst().contains("'25.0'"));
+
+        List<String> letDecReal = errors("a -> decimal\nb -> decimal\n[ a = (let x = b + 1.0e0 in x) ]\n");
+        assertEquals(1, letDecReal.size());
+        assertTrue(letDecReal.getFirst(), letDecReal.getFirst().contains("TDecimal"));
+        assertTrue(letDecReal.getFirst(), letDecReal.getFirst().contains("'1.0'"));
+
+        List<String> cardDouble = errors("a -> decimal\nb -> decimal\n[ a = #(9.9e0) + b + 1.0e0 ]\n");
+        assertEquals(1, cardDouble.size());
+        assertTrue(cardDouble.getFirst(), cardDouble.getFirst().contains("'1.0'"));
+        assertTrue(cardDouble.getFirst(), !cardDouble.getFirst().contains("'9.9'"));
+
+        for (String source : List.of(
+                "a -> double\nd -> decimal\n[ a = (let ok = (1.0 < 2.0) in d.dref) ]\n",
+                "a -> double\nd -> decimal\n[ a = #(9.9) + d ]\n",
+                "a -> double\nd -> decimal\n[ a = d.dref -- 9.9 ]\n",
+                "a -> double\nd -> decimal\n[ let x = 9.9 in all x : d | a = x.dref ]\n")) {
+            List<String> diagnostics = errors(source);
+            assertEquals(source, 1, diagnostics.size());
+            String msg = diagnostics.getFirst();
+            assertTrue(source + " -> " + msg, msg.contains("'decimal' and 'double' are distinct types"));
+            assertTrue(source + " -> " + msg, !msg.contains("'9.9"));
+            assertTrue(source + " -> " + msg, !msg.contains("'1.0e0'"));
+        }
+
+        List<String> mixedNonLitDbl = errors("a -> double\nb -> double\nc -> 1.0\n[ a = b + c ]\n");
+        assertEquals(1, mixedNonLitDbl.size());
+        assertTrue(mixedNonLitDbl.getFirst(), mixedNonLitDbl.getFirst().contains("TDouble"));
+        assertTrue(mixedNonLitDbl.getFirst(), mixedNonLitDbl.getFirst().contains("combining 'decimal' and 'double' yields 'real'"));
+
+        List<String> mixedNonLitDec = errors("a -> decimal\nb -> decimal\nc -> 1.0e1\n[ a = b + c ]\n");
+        assertEquals(1, mixedNonLitDec.size());
+        assertTrue(mixedNonLitDec.getFirst(), mixedNonLitDec.getFirst().contains("TDecimal"));
+        assertTrue(mixedNonLitDec.getFirst(), mixedNonLitDec.getFirst().contains("combining 'double' and 'decimal' yields 'real'"));
+
+        List<String> overflowDbl = errors("val -> decimal\n[ val = 1.0e309 ]\n");
+        assertEquals(1, overflowDbl.size());
+        assertTrue(overflowDbl.getFirst(), overflowDbl.getFirst().contains("'10.0'"));
+
+        List<String> tinyDbl = errors("val -> decimal\n[ val = 1.0e-20 ]\n");
+        assertEquals(1, tinyDbl.size());
+        assertTrue(tinyDbl.getFirst(), tinyDbl.getFirst().contains("'10.0'"));
+    }
+
     private static List<String> errors(String source) {
         return ToIr.toIr(source).diagnostics().stream().map(Diagnostic::toString).toList();
     }

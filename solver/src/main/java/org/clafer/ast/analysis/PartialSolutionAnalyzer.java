@@ -8,6 +8,7 @@ import org.clafer.ast.AstAbstractClafer;
 import org.clafer.ast.AstClafer;
 import org.clafer.ast.AstConcreteClafer;
 import org.clafer.ast.Card;
+import org.clafer.common.Util;
 
 /**
  *
@@ -21,6 +22,23 @@ public class PartialSolutionAnalyzer implements Analyzer {
 
         analyze(analysis.getModel().getRoot(), analysis, partialSolutionMap);
         analyze(analysis.getModel().getAbstractRoot(), analysis, partialSolutionMap);
+
+        for (AstConcreteClafer clafer : analysis.getConcreteClafers()) {
+            if (Format.TargetGroup.equals(analysis.getFormat(clafer))) {
+                FunctionalPartition partition = analysis.getPartition(clafer);
+                PartialSolution targetSolution = partialSolutionMap.get(partition.target());
+                int targetScope = analysis.getScope(partition.target());
+                int parentScope = analysis.getScope(partition.parent());
+                boolean[] solution = new boolean[targetScope];
+                if (partition.total() && targetSolution != null) {
+                    System.arraycopy(targetSolution.getSolution(), 0, solution, 0, targetScope);
+                }
+                int[] allParents = Util.fromTo(0, parentScope);
+                int[][] parents = new int[targetScope][];
+                Arrays.fill(parents, allParents);
+                partialSolutionMap.put(clafer, new PartialSolution(solution, parents));
+            }
+        }
 
         return analysis.setPartialSolutionMap(partialSolutionMap);
     }
@@ -94,6 +112,9 @@ public class PartialSolutionAnalyzer implements Analyzer {
                         }
                     }
                     break;
+                case TargetGroup:
+                    // Finalized after all target Clafers have been analyzed.
+                    return;
                 default:
                     throw new AnalysisException();
             }

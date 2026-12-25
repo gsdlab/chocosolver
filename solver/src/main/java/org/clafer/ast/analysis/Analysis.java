@@ -58,6 +58,7 @@ public class Analysis {
     private Map<AstClafer, AstRef[]> breakableTargetsMap;
     private Map<AstExpr, Type> typeMap;
     private Map<AstClafer, AstClafer> inverseMap;
+    private Map<AstConcreteClafer, FunctionalPartition> partitionMap;
 
     Analysis(AstModel model, Scope scope) {
         this(model, scope, new Objective[0], new Assertion[0]);
@@ -103,6 +104,7 @@ public class Analysis {
         }
         this.cardMap = buildCardMap(clafers);
         this.inverseMap = new HashMap<>(0);
+        this.partitionMap = Collections.emptyMap();
     }
 
     private static Map<AstConcreteClafer, Card> buildCardMap(List<AstClafer> clafers) {
@@ -523,6 +525,19 @@ public class Analysis {
 
     public Analysis setInverseMap(Map<AstClafer, AstClafer> inverseMap) {
         this.inverseMap = inverseMap;
+        return this;
+    }
+
+    public FunctionalPartition getPartition(AstClafer clafer) {
+        return getPartitionMap().get(clafer);
+    }
+
+    public Map<AstConcreteClafer, FunctionalPartition> getPartitionMap() {
+        return notNull("Partitions", partitionMap);
+    }
+
+    public Analysis setPartitionMap(Map<AstConcreteClafer, FunctionalPartition> partitionMap) {
+        this.partitionMap = partitionMap;
         return this;
     }
 }
