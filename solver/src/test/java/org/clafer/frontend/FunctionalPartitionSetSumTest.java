@@ -666,6 +666,98 @@ public class FunctionalPartitionSetSumTest {
         assertFalse("one entails one; expected no counterexample", validAsserter.find());
     }
 
+    @Test(timeout = 60000)
+    public void cyclicSelfAndMutualPartitionsRespectBreakableRefMatchesZ3() throws Exception {
+        String selfDerangement2 = """
+                Node 2
+                  nxt -> Node *
+                  [ this not in nxt.dref ]
+                [ all v : Node | one s : Node | v in s.nxt.dref ]
+                """;
+        Compiled c1 = compile(selfDerangement2);
+        assertEquals(Format.TargetGroup, AstCompiler.compile(
+                c1.ast.model(), c1.scope, new IrModule(), true)
+                .getAnalysis().getFormat(findConcrete(c1, "nxt")));
+        assertMatchesZ3AcrossOptions(selfDerangement2, false);
+
+        String selfAll2 = """
+                Node 2
+                  nxt -> Node *
+                [ all v : Node | one s : Node | v in s.nxt.dref ]
+                """;
+        assertMatchesZ3AcrossOptions(selfAll2, false);
+
+        String selfDerangement3 = """
+                Node 3
+                  nxt -> Node *
+                  [ this not in nxt.dref ]
+                [ all v : Node | one s : Node | v in s.nxt.dref ]
+                """;
+        assertMatchesZ3AcrossOptions(selfDerangement3, false);
+
+        String selfLone2 = """
+                Node 2
+                  nxt -> Node *
+                  [ this not in nxt.dref ]
+                [ all v : Node | lone s : Node | v in s.nxt.dref ]
+                """;
+        assertMatchesZ3AcrossOptions(selfLone2, false);
+
+        String mutualCycle = """
+                A 2
+                  b -> B *
+                B 2
+                  a -> A *
+                [ all x : B | one y : A | x in y.b.dref ]
+                [ all y : A | one x : B | y in x.a.dref ]
+                [ all y : A | y not in y.b.dref.a.dref ]
+                """;
+        Compiled c2 = compile(mutualCycle);
+        var map2 = AstCompiler.compile(c2.ast.model(), c2.scope, new IrModule(), true);
+        assertEquals(Format.TargetGroup, map2.getAnalysis().getFormat(findConcrete(c2, "b")));
+        assertEquals(Format.TargetGroup, map2.getAnalysis().getFormat(findConcrete(c2, "a")));
+        assertMatchesZ3AcrossOptions(mutualCycle, false);
+    }
+
+    @Test(timeout = 60000)
+    public void exactCardTargetGroupAndOptionalSingletonParentGroupMatchZ3() throws Exception {
+        String exactCard2 = """
+                //# OPTIONS --minint=0 --maxint=20
+                abstract VM
+                  ram -> integer
+                v0 : VM
+                  [ ram = 2 ]
+                v1 : VM
+                  [ ram = 3 ]
+                Server
+                  hosted -> VM 2
+                  [ sum hosted.ram <= 10 ]
+                [ all v : VM | one s : Server | v in s.hosted.dref ]
+                [ #Server.hosted = 2 ]
+                [ sum Server.hosted.ram = 5 ]
+                """;
+        Compiled c1 = compile(exactCard2);
+        assertEquals(Format.TargetGroup, AstCompiler.compile(
+                c1.ast.model(), c1.scope, new IrModule(), true)
+                .getAnalysis().getFormat(findConcrete(c1, "hosted")));
+        assertMatchesZ3AcrossOptions(exactCard2, true);
+
+        String optionalSingletonParentGroup = """
+                //# OPTIONS --minint=0 --maxint=20
+                abstract VM
+                  ram -> integer
+                v0 : VM
+                  [ ram = 2 ]
+                v1 : VM
+                  [ ram = 3 ]
+                Server 0..2
+                  hosted -> VM 1
+                  [ sum hosted.ram <= 3 ]
+                [ all v : VM | one s : Server | v in s.hosted.dref ]
+                """;
+        assertMatchesZ3AcrossOptions(optionalSingletonParentGroup, true);
+    }
+
     @Test(timeout = 10000)
     public void benchmarkVmPackingHostedMinimumServers() throws Exception {
         Compiled compiled = compile(VM_PACKING_HOSTED);

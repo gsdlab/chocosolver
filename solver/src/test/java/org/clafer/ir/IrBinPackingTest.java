@@ -94,4 +94,29 @@ public class IrBinPackingTest {
         // Only {2,3} + {4} and {4} + {2,3} fit in capacities (5, 5).
         assertEquals(2, solutions);
     }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testRejectsNegativeItemSize() {
+        IrIntVar item0 = boundInt("item0", 0, 1);
+        IrIntVar load0 = boundInt("load0", -10, 10);
+        IrIntVar load1 = boundInt("load1", -10, 10);
+        binPacking(new IrIntExpr[]{item0}, new int[]{-5}, new IrIntExpr[]{load0, load1});
+    }
+
+    @Test
+    public void testConstantFoldingHandlesOverflowAndExcessLoad() {
+        IrIntVar loadNeg = boundInt("loadNeg", Integer.MIN_VALUE, 10);
+        assertEquals(False, binPacking(
+                new IrIntExpr[]{constant(0), constant(0)},
+                new int[]{Integer.MAX_VALUE, 1},
+                new IrIntExpr[]{loadNeg}));
+
+        IrIntVar freeItem = boundInt("freeItem", 0, 1);
+        IrIntVar load0 = boundInt("load0", 0, 5);
+        IrIntVar load1 = boundInt("load1", 0, 10);
+        assertEquals(False, binPacking(
+                new IrIntExpr[]{constant(0), freeItem},
+                new int[]{6, 2},
+                new IrIntExpr[]{load0, load1}));
+    }
 }

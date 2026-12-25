@@ -853,6 +853,11 @@ public class Irs {
         if (itemBins.length != itemSizes.length) {
             throw new IllegalArgumentException();
         }
+        for (int size : itemSizes) {
+            if (size < 0) {
+                throw new IllegalArgumentException("Negative bin-packing item size: " + size);
+            }
+        }
         if (binLoads.length == 0) {
             return itemBins.length == 0 ? True : False;
         }
@@ -864,7 +869,7 @@ public class Irs {
             return and(zeros);
         }
         boolean allConstant = true;
-        int[] constantSums = new int[binLoads.length];
+        long[] constantSums = new long[binLoads.length];
         for (int i = 0; i < itemBins.length; i++) {
             if (itemBins[i].isConstant()) {
                 int b = itemBins[i].getLowBound();
@@ -872,6 +877,9 @@ public class Irs {
                     return False;
                 }
                 constantSums[b] += itemSizes[i];
+                if (constantSums[b] > binLoads[b].getHighBound()) {
+                    return False;
+                }
             } else {
                 allConstant = false;
             }
@@ -879,7 +887,7 @@ public class Irs {
         if (allConstant) {
             IrBoolExpr[] eqs = new IrBoolExpr[binLoads.length];
             for (int b = 0; b < binLoads.length; b++) {
-                eqs[b] = equal(binLoads[b], constantSums[b]);
+                eqs[b] = equal(binLoads[b], (int) constantSums[b]);
             }
             return and(eqs);
         }

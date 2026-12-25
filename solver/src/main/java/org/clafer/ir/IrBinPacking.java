@@ -5,7 +5,7 @@ import org.clafer.common.Check;
 import org.clafer.domain.BoolDomain;
 
 /**
- * Bin-packing constraint: for each bin {@code b},
+ * Bin-packing constraint with non-negative item sizes: for each bin {@code b},
  * {@code binLoads[b] = sum_{i : itemBins[i] == b} itemSizes[i]}.
  */
 public class IrBinPacking extends IrAbstractBool {
@@ -21,6 +21,11 @@ public class IrBinPacking extends IrAbstractBool {
         this.binLoads = Check.noNullsNotEmpty(binLoads);
         if (itemBins.length != itemSizes.length) {
             throw new IllegalArgumentException();
+        }
+        for (int size : itemSizes) {
+            if (size < 0) {
+                throw new IllegalArgumentException("Negative bin-packing item size: " + size);
+            }
         }
     }
 

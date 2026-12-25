@@ -587,8 +587,9 @@ public class AstCompiler {
             IrIntExpr[][] index;
             AstRef ref = AstUtil.getInheritedRef(clafer);
             if (Format.TargetGroup.equals(format)) {
-                boolean parentHasSymmetry = AstUtil.getConcreteSubs(clafer.getParent()).stream()
-                        .anyMatch(sub -> getScope(sub) > 1);
+                boolean parentHasSymmetry = ref != null && analysis.isBreakableRef(ref)
+                        && AstUtil.getConcreteSubs(clafer.getParent()).stream()
+                                .anyMatch(sub -> getScope(sub) > 1);
                 index = new IrIntExpr[parentScope][];
                 if (parentHasSymmetry) {
                     IrIntVar[] owners = parentPointers.get(clafer);
@@ -1374,7 +1375,14 @@ public class AstCompiler {
         int length = env.getHighBound() + 1;
         IrBoolExpr[] cached = setMemberChannels.get(setSet);
         if (cached != null) {
-            return cached.length == length ? cached : Arrays.copyOf(cached, length);
+            if (cached.length == length) {
+                return cached;
+            }
+            IrBoolExpr[] resized = Arrays.copyOf(cached, length);
+            if (cached.length < length) {
+                Arrays.fill(resized, cached.length, length, False);
+            }
+            return resized;
         }
         Domain ker = setSet.getKer();
         IrBoolExpr[] members = new IrBoolExpr[length];
@@ -2203,7 +2211,9 @@ public class AstCompiler {
                 IrExpr $set = compile(set);
                 if ($set instanceof IrIntExpr) {
                     IrIntExpr intSet = (IrIntExpr) $set;
-                    return element(refs, intSet);
+                    return intSet.getHighBound() >= refs.length
+                            ? element(snoc(array(refs), monoid.empty()), intSet)
+                            : element(refs, intSet);
                 }
                 IrSetExpr setSet = (IrSetExpr) $set;
                 if (setSet.getEnv().isEmpty()) {
@@ -2524,7 +2534,6 @@ public class AstCompiler {
             if (body instanceof IrSetExpr) {
                 IrSetExpr setBody = (IrSetExpr) body;
                 Domain env = setBody.getEnv();
-                Domain ker = setBody.getKer();
                 if (env.isEmpty()) {
                     return new Triple[][]{};
                 }
