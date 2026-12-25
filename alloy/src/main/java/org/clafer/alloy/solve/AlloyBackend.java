@@ -1,6 +1,7 @@
 package org.clafer.alloy.solve;
 
 import edu.mit.csail.sdg.alloy4.Err;
+import edu.mit.csail.sdg.translator.AlloySymmetryBridge;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -104,6 +105,7 @@ public final class AlloyBackend implements Backend {
     private Integer initialMaxTraceLength;
     private boolean capturedLets;
     private Map<String, Long> captureScopes;
+    private AlloySymmetryBridge.SymmetryMetadata symmetryMetadata;
 
     /**
      * Loads the model, as claferIG's {@code load} does.
@@ -148,9 +150,10 @@ public final class AlloyBackend implements Backend {
             }
             nextMaxTraceLength = initialMaxTraceLength;
         }
+        List<AlloyGenerator.Escape> escapes = AlloyGenerator.escapes(nextIr.files().text());
         AlloyGenerator.Translation nextTranslation = AlloyGenerator.translate(
                 nextIr.model(), nextIr.scopes().orElseThrow().clafers(), nextMaxTraceLength,
-                AlloyGenerator.escapes(nextIr.files().text()));
+                escapes);
         // the integer range of the options (--maxint, --minint) raises the bitwidth
         int bw = bitwidth;
         var o = nextIr.files().options();
@@ -188,10 +191,12 @@ public final class AlloyBackend implements Backend {
                 nextEmptySigs.add("this/" + nextAlloyNames.getOrDefault(u, u));
             }
         });
-        AlloySession.Loaded loaded = session.load(nextTranslation.code());
+        AlloySymmetryBridge.SymmetryMetadata nextSymmetry = buildSymmetryMetadata(nextIr, nextAlloyNames, escapes);
+        AlloySession.Loaded loaded = session.load(nextTranslation.code(), nextSymmetry);
         ir = nextIr;
         maxTraceLength = nextMaxTraceLength;
         capturedLets = nextCapturedLets;
+        symmetryMetadata = nextSymmetry;
         translation = nextTranslation;
         alloyNames = nextAlloyNames;
         uids = nextUids;
@@ -212,6 +217,25 @@ public final class AlloyBackend implements Backend {
         }
         setBitwidth(bw);
         captureScopes = new HashMap<>(ir.scopes().orElseThrow().clafers());
+    }
+
+    private static AlloySymmetryBridge.SymmetryMetadata buildSymmetryMetadata(
+            ToIr.Result ir, Map<String, String> alloyNames, List<AlloyGenerator.Escape> escapes) {
+        if (!escapes.isEmpty()) {
+            return null;
+        }
+        Map<String, AlloySymmetryBridge.ChildCard> children = new LinkedHashMap<>();
+        for (ClaferSymbol c : ir.names().clafers()) {
+            if (c.isAbstract()) {
+                continue;
+            }
+            String sigLabel = "this/" + alloyNames.getOrDefault(c.uid(), c.uid());
+            String parentLabel = c.parent()
+                    .map(p -> "this/" + alloyNames.getOrDefault(p.uid(), p.uid()))
+                    .orElse("this/root");
+            children.put(sigLabel, new AlloySymmetryBridge.ChildCard(parentLabel, c.card().high()));
+        }
+        return new AlloySymmetryBridge.SymmetryMetadata(children);
     }
 
     private static boolean containsLet(Ir.Node node) {
@@ -792,7 +816,7 @@ public final class AlloyBackend implements Backend {
             throw new edu.mit.csail.sdg.alloy4.ErrorFatal(e.getMessage(), e);
         }
         Map<String, Integer> saved = new TreeMap<>(scopes);
-        AlloySession.Loaded loaded = session.load(translation.code());
+        AlloySession.Loaded loaded = session.load(translation.code(), symmetryMetadata);
         sigMap.clear();
         loaded.sigs().forEach(s -> sigMap.put(s.label(), s));
         session.setGlobalScope(globalScope);
