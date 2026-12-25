@@ -37,7 +37,7 @@ import org.clafer.frontend.Syntax.*;
  * Based on Language.Clafer.Generator.Graph (Christopher Walker, 2012), MIT license.
  */
 public final class ModelGraph {
-    private record SymbolKey(SourceSpan span, String name) { }
+    private record SymbolKey(ClaferSymbol parent, SourceSpan span, String name) { }
 
     private final ToIr.Result model;
     private final StringBuilder dot = new StringBuilder();
@@ -49,7 +49,7 @@ public final class ModelGraph {
         this.model = model;
         for (ClaferSymbol c : model.names().clafers()) {
             symbols.putIfAbsent(c.declaration().span(), c);
-            symbolsByName.putIfAbsent(new SymbolKey(c.declaration().span(), c.name()), c);
+            symbolsByName.putIfAbsent(new SymbolKey(c.lexicalParent().orElse(null), c.declaration().span(), c.name()), c);
         }
         dot.append("digraph ").append(quote(name)).append(" {\nrankdir=BT;\n")
                 .append("node [shape=box fontname=Sans fontsize=11];\nedge [fontname=Sans fontsize=11");
@@ -67,7 +67,7 @@ public final class ModelGraph {
         ModelGraph graph = new ModelGraph(model, name, true);
         Model parsed = ClaferParser.parse(model.files().text(), model.files().options()).model();
         Model expanded = StaticExpansion.expand(parsed).model();
-        for (Declaration d : expanded.declarations()) graph.cvl(d, null);
+        for (Declaration d : expanded.declarations()) graph.cvl(d, null, null);
         return graph.dot.append("}\n").toString();
     }
 
@@ -134,10 +134,14 @@ public final class ModelGraph {
         dot.append(";\n");
     }
 
-    private void cvl(Declaration declaration, String parent) {
-        ClaferSymbol symbol = declaration instanceof Clafer c
-                ? symbolsByName.getOrDefault(new SymbolKey(c.span(), c.name().text()), symbols.get(c.span()))
-                : symbols.get(declaration.span());
+    private void cvl(Declaration declaration, ClaferSymbol parentSymbol, String parent) {
+        ClaferSymbol symbol = switch (declaration) {
+            case Clafer c -> symbolsByName.getOrDefault(
+                    new SymbolKey(parentSymbol, c.span(), c.name().text()), symbols.get(c.span()));
+            case ClaferUse u -> symbolsByName.getOrDefault(
+                    new SymbolKey(parentSymbol, u.span(), u.name().path().getLast().text()), symbols.get(u.span()));
+            default -> symbols.get(declaration.span());
+        };
         if (declaration instanceof EnumDecl e) {
             for (ClaferSymbol c : model.names().clafers()) {
                 if (c.declaration().span().equals(e.span())) {
@@ -182,7 +186,7 @@ public final class ModelGraph {
                 }
             }
             String target = childParent;
-            children.ifPresent(es -> es.elements().forEach(e -> cvl(e, target)));
+            children.ifPresent(es -> es.elements().forEach(e -> cvl(e, symbol, target)));
         } else {
             String uid = "expression:" + declaration.span();
             dot.append(quote(uid)).append(" [label=").append(quote(source(declaration)))

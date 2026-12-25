@@ -401,6 +401,15 @@ public class IndexedSequencesTest {
         assertDiagnostic("a[1000][1000][-1] ?\n", "non-negative");
         assertDiagnostic("abstract Base\n  x_0 -> integer = 1\nSub : Base\n  x[2] -> integer\n", "collides with inherited clafer in 'Base'");
         assertDiagnostic("abstract Base\n  x[2] -> integer\nSub : Base\n  x_0 -> integer = 99\n", "collides with expanded element of inherited indexed clafer in 'Base'");
+        // B1: non-numeric empty slices and untyped empty slice ref targets still fail cleanly
+        assertDiagnostic("a[0] ?\n[ sum a = 0 ]\n", "Function 'sum' cannot be performed");
+        assertDiagnostic("s[0] -> string\n[ sum s = 0 ]\n", "Function 'sum' cannot be performed");
+        assertDiagnostic("d[0] -> decimal\n[ product d = 1 ]\n", "Function 'product' cannot be performed");
+        assertDiagnostic("a[0] ?\n[ min a = 0 ]\n", "Function 'min' cannot be performed");
+        assertDiagnostic("n[0] ?\np -> n ?\n", "Empty slice reference target has no superclafer");
+        // B6: duplicate template declaration inside a for loop must be diagnosed
+        assertDiagnostic("for i in 0..1\n  abstract T<N>\n    v -> integer = i + N\n",
+                "Duplicate parameterized abstract clafer 'T'");
     }
 
     @Test
@@ -820,6 +829,320 @@ public class IndexedSequencesTest {
             }
             Files.deleteIfExists(dir);
         }
+    }
+
+    @Test
+    public void b1EmptySlicesWorkInAggregatesDrefComparisonsAndTypedReferenceTargets() {
+        String source = """
+                //# OPTIONS --minint=0 --maxint=20
+                abstract Buffer<N>
+                    slot[N] -> integer
+                    total -> integer = sum slot
+                    prod -> integer = product slot
+                buf0 : Buffer<0>
+                buf2 : Buffer<2>
+
+                a[3] -> integer
+                prefix[3] -> integer
+                prefProd[3] -> integer
+                for i in 0..2
+                    [ prefix[i] = sum a[0..i-1] + a[i] ]
+                    [ prefProd[i] = product a[0..i-1] * a[i] ]
+                    [ !(a[i].dref in a[0..i-1].dref) ]
+
+                row[3]
+                    val -> integer
+                for i in 0..2
+                    [ !(row[i].val.dref in row[0..i-1].val.dref) ]
+
+                str[3] -> string
+                for i in 0..2
+                    [ !(str[i].dref in str[0..i-1].dref) ]
+
+                dec[3] -> decimal
+                for i in 0..2
+                    [ !(dec[i].dref in dec[0..i-1].dref) ]
+                [ sum dec[0..-1] = 0 ]
+
+                // min/max on empty numeric slice keep empty-set form (not folded to 0)
+                [ no (min a[0..-1]) && no (max a[0..-1]) ]
+
+                // Typed empty slice reference targets (N = 0 and lo > hi)
+                abstract Node
+                    v[2] -> integer
+                abstract Graph<N>
+                    n[N] : Node
+                    p -> n[0..N-1] ?
+                    [ #p.v = 0 || some p ]
+                g0 : Graph<0>
+                g2 : Graph<2>
+                nArr[2] : Node
+                pEmpty -> nArr[0..-1] ?
+                rawArr[2]
+                    k -> integer
+                pRawEmpty -> rawArr[0..-1] ?
+                pPrimEmpty -> a[0..-1].dref ?
+                """;
+        ToIr.Result res = ToIr.toIr(source);
+        assertEquals(List.of(), res.messages());
+        String explicit = ExplicitPrinter.print(res.model(), false);
+        assertTrue(explicit, explicit.contains("Buffer_0"));
+        assertTrue(explicit, explicit.contains("Node -- Node"));
+    }
+
+    @Test
+    public void b2ZeroLengthArraysDoNotInstantiateTemplatesAndTerminateRecursion() {
+        String optArrSource = """
+                abstract Word<N> 1..2
+                    bit[N] ?
+                abstract OptArr<N>
+                    arr[N] : Word<N>
+                a : OptArr<0>
+                """;
+        ToIr.Result optRes = ToIr.toIr(optArrSource);
+        assertEquals(List.of(), optRes.messages());
+        String optExplicit = ExplicitPrinter.print(optRes.model(), false);
+        assertFalse("Word_0 must NOT be instantiated for OptArr<0>:\n" + optExplicit,
+                optExplicit.contains("Word_0"));
+
+        String treeSource = """
+                //# OPTIONS --minint=0 --maxint=10
+                abstract Tree<N>
+                    val -> integer = N
+                    child[if N > 0 then 2 else 0] : Tree<N - 1>
+                    [ sum child.val >= 0 ]
+                t : Tree<2>
+
+                abstract RefTree<N>
+                    child[if N > 0 then 2 else 0] -> RefTree<N - 1>
+                rt : RefTree<2>
+                """;
+        ToIr.Result treeRes = ToIr.toIr(treeSource);
+        assertEquals(List.of(), treeRes.messages());
+        String treeExplicit = ExplicitPrinter.print(treeRes.model(), false);
+        assertTrue(treeExplicit, treeExplicit.contains("Tree_2"));
+        assertTrue(treeExplicit, treeExplicit.contains("Tree_1"));
+        assertTrue(treeExplicit, treeExplicit.contains("Tree_0"));
+        assertFalse(treeExplicit, treeExplicit.contains("Tree_m1"));
+    }
+
+    @Test
+    public void b3RecursiveTemplateWithForwardNestedTemplateCall() {
+        // Exact B3 repro: StaticExpansion must preserve BOTH Outer_2.Holder.Inner_2 and Outer_1.Holder.Inner_1
+        // (previously global preExpanded caused Outer_1's Holder to overwrite Outer_2's Holder).
+        String exactRepro = """
+                abstract Outer<N>
+                    fwd : Holder.Inner<N>
+                    if N > 1
+                        sub : Outer<N - 1>
+                    abstract Holder
+                        abstract Inner<M>
+                            x[M] ?
+                o : Outer<2>
+                """;
+        StaticExpansion.Result expRes = StaticExpansion.expand(ClaferParser.parse(exactRepro).model());
+        assertEquals(List.of(), expRes.diagnostics());
+        String printed = SyntaxPrinter.print(expRes.model());
+        assertTrue(printed, printed.contains("Inner_2"));
+        assertTrue(printed, printed.contains("Inner_1"));
+
+        // Full end-to-end ToIr with properly nested holder instance AND reference to forward nested template
+        String fullModel = """
+                abstract Outer<N>
+                    h : Holder
+                        fwd : Holder.Inner<N>
+                    refFwd -> Holder.Inner<N> ?
+                    if N > 1
+                        sub : Outer<N - 1>
+                    abstract Holder
+                        abstract Inner<M>
+                            x[M] ?
+                o : Outer<2>
+                [ o.h.fwd.x[1] ]
+                [ o.sub.h.fwd.x[0] ]
+                """;
+        ToIr.Result res = ToIr.toIr(fullModel);
+        assertEquals(List.of(), res.messages());
+        String explicit = ExplicitPrinter.print(res.model(), false);
+        assertTrue(explicit, explicit.contains("Inner_2"));
+        assertTrue(explicit, explicit.contains("Inner_1"));
+    }
+
+    @Test
+    public void b4TypeValScopingQualificationAndCanonicalIndexCacheKeys() {
+        String source = """
+                //# OPTIONS --minint=0 --maxint=10
+                abstract Box<T>
+                    target -> T
+
+                // 1. Nested indexed clafer passed as type argument (both after and before declaration)
+                Container1
+                    arr[2]
+                        v -> integer = 7
+                    b : Box<arr[0]>
+                Container2
+                    b : Box<arr[0]>
+                    arr[2]
+                        v -> integer = 8
+                [ Container1.b.target.v = 7 ]
+                [ Container2.b.target.v = 8 ]
+
+                // 2. Same-named local types in distinct scopes produce distinct monomorphs
+                C1
+                    Local
+                        v -> integer = 1
+                    b : Box<Local>
+                C2
+                    Local
+                        v -> integer = 2
+                    b : Box<Local>
+                [ C1.b.target.v = 1 ]
+                [ C2.b.target.v = 2 ]
+
+                // 3. Canonicalized constant index expressions share a single monomorph (even forward-declared)
+                abstract Ref<T>
+                    target -> T
+                rFwd : Ref<n[1 + 1]>
+                n[3]
+                    v -> integer
+                rLit : Ref<n[2]>
+                [ rFwd.target.v = rLit.target.v ]
+                """;
+        ToIr.Result res = ToIr.toIr(source);
+        assertEquals(List.of(), res.messages());
+        String explicit = ExplicitPrinter.print(res.model(), false);
+        assertTrue(explicit, explicit.contains("Box_Container1_arr_0"));
+        assertTrue(explicit, explicit.contains("Box_Container2_arr_0"));
+        assertTrue(explicit, explicit.contains("Box_C1_Local"));
+        assertTrue(explicit, explicit.contains("Box_C2_Local"));
+        assertTrue(explicit, explicit.contains("rFwd : Ref_n_2"));
+        assertTrue(explicit, explicit.contains("rLit : Ref_n_2"));
+        assertFalse(explicit, explicit.contains("Ref_n_2_1"));
+    }
+
+    @Test
+    public void b5LexicalGlobalSiblingAbstractSuperAndZeroLengthDescendantResolution() {
+        String source = """
+                //# OPTIONS --minint=0 --maxint=10
+                // 1. Global unique nested lookup
+                Board
+                    cell[3] -> integer
+                [ cell[0] = 5 ]
+
+                // 2. Sibling-container descendant lookup
+                Outer
+                    A
+                        x[3] -> integer
+                    B
+                        [ x[0] = 5 ]
+
+                // 3. Global unique nested reference target and super
+                Container
+                    abstract Inner
+                        v[3] -> integer
+                p -> Inner
+                [ #p.v = 3 ]
+                abstract Sub : Inner
+                    [ v[0] = 1 ]
+
+                // 4. Concrete local clafer shadowing an abstract super must not hijack superScope
+                abstract Shared
+                    w[3] -> integer
+                ShadowScope
+                    Shared -> integer = 4
+                    sub : Shared
+                        [ w[0] = 2 ]
+
+                // 5. Zero-length outer array prototype included in descendant search
+                abstract EmptyGrid<R, C>
+                    gr[R]
+                        gc[C] -> integer
+                    [ #gc = 0 ]
+                eg : EmptyGrid<0, 3>
+                """;
+        ToIr.Result res = ToIr.toIr(source);
+        assertEquals(List.of(), res.messages());
+    }
+
+    @Test
+    public void b6HygieneIndexedPreReservationBidirectionalSubtypesAndTrailingUnderscore() {
+        String source = """
+                //# OPTIONS --minint=0 --maxint=10
+                // 1. Pre-reservation of indexed clafer base + element names prevents order-dependent collision
+                abstract x<N>
+                    v -> integer = N
+                w : x<0>
+                x_0[2] ?
+                [ w.v = 0 && x_0[0] && x_0[1] ]
+
+                // 2. Reverse-order bidirectional hygiene: Sub allocates Inner_2 before Base.Inner<2>
+                abstract Base
+                    abstract Inner<N>
+                        a[N] ?
+                abstract Sub : Base
+                    abstract Inner<N>
+                        b[N] -> integer
+                    s1 : Inner<2>
+                baseInst : Base
+                    b1 : Inner<2>
+                subInst : Sub
+                [ subInst.s1.b[0] = 5 ]
+                [ baseInst.b1.a[1] ]
+
+                // 3. Trailing underscore indexed clafer avoids '__' warning
+                pair_[2] ?
+                [ pair_[0] && pair_[1] ]
+                """;
+        ToIr.Result res = ToIr.toIr(source);
+        assertEquals(List.of(), res.messages());
+        String explicit = ExplicitPrinter.print(res.model(), false);
+        assertFalse("pair_[2] must not emit pair__0:\n" + explicit, explicit.contains("pair__0"));
+        assertTrue(explicit, explicit.contains("pair_0"));
+        assertTrue(explicit, explicit.contains("pair_1"));
+        Syntax.Model expanded = StaticExpansion.expand(ClaferParser.parse(source).model()).model();
+        assertEquals("", Warnings.of(res, expanded, false));
+    }
+
+    @Test
+    public void b7ModelGraphCvlDistinguishesMonomorphAndIndexedChildrenWithSameSpan() {
+        String source = """
+                abstract Word<N>
+                    bit[N] ?
+                w2 : Word<2>
+                w4 : Word<4>
+                row[2]
+                    c[2] ?
+                """;
+        ToIr.Result res = ToIr.toIr(source);
+        assertEquals(List.of(), res.messages());
+        String cvl = ModelGraph.cvl(res, "cvl_distinct");
+        assertTrue(cvl, cvl.contains("Word_2__bit_0"));
+        assertTrue(cvl, cvl.contains("Word_4__bit_0"));
+        assertTrue(cvl, cvl.contains("row_0__c_0"));
+        assertTrue(cvl, cvl.contains("row_1__c_0"));
+    }
+
+    @Test
+    public void b8OverlappingSliceUnionDeduplicatesWhileExplicitUnionRetainsOperands() {
+        String source = """
+                //# OPTIONS --minint=0 --maxint=30
+                a[3] -> integer
+                [ sum (a[0..1] ++ a[1..2]) = 10 ]
+                [ sum (a[0] ++ a[0]) = 4 ]
+                """;
+        ToIr.Result res = ToIr.toIr(source);
+        assertEquals(List.of(), res.messages());
+        String explicit = ExplicitPrinter.print(res.model(), false);
+        // Overlapping slice union a[0..1] ++ a[1..2] must contain a_1 only once in its sum
+        String[] lines = explicit.split("\n");
+        String sliceSumLine = java.util.Arrays.stream(lines)
+                .filter(l -> l.contains("= 10")).findFirst().orElseThrow();
+        assertEquals("a_1 should appear once in overlapping slice sum: " + sliceSumLine,
+                1, sliceSumLine.split("a_1", -1).length - 1);
+        String explicitDupLine = java.util.Arrays.stream(lines)
+                .filter(l -> l.contains("= 4")).findFirst().orElseThrow();
+        assertEquals("a_0 should appear twice in explicit a[0] ++ a[0] sum: " + explicitDupLine,
+                2, explicitDupLine.split("a_0", -1).length - 1);
     }
 
     private static void assertDiagnostic(String source, String expectedSubstring) {

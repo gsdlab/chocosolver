@@ -443,8 +443,19 @@ final class AlloyLtl {
                 && f.exps().size() == 1 && f.exps().getFirst().exp() instanceof IInt i) {
             return Long.toString(-i.value());
         }
-        if (target.exp() instanceof IFunExp f && f.op().equals("++")) {
-            return f.exps().stream().map(p -> targetType(c, p)).collect(Collectors.joining(" + "));
+        if (target.exp() instanceof IFunExp f
+                && (f.op().equals("++") || (staticModel && (f.op().equals("--") || f.op().equals("**"))))) {
+            String op = switch (f.op()) {
+                case "++" -> " + ";
+                case "--" -> " - ";
+                default -> " & ";
+            };
+            return f.exps().stream().map(p -> {
+                String part = targetType(c, p);
+                boolean wrap = !f.op().equals("++") && p.exp() instanceof IFunExp child
+                        && (child.op().equals("++") || child.op().equals("--") || child.op().equals("**"));
+                return wrap ? "(" + part + ")" : part;
+            }).collect(Collectors.joining(op));
         }
         return flatten(genPExp(List.of(c.uid), target));
     }

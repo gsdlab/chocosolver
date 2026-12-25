@@ -172,4 +172,81 @@ public class IndexedSequencesLspTest {
         List<Location> tRefs = analysis.index().references(tUse, true);
         assertEquals(2, tRefs.size());
     }
+
+    @Test
+    public void b9GroupCardExcludesOwnTypeParamsAndAfterDotMatchesIndexedAndTemplateApps() {
+        String gcardSource = """
+                abstract Outer<N>
+                    abstract 1..N Inner<M>
+                        x[M] ?
+                    in1 : Inner<2>
+                o : Outer<3>
+                """;
+        String path = Path.of("b9-gcard.cfr").toAbsolutePath().toString();
+        String uri = Path.of(path).toUri().toString();
+        Analysis gcardAnalysis = Analysis.of(uri, path, gcardSource, p -> Optional.empty());
+        assertEquals(List.of(), gcardAnalysis.diagnostics());
+
+        // Inside `1..N` (line 1, col 16), Outer's `N` is in scope but Inner's own `M` must NOT be offered.
+        List<String> gcardCompletions = gcardAnalysis.index()
+                .completion(new Position(1, 16), gcardAnalysis.index()).stream()
+                .map(Index.Completion::label).toList();
+        assertTrue("Outer param N should be in scope inside groupCard: " + gcardCompletions,
+                gcardCompletions.contains("N"));
+        assertFalse("Inner param M must NOT be in scope inside its own groupCard: " + gcardCompletions,
+                gcardCompletions.contains("M"));
+        // Inside `x[M]` (line 2, col 10), Inner's `M` IS in scope.
+        List<String> bodyCompletions = gcardAnalysis.index()
+                .completion(new Position(2, 10), gcardAnalysis.index()).stream()
+                .map(Index.Completion::label).toList();
+        assertTrue("Inner param M should be in scope inside body: " + bodyCompletions,
+                bodyCompletions.contains("M"));
+
+        // AfterDot completion for `row[0].` and `Word<4>.` (both valid and broken-while-typing documents)
+        String dotValid = """
+                //# OPTIONS --minint=0 --maxint=9
+                abstract Word<N>
+                    bit[N] ?
+                w : Word<4>
+                row[2]
+                    val -> integer
+                [ row[0].val = 1 ]
+                [ some Word<4>.bit[0] ]
+                """;
+        String dotPath = Path.of("b9-dot.cfr").toAbsolutePath().toString();
+        String dotUri = Path.of(dotPath).toUri().toString();
+        Analysis knownAnalysis = Analysis.of(dotUri, dotPath, dotValid, p -> Optional.empty());
+        assertEquals(List.of(), knownAnalysis.diagnostics());
+
+        // Valid document: cursor right after `row[0].` (line 6, col 9) and `Word<4>.` (line 7, col 15)
+        List<String> rowDotValid = knownAnalysis.index()
+                .completion(new Position(6, 9), knownAnalysis.index()).stream()
+                .map(Index.Completion::label).toList();
+        assertTrue("row[0]. should complete val: " + rowDotValid, rowDotValid.contains("val"));
+        List<String> wordDotValid = knownAnalysis.index()
+                .completion(new Position(7, 15), knownAnalysis.index()).stream()
+                .map(Index.Completion::label).toList();
+        assertTrue("Word<4>. should complete bit: " + wordDotValid, wordDotValid.contains("bit"));
+
+        // Broken-while-typing document using `known` index: `[ row[0].` and `[ Word<4>.`
+        String dotTyping = """
+                //# OPTIONS --minint=0 --maxint=9
+                abstract Word<N>
+                    bit[N] ?
+                w : Word<4>
+                row[2]
+                    val -> integer
+                [ row[0].
+                [ Word<4>.
+                """;
+        Analysis typingAnalysis = Analysis.of(dotUri, dotPath, dotTyping, p -> Optional.empty());
+        List<String> rowDotTyping = typingAnalysis.index()
+                .completion(new Position(6, 9), knownAnalysis.index()).stream()
+                .map(Index.Completion::label).toList();
+        assertTrue("Typing row[0]. should complete val: " + rowDotTyping, rowDotTyping.contains("val"));
+        List<String> wordDotTyping = typingAnalysis.index()
+                .completion(new Position(7, 10), knownAnalysis.index()).stream()
+                .map(Index.Completion::label).toList();
+        assertTrue("Typing Word<4>. should complete bit: " + wordDotTyping, wordDotTyping.contains("bit"));
+    }
 }

@@ -381,6 +381,220 @@ public class IndexedSequencesBackendTest {
         }
     }
 
+    /**
+     * B1 end-to-end verification across Choco, Z3, and Alloy:
+     * zero-length {@code Buffer<0>} sum/product identities, prefix sums/products,
+     * empty-slice {@code .dref} all-different comparisons, strict D3 {@code min}/{@code max}
+     * empty-set semantics, and typed empty-slice reference targets (optional SAT vs mandatory UNSAT).
+     */
+    @Test(timeout = 60000)
+    public void b1EmptySlicesAggregatesDrefAndRefTargetsAcrossBackends() throws Exception {
+        // 1. Buffer<0> sum = 0 and product = 1 on Choco and Z3
+        String buf0 = """
+                //# OPTIONS --minint=0 --maxint=10
+                abstract Buffer<N>
+                    slot[N] -> integer
+                    total -> integer = sum slot
+                    prod -> integer = product slot
+                buf : Buffer<0>
+                assert [ buf.total = 0 && buf.prod = 1 ]
+                """;
+        ToIr.Result buf0Ir = compile(buf0);
+        assertTrue("Choco Buffer<0> should be SAT", chocoSolver(buf0Ir).find());
+        assertAssertionHoldsChoco(buf0Ir);
+        try (Z3Backend z3 = new Z3Backend(buf0Ir)) {
+            assertNotNull("Z3 Buffer<0> should be SAT", z3.nextInstance());
+            assertEquals(Z3Backend.AssertionStatus.HOLDS, z3.checkAssertions().get(0).status());
+        }
+
+        // 2. Prefix sums on Choco, Z3, and Alloy
+        String prefixSum = """
+                //# OPTIONS --minint=0 --maxint=20
+                a[3] -> integer
+                prefix[3] -> integer
+                [ a[0] = 2 && a[1] = 3 && a[2] = 5 ]
+                for i in 0..2
+                    [ prefix[i] = sum a[0..i-1] + a[i] ]
+                assert [ prefix[0] = 2 && prefix[1] = 5 && prefix[2] = 10 ]
+                """;
+        ToIr.Result prefixIr = compile(prefixSum);
+        assertAssertionHoldsChoco(prefixIr);
+        try (Z3Backend z3 = new Z3Backend(prefixIr)) {
+            assertEquals(Z3Backend.AssertionStatus.HOLDS, z3.checkAssertions().get(0).status());
+        }
+        assertAssertionHoldsAlloy(prefixIr, 6);
+
+        // 3. Empty-slice .dref all-different over {1,2,3} yields exact 3! = 6 permutations across Choco, Z3, Alloy
+        String drefAllDiff = """
+                //# OPTIONS --minint=1 --maxint=3
+                a[3] -> integer
+                for i in 0..2
+                    [ a[i] >= 1 && a[i] <= 3 ]
+                    [ !(a[i].dref in a[0..i-1].dref) ]
+                """;
+        ToIr.Result drefIr = compile(drefAllDiff);
+        assertEquals("Choco permutations", 6, countChoco(drefIr, 10));
+        assertEquals("Z3 permutations", 6, countZ3(drefIr, 10));
+        assertEquals("Alloy permutations", 6, countAlloy(drefIr, 10));
+
+        // 4. Strict D3 empty-set semantics for min/max on Z3: no (min a[0..-1]) is SAT, min a[0..-1] = 0 is UNSAT
+        ToIr.Result minEmptySat = compile("//# OPTIONS --minint=0 --maxint=5\na[2] -> integer\n[ no (min a[0..-1]) && no (max a[0..-1]) ]\n");
+        try (Z3Backend z3 = new Z3Backend(minEmptySat)) {
+            assertNotNull("Z3 no (min a[0..-1]) must be SAT", z3.nextInstance());
+        }
+        ToIr.Result minEmptyUnsat = compile("//# OPTIONS --minint=0 --maxint=5\na[2] -> integer\n[ min a[0..-1] = 0 ]\n");
+        try (Z3Backend z3 = new Z3Backend(minEmptyUnsat)) {
+            assertNull("Z3 min a[0..-1] = 0 must be UNSAT (D3 empty set != {0})", z3.nextInstance());
+        }
+
+        // 5. Empty slice reference target: optional p ? is SAT (with no p), mandatory p is UNSAT across all 3 backends
+        String optEmptyRef = """
+                abstract Node
+                abstract Graph<N>
+                    n[N] : Node
+                    p -> n[0..N-1] ?
+                g : Graph<0>
+                assert [ no g.p ]
+                """;
+        ToIr.Result optRefIr = compile(optEmptyRef);
+        assertTrue("Choco optional empty ref target must be SAT", chocoSolver(optRefIr).find());
+        assertAssertionHoldsChoco(optRefIr);
+        try (Z3Backend z3 = new Z3Backend(optRefIr)) {
+            assertNotNull("Z3 optional empty ref target must be SAT", z3.nextInstance());
+            assertEquals(Z3Backend.AssertionStatus.HOLDS, z3.checkAssertions().get(0).status());
+        }
+        assertEquals("Alloy optional empty ref target must be SAT", 1, countAlloy(optRefIr, 5));
+        assertAssertionHoldsAlloy(optRefIr, 4);
+
+        String mandEmptyRef = """
+                abstract Node
+                abstract Graph<N>
+                    n[N] : Node
+                    p -> n[0..N-1]
+                g : Graph<0>
+                """;
+        ToIr.Result mandRefIr = compile(mandEmptyRef);
+        assertEquals("Choco mandatory empty ref target must be UNSAT", 0, countChocoOrInsufficient(mandRefIr, 5));
+        try (Z3Backend z3 = new Z3Backend(mandRefIr)) {
+            assertNull("Z3 mandatory empty ref target must be UNSAT", z3.nextInstance());
+        }
+        assertEquals("Alloy mandatory empty ref target must be UNSAT", 0, countAlloy(mandRefIr, 5));
+
+        // Also test empty slice p -> n[0..-1] when Node DOES have concrete instances (n[2] : Node)
+        String mandEmptySliceRef = """
+                abstract Node
+                n[2] : Node
+                p -> n[0..-1]
+                """;
+        ToIr.Result mandSliceIr = compile(mandEmptySliceRef);
+        assertFalse("Choco mandatory p -> n[0..-1] must be UNSAT", chocoSolver(mandSliceIr).find());
+        try (Z3Backend z3 = new Z3Backend(mandSliceIr)) {
+            assertNull("Z3 mandatory p -> n[0..-1] must be UNSAT", z3.nextInstance());
+        }
+        assertEquals("Alloy mandatory p -> n[0..-1] must be UNSAT", 0, countAlloy(mandSliceIr, 5));
+
+        String optEmptySliceRef = """
+                abstract Node
+                n[2] : Node
+                p -> n[0..-1] ?
+                assert [ no p ]
+                """;
+        ToIr.Result optSliceIr = compile(optEmptySliceRef);
+        assertTrue("Choco optional p -> n[0..-1] ? must be SAT", chocoSolver(optSliceIr).find());
+        assertAssertionHoldsChoco(optSliceIr);
+        try (Z3Backend z3 = new Z3Backend(optSliceIr)) {
+            assertNotNull("Z3 optional p -> n[0..-1] ? must be SAT", z3.nextInstance());
+            assertEquals(Z3Backend.AssertionStatus.HOLDS, z3.checkAssertions().get(0).status());
+        }
+        assertEquals("Alloy optional p -> n[0..-1] ? must be SAT", 1, countAlloy(optSliceIr, 5));
+        assertAssertionHoldsAlloy(optSliceIr, 4);
+    }
+
+    /**
+     * B2 end-to-end verification across Choco, Z3, and Alloy:
+     * {@code OptArr<0>} must be SAT (no {@code Word_0} emitted) and
+     * conditional recursive {@code Tree<2>} terminates cleanly and solves.
+     */
+    @Test(timeout = 60000)
+    public void b2OptArrZeroIsSatAndTreeTerminatesAcrossBackends() throws Exception {
+        String optArr = """
+                abstract Word<N> 1..2
+                    bit[N] ?
+                abstract OptArr<N>
+                    arr[N] : Word<N>
+                a : OptArr<0>
+                """;
+        ToIr.Result optIr = compile(optArr);
+        assertTrue("Choco OptArr<0> must be SAT", chocoSolver(optIr).find());
+        try (Z3Backend z3 = new Z3Backend(optIr)) {
+            assertNotNull("Z3 OptArr<0> must be SAT", z3.nextInstance());
+        }
+        assertEquals("Alloy OptArr<0> must be SAT", 1, countAlloy(optIr, 5));
+
+        String tree = """
+                //# OPTIONS --minint=0 --maxint=10
+                abstract Tree<N>
+                    val -> integer = N
+                    child[if N > 0 then 2 else 0] : Tree<N - 1>
+                t : Tree<2>
+                assert [ t.val = 2 && t.child[0].val = 1 && t.child[1].child[0].val = 0 ]
+                """;
+        ToIr.Result treeIr = compile(tree);
+        assertTrue("Choco Tree<2> must be SAT", chocoSolver(treeIr).find());
+        assertAssertionHoldsChoco(treeIr);
+        try (Z3Backend z3 = new Z3Backend(treeIr)) {
+            assertNotNull("Z3 Tree<2> must be SAT", z3.nextInstance());
+            assertEquals(Z3Backend.AssertionStatus.HOLDS, z3.checkAssertions().get(0).status());
+        }
+        assertAssertionHoldsAlloy(treeIr, 4);
+    }
+
+    /**
+     * B8 end-to-end verification on Choco and Z3:
+     * overlapping slice union {@code sum (a[0..1] ++ a[1..2])} does not double-count {@code a_1},
+     * whereas explicit {@code sum (a[0] ++ a[0])} retains Clafer's union-operand sum semantics.
+     */
+    @Test(timeout = 60000)
+    public void b8OverlappingSliceUnionDoesNotDoubleCountOnChocoAndZ3() throws Exception {
+        String source = """
+                //# OPTIONS --minint=0 --maxint=20
+                a[3] -> integer
+                [ a[0] = 2 && a[1] = 3 && a[2] = 5 ]
+                assert [ sum (a[0..1] ++ a[1..2]) = 10 ]
+                assert [ sum (a[0] ++ a[0]) = 4 ]
+                """;
+        ToIr.Result ir = compile(source);
+        assertAssertionHoldsChoco(ir);
+        try (Z3Backend z3 = new Z3Backend(ir)) {
+            var checks = z3.checkAssertions();
+            assertEquals(2, checks.size());
+            assertEquals(Z3Backend.AssertionStatus.HOLDS, checks.get(0).status());
+            assertEquals(Z3Backend.AssertionStatus.HOLDS, checks.get(1).status());
+        }
+    }
+
+    private static void assertAssertionHoldsChoco(ToIr.Result ir) throws Exception {
+        var built = ToAst.toAst(ir.model());
+        assertEquals(List.of(), built.diagnostics());
+        Scope scope = ScopeFile.parse(ir.scopes().orElseThrow().scopeFile(), "test.cfr-scope")
+                .applyTo(Scope.defaultScope(1).toScope(), built.model());
+        assertTrue(built.assertions().length > 0);
+        for (var assertion : built.assertions()) {
+            assertFalse("Choco found counterexample to assertion",
+                    ClaferCompiler.compile(built.model(), scope, assertion).find());
+        }
+    }
+
+    private static void assertAssertionHoldsAlloy(ToIr.Result ir, int bitwidth) throws Exception {
+        AlloyBackend alloy = new AlloyBackend(() -> ir, "test.cfr", new AlloyBackend.Options(bitwidth, true, false));
+        try {
+            alloy.prepare();
+            assertEquals("Alloy assertion should hold", 0, alloy.checkStatus(QUIET, null, shown -> {}));
+        } finally {
+            alloy.quit();
+        }
+    }
+
     private static ToIr.Result compile(String source) {
         ToIr.Result ir = ToIr.toIr(source);
         assertEquals("Compile failed:\n" + String.join("\n", ir.messages()), List.of(), ir.messages());
@@ -402,6 +616,14 @@ public class IndexedSequencesBackendTest {
             count++;
         }
         return count;
+    }
+
+    private static int countChocoOrInsufficient(ToIr.Result ir, int limit) throws Exception {
+        try {
+            return countChoco(ir, limit);
+        } catch (org.clafer.ast.analysis.InsufficientScopeException e) {
+            return 0;
+        }
     }
 
     private static int countZ3(ToIr.Result ir, int limit) throws Exception {

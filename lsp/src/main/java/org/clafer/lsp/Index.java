@@ -456,7 +456,9 @@ final class Index {
     }
 
     private static final java.util.regex.Pattern AfterDot = java.util.regex.Pattern.compile(
-            "([A-Za-z_\\u00C0-\\u00FF][A-Za-z0-9_'\\u00C0-\\u00FF]*)\\s*\\.\\s*[A-Za-z0-9_'\\u00C0-\\u00FF]*$");
+            "([A-Za-z_\\u00C0-\\u00FF][A-Za-z0-9_'\\u00C0-\\u00FF]*)"
+                    + "(?:\\s*(?:\\[[^\\[\\]]*\\]|<(?:[^<>]|<[^<>]*>)*>))*"
+                    + "\\s*\\.\\s*[A-Za-z0-9_'\\u00C0-\\u00FF]*$");
 
     /**
      * The words that start or join expressions and declarations, which
@@ -510,8 +512,9 @@ final class Index {
             boolean refs = false;
             for (ClaferSymbol c : of) {
                 for (ClaferSymbol child : members(c)) {
-                    if (seen.add(child.name())) {
-                        items.add(new Completion(child.name(), org.eclipse.lsp4j.CompletionItemKind.Field,
+                    String label = known.sourceName(child);
+                    if (seen.add(label)) {
+                        items.add(new Completion(label, org.eclipse.lsp4j.CompletionItemKind.Field,
                                 known.declarationLine(child), 0));
                     }
                 }
@@ -622,7 +625,21 @@ final class Index {
             name = id.name().path().get(id.name().path().size() - 1).text();
         }
         String n = name;
-        return known.clafers.stream().filter(c -> c.name().equals(n)).toList();
+        List<ClaferSymbol> direct = known.clafers.stream().filter(c -> c.name().equals(n)).toList();
+        if (!direct.isEmpty()) {
+            return direct;
+        }
+        return known.clafers.stream().filter(c -> known.sourceName(c).equals(n)).toList();
+    }
+
+    private String sourceName(ClaferSymbol c) {
+        if (c.declaration() instanceof Syntax.Clafer) {
+            String w = written(c.nameSpan());
+            if (!w.isEmpty() && !w.equals("?") && w.matches("[A-Za-z_\\u00C0-\\u00FF][A-Za-z0-9_'\\u00C0-\\u00FF]*")) {
+                return w;
+            }
+        }
+        return c.name();
     }
 
     /**
@@ -685,8 +702,11 @@ final class Index {
                     syntaxClafers.add(c);
                     c.groupCard().ifPresent(this::gcard);
                     int mark = scope.size();
+                    SourceSpan paramScope = new SourceSpan(
+                            c.name().span().line(), c.name().span().column(),
+                            c.span().endLine(), c.span().endColumn());
                     for (Syntax.Ident param : c.typeParams()) {
-                        declare(param, c, c.span());
+                        declare(param, c, paramScope);
                     }
                     c.dimensions().forEach(this::exp);
                     c.superClafer().ifPresent(s -> exp(s.exp()));
