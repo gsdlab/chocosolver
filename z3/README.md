@@ -195,7 +195,11 @@ Optimization and k-induction solver checks default to a 10-second timeout each
 (Spacer CHC defaults to 5 seconds), and optimization allows at most 256 guided
 improvements per vector. Use `--timeout` (milliseconds per solver check) and `--z3-improvement-limit`, or
 `Z3Options`, to adjust those limits. A zero timeout uses these defaults
-and leaves ordinary feasibility checks without a timeout. Exhausting either limit
+and leaves ordinary feasibility checks without a timeout. On the CLI, Z3
+optimization announces the active per-check timeout on startup (including a
+`--timeout <ms>` hint when the 10-second default is active), and timeout
+cancellations (`UNKNOWN: timeout` or `UNKNOWN: canceled`) report the active
+per-check limit and how to raise it via `--timeout`. Exhausting either limit
 raises `Inconclusive`; it does not claim infeasibility, optimality, or completion.
 An open or unbounded objective may therefore report inconclusive rather than a
 separate proof of nonattainment. The CLI exits unsuccessfully and keeps any
@@ -352,7 +356,16 @@ The verifier follows the soundness contract formalized in
   - `PROVED`: holds for all infinite traces within the identity scopes (by
     observational-congruence simple-path k-induction at depth `k`, strengthened
     with simultaneous/Houdini lemmas, by Z3 Spacer CHC/IC3, or by finite-state
-    `l2s` for full LTL/liveness).
+    `l2s` for full LTL/liveness). Whenever no assertion already established
+    emptiness or a certified trace, k-induction checks whether the model itself
+    admits an infinite trace (a certified lasso, or a certified fair lasso when
+    the model has fairness constraints) or is empty (`VACUOUS`, applied
+    uniformly to every non-certified assertion in the run, even when no
+    assertion was proved). When neither a certified model trace nor emptiness
+    can be established (for example, on an infinite-state model with no lasso,
+    or when the check runs out of depth or time),
+    `InductionResult.traceEstablished()` is `false` and the CLI/REPL appends
+    `; it was not established that the model has an infinite trace.`
   - `VACUOUS`: holds vacuously because the model has no infinite trace
     (`NoInitPath`) or no fair infinite trace (proved by finite-state `l2s`).
   - `COUNTEREXAMPLE` / `UNDEFINED`: certified infinite-trace `Solution.Trace`
@@ -374,9 +387,11 @@ The verifier follows the soundness contract formalized in
   - By default, `clafersg -v` exits with `0` even when assertions fail or are
     inconclusive. Pass `--exit-code` with `-v` (supported on Choco, Alloy, and
     Z3) for script/CI status codes: `0` when all assertions hold or are proved
-    (or none exist), `2` when any assertion fails or is undefined (including
-    unconfirmed failure prefixes), `3` when no assertion failed but at least one
-    is inconclusive, and `1` for CLI, compilation, or solver errors.
+    (including `VACUOUS` proofs and `PROVED` assertions where model trace
+    existence was not established, or when no assertions exist), `2` when any
+    assertion fails or is undefined (including unconfirmed failure prefixes),
+    `3` when no assertion failed but at least one is inconclusive, and `1` for
+    CLI, compilation, or solver errors.
 
 ## Encoding and supported static fragment
 
