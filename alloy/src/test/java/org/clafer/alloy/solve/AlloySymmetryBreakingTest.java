@@ -820,6 +820,10 @@ public class AlloySymmetryBreakingTest {
         Sig.Field fieldRLeaf = findContainmentField(sigMid, ir, tr, "leaf");
         assertNotNull("r_leaf must be a mutable (var) relation", fieldRLeaf.isVariable);
         Command excessCmd = withSigScope(withSigScope(cmd, sigMid, 3), sigLeaf, 2);
+        // Match AlloyBackend's explicit leaf scopes: otherwise L0/L1 inherit Lane's
+        // scope and cannot be assigned disjoint one-atom slices of its pool.
+        excessCmd = withSigScope(excessCmd, findClaferSig(world, ir, tr, "L0"), 1);
+        excessCmd = withSigScope(excessCmd, findClaferSig(world, ir, tr, "L1"), 1);
 
         A4Options opts = new A4Options();
         opts.inferPartialInstance = false;
