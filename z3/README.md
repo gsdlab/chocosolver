@@ -11,6 +11,30 @@ or `double`, Choco for other static models and Alloy for temporal models. Tempor
 `--z3-temporal-objectives initial` or `--z3-temporal-objectives worst`.
 Existing calls without a policy continue rejecting temporal objectives.
 
+Equality-guarded integer quantifiers such as
+`all v : integer | x = v => X (x = v + 1)` capture the value at the binding
+state. Z3 accepts one integer variable, equality in either direction, and
+additional conjunction guards, provided the capture, guard and body use operations
+whose definedness it can establish: integer literals and references, navigation,
+integer addition/subtraction/multiplication, comparisons, set operations,
+cardinality, Boolean connectives, conditionals and temporal formulas.
+Division, casts, aggregates and nested bindings in the guard/body currently need
+an explicit model rewrite; unsupported primitive quantifiers report a source
+position and `let` guidance.
+
+The automatic rewrite is `let v = e in (one v => body(v))`, retaining any
+additional guard inside the implication. Here `e` is the resolved integer
+expression: `x = v` captures the set `x.dref`, while `(x + 0) = v` captures its
+arithmetic value (zero for an empty integer set). The singleton guard preserves
+vacuity for empty and multi-valued set equality. A manual bare `let` rewrite is
+equivalent only for a defined singleton and a guard/body defined for **every**
+integer, including values that fail the equality guard. Implication does not
+suppress undefined operands. These conditions follow the equality modes and
+strict D3 results in
+[clafer-semantics' LetCapture](https://github.com/kbak/clafer-semantics/blob/817ffe9/Clafer/Behavioral/LetCapture.lean)
+and the captured-collection/definedness contract in
+[clafer-compiler-lean](https://github.com/kbak/clafer-compiler-lean/blob/b15dfa007e6a0387e9fad136c1060f8cfbd5500d/ClaferCompiler/SemanticsBridge/Behavioral/Formula.lean).
+
 ```java
 try (var backend = new Z3Backend(ToIr.toIr("x -> real\n[ x * x = 2 ]\n", ToIr.LetMode.CAPTURE))) {
     var instance = backend.nextInstance(); // null means conclusive exhaustion
