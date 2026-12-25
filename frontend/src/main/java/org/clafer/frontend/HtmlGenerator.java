@@ -176,8 +176,8 @@ public final class HtmlGenerator {
                     case NCard n -> interval(n) + " ";
                 }));
                 out.append(ident(c.name(), true));
-                c.superClafer().ifPresent(s -> out.append(keyword(" : ")).append(exp(s.exp(), 26)));
-                c.reference().ifPresent(r -> out.append(keyword(r.bag() ? " ->> " : " -> ")).append(exp(r.exp(), 23)));
+                c.superClafer().ifPresent(s -> out.append(keyword(" : ")).append(exp(s.exp(), 260)));
+                c.reference().ifPresent(r -> out.append(keyword(r.bag() ? " ->> " : " -> ")).append(exp(r.exp(), 230)));
                 out.append(card(c.card()));
                 c.init().ifPresent(i -> out.append(switch (i.how()) {
                     case Constant -> " = ";
@@ -234,7 +234,7 @@ public final class HtmlGenerator {
     }
 
     private String arrow(TransArrow a) {
-        return a.guard().map(g -> temporal(" -[") + exp(g, 1) + temporal(a.sync() ? "]->> " : "]-> "))
+        return a.guard().map(g -> temporal(" -[") + exp(g, 10) + temporal(a.sync() ? "]->> " : "]-> "))
                 .orElseGet(() -> temporal(a.sync() ? " -->> " : " --> "));
     }
 
@@ -242,6 +242,8 @@ public final class HtmlGenerator {
         String text = switch (e) {
             case ClaferId id -> id.name().path().stream().map(x -> ident(x, false)).collect(Collectors.joining("\\"));
             case Literal l -> escape(l.text());
+            case Call c -> escape(c.function().text()) + "("
+                    + c.args().stream().map(a -> exp(a, 0)).collect(Collectors.joining(", ")) + ")";
             case Binary b -> {
                 String op = switch (b.op()) {
                     case Until, Since, Triggered, WeakUntil -> temporal(" " + b.op().syntax() + " ");
@@ -256,38 +258,38 @@ public final class HtmlGenerator {
                 String op = switch (u.op()) {
                     case Eventually, Globally, Next, Previous, Once, Historically -> temporal(u.op().syntax() + " ");
                     case Sum, Product -> keyword(u.op().syntax() + " ");
-                    case Minus -> "-";
+                    case Minus, BitNot -> escape(u.op().syntax());
                     default -> escape(u.op().syntax()) + " ";
                 };
                 yield op + exp(u.exp(), u.op().operandLevel());
             }
-            case QuantExp q -> keyword(q.quant().syntax()) + " " + exp(q.exp(), 20);
+            case QuantExp q -> keyword(q.quant().syntax()) + " " + exp(q.exp(), 200);
             case Quantified q -> keyword(q.quant().syntax() + (q.disj() ? " disj" : "")) + " "
                     + q.decl().locals().stream().map(x -> escape(x.text())).collect(Collectors.joining("; "))
-                    + keyword(" : ") + exp(q.decl().exp(), 21) + " | " + exp(q.body(), 1);
-            case IfThenElse i -> keyword("if ") + exp(i.condition(), 1) + keyword(" then ")
-                    + exp(i.then(), 1) + keyword(" else ") + exp(i.otherwise(), 1);
-            case Let l -> keyword("let ") + escape(l.local().text()) + keyword(" = ") + exp(l.value(), 16)
-                    + keyword(" in ") + exp(l.body(), 1);
-            case Anchor a -> temporal(a.initially() ? "initially " : "finally ") + exp(a.exp(), 3);
-            case TransitionExp t -> exp(t.from(), 1) + arrow(t.arrow()) + exp(t.to(), 0);
+                    + keyword(" : ") + exp(q.decl().exp(), 210) + " | " + exp(q.body(), 10);
+            case IfThenElse i -> keyword("if ") + exp(i.condition(), 10) + keyword(" then ")
+                    + exp(i.then(), 10) + keyword(" else ") + exp(i.otherwise(), 10);
+            case Let l -> keyword("let ") + escape(l.local().text()) + keyword(" = ") + exp(l.value(), 160)
+                    + keyword(" in ") + exp(l.body(), 10);
+            case Anchor a -> temporal(a.initially() ? "initially " : "finally ") + exp(a.exp(), 30);
+            case TransitionExp t -> exp(t.from(), 10) + arrow(t.arrow()) + exp(t.to(), 0);
             case Pattern p -> {
                 String body = switch (p.kind()) {
-                    case Precede, Follow -> exp(p.exps().get(0), 3)
+                    case Precede, Follow -> exp(p.exps().get(0), 30)
                             + temporal(p.kind() == PatternKind.Precede ? " must precede " : " must follow ")
-                            + exp(p.exps().get(1), 3);
+                            + exp(p.exps().get(1), 30);
                     default -> temporal(switch (p.kind()) {
                         case Never -> "never "; case Sometime -> "sometime ";
                         case LessOrOnce -> "lonce "; default -> "always ";
-                    }) + exp(p.exps().get(0), 3);
+                    }) + exp(p.exps().get(0), 30);
                 };
                 if (p.scope().isPresent()) {
                     PatternScope s = p.scope().get();
                     body += temporal(switch (s.kind()) {
                         case Before -> " before "; case BetweenAnd -> " between "; default -> " after ";
-                    }) + exp(s.exps().get(0), 11);
+                    }) + exp(s.exps().get(0), 110);
                     if (s.exps().size() > 1) body += temporal(s.kind() == ScopeKind.BetweenAnd ? " and " : " until ")
-                            + exp(s.exps().get(1), 11);
+                            + exp(s.exps().get(1), 110);
                 }
                 yield body;
             }

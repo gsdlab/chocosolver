@@ -161,6 +161,24 @@ final class Z3Cli {
         } catch (Exception ignored) { return false; }
     }
 
+    static boolean bitVecHint(File file, OptionSet options) {
+        try {
+            ModelFiles files = files(file, options);
+            if (ChocoEscapes.hasEscapes(files)) return false;
+            if (!java.util.regex.Pattern.compile("\\bbv[1-9][0-9]*\\b").matcher(files.text()).find()) return false;
+            ToIr.Result input = read(file, options, files);
+            return containsBitVec(input.model());
+        } catch (Exception ignored) { return false; }
+    }
+
+    private static boolean containsBitVec(Ir.Node node) {
+        if (node instanceof Ir.RefDecl r && BitVec.isTypeName(r.target().text())) return true;
+        if (node instanceof Ir.BitVecLit) return true;
+        if (node instanceof Ir.Call c && BitVec.isIrCall(c.function())) return true;
+        for (Ir.Node child : Core.children(node)) if (containsBitVec(child)) return true;
+        return false;
+    }
+
     static int run(File file, OptionSet options, PrintStream out) throws Exception {
         return run(file, options, out, false);
     }

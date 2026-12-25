@@ -50,10 +50,10 @@ public final class ClaferLexer {
      */
     private static final String[] Symbols = {
         "-->>", "]->>",
-        "<=>", "->>", "-->", "]->",
+        "<=>", "->>", "-->", "]->", ">>>",
         "<<", ">>", "->", ":=", "..", "||", "&&", "=>", "<=", ">=", "!=", "<:", ":>", "++", "--", "**", "-[",
         "=", "[", "]", "{", "}", "`", ":", "?", "+", "*", "|", "!", "<", ">", "-", "/", "%", "#", ",",
-        "&", ".", ";", "\\", "(", ")"
+        "&", "~", "^", ".", ";", "\\", "(", ")"
     };
 
     /**
@@ -125,6 +125,14 @@ public final class ClaferLexer {
 
     private static boolean isDigit(char c) {
         return c >= '0' && c <= '9';
+    }
+
+    private static boolean isHexDigit(char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+    }
+
+    private static boolean isBinDigit(char c) {
+        return c == '0' || c == '1';
     }
 
     private char peek(int offset) {
@@ -221,6 +229,22 @@ public final class ClaferLexer {
      */
     private void number() {
         int startPos = pos, startLine = line, startColumn = column;
+        if (peek(0) == '0' && (peek(1) == 'x' || peek(1) == 'X') && isHexDigit(peek(2))) {
+            advance(2);
+            while (pos < source.length() && (isHexDigit(peek(0)) || (peek(0) == '_' && isHexDigit(peek(1))))) {
+                advance();
+            }
+            emit(tokens, TokenKind.INT, startPos, startLine, startColumn);
+            return;
+        }
+        if (peek(0) == '0' && (peek(1) == 'b' || peek(1) == 'B') && isBinDigit(peek(2))) {
+            advance(2);
+            while (pos < source.length() && (isBinDigit(peek(0)) || (peek(0) == '_' && isBinDigit(peek(1))))) {
+                advance();
+            }
+            emit(tokens, TokenKind.INT, startPos, startLine, startColumn);
+            return;
+        }
         digits();
         TokenKind kind = TokenKind.INT;
         if (peek(0) == '.' && isDigit(peek(1))) {

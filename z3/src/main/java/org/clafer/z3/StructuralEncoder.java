@@ -40,8 +40,11 @@ final class StructuralEncoder {
             bound(children, d.groupCard(), s.alive(), d, "group cardinality");
             if (s.reference() == null) continue;
             for (Ir.ClaferDecl ancestor : slots.hierarchy(d)) if (ancestor.ref().isPresent()) {
-                SlotAllocator.Kind kind = SlotAllocator.kind(ancestor.ref().get().target().text());
-                var converted = expressions.numbers.convert(expressions.numbers.scalar(s.kind(), s.reference()), kind);
+                String targetName = ancestor.ref().get().target().text();
+                SlotAllocator.Kind kind = SlotAllocator.kind(targetName);
+                var converted = expressions.numbers.convert(
+                        expressions.numbers.scalar(s.kind(), s.bitWidth(), s.reference()),
+                        kind, SlotAllocator.bitWidth(targetName));
                 if (!converted.defined().isTrue())
                     track(ctx.mkImplies(s.alive(), converted.defined()), d, "reference refinement domain");
             }
@@ -138,12 +141,15 @@ final class StructuralEncoder {
                                             d.span(), d.origin(), "set reference uniqueness");
                                 } else track(distinct, d, "set reference uniqueness");
                             }
-                        } else for (int i = 0; i < local.size(); i++) for (int j = i + 1; j < local.size(); j++) {
-                            Slot a = local.get(i), b = local.get(j);
-                            track(ctx.mkImplies(ctx.mkAnd(a.alive(), b.alive()), ctx.mkNot(ctx.mkEq(
-                                    expressions.numbers.convert(expressions.numbers.scalar(a.kind(), a.reference()), kind).value(),
-                                    expressions.numbers.convert(expressions.numbers.scalar(b.kind(), b.reference()), kind).value()))),
-                                    d, "set reference uniqueness");
+                        } else {
+                            int keyWidth = SlotAllocator.bitWidth(key.target().text());
+                            for (int i = 0; i < local.size(); i++) for (int j = i + 1; j < local.size(); j++) {
+                                Slot a = local.get(i), b = local.get(j);
+                                track(ctx.mkImplies(ctx.mkAnd(a.alive(), b.alive()), ctx.mkNot(ctx.mkEq(
+                                        expressions.numbers.convert(expressions.numbers.scalar(a.kind(), a.bitWidth(), a.reference()), kind, keyWidth).value(),
+                                        expressions.numbers.convert(expressions.numbers.scalar(b.kind(), b.bitWidth(), b.reference()), kind, keyWidth).value()))),
+                                        d, "set reference uniqueness");
+                            }
                         }
                     }
                 }

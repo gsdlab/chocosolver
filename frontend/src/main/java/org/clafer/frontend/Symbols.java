@@ -365,6 +365,10 @@ public final class Symbols {
     }
 
     static final Set<String> Primitives = Set.of("string", "int", "integer", "decimal", "double", "real");
+
+    static boolean isPrimitive(String name) {
+        return Primitives.contains(name) || BitVec.isTypeName(name);
+    }
     private static final Set<String> Specials = Set.of("this", "parent", "dref", "root", "children", "noclafer");
 
     /**
@@ -479,7 +483,7 @@ public final class Symbols {
                 init = Optional.of(InitKind.FIXED);
             }
             // a primitive super, `: integer`, is a reference
-            if (superExp.isPresent() && superName(superExp.get()).filter(Primitives::contains).isPresent()) {
+            if (superExp.isPresent() && superName(superExp.get()).filter(Symbols::isPrimitive).isPresent()) {
                 if (reference.isPresent()) {
                     error(superExp.get().span(), "A clafer with a reference cannot have a primitive type as its super: "
                             + superName(superExp.get()).get());
@@ -591,7 +595,7 @@ public final class Symbols {
                 Exp left = foldReferenceTarget(b.left()), right = foldReferenceTarget(b.right());
                 if (left instanceof Literal a && a.kind() == LiteralKind.Int
                         && right instanceof Literal z && z.kind() == LiteralKind.Int) {
-                    BigInteger x = new BigInteger(a.text()), y = new BigInteger(z.text());
+                    BigInteger x = BitVec.parseIntegerLiteral(a.text()), y = BitVec.parseIntegerLiteral(z.text());
                     BigInteger value = switch (b.op()) {
                         case Add -> x.add(y);
                         case Sub -> x.subtract(y);
@@ -612,6 +616,14 @@ public final class Symbols {
          * {@code constantType}: a real literal, {@code 3.14}, is a decimal.
          */
         private static Optional<String> constantType(Exp exp) {
+            if (exp instanceof Syntax.Call call && BitVec.isTypeName(call.function().text())
+                    && call.args().size() == 1) {
+                Exp arg = call.args().get(0);
+                Exp inner = arg instanceof Unary u && u.op() == UnaryOp.Minus ? u.exp() : arg;
+                if (inner instanceof Literal l && l.kind() == LiteralKind.Int) {
+                    return Optional.of(call.function().text());
+                }
+            }
             Exp e = exp instanceof Unary u && u.op() == UnaryOp.Minus ? u.exp() : exp;
             if (e instanceof Literal l) {
                 return Optional.of(switch (l.kind()) {
@@ -981,7 +993,7 @@ public final class Symbols {
          */
         private Optional<Type> resolveFirst(ClaferSymbol c, ClaferId id) {
             String name = last(id);
-            if (Primitives.contains(name)) {
+            if (isPrimitive(name)) {
                 return Optional.of(Type.of(name));
             }
             if (Specials.contains(name)) {
@@ -1125,6 +1137,12 @@ public final class Symbols {
                 }
                 if (types.size() == 1) {
                     return Optional.of(Type.of(types.iterator().next()));
+                }
+                if (types.size() == 2 && types.contains("integer")) {
+                    String other = types.stream().filter(t -> !t.equals("integer")).findFirst().orElse("");
+                    if (BitVec.isTypeName(other)) {
+                        return Optional.of(Type.of(other));
+                    }
                 }
                 if (types.equals(Set.of("decimal", "integer"))) {
                     return Optional.of(Type.of("decimal"));
