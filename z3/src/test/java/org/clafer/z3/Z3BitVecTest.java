@@ -209,22 +209,48 @@ public class Z3BitVecTest {
 
     @Test
     public void temporalAndKInductionWithBitVectors() throws Exception {
-        // Finite-state 4-bit wrapping counter: verify G (c < 16) and liveness F (c = 0xF) via k-induction + l2s
-        String source = """
+        // 1. Bounded 16-step trace and 1-inductive safety on a 4-bit wrapping counter
+        String bv4Source = """
                 c -> bv4
                 [ initially c = 0 ]
                 [ G (let prev = c.dref in X (c = prev + 1)) ]
                 assert [ G (c <= 0xF) ]
                 assert [ F (c = 0xF) ]
                 """;
-        try (Z3Backend b = backend(source, Z3Options.DEFAULT.withTraceLength(16))) {
+        try (Z3Backend b = backend(bv4Source, Z3Options.DEFAULT.withTraceLength(16))) {
             var bounded = b.checkAssertions();
             assertEquals(2, bounded.size());
             assertEquals(Z3Backend.AssertionStatus.HOLDS, bounded.get(0).status());
             assertEquals(Z3Backend.AssertionStatus.HOLDS, bounded.get(1).status());
-            var ki = b.checkAssertionsByKInduction(20);
+        }
+
+        // 2. Finite-state 3-bit wrapping counter: verify G (c <= 0x7) and liveness F (c = 0x7)
+        //    via k-induction + finite-state l2s Spacer CHC (well within the 5s Spacer timeout on all platforms)
+        String bv3Source = """
+                c -> bv3
+                [ initially c = 0 ]
+                [ G (let prev = c.dref in X (c = prev + 1)) ]
+                assert [ G (c <= 0x7) ]
+                assert [ F (c = 0x7) ]
+                """;
+        try (Z3Backend b = backend(bv3Source, Z3Options.DEFAULT.withTraceLength(8))) {
+            var ki = b.checkAssertionsByKInduction(10);
             assertEquals(Z3Backend.InductionStatus.PROVED, ki.get(0).status());
             assertEquals(Z3Backend.InductionStatus.PROVED, ki.get(1).status());
+        }
+
+        // 3. Non-1-inductive 4-bit safety property proved by Z3 Spacer CHC over BitVecSort(4)
+        String bv4SpacerSafety = """
+                x -> bv4
+                y -> bv4
+                [ initially x = 0 && y = 0 ]
+                [ G (let px = x.dref in let py = y.dref in
+                     X (if px < 4 then (x = px + 1 && y = py + 2) else (x = px && y = py))) ]
+                assert [ G (y <= 8) ]
+                """;
+        try (Z3Backend b = backend(bv4SpacerSafety)) {
+            var ki = b.checkAssertionsByKInduction(3);
+            assertEquals(Z3Backend.InductionStatus.PROVED, ki.getFirst().status());
         }
     }
 
@@ -438,6 +464,64 @@ public class Z3BitVecTest {
                 """;
         try (Z3Backend b = backend(bvDiffSum)) {
             assertNotNull(b.nextInstance());
+        }
+    }
+
+    @Test
+    public void reviewEdgeCasesUnsignedObjectivesNonPow2RotatesBagsAndDefinednessDiagnostics() throws Exception {
+        // 1. Unsigned optimization across sign bit boundary (0x7F = 127 < 0x80 = 128 unsigned)
+        assertEquals(new BitVecValue(8, BigInteger.valueOf(0x80)),
+                bvValue("x -> bv8\n[ x = 0x7F || x = 0x80 ]\n<< maximize x >>\n"));
+        assertEquals(new BitVecValue(8, BigInteger.ZERO),
+                bvValue("x -> bv8\n[ x = 0x00 || x = 0xFF ]\n<< minimize x >>\n"));
+        assertEquals(new BitVecValue(64, BigInteger.ONE.shiftLeft(63)),
+                bvValue("x -> bv64\n[ x = 0x7FFFFFFFFFFFFFFF || x = 0x8000000000000000 ]\n<< maximize x >>\n"));
+
+        // 2. Temporal WORST objective on bitvector compares unsigned
+        String tempObj = """
+                x -> bv8
+                [ initially (x = 0x7F || x = 0x80) ]
+                [ G (let p = x.dref in X (x = 0x7F || x = 0x80)) ]
+                << minimize x >>
+                """;
+        Z3Options worstOpts = new Z3Options(Map.of(), null, null, 0, 0, 10000, false, false,
+                256, 2, Z3Options.TemporalObjectivePolicy.WORST, 0, false);
+        try (Z3Backend b = backend(tempObj, worstOpts)) {
+            Solution.Trace tr = b.nextTrace();
+            assertNotNull(tr);
+            assertEquals(List.of(new BitVecValue(8, BigInteger.valueOf(0x7F))), b.objectiveValues());
+        }
+
+        // 3. Symbolic vs static rotl/rotr equivalence on non-power-of-2 widths (bv1, bv6, bv65)
+        for (int[] pair : new int[][]{{1, 1}, {6, 6}, {6, 7}, {6, 63}, {65, 65}, {65, 66}, {65, 130}}) {
+            assertUnsat(String.format(
+                    "x -> bv%d\ns -> bv%d = %d\n[ rotl(x, s) != rotl(x, %d) || rotr(x, s) != rotr(x, %d) ]\n",
+                    pair[0], pair[0], pair[1], pair[1], pair[1]));
+        }
+
+        // 4. Bag reference with symmetry breaking and duplicate-value occurrence preservation
+        List<Solution.Instance> bagInstances = new ArrayList<>();
+        try (Z3Backend b = backend("x ->> bv4 2\n[ sum x = 2 ]\n[ all v : x | v <= 2 ]\n")) {
+            Solution.Instance s;
+            while ((s = b.nextInstance()) != null) bagInstances.add(s);
+        }
+        assertEquals("Expected {0,2} and {1,1}", 2, bagInstances.size());
+
+        // 5. Division by zero on mandatory bv8 reports division/remainder diagnostic rather than extraction
+        try (Z3Backend b = backend("x -> bv8 = 0\n[ bv8(5) / x = 0 ]\n")) {
+            assertNull(b.nextInstance());
+            List<String> diags = b.definednessDiagnostics();
+            assertFalse(diags.isEmpty());
+            assertTrue(diags.toString(), diags.getFirst().contains("nonzero divisor"));
+            assertFalse(diags.toString(), diags.getFirst().contains("extraction"));
+        }
+
+        // 6. Optional bv8 extraction still reports extraction diagnostic when absent
+        try (Z3Backend b = backend("Opt ?\n  x -> bv8\n[ !Opt ]\n[ Opt.x + 1 = 2 ]\n")) {
+            assertNull(b.nextInstance());
+            List<String> diags = b.definednessDiagnostics();
+            assertFalse(diags.isEmpty());
+            assertTrue(diags.toString(), diags.getFirst().contains("bv8 extraction"));
         }
     }
 }

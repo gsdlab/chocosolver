@@ -79,6 +79,25 @@ final class ExpressionEncoder {
     private final Map<Type, Value> references = new HashMap<>();
     private final Map<Type, Value> parents = new HashMap<>();
     private final Map<String, Value> children = new HashMap<>();
+    private Set<BoolExpr> mandatoryAlives;
+
+    private Set<BoolExpr> mandatoryAlives() {
+        if (mandatoryAlives != null) return mandatoryAlives;
+        Set<BoolExpr> out = new HashSet<>();
+        for (Slot s : slots.slots) {
+            boolean mandatory = true;
+            for (Slot cur = s; cur != slots.root; cur = cur.parent()) {
+                ClaferDecl d = cur.declaration();
+                if (d.isAbstract() || d.card().low() < 1) { mandatory = false; break; }
+                long localCount = slots.childrenOf(cur.parent()).stream()
+                        .filter(sib -> sib.declaration() == d).count();
+                if (d.card().low() < localCount) { mandatory = false; break; }
+            }
+            if (mandatory) out.add(s.alive());
+        }
+        mandatoryAlives = out;
+        return out;
+    }
 
     ExpressionEncoder(Context ctx, SlotAllocator slots, NumericEncoding numbers, GuardedLowering lowering) {
         this(ctx, slots, numbers, lowering, null);
@@ -441,8 +460,9 @@ final class ExpressionEncoder {
                 return new Scalar(BITVEC, bitWidth, terms.getFirst().value(), value.defined());
             }
             SourceSpan source = sourceSpans.get(value);
-            if (source != null) extractions.add(BitVec.typeName(bitWidth)
-                    + " extraction at " + source.line() + ":" + source.column() + " requires exactly one distinct value");
+            if (source != null && !(terms.size() == 1 && mandatoryAlives().contains(terms.getFirst().active())))
+                extractions.add(BitVec.typeName(bitWidth)
+                        + " extraction at " + source.line() + ":" + source.column() + " requires exactly one distinct value");
             if (terms.isEmpty()) return new Scalar(BITVEC, bitWidth, result, ctx.mkFalse());
             if (terms.size() == 1) {
                 Term t = terms.getFirst();
@@ -735,7 +755,13 @@ final class ExpressionEncoder {
             }
             default: break;
         }
-        Scalar result = numbers.binary(op, scalar(a), scalar(b));
+        Scalar leftScalar = scalar(a), rightScalar = scalar(b);
+        Scalar result = numbers.binary(op, leftScalar, rightScalar);
+        if (result.kind() == BITVEC && (op == BinaryOp.DIV || op == BinaryOp.MOD)
+                && !(rightScalar.value() instanceof BitVecNum n && n.getBigInteger().signum() != 0)) {
+            extractions.add("bitvector " + (op == BinaryOp.DIV ? "division" : "remainder")
+                    + " at " + source.span().line() + ":" + source.span().column() + " requires a nonzero divisor");
+        }
         return single(result.kind(), result.bitWidth(), result.value(), result.defined());
     }
     private Value restrict(Value a, Value b, boolean domain) {
@@ -942,8 +968,14 @@ final class ExpressionEncoder {
             case "bvand", "bvor", "bvxor", "bvshl", "bvlshr", "bvashr", "rotl", "rotr",
                     "bvudiv", "bvurem", "bvsdiv", "bvsrem" -> {
                 if (e.args().size() != 2) throw new UnsupportedModel(e.span(), fn + " call arity " + e.args().size());
-                Scalar res = numbers.bvBinary(fn, scalar(evaluate(e.args().get(0), env)),
-                        scalar(evaluate(e.args().get(1), env)));
+                Scalar left = scalar(evaluate(e.args().get(0), env));
+                Scalar right = scalar(evaluate(e.args().get(1), env));
+                Scalar res = numbers.bvBinary(fn, left, right);
+                if ((fn.equals("bvudiv") || fn.equals("bvurem") || fn.equals("bvsdiv") || fn.equals("bvsrem"))
+                        && !(right.value() instanceof BitVecNum n && n.getBigInteger().signum() != 0)) {
+                    extractions.add("bitvector " + (fn.endsWith("div") ? "division" : "remainder")
+                            + " at " + e.span().line() + ":" + e.span().column() + " requires a nonzero divisor");
+                }
                 yield single(res.kind(), res.bitWidth(), res.value(), res.defined());
             }
             case "bvult", "bvule", "bvugt", "bvuge", "bvslt", "bvsle", "bvsgt", "bvsge" -> {

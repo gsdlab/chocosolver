@@ -919,6 +919,30 @@ public final class Symbols {
             c.referenceIds = leaves.stream().map(t -> t.clafer().map(ClaferSymbol::uid).orElseGet(() -> t.primitive().get()))
                     .toList();
             Optional<Type> type = setExp ? setExpType(leaves) : leaves.size() == 1 ? Optional.of(leaves.get(0)) : Optional.empty();
+            if (setExp && type.isEmpty()
+                    && leaves.stream().anyMatch(t -> t.primitive().filter(BitVec::isTypeName).isPresent())) {
+                Set<String> bvTypes = new java.util.LinkedHashSet<>();
+                Set<String> otherTypes = new java.util.LinkedHashSet<>();
+                for (Type leaf : leaves) {
+                    if (leaf.primitive().isPresent()) {
+                        String p = leaf.primitive().get();
+                        if (BitVec.isTypeName(p)) {
+                            bvTypes.add(p);
+                        } else {
+                            otherTypes.add(p);
+                        }
+                    } else if (leaf.clafer().isPresent()) {
+                        otherTypes.add(leaf.clafer().get().uid());
+                    }
+                }
+                if (bvTypes.size() > 1) {
+                    error(target.span(), "Bitvector width mismatch in reference target: cannot combine "
+                            + String.join(" and ", bvTypes));
+                } else {
+                    error(target.span(), "Cannot combine bitvector " + bvTypes.iterator().next()
+                            + " with " + String.join(", ", otherTypes) + " in reference target");
+                }
+            }
             c.reference = new Reference(target.span(), isSet, target,
                     type.flatMap(Type::clafer), type.flatMap(Type::primitive));
         }

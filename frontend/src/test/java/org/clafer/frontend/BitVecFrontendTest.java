@@ -233,5 +233,77 @@ public class BitVecFrontendTest {
         assertTrue(html, html.contains("bv64") && html.contains("rotl"));
         String json = ModelJson.generate(captured[0], files, false);
         assertTrue(json, json.contains("bv64") && json.contains("0x0000000000001234"));
+
+        // Goal containing arithmetic right shift must stay parenthesized in rendered HTML
+        ToIr.Result goalRes = ToIr.toIr("x -> bv8\n<< minimize (x >> 1) >>\n", ToIr.LetMode.CAPTURE);
+        assertEquals(List.of(), goalRes.messages());
+        String goalHtml = HtmlGenerator.render(goalRes, true);
+        assertTrue(goalHtml, goalHtml.contains("(<a href=\"#x\"><span class=\"reference\">x</span></a> &gt;&gt; 1)"));
+    }
+
+    @Test
+    public void malformedHexAndBinaryLiteralsAreRejectedWithoutTokenSplitting() {
+        // Even when a trailing letter matches a clafer in scope, malformed hex/binary must error cleanly
+        for (String bad : new String[]{
+                "x -> bv8\n[ x = 0x ]\n",
+                "g ?\nx -> bv8\n[ x = 0x1g ]\n",
+                "xGG ?\na -> bv8\n[ a = 0xGG ]\n",
+                "x -> bv8\n[ x = 0x_1 ]\n",
+                "x -> bv8\n[ x = 0x1_ ]\n",
+                "x -> bv8\n[ x = 0x1__2 ]\n",
+                "x -> bv8\n[ x = 0b ]\n",
+                "x -> bv8\n[ x = 0b102 ]\n",
+                "x -> bv8\n[ x = 0b_1 ]\n",
+                "x -> bv8\n[ x = 0b1_ ]\n"
+        }) {
+            ToIr.Result res = ToIr.toIr(bad, ToIr.LetMode.CAPTURE);
+            assertFalse("Expected diagnostic for: " + bad, res.messages().isEmpty());
+            assertTrue("Expected literal diagnostic for: " + bad + ", got: " + res.messages(),
+                    res.messages().stream().anyMatch(m -> m.contains("Invalid hexadecimal literal")
+                            || m.contains("Invalid binary literal")));
+        }
+
+        // Explicit IR lexer rejects malformed hex/binary literals too
+        for (String badExplicit : new String[]{
+                "//# OPTIONS --explicit\n0..* x -> bv8 1..1 {}\n[x.dref = bv8(0x1g)]\n",
+                "//# OPTIONS --explicit\n0..* x -> bv8 1..1 {}\n[x.dref = bv8(0b102)]\n",
+                "//# OPTIONS --explicit\n0..* x -> bv8 1..1 {}\n[x.dref = bv8(0x)]\n"
+        }) {
+            ExplicitParser.Result res = ExplicitParser.parse(badExplicit);
+            assertFalse("Expected explicit diagnostic for: " + badExplicit, res.diagnostics().isEmpty());
+        }
+    }
+
+    @Test
+    public void syntaxPrinterRoundTripsCallsGoalsAndUnionComArgs() {
+        for (String model : new String[]{
+                "x -> bv8\n[ x = bv8(0xff) ]\n",
+                "x -> bv8\n[ rotl(x, 1) = 0x02 ]\n",
+                "x -> bv16\n[ extract(x, 7, 0) = bv8(0x01) ]\n",
+                "x -> bv8\n[ rotl(bv8(1), 2) = x ]\n",
+                "x -> bv8\n<< minimize (x >> 1) >>\n",
+                "a -> bv8 = 1\n<< minimize a >>\n",
+                "x -> bv8\n[ rotl((x, 1), 2) = x ]\n"
+        }) {
+            ClaferParser.Result p1 = ClaferParser.parse(model);
+            assertEquals(model + " -> " + p1.diagnostics(), List.of(), p1.diagnostics());
+            String printed = SyntaxPrinter.print(p1.model());
+            ClaferParser.Result p2 = ClaferParser.parse(printed);
+            assertEquals("Failed to re-parse SyntaxPrinter output: " + printed + " -> " + p2.diagnostics(),
+                    List.of(), p2.diagnostics());
+            assertEquals("SyntaxPrinter round-trip changed AST for: " + model + "\nprinted: " + printed,
+                    printed, SyntaxPrinter.print(p2.model()));
+        }
+    }
+
+    @Test
+    public void mismatchedBitVecReferenceTargetReportsDiagnostic() {
+        ToIr.Result mismatch = ToIr.toIr("x -> bv8(1) ++ bv16(2)\n", ToIr.LetMode.CAPTURE);
+        assertFalse("Expected width mismatch error for reference target", mismatch.messages().isEmpty());
+        assertTrue(mismatch.messages().toString(), mismatch.messages().getFirst().contains("width mismatch"));
+
+        ToIr.Result mixed = ToIr.toIr("x -> bv8(1) ++ \"hi\"\n", ToIr.LetMode.CAPTURE);
+        assertFalse("Expected type error for mixed bv8/string reference target", mixed.messages().isEmpty());
+        assertTrue(mixed.messages().toString(), mixed.messages().getFirst().contains("Cannot combine bitvector bv8"));
     }
 }

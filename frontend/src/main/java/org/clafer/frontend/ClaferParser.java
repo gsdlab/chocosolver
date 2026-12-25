@@ -928,11 +928,14 @@ public final class ClaferParser {
         if (inGoal || inDelimited || !at("<<")) {
             return false;
         }
+        Token next = peek(1);
+        if (is(next, "minimize") || is(next, "maximize")) {
+            return true;
+        }
         if (peek().span().line() <= last().span().endLine()) {
             return false;
         }
-        Token next = peek(1);
-        return is(next, "minimize") || is(next, "maximize") || is(next, "min") || is(next, "max");
+        return is(next, "min") || is(next, "max");
     }
 
     private Exp expShift() {

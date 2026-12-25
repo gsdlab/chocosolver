@@ -211,7 +211,7 @@ public final class HtmlGenerator {
                     case MaxDeprecated -> deprecated("max ", "maximize");
                     default -> keyword(g.kind().syntax() + " ");
                 });
-                g.exps().forEach(e -> out.append(exp(e, 0)));
+                g.exps().forEach(e -> out.append(exp(e, 0, true, false)));
                 out.append("&gt;&gt;");
             }
         }
@@ -239,11 +239,20 @@ public final class HtmlGenerator {
     }
 
     private String exp(Exp e, int level) {
+        return exp(e, level, false, false);
+    }
+
+    private String exp(Exp e, int level, boolean inGoal, boolean inCallArg) {
+        boolean parens = e.level() < level
+                || (inGoal && e instanceof Binary b && b.op() == BinaryOp.AShr)
+                || (inCallArg && e instanceof Binary b && b.op() == BinaryOp.UnionCom);
+        boolean childGoal = parens ? false : inGoal;
+        boolean childCallArg = parens ? false : inCallArg;
         String text = switch (e) {
             case ClaferId id -> id.name().path().stream().map(x -> ident(x, false)).collect(Collectors.joining("\\"));
             case Literal l -> escape(l.text());
             case Call c -> escape(c.function().text()) + "("
-                    + c.args().stream().map(a -> exp(a, 0)).collect(Collectors.joining(", ")) + ")";
+                    + c.args().stream().map(a -> exp(a, 0, false, true)).collect(Collectors.joining(", ")) + ")";
             case Binary b -> {
                 String op = switch (b.op()) {
                     case Until, Since, Triggered, WeakUntil -> temporal(" " + b.op().syntax() + " ");
@@ -252,7 +261,8 @@ public final class HtmlGenerator {
                     case IntersectionDeprecated -> deprecated("&", "**");
                     default -> " " + escape(b.op().syntax()) + " ";
                 };
-                yield exp(b.left(), b.op().level()) + op + exp(b.right(), b.op().level() + 1);
+                yield exp(b.left(), b.op().level(), childGoal, childCallArg) + op
+                        + exp(b.right(), b.op().level() + 1, childGoal, childCallArg);
             }
             case Unary u -> {
                 String op = switch (u.op()) {
@@ -261,17 +271,17 @@ public final class HtmlGenerator {
                     case Minus, BitNot -> escape(u.op().syntax());
                     default -> escape(u.op().syntax()) + " ";
                 };
-                yield op + exp(u.exp(), u.op().operandLevel());
+                yield op + exp(u.exp(), u.op().operandLevel(), childGoal, childCallArg);
             }
-            case QuantExp q -> keyword(q.quant().syntax()) + " " + exp(q.exp(), 200);
+            case QuantExp q -> keyword(q.quant().syntax()) + " " + exp(q.exp(), 200, childGoal, childCallArg);
             case Quantified q -> keyword(q.quant().syntax() + (q.disj() ? " disj" : "")) + " "
                     + q.decl().locals().stream().map(x -> escape(x.text())).collect(Collectors.joining("; "))
-                    + keyword(" : ") + exp(q.decl().exp(), 210) + " | " + exp(q.body(), 10);
+                    + keyword(" : ") + exp(q.decl().exp(), 210) + " | " + exp(q.body(), 10, childGoal, childCallArg);
             case IfThenElse i -> keyword("if ") + exp(i.condition(), 10) + keyword(" then ")
-                    + exp(i.then(), 10) + keyword(" else ") + exp(i.otherwise(), 10);
+                    + exp(i.then(), 10, childGoal, childCallArg) + keyword(" else ") + exp(i.otherwise(), 10, childGoal, childCallArg);
             case Let l -> keyword("let ") + escape(l.local().text()) + keyword(" = ") + exp(l.value(), 160)
-                    + keyword(" in ") + exp(l.body(), 10);
-            case Anchor a -> temporal(a.initially() ? "initially " : "finally ") + exp(a.exp(), 30);
+                    + keyword(" in ") + exp(l.body(), 10, childGoal, childCallArg);
+            case Anchor a -> temporal(a.initially() ? "initially " : "finally ") + exp(a.exp(), 30, childGoal, childCallArg);
             case TransitionExp t -> exp(t.from(), 10) + arrow(t.arrow()) + exp(t.to(), 0);
             case Pattern p -> {
                 String body = switch (p.kind()) {
@@ -294,7 +304,7 @@ public final class HtmlGenerator {
                 yield body;
             }
         };
-        return e.level() < level ? "(" + text + ")" : text;
+        return parens ? "(" + text + ")" : text;
     }
 
     private static String errors(ToIr.Result result) {

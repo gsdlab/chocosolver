@@ -229,20 +229,35 @@ public final class ClaferLexer {
      */
     private void number() {
         int startPos = pos, startLine = line, startColumn = column;
-        if (peek(0) == '0' && (peek(1) == 'x' || peek(1) == 'X') && isHexDigit(peek(2))) {
+        if (peek(0) == '0' && (peek(1) == 'x' || peek(1) == 'X' || peek(1) == 'b' || peek(1) == 'B')) {
+            boolean hex = peek(1) == 'x' || peek(1) == 'X';
             advance(2);
-            while (pos < source.length() && (isHexDigit(peek(0)) || (peek(0) == '_' && isHexDigit(peek(1))))) {
+            int digitCount = 0;
+            boolean prevUnderscore = false;
+            boolean invalid = false;
+            while (pos < source.length() && (isLetter(peek(0)) || isDigit(peek(0)) || peek(0) == '_' || peek(0) == '\'')) {
+                char ch = peek(0);
+                if (ch == '_') {
+                    if (digitCount == 0 || prevUnderscore) {
+                        invalid = true;
+                    }
+                    prevUnderscore = true;
+                } else if (hex ? isHexDigit(ch) : isBinDigit(ch)) {
+                    digitCount++;
+                    prevUnderscore = false;
+                } else {
+                    invalid = true;
+                    prevUnderscore = false;
+                }
                 advance();
             }
-            emit(tokens, TokenKind.INT, startPos, startLine, startColumn);
-            return;
-        }
-        if (peek(0) == '0' && (peek(1) == 'b' || peek(1) == 'B') && isBinDigit(peek(2))) {
-            advance(2);
-            while (pos < source.length() && (isBinDigit(peek(0)) || (peek(0) == '_' && isBinDigit(peek(1))))) {
-                advance();
+            if (digitCount == 0 || prevUnderscore || invalid) {
+                diagnostics.add(new Diagnostic(new SourceSpan(startLine, startColumn, line, column),
+                        "Invalid " + (hex ? "hexadecimal" : "binary") + " literal '"
+                                + source.substring(startPos, pos) + "'"));
+            } else {
+                emit(tokens, TokenKind.INT, startPos, startLine, startColumn);
             }
-            emit(tokens, TokenKind.INT, startPos, startLine, startColumn);
             return;
         }
         digits();
