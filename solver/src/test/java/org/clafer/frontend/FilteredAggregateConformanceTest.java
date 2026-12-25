@@ -15,6 +15,10 @@ import static org.junit.Assert.*;
 /** Witnesses for Aggregate.Fold.evalFiltered in clafer-semantics. */
 public class FilteredAggregateConformanceTest {
     private static void sat(String source, boolean expected) throws Exception {
+        sat(source, expected, true);
+    }
+
+    private static void sat(String source, boolean expected, boolean checkAlloy) throws Exception {
         var input = ToIr.toIr(source);
         assertEquals(source, List.of(), input.messages());
         var ast = ToAst.toAst(input.model());
@@ -25,9 +29,11 @@ public class FilteredAggregateConformanceTest {
         try (var z3 = new Z3Backend(input)) {
             assertEquals("Z3: " + source, expected, z3.nextInstance() != null);
         }
-        var alloy = AlloyGenerator.translate(input.model(), input.scopes().orElseThrow().clafers(), 2);
-        assertEquals("Alloy: " + source + "\n" + alloy.code(), expected,
-                Z3TemporalConformanceTest.alloy(alloy.code(), 6, 2).next().isPresent());
+        if (checkAlloy) {
+            var alloy = AlloyGenerator.translate(input.model(), input.scopes().orElseThrow().clafers(), 2);
+            assertEquals("Alloy: " + source + "\n" + alloy.code(), expected,
+                    Z3TemporalConformanceTest.alloy(alloy.code(), 6, 2).next().isPresent());
+        }
     }
 
     @Test public void resourceAllocationAndRepeatedValues() throws Exception {
@@ -68,6 +74,32 @@ public class FilteredAggregateConformanceTest {
         sat("A 2\n[ sum a : A where 1 = 1 | 5 % 0 = 0 ]\n", false);
     }
 
+    @Test public void skippedSymbolicBodiesDoNotImposeArithmeticBounds() throws Exception {
+        String model = "//# OPTIONS --minint=-20 --maxint=20\nFlag ?\nA 2\n  n -> integer\n  [ n >= 5 ]\n";
+        for (String op : List.of("sum", "product")) {
+            int identity = op.equals("sum") ? 0 : 1;
+            sat(model + "[ " + op + " a : A where some Flag | 1 / (a.n * a.n) = " + identity + " ]\n", true);
+            sat(model + "[ " + op + " a : A where some Flag | 1 % (a.n * a.n) = " + identity + " ]\n", true);
+            // Alloy does not support the legacy unary product; test the two
+            // backends that do, including its use inside a divisor's definedness.
+            sat(model + "[ no Flag ]\n[ " + op + " a : A where some Flag | product A.n = " + identity + " ]\n", true, false);
+            sat(model + "[ no Flag ]\n[ " + op + " a : A where some Flag | 1 / (product A.n) = " + identity + " ]\n", true, false);
+        }
+    }
+
+    @Test public void productIdentitySurvivesAnIntegerRangeExcludingOne() throws Exception {
+        sat("//# OPTIONS --minint=2 --maxint=5\nA 2\n  n -> integer\n  pick ?\n"
+                + "[ product a : A where some a.pick | a.n = 1 ]\n", true);
+    }
+
+    @Test public void absentQuantifierMembersDoNotEvaluateAggregates() throws Exception {
+        String model = "//# OPTIONS --minint=-20 --maxint=20\nP ?\nA 2\n  n -> integer\n  [ n >= 5 ]\n";
+        for (String op : List.of("sum", "product")) {
+            sat(model + "[ all p : P | " + op + " a : A where some a | 1 / (a.n * a.n) = 0 ]\n", true);
+            sat(model + "[ all p : P | " + op + " a : A where 1 / (a.n * a.n) = 0 | 1 = 0 ]\n", true);
+        }
+    }
+
     @Test public void selectedValuesAndDomainIdentity() throws Exception {
         String model = "A 2\n  n -> integer = 3\n";
         sat(model + "[ product a : A where 1 = 1 | a.n = 9 ]\n", true);
@@ -84,6 +116,17 @@ public class FilteredAggregateConformanceTest {
         sat("P 2\n  A 2\n  [ sum a : A where a.parent = this | 1 = 2 ]\n", true);
         sat("A 2\n[ all a : A | sum b : A where b = a | 1 = 1 ]\n", true);
         sat("A 2\n[ let chosen = A in sum a : chosen where 1 = 1 | 1 = 2 ]\n", true);
+    }
+
+    @Test public void aggregateResultsRemainScalarsWhenAggregatedAgain() throws Exception {
+        for (String inner : List.of("sum", "product")) {
+            int expected = inner.equals("sum") ? 6 : 9;
+            for (String outer : List.of("sum", "product")) {
+                String fold = inner + " a : A where some a | 3";
+                sat("A 2\n[ let n = (" + fold + ") in " + outer + " n = " + expected + " ]\n", true);
+                sat("A 2\n[ " + outer + " (" + fold + ") = " + expected + " ]\n", true);
+            }
+        }
     }
 
     @Test public void temporalBodiesUseTheCurrentStateAndLetsCaptureTheResult() throws Exception {

@@ -2319,6 +2319,7 @@ public class AstCompiler {
                         && !members[i].equals(setMembers[i])
                         ? and(members[i], setMembers[i])
                         : members[i];
+                active = and(currentGuard(), active);
                 if (active.getDomain().isFalse()) {
                     continue;
                 }
@@ -2336,7 +2337,7 @@ public class AstCompiler {
         }
 
         private IrExpr visit(AstProduct ast) {
-            return concatRefs(ast.set(), new Product(getMulRange()));
+            return concatRefs(ast.set(), new Product(getMulRange().insert(1)));
         }
 
         private IrExpr visit(AstBoolArithm ast) {
@@ -2614,7 +2615,9 @@ public class AstCompiler {
             }
             if (!ast.product()) return add(terms.toArray(new IrIntExpr[0]));
             IrIntExpr result = One;
-            for (IrIntExpr term : terms) result = mul(result, term, getMulRange());
+            // A skipped term (and an empty prefix) contributes 1 even when the
+            // model's integer/multiplication range excludes that identity.
+            for (IrIntExpr term : terms) result = mul(result, term, getMulRange().insert(1));
             return result;
         }
 
@@ -2647,7 +2650,14 @@ public class AstCompiler {
                         locals.put(quantLocals.getFst(), quantLocals.getSnd());
                     }
                 }
-                IrBoolExpr compiledBody = compile(ast.body());
+                IrBoolExpr outerGuard = evaluationGuard;
+                IrBoolExpr compiledBody;
+                try {
+                    evaluationGuard = and(outerGuard, and(constraints));
+                    compiledBody = compile(ast.body());
+                } finally {
+                    evaluationGuard = outerGuard;
+                }
                 if (Quantifier.All.equals(ast.quantifier())) {
                     compiled.add(implies(and(constraints), compiledBody));
                 } else {

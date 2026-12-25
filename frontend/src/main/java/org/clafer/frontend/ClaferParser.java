@@ -856,7 +856,12 @@ public final class ClaferParser {
         Token t = peek();
         if ((is(t, "sum") || is(t, "product")) && peek(1).kind() == TokenKind.WORD && is(peek(2), ":")) {
             take();
+            Token binder = peek();
             Ident local = ident("the name of a comprehension variable");
+            if (Set.of("Sing", "root", "this", "parent", "dref", "int", "integer", "string", "real",
+                    "double", "bool", "boolean", "noclafer").contains(local.text())) {
+                throw error(binder, "Reserved comprehension variable name '" + local.text() + "'");
+            }
             expect(":");
             Exp domain = exp21();
             // Contextual delimiter: `where` remains a legal clafer name.

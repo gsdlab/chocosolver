@@ -40,4 +40,12 @@ public class FilteredAggregateTest {
             assertFalse(source, ToIr.toIr(source).messages().isEmpty());
         }
     }
+
+    @Test public void rejectsReservedBinderNames() {
+        for (String name : List.of("Sing", "root", "this", "parent", "dref", "int", "integer", "string",
+                "real", "double", "bool", "boolean", "noclafer")) {
+            String source = "A\n[ sum " + name + " : A where 1 = 1 | 1 = 1 ]\n";
+            assertFalse(source, ToIr.toIr(source).messages().isEmpty());
+        }
+    }
 }

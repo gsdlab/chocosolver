@@ -85,7 +85,8 @@ s1 : Server
 ```
 
 The local `v` is in scope in the filter and body; `this` still names the enclosing
-server. Each domain instance contributes once, even if several contribute the same
+server. Reserved navigation names such as `this` cannot be used as binders.
+Each domain instance contributes once, even if several contribute the same
 number. An empty selection yields `0` for `sum` and `1` for `product`. The filter
 must be defined for every member of the domain. The body needs to be defined only
 for selected members: `sum v : VM where 1 = 0 | 1 / 0` is zero, but an undefined

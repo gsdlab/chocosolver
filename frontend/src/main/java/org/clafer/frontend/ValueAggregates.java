@@ -136,6 +136,7 @@ final class ValueAggregates {
             case IntLit n -> n;
             case DecimalLit n -> n;
             case DoubleLit n -> n;
+            case FilteredAggregate a -> rewrite(a, env);
             case Unary u -> rewrite(u, env);
             case Binary b when !SetOps.contains(b.op()) -> rewrite(b, env);
             // a difference or an intersection has equal values once; arithmetic adds its values

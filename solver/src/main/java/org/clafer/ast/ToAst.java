@@ -425,8 +425,16 @@ public final class ToAst {
                 AstBoolExpr filterDefined = defined(a.filter(), true);
                 AstBoolExpr filter = bool(a, convert(a.filter(), false));
                 AstBoolExpr bodyDefined = defined(a.body(), true);
-                return Asts.and(domainDefined, Asts.all(new AstDecl(false, new AstLocal[]{local}, domain),
-                        Asts.and(filterDefined, Asts.implies(filter, bodyDefined))));
+                // Compile definedness under the same evaluation guards as values.
+                // An implication alone would still compile partial arithmetic in
+                // the skipped body and impose its auxiliary bounds on the model.
+                AstSetExpr filtersDefined = new AstFilteredAggregate(true, local, domain,
+                        Asts.equal(Asts.constant(1), Asts.constant(1)),
+                        Asts.ifThenElse(filterDefined, Asts.constant(1), Asts.constant(0)));
+                AstSetExpr bodiesDefined = new AstFilteredAggregate(true, local, domain, filter,
+                        Asts.ifThenElse(bodyDefined, Asts.constant(1), Asts.constant(0)));
+                return Asts.and(domainDefined, Asts.equal(filtersDefined, Asts.constant(1)),
+                        Asts.equal(bodiesDefined, Asts.constant(1)));
             } finally { filteredDepth--; locals.pop(); }
         }
         if (exp instanceof Ir.Quantified q) return definedQuantified(q, operand, 0);
