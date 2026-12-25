@@ -1242,11 +1242,52 @@ public final class Symbols {
                 if (!supersOfId(target).contains(superTarget)
                         && !((target.equals("integer") || target.equals("int")) && superTarget.equals("double"))) {
                     problem = "Improper target subtyping for clafer";
+                    String hint = decimalDoubleTargetHint(c.reference, target, superTarget);
+                    if (hint != null) {
+                        error(c.declaration.span(), problem + " '" + c.name() + "'\n" + hint);
+                        return;
+                    }
                 }
             }
             if (problem != null) {
                 error(c.declaration.span(), problem + " '" + c.name() + "'");
             }
+        }
+
+        private static String decimalDoubleTargetHint(Reference ref, String target, String superTarget) {
+            if (ref == null || ref.target() == null) {
+                return null;
+            }
+            if (target.equals("decimal") && superTarget.equals("double")) {
+                String lit = numericLiteral(ref.target(), LiteralKind.Real);
+                if (lit != null) {
+                    return "Hint: fixed-point literal '" + lit + "' has type 'decimal', whereas 'double' literals"
+                            + " require scientific notation (e.g., '" + lit + "e0').";
+                }
+            } else if (target.equals("double") && superTarget.equals("decimal")) {
+                String lit = numericLiteral(ref.target(), LiteralKind.Double);
+                if (lit != null) {
+                    String example = "10.0";
+                    try {
+                        example = Resolver.decimalExample(Double.parseDouble(lit));
+                    } catch (NumberFormatException ignored) {
+                    }
+                    return "Hint: scientific-notation literal '" + lit + "' has type 'double', whereas 'decimal'"
+                            + " literals omit the exponent (e.g., '" + example + "').";
+                }
+            }
+            return null;
+        }
+
+        private static String numericLiteral(Exp exp, LiteralKind kind) {
+            if (exp instanceof Literal l && l.kind() == kind) {
+                return l.text();
+            }
+            if (exp instanceof Unary u && u.op() == UnaryOp.Minus
+                    && u.exp() instanceof Literal l && l.kind() == kind) {
+                return "-" + l.text();
+            }
+            return null;
         }
 
         /**

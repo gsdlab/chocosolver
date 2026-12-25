@@ -928,4 +928,39 @@ public class QuantifierPruningTest {
             }
         });
     }
+
+    @Test public void lazyCoreFallbackRetainsFiniteSetDefinitions() throws Exception {
+        // Combines a satisfiable constraint that triggers non-weakening constant-ref pruning
+        // (enabling SolverSession's lazy unpruned core solver) with an unsatisfiable finite-domain
+        // set intersection lowered via FiniteSetEncoding auxiliary definitions (`in!`/`both!`).
+        String source = """
+                abstract P
+                p0 : P
+                p1 : P
+                abstract Group
+                  members -> P 2..2
+                g0 : Group
+                g1 : Group
+                [ no (g0.members ** g1.members) ]
+                abstract M
+                m0 : M
+                m1 : M
+                abstract Op
+                  machine -> M
+                op0 : Op
+                  [ machine = m0 ]
+                op1 : Op
+                  [ machine = m1 ]
+                flag ?
+                [ ((op0.machine = op1.machine) && (1 = 1)) || (some flag) ]
+                """;
+        try (var b = backend(source)) {
+            assertNull(b.nextInstance());
+            var core = b.unsatCore();
+            assertFalse("lazy core fallback must retain FiniteSetEncoding definitions: " + core, core.isEmpty());
+            var lines = core.stream().map(ci -> ci.span().line()).toList();
+            assertTrue("core should include the unsatisfiable intersection constraint (line 8): " + core,
+                    lines.contains(8));
+        }
+    }
 }

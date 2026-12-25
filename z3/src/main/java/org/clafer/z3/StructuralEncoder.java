@@ -150,8 +150,10 @@ final class StructuralEncoder {
             }
         }
         if (!slots.temporal) {
+            if (session != null) expressions.attachDefinitions(session::define);
             expressions.analyzeStaticConstants(model);
             constraints(model.elements(), null);
+            if (session != null) expressions.finishSearch(session.enumeration);
         }
     }
 
