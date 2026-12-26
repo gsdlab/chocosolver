@@ -737,8 +737,12 @@ public class Irs {
     }
 
     public static IrBoolExpr subsetEq(IrSetExpr subset, IrSetExpr superset) {
-        if (subset.getEnv().isSubsetOf(superset.getKer())) {
+        if (subset.equals(superset) || subset.getEnv().isSubsetOf(superset.getKer())) {
             return True;
+        }
+        if (!subset.getKer().isSubsetOf(superset.getEnv())
+                || subset.getCard().getLowBound() > superset.getCard().getHighBound()) {
+            return False;
         }
         if (subset.getCard().getLowBound() == superset.getCard().getHighBound()) {
             return equal(subset, superset);
