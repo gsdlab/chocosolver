@@ -152,7 +152,7 @@ ranges do not bound Z3 arithmetic or strings. Integer endpoints retain the
 existing CLI's signed 32-bit argument syntax; the Java API accepts arbitrary
 `BigInteger` bounds and unbounded references can exceed 32 bits in either API.
 
-In the REPL, `next`, `check`, `scope [UID N]`, `r`/`reload` and `unsatCore` use the
+In the REPL, `next`, `check`, `ki [MAX_K]`, `feasible [MAX_K]`, `scope [UID N]`, `r`/`reload` and `unsatCore` use the
 Z3 backend, alongside the shared JSON, graph, diff and save views. A scope change
 or reload restarts optimization and enumeration. Reload rereads model imports
 and scope files; explicit REPL scope overrides remain in force. `fork` and `config`
@@ -237,11 +237,12 @@ Real optima need not be attained, and a front or a set of ties can be infinite.
 Native bounds alone are insufficient to certify an optimum: see Z3's
 [arithmetic optimization](https://microsoft.github.io/z3guide/docs/optimization/arithmeticaloptimization/)
 and [Pareto priority](https://microsoft.github.io/z3guide/docs/optimization/combiningobjectives/).
-Optimization and k-induction solver checks default to a 10-second timeout each
-(Spacer CHC defaults to 5 seconds), and optimization allows at most 256 guided
+Optimization, k-induction, and unbounded feasibility (`--z3-check-feasibility`)
+solver checks default to a 10-second timeout each (Spacer CHC defaults to 5
+seconds), and optimization allows at most 256 guided
 improvements per vector. Use `--timeout` (milliseconds per solver check) and `--z3-improvement-limit`, or
 `Z3Options`, to adjust those limits. A zero timeout uses these defaults
-and leaves ordinary feasibility checks without a timeout. On the CLI, Z3
+and leaves ordinary bounded solving checks without a timeout. On the CLI, Z3
 optimization announces the active per-check timeout on startup (including a
 `--timeout <ms>` hint when the 10-second default is active), and timeout
 cancellations (`UNKNOWN: timeout` or `UNKNOWN: canceled`) report the active
@@ -335,14 +336,18 @@ Solver timeouts apply to checks, not Java encoding construction.
 
 ```sh
 clafersg --backend z3 --z3-k-induction 20 --file counter.cfr -v
-clafersg --backend z3 --file counter.cfr --repl   # then type: ki 20
+clafersg --backend z3 --z3-check-feasibility 20 --file scenario.cfr --exit-code
+clafersg --backend z3 --file counter.cfr --repl   # then type: ki 20  or  feasible 20
 ```
 
 Bounded lasso checking (`--tl N`) proves assertions only up to trace length `N`
 and misses diverging infinite-state traces (such as an unbounded counter
 `x := 0`, `x' = x + 1`). `--z3-k-induction [MAX_K]` (default `MAX_K = 20`;
-requires `--backend z3` and `-v`), the REPL `ki [MAX_K]` command, and the Java
-API methods `Z3Backend.checkAssertionsByKInduction(...)` and
+requires `--backend z3` and `-v`), `--z3-check-feasibility [MAX_K]` (default
+`MAX_K = 20`; requires `--backend z3`), the REPL `ki [MAX_K]` and
+`feasible [MAX_K]` commands, and the Java API methods
+`Z3Backend.checkAssertionsByKInduction(...)`,
+`Z3Backend.checkModelFeasibility(...)`, and
 `Z3Backend.proveNoInfiniteTrace(maxDepth)` run SMV-style k-induction over all
 infinite traces (`t : Nat`) within the non-primitive identity scopes while
 keeping primitive domains (`integer`, `decimal`, `real`, `double`, `string`)
@@ -456,28 +461,67 @@ The verifier follows the soundness contract formalized in
   sends the same updates synchronously; the latest notification for an assertion
   is authoritative. Its returned list retains final results in source order,
   regardless of notification order. Validation exit codes use these final results.
+- **Direct unbounded model feasibility (`--z3-check-feasibility [MAX_K]` / `feasible [MAX_K]` / `Z3Backend.checkModelFeasibility(...)`):**
+  - Checks whether a temporal model admits any infinite trace (or fair infinite
+    trace when the model contains liveness/fairness constraints) without
+    compiling or checking any `assert` blocks in the model, and without
+    building bounded `--tl` trace frames.
+  - Unlike `--z3-k-induction`, direct feasibility does **not** run the short
+    capped upfront probe (there are no assertions to reserve budget for, and
+    every `HAS_RUN` witness is decoded): every solver query uses the full
+    per-query `--timeout` (default 10,000 ms; Spacer CHC 5,000 ms) under the
+    shared `--z3-encoding-timeout` budget.
+  - Returns `Z3Backend.FeasibilityResult` with three-valued
+    `Z3Backend.FeasibilityStatus`:
+    - `HAS_RUN`: a certified infinite trace (lasso on pure-safety models, or
+      fair Büchi lasso via `l2s` on fair models) was found, with its decoded
+      `Solution.Trace` witness. Sound on both finite-state and infinite-state
+      models (`l2sSystem_emptiness_certifies_hasFairRun`). The CLI prints a
+      `HAS_RUN:` verdict and shows the witness trace unless `--noprint` is set
+      (honoring `--json`, `--dot`, and `--output`).
+    - `NO_RUN`: proved that no infinite trace satisfies the model, either via
+      `NoInitPath(0..MAX_K)` (sound on arbitrary state spaces) or via
+      finite-state `l2s` emptiness (strictly gated to provably finite-state
+      models; `counter_l2s_emptiness_unsound_infinite`). The CLI prints a
+      `NO_RUN:` verdict with the proof detail.
+    - `UNKNOWN`: neither a certified infinite trace nor emptiness could be
+      established within `MAX_K` and the active time/encoding budgets. The CLI
+      prints an `UNKNOWN:` verdict with the reason.
+  - `Z3Backend.proveNoInfiniteTrace(maxDepth)` remains available for bounded
+    prefix-impossibility checking (`NoInitPath(0..maxDepth)`) alone without
+    lasso certification or finite-state `l2s` emptiness.
+  - `--z3-check-feasibility` cannot be combined with `-v`, `--all`, `--repl`,
+    `--moo`, or `--z3-k-induction`.
 - **Timeouts and CI exit codes:**
   - `--timeout MS` limits each Z3 solver query separately, not the whole run.
-    K-induction defaults to 10,000 ms per query (Spacer CHC to 5,000 ms).
+    K-induction and unbounded feasibility solver checks default to 10,000 ms per
+    query (Spacer CHC to 5,000 ms).
   - `--z3-encoding-timeout MS` sets a cooperative Z3 encoding timeout normally,
-    and under `--z3-k-induction` acts as a cooperative total elapsed-time budget
-    for the k-induction call, shared across the upfront feasibility probe,
-    assertions, phases, and the final feasibility check (default: unlimited). Elapsed solver time counts toward this
-    budget, but expiration is checked between queries and during encoding: it does
-    not interrupt an active Z3 query. Pair it with `--timeout` to bound query
-    overruns. Completed results are preserved; unfinished assertions become
-    `INCONCLUSIVE` unless model emptiness was proved. For example:
+    and under `--z3-k-induction` or `--z3-check-feasibility` acts as a
+    cooperative total elapsed-time budget for the call — shared across the
+    upfront feasibility probe, assertions, phases, and the final feasibility
+    check under k-induction, or across `NoInitPath`, lasso search, and
+    finite-state `l2s` emptiness under direct feasibility (default: unlimited).
+    Elapsed solver time counts toward this budget, but expiration is checked
+    between queries and during encoding: it does not interrupt an active Z3
+    query. Pair it with `--timeout` to bound query overruns. Completed results
+    are preserved; unfinished assertions become `INCONCLUSIVE` unless model
+    emptiness was proved. For example:
     `clafersg --backend z3 --file model.cfr -v --z3-k-induction 20 --timeout 5000 --z3-encoding-timeout 60000`.
     An external process kill cannot produce those remaining diagnostics, although
     already-flushed results remain available.
-  - By default, `clafersg -v` exits with `0` even when assertions fail or are
-    inconclusive. Pass `--exit-code` with `-v` (supported on Choco, Alloy, and
-    Z3) for script/CI status codes: `0` when all assertions hold or are proved
-    (including `VACUOUS` proofs and `PROVED` assertions where model trace
-    existence was not established, or when no assertions exist), `2` when any
-    assertion fails or is undefined (including unconfirmed failure prefixes),
-    `3` when no assertion failed but at least one is inconclusive, and `1` for
-    CLI, compilation, or solver errors.
+  - By default, `clafersg -v` and `clafersg --z3-check-feasibility` exit with
+    `0` regardless of the verification verdict (and `1` on CLI, compilation, or
+    solver errors). Pass `--exit-code` for script/CI status codes:
+    - With `-v` (supported on Choco, Alloy, and Z3): `0` when all assertions
+      hold or are proved (including `VACUOUS` proofs and `PROVED` assertions
+      where model trace existence was not established, or when no assertions
+      exist), `2` when any assertion fails or is undefined (including
+      unconfirmed failure prefixes), `3` when no assertion failed but at least
+      one is inconclusive, and `1` for errors.
+    - With `--z3-check-feasibility` (Z3): `0` for `HAS_RUN` (certified infinite
+      trace found), `2` for `NO_RUN` (proved no infinite trace), `3` for
+      `UNKNOWN` (inconclusive), and `1` for errors.
 
 ## Encoding and supported static fragment
 

@@ -239,6 +239,8 @@ final class TemporalEncoding {
         last = model;
         return model;
     }
+    boolean hasLast() { return last != null; }
+
     Model next() {
         Model found;
         while ((found = find()) != null) if (remember(found) != null) return found;

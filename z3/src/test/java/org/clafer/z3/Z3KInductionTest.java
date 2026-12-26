@@ -4,6 +4,8 @@ import java.io.*;
 import java.util.*;
 import org.clafer.frontend.*;
 import org.clafer.ig.*;
+import org.clafer.z3.Z3Backend.FeasibilityResult;
+import org.clafer.z3.Z3Backend.FeasibilityStatus;
 import org.clafer.z3.Z3Backend.InductionResult;
 import org.clafer.z3.Z3Backend.InductionStatus;
 import org.junit.Test;
@@ -2998,6 +3000,352 @@ public class Z3KInductionTest {
             assertTrue(b.command(io, "r", List.of("r"), new Repl.Context()));
             assertFalse(b.hasBoundedSession());
             assertThrows(IllegalStateException.class, batch::nextTrace);
+        }
+    }
+
+    @Test public void directModelFeasibilityCoversSafetyFairInfiniteAndWitnesses() throws Exception {
+        // 1. Contradictory at t=0 -> NO_RUN at horizon 0.
+        try (var b = backend("A ?\n[ initially (1 = 0) ]\n")) {
+            FeasibilityResult r = b.checkModelFeasibility(5);
+            assertEquals(r.toString(), FeasibilityStatus.NO_RUN, r.status());
+            assertEquals(0, r.depth());
+            assertNull(r.witness());
+            assertTrue(r.detail(), r.detail().contains("NoInitPath at horizon 0"));
+            assertEquals(OptionalInt.of(0), b.proveNoInfiniteTrace(5));
+        }
+
+        // 2. Pure-safety delayed dead end -> NO_RUN via NoInitPath(6) when maxDepth >= 6,
+        //    and via finite-state l2s Spacer CHC even when maxDepth < 6.
+        String boundedDeadEnd = """
+                x -> integer
+                [ initially x = 0 ]
+                [ let old = x.dref in X (x = old + 1) ]
+                [ x <= 5 ]
+                """;
+        try (var b = backend(boundedDeadEnd)) {
+            FeasibilityResult full = b.checkModelFeasibility(10);
+            assertEquals(full.toString(), FeasibilityStatus.NO_RUN, full.status());
+            assertEquals(6, full.depth());
+            assertNull(full.witness());
+            assertTrue(full.detail(), full.detail().contains("NoInitPath at horizon 6"));
+
+            FeasibilityResult shortDepth = b.checkModelFeasibility(3);
+            assertEquals(shortDepth.toString(), FeasibilityStatus.NO_RUN, shortDepth.status());
+            assertNull(shortDepth.witness());
+            assertTrue(shortDepth.detail(), shortDepth.detail().contains("finite-state l2s"));
+            assertEquals(OptionalInt.empty(), b.proveNoInfiniteTrace(3));
+        }
+
+        // 3. Pure-safety finite-state countdown beyond maxDepth -> NO_RUN via Spacer CHC,
+        //    contrasting with proveNoInfiniteTrace which only checks NoInitPath(0..maxDepth).
+        String boundedCountdown = """
+                x -> integer
+                [ x >= 0 ]
+                [ initially x = 100 ]
+                [ let old = x.dref in X (x = old - 1) ]
+                """;
+        try (var b = backend(boundedCountdown)) {
+            assertEquals(OptionalInt.empty(), b.proveNoInfiniteTrace(5));
+            FeasibilityResult r = b.checkModelFeasibility(5);
+            assertEquals(r.toString(), FeasibilityStatus.NO_RUN, r.status());
+            assertNull(r.witness());
+            assertTrue(r.detail(), r.detail().contains("finite-state l2s"));
+        }
+
+        // 4. Pure-safety HAS_RUN decodes a valid certified lasso witness (finite cycle,
+        //    infinite-state stuttering, and captured-previous alternating cycle).
+        String twoCycle = """
+                xor Phase
+                    s0
+                    s1
+                [ initially some Phase.s0 ]
+                [ G (some Phase.s0 => X some Phase.s1) ]
+                [ G (some Phase.s1 => X some Phase.s0) ]
+                """;
+        try (var b = backend(twoCycle)) {
+            FeasibilityResult r = b.checkModelFeasibility(5);
+            assertEquals(r.toString(), FeasibilityStatus.HAS_RUN, r.status());
+            assertNotNull(r.toString(), r.witness());
+            // `initially` carries a `starts` latch (true only at t=0), so the shortest
+            // observationally congruent lasso is s0 -> (s1 -> s0)^w (3 states, loopState=1).
+            assertEquals(3, r.witness().states().size());
+            assertEquals(1, r.witness().loopState());
+            assertTrue(r.witness().states().get(0).toString(), r.witness().states().get(0).toString().contains("s0"));
+            assertTrue(r.witness().states().get(1).toString(), r.witness().states().get(1).toString().contains("s1"));
+            assertTrue(r.witness().states().get(2).toString(), r.witness().states().get(2).toString().contains("s0"));
+        }
+
+        String infiniteStutter = """
+                x -> integer
+                [ initially x = 0 ]
+                [ let old = x.dref in (X (x = old) || X (x = old + 1)) ]
+                """;
+        try (var b = backend(infiniteStutter)) {
+            FeasibilityResult r = b.checkModelFeasibility(5);
+            assertEquals(r.toString(), FeasibilityStatus.HAS_RUN, r.status());
+            assertNotNull(r.toString(), r.witness());
+            assertTrue(r.witness().loopState() >= 0 && r.witness().loopState() < r.witness().states().size());
+        }
+
+        String capturedPrevLasso = """
+                x -> integer
+                [ x = 0 || x = 2 ]
+                [ initially x = 2 ]
+                [ let now = x.dref in !(previous (x = now)) ]
+                """;
+        try (var b = backend(capturedPrevLasso)) {
+            FeasibilityResult r = b.checkModelFeasibility(5);
+            assertEquals(r.toString(), FeasibilityStatus.HAS_RUN, r.status());
+            assertNotNull(r.toString(), r.witness());
+            assertTrue("Alternating captured-previous cycle needs at least 3 states",
+                    r.witness().states().size() >= 3);
+            assertTrue("Captured-previous cycle cannot loop back to t=0 (hasPrev=false)",
+                    r.witness().loopState() >= 1 && r.witness().loopState() < r.witness().states().size());
+        }
+
+        // 5. Infinite-state soundness boundary (counter_l2s_emptiness_unsound_infinite):
+        //    diverging counter and well-founded countdown must return UNKNOWN, never NO_RUN or HAS_RUN.
+        String divergingCounter = """
+                x -> integer
+                [ initially x = 0 ]
+                [ let old = x.dref in X (x = old + 1) ]
+                """;
+        try (var b = backend(divergingCounter)) {
+            FeasibilityResult r = b.checkModelFeasibility(5);
+            assertEquals(r.toString(), FeasibilityStatus.UNKNOWN, r.status());
+            assertNull(r.witness());
+            assertTrue(r.detail(), r.detail().contains("finite-state"));
+        }
+
+        String unboundedCountdown = """
+                x -> integer
+                [ x >= 0 ]
+                [ let old = x.dref in X (x = old - 1) ]
+                """;
+        try (var b = backend(unboundedCountdown)) {
+            FeasibilityResult r = b.checkModelFeasibility(5);
+            assertEquals(r.toString(), FeasibilityStatus.UNKNOWN, r.status());
+            assertNull(r.witness());
+        }
+
+        // 6. Fair models: infinite-state feasible lasso (l2sSystem_emptiness_certifies_hasFairRun),
+        //    depth-limited fair cycle, finite-state empty fair model (#215 counters), and infinite-state
+        //    empty fair model (UNKNOWN unbounded, NO_RUN when explicitly bounded).
+        String infiniteFairLasso = """
+                x -> integer
+                [ initially x = 0 ]
+                [ let old = x.dref in (X (x = old) || X (x = old + 1)) ]
+                b ?
+                [ initially (sometime b) ]
+                """;
+        try (var b = backend(infiniteFairLasso)) {
+            FeasibilityResult r = b.checkModelFeasibility(6);
+            assertEquals(r.toString(), FeasibilityStatus.HAS_RUN, r.status());
+            assertNotNull(r.toString(), r.witness());
+            assertTrue(r.witness().states().toString(),
+                    r.witness().states().stream().anyMatch(s -> s.toString().contains("b")));
+        }
+
+        String fourCycleFair = """
+                xor Phase
+                    s0
+                    s1
+                    s2
+                    s3
+                [ initially some Phase.s0 ]
+                [ G (some Phase.s0 => X some Phase.s1) ]
+                [ G (some Phase.s1 => X some Phase.s2) ]
+                [ G (some Phase.s2 => X some Phase.s3) ]
+                [ G (some Phase.s3 => X some Phase.s0) ]
+                [ G (F some Phase.s3) ]
+                """;
+        try (var b = backend(fourCycleFair)) {
+            FeasibilityResult tooShort = b.checkModelFeasibility(1);
+            assertEquals(tooShort.toString(), FeasibilityStatus.UNKNOWN, tooShort.status());
+            assertNull(tooShort.witness());
+
+            FeasibilityResult pairShort = b.checkModelFeasibility(1, 1);
+            assertEquals(pairShort.toString(), FeasibilityStatus.UNKNOWN, pairShort.status());
+
+            FeasibilityResult pairFull = b.checkModelFeasibility(1, 6);
+            assertEquals(pairFull.toString(), FeasibilityStatus.HAS_RUN, pairFull.status());
+            assertNotNull(pairFull.toString(), pairFull.witness());
+        }
+
+        String countersNoAsserts = """
+                x -> integer
+                y -> integer
+                [ x >= 0 && x <= 8 ]
+                [ y >= 0 && y <= 8 ]
+                [ initially x = 0 ]
+                [ initially y = 0 ]
+                [ let old = x.dref in X (x = old || (x = old + 1 && old < 7)) ]
+                [ let old = y.dref in X (y = old || y = old + 1) ]
+                [ initially (sometime (x = 8 && y = 8)) ]
+                """;
+        try (var b = backend(countersNoAsserts)) {
+            FeasibilityResult r = b.checkModelFeasibility(3);
+            assertEquals(r.toString(), FeasibilityStatus.NO_RUN, r.status());
+            assertNull(r.witness());
+            assertTrue(r.detail(), r.detail().contains("no fair infinite trace"));
+        }
+
+        String unboundedFairEmpty = """
+                x -> integer
+                [ initially x = 0 ]
+                [ let old = x.dref in X (x = old + 1) ]
+                b ?
+                [ initially (sometime b) ]
+                [ no b ]
+                """;
+        try (var b = backend(unboundedFairEmpty)) {
+            FeasibilityResult r = b.checkModelFeasibility(6);
+            assertEquals(r.toString(), FeasibilityStatus.UNKNOWN, r.status());
+            assertNull(r.witness());
+            assertTrue(r.detail(), r.detail().contains("finite-state"));
+        }
+        var boundedFairInput = ToIr.toIr(unboundedFairEmpty, ToIr.LetMode.CAPTURE);
+        assertEquals(boundedFairInput.messages().toString(), List.of(), boundedFairInput.messages());
+        try (var b = new Z3Backend(boundedFairInput, new Z3Options(Map.of(),
+                java.math.BigInteger.ZERO, java.math.BigInteger.TEN, 15000, 0, 10000, true, false, 256, 2))) {
+            FeasibilityResult r = b.checkModelFeasibility(6);
+            assertEquals(r.toString(), FeasibilityStatus.NO_RUN, r.status());
+            assertNull(r.witness());
+            assertTrue(r.detail(), r.detail().contains("no fair infinite trace"));
+        }
+
+        // 7. Model feasibility never compiles or checks assertions — even failing, undefined,
+        //    unsupported freeze-LTL, out-of-range-literal, or deeply past-nested assertions
+        //    that would exceed TemporalEncoding's bounded history expansion limit (10000).
+        StringBuilder deepPrevBuilder = new StringBuilder();
+        for (int i = 0; i < 105; i++) deepPrevBuilder.append("previous ");
+        deepPrevBuilder.append("(x = 0)");
+        String deepPrev = deepPrevBuilder.toString();
+        String feasibleWithHardAssertions = """
+                //# OPTIONS --tl=100
+                x -> integer
+                [ initially x = 0 ]
+                [ G (X (x = 0)) ]
+                assert [ 1 = 0 ]
+                assert [ 1 / 0 = 0 ]
+                assert [ let x0 = x.dref in G (x >= x0) ]
+                assert [ F (x = 999999) ]
+                assert [ """ + deepPrev + " ]\n";
+        var hardFeasibleInput = ToIr.toIr(feasibleWithHardAssertions, ToIr.LetMode.CAPTURE);
+        assertEquals(hardFeasibleInput.messages().toString(), List.of(), hardFeasibleInput.messages());
+        // Lazy TemporalEncoding must NOT compile bounded frames or assertions during checkModelFeasibility;
+        // triggering bounded checkAssertions afterwards proves TemporalEncoding rejects the 105-deep past assertion.
+        try (var b = new Z3Backend(hardFeasibleInput)) {
+            FeasibilityResult r = b.checkModelFeasibility();
+            assertEquals(r.toString(), FeasibilityStatus.HAS_RUN, r.status());
+            assertNotNull(r.toString(), r.witness());
+            var boundedErr = assertThrows(IllegalArgumentException.class, b::checkAssertions);
+            assertTrue(boundedErr.getMessage(), boundedErr.getMessage().contains("Temporal history expansion exceeds 10000"));
+        }
+
+        String emptyWithHardAssertions = "//# OPTIONS --tl=100\n" + countersNoAsserts
+                + "assert [ 1 = 0 ]\n"
+                + "assert [ 1 / 0 = 0 ]\n"
+                + "assert [ let x0 = x.dref in G (x >= x0) ]\n"
+                + "assert [ F (x = 999999) ]\n"
+                + "assert [ " + deepPrev + " ]\n";
+        var hardEmptyInput = ToIr.toIr(emptyWithHardAssertions, ToIr.LetMode.CAPTURE);
+        assertEquals(hardEmptyInput.messages().toString(), List.of(), hardEmptyInput.messages());
+        try (var b = new Z3Backend(hardEmptyInput, Z3Options.DEFAULT.withKInductionDepth(3))) {
+            FeasibilityResult r = b.checkModelFeasibility();
+            assertEquals(r.toString(), FeasibilityStatus.NO_RUN, r.status());
+            assertNull(r.witness());
+            assertTrue(r.detail(), r.detail().contains("no fair infinite trace"));
+            var boundedErr = assertThrows(IllegalArgumentException.class, b::checkAssertions);
+            assertTrue(boundedErr.getMessage(), boundedErr.getMessage().contains("Temporal history expansion exceeds 10000"));
+        }
+
+        // 8. Tight solver timeout on an empty fair model must NEVER return HAS_RUN.
+        var tightInput = ToIr.toIr(countersNoAsserts, ToIr.LetMode.CAPTURE);
+        assertEquals(tightInput.messages().toString(), List.of(), tightInput.messages());
+        try (var b = new Z3Backend(tightInput, new Z3Options(Map.of(), null, null, 1, 0, 10000, true, false, 256, 2))) {
+            FeasibilityResult r = b.checkModelFeasibility(10);
+            assertNotEquals("Empty model under tight timeout must never claim HAS_RUN: " + r,
+                    FeasibilityStatus.HAS_RUN, r.status());
+        }
+
+        // 9. Static models and invalid depths are cleanly rejected.
+        var staticInput = ToIr.toIr("A\n", ToIr.LetMode.CAPTURE);
+        assertEquals(staticInput.messages().toString(), List.of(), staticInput.messages());
+        try (var b = new Z3Backend(staticInput)) {
+            var err = assertThrows(IllegalStateException.class, () -> b.checkModelFeasibility(5));
+            assertTrue(err.getMessage(), err.getMessage().contains("temporal model"));
+        }
+        try (var b = backend(twoCycle)) {
+            assertThrows(IllegalArgumentException.class, () -> b.checkModelFeasibility(0));
+            assertThrows(IllegalArgumentException.class, () -> b.checkModelFeasibility(0, 5));
+            assertThrows(IllegalArgumentException.class, () -> b.checkModelFeasibility(5, -1));
+        }
+
+        // 10. Lazy TemporalEncoding transition: calling bounded temporal operations AFTER
+        //     checkModelFeasibility() materializes TemporalEncoding cleanly on demand, and
+        //     models with --tl > 1000 succeed under checkModelFeasibility() while rejecting bounded nextTrace().
+        String boundedAfterFeas = """
+                final A ?
+                B ?
+                [ G (some B || no B) ]
+                assert [ some A || no A ]
+                """;
+        var boundedAfterInput = ToIr.toIr(boundedAfterFeas, ToIr.LetMode.CAPTURE);
+        assertEquals(boundedAfterInput.messages().toString(), List.of(), boundedAfterInput.messages());
+        try (var b = new Z3Backend(boundedAfterInput, new Z3Options(Map.of(), null, null,
+                15000, 0, 10000, true, false, 256, 2))) {
+            FeasibilityResult f = b.checkModelFeasibility(5);
+            assertEquals(f.toString(), FeasibilityStatus.HAS_RUN, f.status());
+            assertNotNull(f.witness());
+            Solution.Trace first = b.nextTrace();
+            assertNotNull(first);
+            assertNotNull(b.forkTrace(1));
+            assertNotNull(b.nextConfigurationTrace());
+            assertTrue(b.unsatCore().isEmpty());
+            assertEquals(Z3Backend.AssertionStatus.HOLDS, b.checkAssertions().getFirst().status());
+        }
+
+        String temporalObjAfterFeas = """
+                x -> integer
+                [ G (x >= 0 && x <= 3) ]
+                << minimize x >>
+                """;
+        var objInput = ToIr.toIr(temporalObjAfterFeas, ToIr.LetMode.CAPTURE);
+        assertEquals(objInput.messages().toString(), List.of(), objInput.messages());
+        try (var b = new Z3Backend(objInput, new Z3Options(Map.of(), null, null, 15000, 0, 10000,
+                true, false, 256, 2, Z3Options.TemporalObjectivePolicy.INITIAL, 0))) {
+            assertTrue(b.hasObjectives());
+            assertEquals(FeasibilityStatus.HAS_RUN, b.checkModelFeasibility(5).status());
+            var batch = b.nextParetoBatch();
+            assertNotNull(batch);
+            assertNotNull(batch.nextTrace());
+        }
+
+        String largeTl = "//# OPTIONS --tl=2000\nA\n[ G some A ]\n";
+        var largeTlInput = ToIr.toIr(largeTl, ToIr.LetMode.CAPTURE);
+        assertEquals(largeTlInput.messages().toString(), List.of(), largeTlInput.messages());
+        try (var b = new Z3Backend(largeTlInput)) {
+            FeasibilityResult r = b.checkModelFeasibility(5);
+            assertEquals(r.toString(), FeasibilityStatus.HAS_RUN, r.status());
+            assertNotNull(r.witness());
+            var tlErr = assertThrows(UnsupportedModel.class, b::nextTrace);
+            assertTrue(tlErr.getMessage(), tlErr.getMessage().contains("trace lengths above 1000"));
+        }
+
+        // 11. Fair model with unsupported depth-2 capture returns UNKNOWN preserving depth >= 1.
+        String fairUnsupported = """
+                x -> integer
+                [ x = 0 || x = 1 || x = 2 ]
+                [ initially x = 0 ]
+                [ F (x = 1) ]
+                [ let now = x.dref in X (x = (if X (x = now) then 1 else 2)) ]
+                """;
+        try (var b = backend(fairUnsupported)) {
+            FeasibilityResult r = b.checkModelFeasibility(5);
+            assertEquals(r.toString(), FeasibilityStatus.UNKNOWN, r.status());
+            assertTrue("Expected depth >= 1 on horizon-1 unsupported construct, got " + r, r.depth() >= 1);
+            assertTrue(r.detail(), r.detail().contains("unsupported"));
         }
     }
 }
