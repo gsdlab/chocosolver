@@ -65,10 +65,15 @@ public class IrsTest {
         module.addConstraint(subsetEq(sub, singleton(value)));
 
         Model model = new Model();
-        IrSolutionMap map = IrCompiler.compile(module, model);
+        // Disable FBBT coalescing so SubsetEqDeducer does not pre-prune sub's
+        // cardinality before IrCompiler.visit(IrSingleton) and PropSubsetEqCard run.
+        IrSolutionMap map = IrCompiler.compile(module, model, false);
+        SetVar compiledSub = map.getVar(sub).getRight();
+        assertEquals(0, compiledSub.getCard().getLB());
+        assertEquals(3, compiledSub.getCard().getUB());
+
         model.getSolver().propagate();
 
-        SetVar compiledSub = map.getVar(sub).getRight();
         assertEquals(0, compiledSub.getCard().getLB());
         assertEquals(1, compiledSub.getCard().getUB());
     }

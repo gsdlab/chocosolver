@@ -19,13 +19,17 @@ import static org.clafer.ast.Asts.Mandatory;
 import static org.clafer.ast.Asts.Optional;
 import static org.clafer.ast.Asts.constant;
 import static org.clafer.ast.Asts.diff;
+import static org.clafer.ast.Asts.equal;
 import static org.clafer.ast.Asts.greaterThanEqual;
+import static org.clafer.ast.Asts.implies;
 import static org.clafer.ast.Asts.in;
 import static org.clafer.ast.Asts.joinRef;
 import static org.clafer.ast.Asts.lessThanEqual;
 import static org.clafer.ast.Asts.newModel;
 import static org.clafer.ast.Asts.none;
+import static org.clafer.ast.Asts.notEqual;
 import static org.clafer.ast.Asts.notIn;
+import static org.clafer.ast.Asts.some;
 import org.clafer.compiler.ClaferAsserter;
 import org.clafer.compiler.ClaferCompiler;
 import org.clafer.compiler.ClaferSolver;
@@ -145,6 +149,30 @@ public class EmptySetMembershipTest {
             aVals.sort(Comparator.naturalOrder());
             bVals.sort(Comparator.naturalOrder());
             assertTrue("Duplicate (a, b) summary", summary.add("a=" + aVals + ",b=" + bVals));
+        }
+        return summary;
+    }
+
+    private static Set<String> abfSummary(List<InstanceModel> instances) {
+        Set<String> summary = new HashSet<>();
+        for (InstanceModel instance : instances) {
+            List<String> aVals = new ArrayList<>();
+            List<String> bVals = new ArrayList<>();
+            boolean hasF = false;
+            for (InstanceClafer top : instance.getTopClafers()) {
+                String name = top.getType().getName();
+                if (name.endsWith("a")) {
+                    aVals.add(String.valueOf(top.getRef()));
+                } else if (name.endsWith("b")) {
+                    bVals.add(String.valueOf(top.getRef()));
+                } else if (name.endsWith("f")) {
+                    hasF = true;
+                }
+            }
+            aVals.sort(Comparator.naturalOrder());
+            bVals.sort(Comparator.naturalOrder());
+            assertTrue("Duplicate (a, b, f) summary",
+                    summary.add("a=" + aVals + ",b=" + bVals + ",f=" + hasF));
         }
         return summary;
     }
@@ -288,13 +316,38 @@ public class EmptySetMembershipTest {
         assertBackendCounts("reified not in true", header + "f ?\n[ f <=> (b.dref not in a.dref) ]\n[ no b ]\n[ f ]\n", 0, true);
         assertBackendCounts("reified not in false", header + "f ?\n[ f <=> (b.dref not in a.dref) ]\n[ no b ]\n[ no f ]\n", 2, true);
 
+        // Non-constant reified biconditional (without [ no b ], exercising runtime ReificationConstraint / PropOpposite)
+        String freeReifiedIn = header + "f ?\n[ f <=> (b.dref in a.dref) ]\n";
+        assertEquals(
+                Set.of(
+                        "a=[0],b=[],f=true", "a=[1],b=[],f=true",
+                        "a=[0],b=[0],f=true", "a=[1],b=[1],f=true",
+                        "a=[0],b=[1],f=false", "a=[1],b=[0],f=false"),
+                abfSummary(chocoInstances(freeReifiedIn)));
+        assertBackendCounts("free reified in", freeReifiedIn, 6, true);
+        assertBackendCounts("free reified in (f)", freeReifiedIn + "[ f ]\n", 4, true);
+        assertBackendCounts("free reified in (no f)", freeReifiedIn + "[ no f ]\n", 2, true);
+
+        String freeReifiedNotIn = header + "f ?\n[ f <=> (b.dref not in a.dref) ]\n";
+        assertEquals(
+                Set.of(
+                        "a=[0],b=[],f=false", "a=[1],b=[],f=false",
+                        "a=[0],b=[0],f=false", "a=[1],b=[1],f=false",
+                        "a=[0],b=[1],f=true", "a=[1],b=[0],f=true"),
+                abfSummary(chocoInstances(freeReifiedNotIn)));
+        assertBackendCounts("free reified not in", freeReifiedNotIn, 6, true);
+        assertBackendCounts("free reified not in (f)", freeReifiedNotIn + "[ f ]\n", 2, true);
+        assertBackendCounts("free reified not in (no f)", freeReifiedNotIn + "[ no f ]\n", 4, true);
+
         // Negated membership expressions
         assertBackendCounts("!(b.dref in a.dref)", header + "[ !(b.dref in a.dref) ]\n", 2, true);
         assertBackendCounts("!(b.dref not in a.dref)", header + "[ !(b.dref not in a.dref) ]\n", 4, true);
 
-        // Conditional context (constraint nested in an optional clafer)
-        assertBackendCounts("optional context in", header + "[ no b ]\nC ?\n    [ b.dref in a.dref ]\n", 4, true);
-        assertBackendCounts("optional context not in", header + "[ no b ]\nC ?\n    [ b.dref not in a.dref ]\n", 2, true);
+        // Conditional context (constraint nested in an optional clafer), both fixed-empty and non-constant
+        assertBackendCounts("optional context in (no b)", header + "[ no b ]\nC ?\n    [ b.dref in a.dref ]\n", 4, true);
+        assertBackendCounts("optional context not in (no b)", header + "[ no b ]\nC ?\n    [ b.dref not in a.dref ]\n", 2, true);
+        assertBackendCounts("optional context in (free b)", header + "C ?\n    [ b.dref in a.dref ]\n", 10, true);
+        assertBackendCounts("optional context not in (free b)", header + "C ?\n    [ b.dref not in a.dref ]\n", 8, true);
 
         // Constant RHS with disjoint or identical optional LHS value
         String disjointConst = """
@@ -354,5 +407,59 @@ public class EmptySetMembershipTest {
         ClaferAsserter failingDiffNotIn = ClaferCompiler.compile(model, Scope.defaultScope(3), diffNotInA);
         assertTrue("(0 -- 0) 'not in' a mandatory singleton must fail", failingDiffNotIn.find());
         assertEquals(Arrays.asList(diffNotInA), Arrays.asList(failingDiffNotIn.failedAssertions()));
+    }
+
+    @Test(timeout = 60000)
+    public void testAssertionsWithOptionalSetMembership() {
+        // When b is optional and constrained to equal a whenever present, `b.dref in a.dref` must hold
+        // for both absent b (∅ ⊆ {a}) and present b ({a} ⊆ {a}).
+        AstModel eqModel = newModel();
+        AstConcreteClafer eqA = eqModel.addChild("a").withCard(Mandatory).refTo(IntType);
+        AstConcreteClafer eqB = eqModel.addChild("b").withCard(Optional).refTo(IntType);
+        eqModel.addConstraint(greaterThanEqual(joinRef(eqA), constant(0)));
+        eqModel.addConstraint(lessThanEqual(joinRef(eqA), constant(1)));
+        eqModel.addConstraint(implies(some(eqB), equal(joinRef(eqB), joinRef(eqA))));
+
+        Assertion eqIn = new Assertion(in(joinRef(eqB), joinRef(eqA)));
+        ClaferAsserter passingEq = ClaferCompiler.compile(eqModel, Scope.defaultScope(3), eqIn);
+        assertFalse("`b.dref in a.dref` must hold when optional b is either absent or equals a", passingEq.find());
+
+        // When b is optional and constrained to differ from a whenever present, `b.dref not in a.dref`
+        // must still fail on the absent-b instances (since ∅ ⊆ {a}).
+        AstModel neqModel = newModel();
+        AstConcreteClafer neqA = neqModel.addChild("a").withCard(Mandatory).refTo(IntType);
+        AstConcreteClafer neqB = neqModel.addChild("b").withCard(Optional).refTo(IntType);
+        neqModel.addConstraint(greaterThanEqual(joinRef(neqA), constant(0)));
+        neqModel.addConstraint(lessThanEqual(joinRef(neqA), constant(1)));
+        neqModel.addConstraint(implies(some(neqB), notEqual(joinRef(neqB), joinRef(neqA))));
+
+        Assertion neqNotIn = new Assertion(notIn(joinRef(neqB), joinRef(neqA)));
+        ClaferAsserter failingNeq = ClaferCompiler.compile(neqModel, Scope.defaultScope(3), neqNotIn);
+        assertTrue("`b.dref not in a.dref` must fail when optional b can be absent", failingNeq.find());
+        assertEquals(Arrays.asList(neqNotIn), Arrays.asList(failingNeq.failedAssertions()));
+        InstanceModel neqCe = failingNeq.instance();
+        assertEquals("Counterexample must have absent b", 0, neqCe.getTopClafers(neqB).length);
+        assertTrue(Set.of(0, 1).contains(neqCe.getTopClafer(neqA).getRef()));
+        assertFalse(failingNeq.find());
+
+        // When b is unconstrained in [0..1], a counterexample to `b.dref in a.dref` must have
+        // present b != a (never absent b).
+        AstModel freeModel = newModel();
+        AstConcreteClafer freeA = freeModel.addChild("a").withCard(Mandatory).refTo(IntType);
+        AstConcreteClafer freeB = freeModel.addChild("b").withCard(Optional).refTo(IntType);
+        freeModel.addConstraint(greaterThanEqual(joinRef(freeA), constant(0)));
+        freeModel.addConstraint(lessThanEqual(joinRef(freeA), constant(1)));
+        freeModel.addConstraint(implies(some(freeB), greaterThanEqual(joinRef(freeB), constant(0))));
+        freeModel.addConstraint(implies(some(freeB), lessThanEqual(joinRef(freeB), constant(1))));
+
+        Assertion freeIn = new Assertion(in(joinRef(freeB), joinRef(freeA)));
+        ClaferAsserter failingFree = ClaferCompiler.compile(freeModel, Scope.defaultScope(3), freeIn);
+        assertTrue("`b.dref in a.dref` must fail when present b can differ from a", failingFree.find());
+        assertEquals(Arrays.asList(freeIn), Arrays.asList(failingFree.failedAssertions()));
+        InstanceModel freeCe = failingFree.instance();
+        InstanceClafer[] bs = freeCe.getTopClafers(freeB);
+        assertEquals("Counterexample to `in` must have present b", 1, bs.length);
+        assertFalse("Counterexample must have b != a", bs[0].getRef().equals(freeCe.getTopClafer(freeA).getRef()));
+        assertFalse(failingFree.find());
     }
 }
