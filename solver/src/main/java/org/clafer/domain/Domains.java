@@ -71,7 +71,7 @@ public class Domains {
                 // If the values are over a contiguous interval, then return a bound domain.
                 int low = array[0];
                 int high = array[array.length - 1];
-                if (high - low + 1 == array.length) {
+                if ((long) high - (long) low + 1 == array.length) {
                     // A contigious interval.
                     return boundDomain(low, high);
                 }

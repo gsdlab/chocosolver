@@ -1084,11 +1084,11 @@ public class Irs {
             return notEqual(ints[0], ints[1]);
         }
         Domain domain = ints[0].getDomain();
-        int size = ints[0].getDomain().size();
+        long size = ints[0].getDomain().sizeLong();
         for (int i = 1; i < ints.length; i++) {
             domain = domain.union(ints[i].getDomain());
-            size += ints[i].getDomain().size();
-            if (size != domain.size()) {
+            size += ints[i].getDomain().sizeLong();
+            if (size != domain.sizeLong()) {
                 return new IrAllDifferent(ints, TrueFalseDomain);
             }
         }
@@ -1227,7 +1227,11 @@ public class Irs {
 
     public static IrIntExpr minus(IrIntExpr expr) {
         if (expr.isConstant()) {
-            return constant(-expr.getLowBound());
+            long negated = -(long) expr.getLowBound();
+            if (negated < Integer.MIN_VALUE || negated >= Integer.MAX_VALUE) {
+                throw new IntegerRangeException("integer negation", negated, negated);
+            }
+            return constant((int) negated);
         }
         if (expr instanceof IrMinus) {
             IrMinus minus = (IrMinus) expr;
@@ -1410,14 +1414,44 @@ public class Irs {
             }
         }
         if (multiplicand.isConstant() && multiplier.isConstant()) {
-            return constant(multiplicand.getLowBound() * multiplier.getLowBound());
+            long product = (long) multiplicand.getLowBound() * (long) multiplier.getLowBound();
+            if (product < Integer.MIN_VALUE || product >= Integer.MAX_VALUE) {
+                throw new IntegerRangeException("integer multiplication", product, product);
+            }
+            return constant((int) product);
+        }
+        if (multiplicand.isConstant() || multiplier.isConstant()) {
+            int scale = multiplicand.isConstant() ? multiplicand.getLowBound() : multiplier.getLowBound();
+            IrIntExpr other = multiplicand.isConstant() ? multiplier : multiplicand;
+            long a = (long) scale * other.getLowBound();
+            long b = (long) scale * other.getHighBound();
+            long low = Math.min(a, b);
+            long high = Math.max(a, b);
+            if (low < Integer.MIN_VALUE || high >= Integer.MAX_VALUE) {
+                throw new IntegerRangeException("integer scaling", low, high);
+            }
+            Domain exactBounds = boundDomain((int) low, (int) high);
+            Domain domain;
+            long otherSize = other.getDomain().sizeLong();
+            if (otherSize <= 16 || (otherSize <= intRange.sizeLong() && otherSize <= (1 << 16))) {
+                TIntSet domainSet = new TIntHashSet();
+                PrimitiveIterator.OfInt iter = other.getDomain().iterator();
+                while (iter.hasNext()) {
+                    domainSet.add((int) ((long) scale * iter.nextInt()));
+                }
+                domain = enumDomain(domainSet);
+            } else {
+                domain = exactBounds;
+            }
+            return new IrMul(multiplicand, multiplier, intRange.union(exactBounds), domain);
         }
         Domain domain;
-        long m0 = multiplicand.getDomain().size();
-        long m1 = multiplier.getDomain().size();
+        long m0 = multiplicand.getDomain().sizeLong();
+        long m1 = multiplier.getDomain().sizeLong();
         // Enumerate the products of small domains, but not of large ones, e.g.
         // a decimal times a constant over the default range of decimals.
-        if (m0 * m1 <= 16 || (m0 * m1 <= intRange.size() && m0 * m1 <= 1 << 16)) {
+        if (m0 <= (1 << 16) && m1 <= (1 << 16)
+                && (m0 * m1 <= 16 || (m0 * m1 <= intRange.sizeLong() && m0 * m1 <= 1 << 16))) {
             TIntSet domainSet = new TIntHashSet();
             PrimitiveIterator.OfInt iter0 = multiplicand.getDomain().iterator();
             // TODO: implement domain.mul
@@ -1427,9 +1461,8 @@ public class Irs {
                 while (iter1.hasNext()) {
                     long i1 = iter1.next();
                     long mul = i0 * i1;
-                    int mulI = (int) mul;
-                    if (mul == mulI) {
-                        domainSet.add(mulI);
+                    if (mul >= Integer.MIN_VALUE && mul < Integer.MAX_VALUE) {
+                        domainSet.add((int) mul);
                     }
                 }
             }
@@ -1694,12 +1727,16 @@ public class Irs {
             return singleton.getValue();
         }
 
-        int sum = set.getKer().stream().sum();
-        int count = set.getKer().size();
+        long sum = 0;
+        PrimitiveIterator.OfInt kerIter = set.getKer().iterator();
+        while (kerIter.hasNext()) {
+            sum += kerIter.nextInt();
+        }
+        long count = set.getKer().sizeLong();
 
         // Calculate low
-        int low = sum;
-        int lowCount = count;
+        long low = sum;
+        long lowCount = count;
         PrimitiveIterator.OfInt envIter = set.getEnv().iterator();
         while (lowCount < set.getCard().getHighBound() && envIter.hasNext()) {
             int env = envIter.next();
@@ -1713,8 +1750,8 @@ public class Irs {
         }
 
         // Calculate high
-        int high = sum;
-        int highCount = count;
+        long high = sum;
+        long highCount = count;
         envIter = set.getEnv().iterator(false);
         while (highCount < set.getCard().getHighBound() && envIter.hasNext()) {
             int env = envIter.next();
@@ -1727,7 +1764,10 @@ public class Irs {
             }
         }
 
-        return new IrSetSum(set, boundDomain(low, high));
+        if (low < Integer.MIN_VALUE || high >= Integer.MAX_VALUE) {
+            throw new IntegerRangeException("set sum", low, high);
+        }
+        return new IrSetSum(set, boundDomain((int) low, (int) high));
     }
 
     public static IrIntExpr ternary(IrBoolExpr antecedent, IrIntExpr consequent, IrIntExpr alternative) {
