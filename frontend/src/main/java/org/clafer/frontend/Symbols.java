@@ -305,15 +305,15 @@ public final class Symbols {
         }
 
         /**
-         * @return whether it is initial, as written or as its super is
-         * written
+         * @return whether it is initial, as written or inherited from any
+         * ancestor
          */
         public boolean isInitial() {
             return initial || inheritsInitial;
         }
 
         /**
-         * @return whether it is final, as written or as its super is written
+         * @return whether it is final, as written or inherited from any ancestor
          */
         public boolean isFinal() {
             return isFinal || inheritsFinal;
@@ -742,8 +742,9 @@ public final class Symbols {
                 };
                 c.superResolved = true;
                 if (c.superClafer != null) {
-                    c.inheritsInitial = c.superClafer.initial;
-                    c.inheritsFinal = c.superClafer.isFinal;
+                    resolveSuper(c.superClafer);
+                    c.inheritsInitial = c.superClafer.isInitial();
+                    c.inheritsFinal = c.superClafer.isFinal();
                 }
                 return c.superClafer;
             } finally {
