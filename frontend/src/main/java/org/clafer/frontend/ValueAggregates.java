@@ -128,6 +128,7 @@ final class ValueAggregates {
             // one value: a variable of a quantifier, a number, or the result of an operator
             case NameExp n when env.containsKey(n.name()) -> n;
             case IntLit n -> n;
+            case BitVecLit n -> n;
             case DecimalLit n -> n;
             case DoubleLit n -> n;
             case Unary u -> rewrite(u, env);

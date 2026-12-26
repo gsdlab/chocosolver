@@ -23,6 +23,7 @@ import org.clafer.ir.IrAllDifferent;
 import org.clafer.ir.IrAnd;
 import org.clafer.ir.IrArrayEquality;
 import org.clafer.ir.IrArrayToSet;
+import org.clafer.ir.IrBinPacking;
 import org.clafer.ir.IrBoolChannel;
 import org.clafer.ir.IrBoolExpr;
 import org.clafer.ir.IrBoolVar;
@@ -87,6 +88,7 @@ public class FBBT {
         boolDeducers.put(IrAllDifferent.class, new AllDifferentDeducer());
         boolDeducers.put(IrAnd.class, new AndDeducer());
         boolDeducers.put(IrArrayEquality.class, new ArrayEqualityDeducer());
+        boolDeducers.put(IrBinPacking.class, new BinPackingDeducer());
         boolDeducers.put(IrBoolChannel.class, new BoolChannelDeducer());
         boolDeducers.put(IrBoolVar.class, new BoolVarDeducer());
         boolDeducers.put(IrCompare.class, new CompareDeducer());
@@ -532,6 +534,7 @@ public class FBBT {
                     addOccurrence(setOccurrences, ir, id);
                     IrIntVar cardVar = ir.getCardVar();
                     if (!cardVar.isConstant()) {
+                        addOccurrence(intOccurrences, cardVar, id);
                         cardVarToSets.computeIfAbsent(cardVar, k -> new HashSet<>()).add(ir);
                     }
                 }
@@ -742,6 +745,12 @@ public class FBBT {
                 if (targetSets != null && targetSets.contains(ir)) {
                     addOccurrence(setOcc, ir, id);
                 }
+                if (targetInts != null && !ir.isConstant()) {
+                    IrIntVar cardVar = ir.getCardVar();
+                    if (!cardVar.isConstant() && targetInts.contains(cardVar)) {
+                        addOccurrence(intOcc, cardVar, id);
+                    }
+                }
                 return null;
             }
 
@@ -876,6 +885,10 @@ public class FBBT {
                 public Void visit(IrSetVar ir, Integer cid) {
                     if (!ir.isConstant()) {
                         addOccurrence(extraSetOcc, ir, cid);
+                        IrIntVar cardVar = ir.getCardVar();
+                        if (!cardVar.isConstant()) {
+                            addOccurrence(extraIntOcc, cardVar, cid);
+                        }
                     }
                     return null;
                 }

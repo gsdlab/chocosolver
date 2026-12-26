@@ -11,11 +11,14 @@ import org.clafer.ir.IrSetVar;
 import static org.clafer.ir.Irs.add;
 import static org.clafer.ir.Irs.bool;
 import static org.clafer.ir.Irs.boundInt;
+import static org.clafer.ir.Irs.card;
 import static org.clafer.ir.Irs.constant;
 import static org.clafer.ir.Irs.equal;
 import static org.clafer.ir.Irs.greaterThan;
 import static org.clafer.ir.Irs.implies;
+import static org.clafer.ir.Irs.notEqual;
 import static org.clafer.ir.Irs.set;
+import static org.clafer.ir.Irs.unionDisjoint;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
@@ -141,5 +144,42 @@ public class FBBTTest {
         IrIntVar x = boundInt("x", 0, 10);
         module.addConstraint(equal(add(x, Integer.MIN_VALUE), Integer.MIN_VALUE + 3));
         assertEquals(Domains.constantDomain(3), new FBBT().propagate(module).getFst().get(x).getDomain());
+    }
+
+    @Test public void rewrittenSetUnionCardinalityConstraintTracksCardVarUpdates() {
+        IrModule module = new IrModule();
+        IrBoolVar flag = bool("flag");
+        IrSetVar h0 = set("h0", Domains.boundDomain(0, 2), Domains.EmptyDomain, Domains.boundDomain(0, 2));
+        IrSetVar h1 = set("h1", Domains.boundDomain(0, 2), Domains.EmptyDomain, Domains.boundDomain(0, 2));
+        IrSetVar h = set("h", Domains.boundDomain(0, 2), Domains.boundDomain(0, 1), Domains.boundDomain(2, 3));
+
+        module.addVariable(flag);
+        module.addConstraint(equal(h, unionDisjoint(h0, h1)));
+        module.addConstraint(notEqual(card(h0), 1));
+        module.addConstraint(implies(flag, equal(h, constant(new int[]{0, 1, 2}))));
+        module.addConstraint(implies(flag, equal(h0, constant(new int[]{0}))));
+        module.addConstraint(implies(flag.negate(), equal(h, constant(new int[]{0, 1}))));
+        module.addConstraint(implies(flag.negate(), equal(h1, constant(new int[]{}))));
+        module.addConstraint(implies(flag.negate(), equal(h0, constant(new int[]{0, 1}))));
+
+        var result = new FBBT().propagateAndConstructiveDisjunction(module);
+        assertEquals(Domains.constantDomain(2), result.getFst().get(h0.getCardVar()).getDomain());
+        assertEquals(Domains.constantDomain(0), result.getFst().get(h1.getCardVar()).getDomain());
+        assertTrue("Expected no stale un-coalesced constraints, got: " + result.getSnd(),
+                result.getSnd().getConstraints().isEmpty());
+    }
+
+    @Test public void coalescedSetEqualsTightensCardVars() {
+        IrModule module = new IrModule();
+        IrSetVar s1 = set("s1", Domains.enumDomain(0, 1), Domains.enumDomain(0), Domains.enumDomain(1, 2));
+        IrSetVar s2 = set("s2", Domains.enumDomain(0, 2), Domains.enumDomain(0), Domains.enumDomain(1, 2));
+        IrIntVar x = boundInt("x", 0, 3);
+        module.addConstraint(equal(s1, s2));
+        module.addConstraint(equal(add(card(s1), x), 3));
+
+        var result = new FBBT().propagate(module);
+        assertEquals(Domains.constantDomain(1), result.getFst().get(s1.getCardVar()).getDomain());
+        assertEquals(Domains.constantDomain(1), result.getFst().get(s2.getCardVar()).getDomain());
+        assertEquals(Domains.constantDomain(2), result.getFst().get(x).getDomain());
     }
 }

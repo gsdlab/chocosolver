@@ -231,7 +231,7 @@ final class SymmetryBreaking {
     private static Expr<?> observable(Context ctx, BoolExpr alive, Expr<?> value) {
         if (alive.isTrue()) return value;
         Expr zero = value instanceof IntExpr ? ctx.mkInt(0) : value instanceof RealExpr ? ctx.mkReal(0)
-                : value instanceof BitVecExpr ? ctx.mkBV(0, 64) : ctx.mkString("");
+                : value instanceof BitVecExpr bv ? ctx.mkBV(0, bv.getSortSize()) : ctx.mkString("");
         return ctx.mkITE(alive, (Expr) value, zero);
     }
 

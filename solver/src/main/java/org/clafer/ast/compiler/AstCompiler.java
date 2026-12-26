@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -79,12 +80,14 @@ import org.clafer.ast.analysis.Analyzer;
 import org.clafer.ast.analysis.CardAnalyzer;
 import org.clafer.ast.analysis.Format;
 import org.clafer.ast.analysis.FormatAnalyzer;
+import org.clafer.ast.analysis.FunctionalPartition;
 import org.clafer.ast.analysis.GlobalCardAnalyzer;
 import org.clafer.ast.analysis.InverseAnalyzer;
 import org.clafer.ast.analysis.OptimizerAnalyzer;
 import org.clafer.ast.analysis.PartialIntAnalyzer;
 import org.clafer.ast.analysis.PartialSolution;
 import org.clafer.ast.analysis.PartialSolutionAnalyzer;
+import org.clafer.ast.analysis.PartitionAnalyzer;
 import org.clafer.ast.analysis.ScopeAnalyzer;
 import org.clafer.ast.analysis.SymmetryAnalyzer;
 import org.clafer.ast.analysis.Type;
@@ -106,8 +109,10 @@ import static org.clafer.domain.Domains.fromToDomain;
 import org.clafer.graph.GraphUtil;
 import org.clafer.graph.KeyGraph;
 import org.clafer.graph.Vertex;
+import org.clafer.ir.IrAnd;
 import org.clafer.ir.IrBoolExpr;
 import org.clafer.ir.IrBoolVar;
+import org.clafer.ir.IrCompare;
 import org.clafer.ir.IrDecimalArithm;
 import org.clafer.ir.IrExpr;
 import org.clafer.ir.IrIntArrayExpr;
@@ -132,10 +137,12 @@ import static org.clafer.ir.Irs.add;
 import static org.clafer.ir.Irs.allDifferent;
 import static org.clafer.ir.Irs.and;
 import static org.clafer.ir.Irs.array;
+import static org.clafer.ir.Irs.binPacking;
 import static org.clafer.ir.Irs.bool;
 import static org.clafer.ir.Irs.boolChannel;
 import static org.clafer.ir.Irs.boundInt;
 import static org.clafer.ir.Irs.card;
+import static org.clafer.ir.Irs.compare;
 import static org.clafer.ir.Irs.concat;
 import static org.clafer.ir.Irs.constant;
 import static org.clafer.ir.Irs.count;
@@ -214,6 +221,7 @@ public class AstCompiler {
     public static final Analyzer[] DefaultAnalyzers = new Analyzer[]{
         new TypeAnalyzer(),
         new InverseAnalyzer(),
+        new PartitionAnalyzer(),
         new GlobalCardAnalyzer(),
         new ScopeAnalyzer(),
         new CardAnalyzer(),
@@ -391,7 +399,7 @@ public class AstCompiler {
                     ExpressionCompiler expressionCompiler = new ExpressionCompiler(clafer, j);
                     IrBoolExpr thisConstraint = expressionCompiler.compile(expr);
                     IrBoolExpr conditionalConstraint = isConditional(expr)
-                            ? implies(memberships.get(clafer)[j], thisConstraint)
+                            ? simplifyConditional(memberships.get(clafer)[j], thisConstraint)
                             : thisConstraint;
                     module.addConstraint(conditionalConstraint);
                 }
@@ -402,7 +410,7 @@ public class AstCompiler {
                     ExpressionCompiler expressionCompiler = new ExpressionCompiler(clafer, j);
                     IrBoolExpr thisConstraint = expressionCompiler.compile(expr);
                     IrBoolExpr conditionalConstraint = isConditional(expr)
-                            ? implies(memberships.get(clafer)[j], thisConstraint)
+                            ? simplifyConditional(memberships.get(clafer)[j], thisConstraint)
                             : thisConstraint;
                     module.addConstraint(ifOnlyIf(softVar, conditionalConstraint));
                 }
@@ -415,6 +423,11 @@ public class AstCompiler {
 
         siblingSets.values().forEach(module::addVariables);
         siblingBounds.values().forEach(module::addVariables);
+        for (AstConcreteClafer concrete : analysis.getConcreteClafers()) {
+            if (Format.TargetGroup.equals(getFormat(concrete))) {
+                module.addVariables(parentPointers.get(concrete));
+            }
+        }
         refPointers.values().forEach(module::addVariables);
         refStrings.values().forEach(module::addVariables);
 
@@ -517,7 +530,7 @@ public class AstCompiler {
 
         return new AstSolutionMap(analysis.getModel(),
                 memberships,
-                siblingSets, siblingBounds,
+                siblingSets, siblingBounds, parentPointers,
                 refPointers, refStrings,
                 softVars, sumSoftVars,
                 objectiveVars, assertionVars, analysis);
@@ -533,6 +546,9 @@ public class AstCompiler {
                 break;
             case ParentGroup:
                 initParentGroupConcrete(clafer);
+                break;
+            case TargetGroup:
+                initTargetGroupConcrete(clafer);
                 break;
             default:
                 throw new AstException();
@@ -560,14 +576,35 @@ public class AstCompiler {
         if (bounds != null && bounds.length > 0) {
             module.addConstraint(equal(bounds[bounds.length - 1], card(sets.get(clafer))));
         }
+        IrSetVar claferSet = sets.get(clafer);
+        if (!claferSet.isConstant()) {
+            setMemberChannels.putIfAbsent(claferSet, memberships.get(clafer));
+        }
 
         if (fullSymmetryBreaking) {
             int scope = getScope(clafer);
             int parentScope = getScope(clafer.getParent());
             IrIntExpr[][] index;
             AstRef ref = AstUtil.getInheritedRef(clafer);
-            // If the Clafer either needs children or reference to be introduce symmetry.
-            if (analysis.hasInteritedBreakableChildren(clafer)
+            if (Format.TargetGroup.equals(format)) {
+                boolean parentHasSymmetry = ref != null && analysis.isBreakableRef(ref)
+                        && AstUtil.getConcreteSubs(clafer.getParent()).stream()
+                                .anyMatch(sub -> getScope(sub) > 1);
+                index = new IrIntExpr[parentScope][];
+                if (parentHasSymmetry) {
+                    IrIntVar[] owners = parentPointers.get(clafer);
+                    for (int i = 0; i < parentScope; i++) {
+                        index[i] = new IrIntExpr[owners.length];
+                        for (int j = 0; j < owners.length; j++) {
+                            index[i][j] = equal(owners[j], i);
+                        }
+                    }
+                } else {
+                    for (int i = 0; i < parentScope; i++) {
+                        index[i] = new IrIntExpr[]{card(siblingSet[i])};
+                    }
+                }
+            } else if (analysis.hasInteritedBreakableChildren(clafer)
                     || (ref != null && analysis.isBreakableRef(ref))
                     || analysis.isInheritedBreakableTarget(clafer)) {
                 index = new IrIntExpr[parentScope][getCard(clafer).getHigh()];
@@ -591,6 +628,10 @@ public class AstCompiler {
     }
 
     private void constrainConcrete(AstConcreteClafer clafer) {
+        if (Format.TargetGroup.equals(getFormat(clafer))) {
+            constrainTargetGroupConcrete(clafer);
+            return;
+        }
         IrSetExpr[] siblingSet = siblingSets.get(clafer);
         IrIntExpr[] parents = parentPointers.get(clafer);
         if (!getPartialSolution(clafer).parentSolutionKnown()) {
@@ -842,10 +883,18 @@ public class AstCompiler {
                     }
                 }
                 assert refs.length == members.length;
+                int uninitRef = getUninitalizedRef(tar);
+                IrBoolVar[] memberVars = memberships.get(clafer);
                 for (int i = 0; i < members.length; i++) {
                     // The ref pointers must point to the special uninitialized value
                     // if the Clafer owning the ref pointers does not exists.
-                    module.addConstraint(ifOnlyIf(not(members[i]), equal(refs[i], getUninitalizedRef(tar))));
+                    module.addConstraint(ifOnlyIf(not(members[i]), equal(refs[i], uninitRef)));
+                    if (!memberVars[i].isConstant() && !refs[i].isConstant()) {
+                        Domain live = refs[i].getDomain().remove(uninitRef);
+                        if (live.isConstant()) {
+                            conditionalRefConstants.put(refs[i], new Pair<>(memberVars[i], live.getLowBound()));
+                        }
+                    }
                 }
                 if (!ref.getTargetType().isPrimitive()) {
                     IrSetVar targetSet = sets.get(ref.getTargetType());
@@ -1044,6 +1093,100 @@ public class AstCompiler {
         }
     }
 
+    private void initTargetGroupConcrete(AstConcreteClafer clafer) {
+        PartialSolution partialSolution = getPartialSolution(clafer);
+        PartialSolution partialParentSolution = getPartialParentSolution(clafer);
+        int parentScope = getScope(clafer.getParent());
+        int targetScope = getScope(clafer);
+        Card card = getCard(clafer);
+
+        IrSetVar[] childSet = new IrSetVar[parentScope];
+        for (int i = 0; i < parentScope; i++) {
+            if (targetScope == 0 || card.getHigh() == 0) {
+                childSet[i] = EmptySet;
+            } else {
+                Domain env = fromToDomain(0, targetScope);
+                int cardLow = card.getLow();
+                int cardHigh = Math.min(card.getHigh(), targetScope);
+                Domain cardDomain = cardLow <= cardHigh
+                        ? boundDomain(cardLow, cardHigh)
+                        : EmptyDomain;
+                cardDomain = partialParentSolution.hasClafer(i) ? cardDomain : cardDomain.insert(0);
+                if (cardDomain.isEmpty()) {
+                    throw new UnsatisfiableException();
+                }
+                childSet[i] = set(clafer.getName() + "#" + i, env, EmptyDomain, cardDomain);
+                if (!childSet[i].isConstant()) {
+                    targetGroupSiblingSets.put(childSet[i], new Pair<>(clafer, i));
+                }
+            }
+        }
+        siblingSets.put(clafer, childSet);
+
+        IrBoolVar[] members = new IrBoolVar[targetScope];
+        for (int i = 0; i < targetScope; i++) {
+            if (partialSolution.hasClafer(i)) {
+                members[i] = True;
+            } else {
+                members[i] = bool(clafer.getName() + "@Membership#" + i);
+            }
+        }
+        Check.noNulls(members);
+        memberships.put(clafer, members);
+    }
+
+    private void constrainTargetGroupConcrete(AstConcreteClafer clafer) {
+        FunctionalPartition partition = analysis.getPartition(clafer);
+        AstClafer parent = partition.parent();
+        AstClafer target = partition.target();
+        IrSetVar[] siblingSet = siblingSets.get(clafer);
+        IrIntVar[] owners = parentPointers.get(clafer);
+        IrBoolVar[] members = memberships.get(clafer);
+        IrBoolVar[] targetMembers = memberships.get(target);
+        IrBoolVar[] parentMembers = memberships.get(parent);
+        IrIntVar[] refs = refPointers.get(clafer);
+        int parentScope = getScope(parent);
+        int uninitTarget = getUninitalizedRef(target);
+
+        boolean allPresent = Arrays.stream(members).allMatch(m -> m.getDomain().isTrue());
+        if (allPresent) {
+            module.addConstraint(intChannel(owners, siblingSet));
+        } else {
+            IrSetVar unused = set(clafer.getName() + "@Unused", getPartialSolution(clafer).getUnknownClafers());
+            module.addConstraint(intChannel(owners, Util.snoc(siblingSet, unused)));
+        }
+
+        IrSetVar parentSet = sets.get(parent);
+        for (int v = 0; v < members.length; v++) {
+            if (partition.total()) {
+                module.addConstraint(equal(members[v], targetMembers[v]));
+            } else {
+                module.addConstraint(implies(members[v], targetMembers[v]));
+            }
+            module.addConstraint(ifOnlyIf(not(members[v]), equal(refs[v], uninitTarget)));
+            module.addConstraint(ifOnlyIf(not(members[v]), equal(owners[v], parentScope)));
+            if (fullSymmetryBreaking && Format.LowGroup.equals(getFormat(parent))) {
+                module.addConstraint(ifOnlyIf(members[v], lessThan(owners[v], card(parentSet))));
+            } else {
+                module.addConstraint(ifOnlyIf(members[v], member(owners[v], parentSet)));
+            }
+        }
+
+        Card card = getCard(clafer);
+        for (int s = 0; s < parentMembers.length; s++) {
+            IrBoolExpr parentMember = parentMembers[s];
+            if (card.isBounded()) {
+                module.addConstraint(implies(parentMember, constrainCard(card(siblingSet[s]), card)));
+            }
+            module.addConstraint(implies(not(parentMember), equal(siblingSet[s], EmptySet)));
+        }
+
+        IrSetVar set = sets.get(clafer);
+        if (!set.isConstant()) {
+            module.addConstraint(boolChannel(members, set));
+        }
+    }
+
     private void initAbstract(AstAbstractClafer clafer) {
         IrSetVar[] subSets = new IrSetVar[clafer.getSubs().size()];
         IrBoolVar[] members = new IrBoolVar[getScope(clafer)];
@@ -1078,6 +1221,12 @@ public class AstCompiler {
         }
         Check.noNulls(members);
         memberships.put(clafer, members);
+        if (!AstUtil.isTypeRoot(clafer)) {
+            IrSetVar abstractSet = sets.get(clafer);
+            if (!abstractSet.isConstant()) {
+                setMemberChannels.putIfAbsent(abstractSet, members);
+            }
+        }
 
         AstRef ref = AstUtil.getInheritedRef(clafer);
         if (ref != null) {
@@ -1153,9 +1302,191 @@ public class AstCompiler {
     private final Map<AstClafer, IrIntVar[]> refPointers = new HashMap<>();
     private final Map<AstClafer, IrStringVar[]> refStrings = new HashMap<>();
     private final Map<AstClafer, IrIntExpr[][]> indices = new HashMap<>();
+    private final Map<IrSetExpr, IrBoolExpr[]> setMemberChannels = new HashMap<>();
+    private final Map<IrSetVar, Pair<AstConcreteClafer, Integer>> targetGroupSiblingSets = new HashMap<>();
+    private final Map<Pair<AstConcreteClafer, AstClafer>, IrIntVar[]> targetGroupBinLoads = new HashMap<>();
+    private final Set<Pair<IrIntExpr, IrBoolVar>> zeroWhenDead = new HashSet<>();
+    private final Map<IrIntVar, Pair<IrBoolVar, Integer>> conditionalRefConstants = new HashMap<>();
     private int countCount = 0;
     private int concatRefsCount = 0;
     private int localCount = 0;
+
+    private IrBoolExpr simplifyConditional(IrBoolVar member, IrBoolExpr constraint) {
+        if (member.isConstant()) {
+            return implies(member, constraint);
+        }
+        if (constraint instanceof IrAnd and) {
+            IrBoolExpr[] operands = and.getOperands();
+            IrBoolExpr[] simplified = new IrBoolExpr[operands.length];
+            for (int i = 0; i < operands.length; i++) {
+                simplified[i] = simplifyConditional(member, operands[i]);
+            }
+            return and(simplified);
+        }
+        if (constraint instanceof IrCompare cmp) {
+            IrCompare.Op op = cmp.getOp();
+            if (IrCompare.Op.LessThanEqual.equals(op) || IrCompare.Op.Equal.equals(op)) {
+                IrIntExpr left = cmp.getLeft();
+                IrIntExpr right = cmp.getRight();
+                if (zeroWhenDead.contains(new Pair<>(left, member))) {
+                    if (right instanceof IrIntVar rhsVar) {
+                        Pair<IrBoolVar, Integer> condConst = conditionalRefConstants.get(rhsVar);
+                        if (condConst != null && member.equals(condConst.getFst())) {
+                            int c = condConst.getSnd();
+                            if (c != Integer.MIN_VALUE) {
+                                return compare(left, op, mul(constant(c), member, enumDomain(0, c)));
+                            }
+                        }
+                    }
+                    if (right.isConstant()) {
+                        int c = right.getLowBound();
+                        if (c != Integer.MIN_VALUE) {
+                            return compare(left, op, mul(constant(c), member, enumDomain(0, c)));
+                        }
+                    }
+                    if (IrCompare.Op.LessThanEqual.equals(op) && right.getLowBound() >= 0) {
+                        return cmp;
+                    }
+                } else if (zeroWhenDead.contains(new Pair<>(right, member))) {
+                    if (left instanceof IrIntVar lhsVar) {
+                        Pair<IrBoolVar, Integer> condConst = conditionalRefConstants.get(lhsVar);
+                        if (condConst != null && member.equals(condConst.getFst())) {
+                            int c = condConst.getSnd();
+                            if (c != Integer.MIN_VALUE) {
+                                return compare(mul(constant(c), member, enumDomain(0, c)), op, right);
+                            }
+                        }
+                    }
+                    if (left.isConstant()) {
+                        int c = left.getLowBound();
+                        if (c != Integer.MIN_VALUE) {
+                            return compare(mul(constant(c), member, enumDomain(0, c)), op, right);
+                        }
+                    }
+                    if (IrCompare.Op.LessThanEqual.equals(op) && left.getHighBound() <= 0) {
+                        return cmp;
+                    }
+                }
+            }
+        }
+        return implies(member, constraint);
+    }
+
+    private IrBoolExpr[] getSetMembers(IrSetExpr setSet, String prefix) {
+        Domain env = setSet.getEnv();
+        assert !env.isEmpty() && env.getLowBound() >= 0;
+        int length = env.getHighBound() + 1;
+        IrBoolExpr[] cached = setMemberChannels.get(setSet);
+        if (cached != null) {
+            if (cached.length == length) {
+                return cached;
+            }
+            IrBoolExpr[] resized = Arrays.copyOf(cached, length);
+            if (cached.length < length) {
+                Arrays.fill(resized, cached.length, length, False);
+            }
+            return resized;
+        }
+        Domain ker = setSet.getKer();
+        IrBoolExpr[] members = new IrBoolExpr[length];
+        for (int i = 0; i < length; i++) {
+            if (!env.contains(i)) {
+                members[i] = False;
+            } else if (ker.contains(i)) {
+                members[i] = True;
+            } else {
+                members[i] = bool(prefix + "@" + i);
+            }
+        }
+        if (!setSet.isConstant()) {
+            module.addConstraint(boolChannel(members, setSet));
+            setMemberChannels.put(setSet, members);
+        }
+        return members;
+    }
+
+    private IrIntVar tryGetTargetGroupBinLoad(AstConcreteClafer clafer, AstClafer setType, int parentId) {
+        Pair<AstConcreteClafer, AstClafer> key = new Pair<>(clafer, setType);
+        IrIntVar[] cached = targetGroupBinLoads.get(key);
+        if (cached != null) {
+            return cached[parentId];
+        }
+        IrIntVar[] owners = parentPointers.get(clafer);
+        IrIntVar[] refs = refPointers.get(setType);
+        if (owners == null || refs == null || refs.length < owners.length) {
+            return null;
+        }
+        int uninitializedRef = getUninitalizedRef(setType.getRef().getTargetType());
+        int[] weights = new int[owners.length];
+        long totalWeight = 0;
+        int positiveCount = 0;
+        for (int v = 0; v < owners.length; v++) {
+            Domain live = refs[v].getDomain().remove(uninitializedRef);
+            if (!live.isConstant()) {
+                return null;
+            }
+            int w = live.getLowBound();
+            if (w < 0) {
+                return null;
+            }
+            weights[v] = w;
+            totalWeight += w;
+            if (w > 0) {
+                positiveCount++;
+            }
+        }
+        if (totalWeight >= Integer.MAX_VALUE) {
+            return null;
+        }
+        int parentScope = getScope(clafer.getParent());
+        if (totalWeight == 0 || positiveCount == 0) {
+            IrIntVar[] zeros = new IrIntVar[parentScope];
+            Arrays.fill(zeros, Zero);
+            targetGroupBinLoads.put(key, zeros);
+            return Zero;
+        }
+        IrIntExpr[] itemBins = new IrIntExpr[positiveCount];
+        int[] itemWeights = new int[positiveCount];
+        boolean hasUnused = false;
+        int idx = 0;
+        for (int v = 0; v < owners.length; v++) {
+            if (weights[v] > 0) {
+                itemBins[idx] = owners[v];
+                itemWeights[idx] = weights[v];
+                if (owners[v].getHighBound() >= parentScope) {
+                    hasUnused = true;
+                }
+                idx++;
+            }
+        }
+        int numBins = hasUnused ? parentScope + 1 : parentScope;
+        if (numBins < 2) {
+            return null;
+        }
+        IrBoolVar[] parentMembers = memberships.get(clafer.getParent());
+        IrIntVar[] loads = new IrIntVar[numBins];
+        int totalInt = (int) totalWeight;
+        for (int b = 0; b < parentScope; b++) {
+            if (parentMembers[b].getDomain().isFalse()) {
+                loads[b] = Zero;
+            } else {
+                loads[b] = boundInt("BinLoad@" + clafer.getName() + "." + setType.getName() + "#" + b, 0, totalInt);
+                if (!parentMembers[b].getDomain().isTrue()) {
+                    module.addConstraint(implies(not(parentMembers[b]), equal(loads[b], Zero)));
+                    if (!loads[b].isConstant()) {
+                        zeroWhenDead.add(new Pair<>(loads[b], parentMembers[b]));
+                    }
+                }
+            }
+        }
+        if (hasUnused) {
+            loads[parentScope] = boundInt("BinLoad@" + clafer.getName() + "." + setType.getName() + "#Unused", 0, totalInt);
+        }
+        module.addConstraint(binPacking(itemBins, itemWeights, loads));
+        module.addConstraint(equal(add(loads), totalInt));
+        targetGroupBinLoads.put(key, loads);
+        return loads[parentId];
+    }
 
     private class ExpressionCompiler {
 
@@ -1433,6 +1764,16 @@ public class AstCompiler {
                 return element(rightArray, $intLeft);
             } else if (left instanceof IrSetExpr) {
                 IrSetExpr $setLeft = (IrSetExpr) left;
+                if ($setLeft instanceof IrSetVar setVar && targetGroupSiblingSets.containsKey(setVar)
+                        && Format.ParentGroup.equals(getFormat(right))
+                        && right instanceof AstConcreteClafer concreteRight
+                        && getCard(concreteRight).getLow() == 1) {
+                    FunctionalPartition partition = analysis.getPartition(targetGroupSiblingSets.get(setVar).getFst());
+                    if (partition != null && right.getParent().equals(partition.target())) {
+                        assert getCard(concreteRight).isExact();
+                        return $setLeft;
+                    }
+                }
                 return joinRelation($setLeft, rightArray, true);
             } else if (left instanceof IrIntArrayExpr) {
                 IrIntArrayExpr leftArray = (IrIntArrayExpr) left;
@@ -1468,6 +1809,7 @@ public class AstCompiler {
                         }
                     // fallthrough
                     case LowGroup:
+                    case TargetGroup:
                         IrIntVar[] parents = parentPointers.get(childrenType);
                         if (intChildren.getHighBound() >= parents.length) {
                             // an unused child has no parent: the parent pointer of an unused child
@@ -1523,6 +1865,19 @@ public class AstCompiler {
             AstRef ref = derefType.getRef();
             if (ref.getTargetType() instanceof AstStringClafer) {
                 return derefString(ref, $deref, ast);
+            }
+            if (Format.TargetGroup.equals(getFormat(ref.getSourceType()))) {
+                int targetScope = getScope(ref.getSourceType());
+                if ($deref instanceof IrIntExpr intDeref) {
+                    if (intDeref.getLowBound() >= 0 && intDeref.getHighBound() < targetScope) {
+                        return intDeref;
+                    }
+                } else if ($deref instanceof IrSetExpr setDeref) {
+                    if (setDeref.getEnv().isEmpty()
+                            || (setDeref.getEnv().getLowBound() >= 0 && setDeref.getEnv().getHighBound() < targetScope)) {
+                        return setDeref;
+                    }
+                }
             }
             if ($deref instanceof IrIntExpr) {
                 // Why zero? The "take" var can contain unused.
@@ -1815,12 +2170,42 @@ public class AstCompiler {
                     ? ternary(member, divisor, One) : divisor);
         }
 
+        private boolean startsAtThisSetChild(AstSetExpr expr) {
+            if (expr instanceof AstUpcast upcast) {
+                return startsAtThisSetChild(upcast.base());
+            }
+            if (expr instanceof AstDowncast downcast) {
+                return startsAtThisSetChild(downcast.base());
+            }
+            if (expr instanceof AstJoinRef joinRef) {
+                return startsAtThisSetChild(joinRef.deref());
+            }
+            if (expr instanceof AstJoin join && join.right() instanceof AstChildRelation childRel) {
+                AstSetExpr left = join.left();
+                while (left instanceof AstUpcast up) {
+                    left = up.base();
+                }
+                if (left instanceof AstThis) {
+                    AstClafer child = childRel.childType();
+                    if (Format.ParentGroup.equals(getFormat(child))
+                            && child instanceof AstConcreteClafer concrete
+                            && getCard(concrete).getLow() == 1) {
+                        return false;
+                    }
+                    return true;
+                }
+                return startsAtThisSetChild(join.left());
+            }
+            return false;
+        }
+
         private IrIntExpr concatRefs(AstSetExpr set, Monoid<IrIntExpr> monoid) {
             AstClafer setType = getCommonSupertype(set).getClaferType();
             assert setType.hasRef();
             IrIntVar[] refs = refPointers.get(setType);
             String name = monoid.getClass().getSimpleName();
             int count = concatRefsCount++;
+            boolean isSum = monoid == Sum.Singleton;
 
             IrBoolExpr[] members;
             if (set instanceof AstGlobal) {
@@ -1829,32 +2214,114 @@ public class AstCompiler {
                 IrExpr $set = compile(set);
                 if ($set instanceof IrIntExpr) {
                     IrIntExpr intSet = (IrIntExpr) $set;
-                    return element(refs, intSet);
+                    return intSet.getHighBound() >= refs.length
+                            ? element(snoc(array(refs), monoid.empty()), intSet)
+                            : element(refs, intSet);
                 }
                 IrSetExpr setSet = (IrSetExpr) $set;
                 if (setSet.getEnv().isEmpty()) {
                     return monoid.empty();
                 }
                 assert setSet.getEnv().getLowBound() >= 0;
-                members = new IrBoolExpr[setSet.getEnv().getHighBound() + 1];
-                for (int i = 0; i < members.length; i++) {
-                    members[i] = bool(name + "Member" + count + "@" + i);
+                if (setSet instanceof IrSetVar setVar && targetGroupSiblingSets.containsKey(setVar)) {
+                    Pair<AstConcreteClafer, Integer> info = targetGroupSiblingSets.get(setVar);
+                    if (isSum) {
+                        IrIntVar binLoad = tryGetTargetGroupBinLoad(info.getFst(), setType, info.getSnd());
+                        if (binLoad != null) {
+                            return binLoad;
+                        }
+                    }
+                    IrIntVar[] owners = parentPointers.get(info.getFst());
+                    int parentId = info.getSnd();
+                    members = new IrBoolExpr[owners.length];
+                    for (int i = 0; i < owners.length; i++) {
+                        members[i] = equal(owners[i], parentId);
+                    }
+                } else {
+                    members = getSetMembers(setSet, name + "Member" + count);
                 }
-                module.addConstraint(boolChannel(members, setSet));
             }
             assert members.length <= refs.length;
 
-            IrIntVar[] score = new IrIntVar[members.length];
-            for (int i = 0; i < members.length; i++) {
-                Domain domain = refs[i].getDomain();
-                int uninitializedRef = getUninitalizedRef(setType.getRef().getTargetType());
-                IrIntExpr identity = monoid.empty();
-                domain = domain.remove(uninitializedRef).union(identity.getDomain());
-                score[i] = domainInt(name + count + "@" + i, domain);
-                module.addConstraint(ifThenElse(members[i],
-                        equal(score[i], refs[i]), equal(score[i], identity)));
+            int uninitializedRef = getUninitalizedRef(setType.getRef().getTargetType());
+            IrBoolVar[] setMembers = memberships.get(setType);
+            if (isSum) {
+                List<IrIntExpr> terms = new ArrayList<>(members.length);
+                for (int i = 0; i < members.length; i++) {
+                    if (members[i].getDomain().isFalse()) {
+                        continue;
+                    }
+                    Domain refDomain = refs[i].getDomain();
+                    Domain liveDomain = refDomain.remove(uninitializedRef);
+                    if (liveDomain.isEmpty()) {
+                        continue;
+                    }
+                    IrBoolExpr active = refDomain.contains(uninitializedRef)
+                            && !members[i].equals(setMembers[i])
+                            ? and(members[i], setMembers[i])
+                            : members[i];
+                    if (active.getDomain().isFalse()) {
+                        continue;
+                    }
+                    if (liveDomain.isConstant() && liveDomain.getLowBound() != Integer.MIN_VALUE) {
+                        int weight = liveDomain.getLowBound();
+                        if (weight == 0) {
+                            continue;
+                        }
+                        if (active.getDomain().isTrue()) {
+                            terms.add(constant(weight));
+                        } else if (weight == 1) {
+                            terms.add(active);
+                        } else if (weight == -1) {
+                            terms.add(minus(active));
+                        } else {
+                            terms.add(mul(constant(weight), active, enumDomain(0, weight)));
+                        }
+                    } else if (active.getDomain().isTrue() && !refDomain.contains(uninitializedRef)) {
+                        terms.add(refs[i]);
+                    } else {
+                        Domain domain = liveDomain.union(Domains.ZeroDomain);
+                        IrIntVar score = domainInt(name + count + "@" + i, domain);
+                        module.addConstraint(ifThenElse(active,
+                                equal(score, refs[i]), equal(score, Zero)));
+                        terms.add(score);
+                    }
+                }
+                IrIntExpr sumExpr = terms.isEmpty() ? Zero : add(terms);
+                if (!sumExpr.isConstant() && startsAtThisSetChild(set)) {
+                    IrBoolVar thisMember = memberships.get(thisType)[thisId];
+                    if (!thisMember.isConstant()) {
+                        zeroWhenDead.add(new Pair<>(sumExpr, thisMember));
+                    }
+                }
+                return sumExpr;
             }
-            return monoid.concat(score);
+
+            List<IrIntExpr> scores = new ArrayList<>(members.length);
+            IrIntExpr identity = monoid.empty();
+            for (int i = 0; i < members.length; i++) {
+                if (members[i].getDomain().isFalse()) {
+                    continue;
+                }
+                Domain refDomain = refs[i].getDomain();
+                Domain liveDomain = refDomain.remove(uninitializedRef);
+                if (liveDomain.isEmpty()) {
+                    continue;
+                }
+                IrBoolExpr active = refDomain.contains(uninitializedRef)
+                        && !members[i].equals(setMembers[i])
+                        ? and(members[i], setMembers[i])
+                        : members[i];
+                if (active.getDomain().isFalse()) {
+                    continue;
+                }
+                Domain domain = liveDomain.union(identity.getDomain());
+                IrIntVar score = domainInt(name + count + "@" + i, domain);
+                module.addConstraint(ifThenElse(active,
+                        equal(score, refs[i]), equal(score, identity)));
+                scores.add(score);
+            }
+            return scores.isEmpty() ? identity : monoid.concat(scores.toArray(new IrIntExpr[scores.size()]));
         }
 
         private IrExpr visit(AstSum ast) {
@@ -1951,6 +2418,27 @@ public class AstCompiler {
                         : notEqual((IrIntExpr) member, (IrIntExpr) set);
             }
             if (member instanceof IrIntExpr && set instanceof IrSetExpr) {
+                if (set instanceof IrSetVar setVar && targetGroupSiblingSets.containsKey(setVar)) {
+                    Pair<AstConcreteClafer, Integer> info = targetGroupSiblingSets.get(setVar);
+                    IrIntVar[] owners = parentPointers.get(info.getFst());
+                    int parentId = info.getSnd();
+                    IrIntExpr intMember = (IrIntExpr) member;
+                    if (intMember.isConstant()) {
+                        int v = intMember.getLowBound();
+                        if (v >= 0 && v < owners.length) {
+                            return AstMembership.Op.In.equals(ast.op())
+                                    ? equal(owners[v], parentId)
+                                    : notEqual(owners[v], parentId);
+                        }
+                        return AstMembership.Op.In.equals(ast.op()) ? False : True;
+                    }
+                    if (intMember.getLowBound() >= 0 && intMember.getHighBound() < owners.length) {
+                        IrIntExpr owner = element(owners, intMember);
+                        return AstMembership.Op.In.equals(ast.op())
+                                ? equal(owner, parentId)
+                                : notEqual(owner, parentId);
+                    }
+                }
                 return AstMembership.Op.In.equals(ast.op())
                         ? member((IrIntExpr) member, (IrSetExpr) set)
                         : notMember((IrIntExpr) member, (IrSetExpr) set);
@@ -2062,23 +2550,18 @@ public class AstCompiler {
             if (body instanceof IrSetExpr) {
                 IrSetExpr setBody = (IrSetExpr) body;
                 Domain env = setBody.getEnv();
-                Domain ker = setBody.getKer();
                 if (env.isEmpty()) {
                     return new Triple[][]{};
                 }
                 // TODO: need a different strategy otherwise
                 assert env.getLowBound() >= 0;
+                IrBoolExpr[] memberBools = getSetMembers(setBody,
+                        Util.intercalate("/", AstUtil.getNames(decl.getLocals())) + "#" + localCount++);
                 @SuppressWarnings("unchecked")
-                Pair<IrIntExpr, IrBoolExpr>[] members = new Pair[env.getHighBound() + 1];
-                for (int i = 0; i < env.getLowBound(); i++) {
-                    members[i] = new Pair<>(constant(i), False);
+                Pair<IrIntExpr, IrBoolExpr>[] members = new Pair[memberBools.length];
+                for (int i = 0; i < memberBools.length; i++) {
+                    members[i] = new Pair<>(constant(i), memberBools[i]);
                 }
-                for (int i = env.getLowBound(); i <= env.getHighBound(); i++) {
-                    members[i] = new Pair<>(constant(i),
-                            ker.contains(i) ? True
-                                    : bool(Util.intercalate("/", AstUtil.getNames(decl.getLocals())) + "#" + i + "#" + localCount++));
-                }
-                module.addConstraint(boolChannel(Pair.mapSnd(members), setBody));
                 if (decl.isDisjoint() && members.length < decl.getLocals().length) {
                     return new Triple[][]{};
                 }
@@ -2104,6 +2587,16 @@ public class AstCompiler {
 
         // TODO optimize SOME
         private IrExpr visit(AstQuantify ast) {
+            FunctionalPartition matched = PartitionAnalyzer.matchPartition(ast, analysis, true).orElse(null);
+            if (matched != null && Format.TargetGroup.equals(getFormat(matched.clafer()))) {
+                FunctionalPartition active = analysis.getPartition(matched.clafer());
+                if (active != null
+                        && active.parent().equals(matched.parent())
+                        && active.target().equals(matched.target())
+                        && (!matched.total() || active.total())) {
+                    return True;
+                }
+            }
             AstDecl decls[] = ast.decls();
             @SuppressWarnings("unchecked")
             Triple<AstLocal, IrIntExpr, IrBoolExpr>[][][] compiledDecls = new Triple[decls.length][][];
@@ -2305,6 +2798,17 @@ public class AstCompiler {
      */
     private IrIntVar[] buildParentPointers(AstConcreteClafer clafer) {
         PartialSolution solution = getPartialSolution(clafer);
+        if (Format.TargetGroup.equals(getFormat(clafer))) {
+            int parentScope = getScope(clafer.getParent());
+            int[] allParents = Util.fromTo(0, parentScope);
+            int[] allParentsWithUnused = Util.snoc(allParents, parentScope);
+            IrIntVar[] pointers = new IrIntVar[solution.size()];
+            for (int i = 0; i < pointers.length; i++) {
+                pointers[i] = enumInt(clafer.getName() + "@Parent#" + i,
+                        solution.hasClafer(i) ? allParents : allParentsWithUnused);
+            }
+            return pointers;
+        }
         boolean known = solution.parentSolutionKnown();
         IrIntVar[] pointers = new IrIntVar[solution.size()];
         for (int i = 0; i < pointers.length; i++) {
@@ -2343,6 +2847,24 @@ public class AstCompiler {
 
         PartialSolution partialSolution = getPartialSolution(context);
         Domain[] partialInts = getPartialInts(context);
+        if (Format.TargetGroup.equals(getFormat(context))) {
+            int uninit = getUninitalizedRef(tar);
+            IrIntVar[] ivs = new IrIntVar[getScope(context)];
+            for (int i = 0; i < ivs.length; i++) {
+                boolean allowed = partialInts[i] == null || partialInts[i].contains(i);
+                if (partialSolution.hasClafer(i)) {
+                    if (!allowed) {
+                        throw new UnsatisfiableException();
+                    }
+                    ivs[i] = constant(i);
+                } else if (allowed) {
+                    ivs[i] = enumInt(src.getName() + "@Ref" + i, new int[]{i, uninit});
+                } else {
+                    ivs[i] = constant(uninit);
+                }
+            }
+            return ivs;
+        }
         Domain refRange = getRefRange(ref);
         IrIntVar[] ivs = new IrIntVar[getScope(context)];
 

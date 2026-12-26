@@ -33,7 +33,7 @@ public class Main
                         "Import a saved Alloy XML solution using --file model.cfr, without solving.")
                     .withRequiredArg().ofType(File.class).describedAs("Alloy XML file");
                 accepts( "addtypes", "Add the super clafer of each clafer to the prettified output (the default output always has them)." );
-                accepts("backend", "Solver: auto (Choco for static, Z3 for static real/double, Alloy for temporal), choco, alloy, or z3.")
+                accepts("backend", "Solver: auto (Choco for static, Z3 for real/double/bitvector, Alloy for temporal), choco, alloy, or z3.")
                     .withRequiredArg().defaultsTo("auto").describedAs("auto|choco|alloy|z3");
                 accepts( "dataFile", "Text file to store time (in seconds) to find each instance.").withRequiredArg()
                         .ofType( File.class ).describedAs("text file");
@@ -191,7 +191,9 @@ public class Main
             usageError("unknown backend " + backend + "; choose auto, choco, alloy, or z3");
             return;
         }
-        boolean autoZ3 = backend.equals("auto") && Z3Cli.numericHint(inputFile, options);
+        boolean autoZ3Numeric = backend.equals("auto") && Z3Cli.numericHint(inputFile, options);
+        boolean autoZ3BitVec = backend.equals("auto") && !autoZ3Numeric && Z3Cli.bitVecHint(inputFile, options);
+        boolean autoZ3 = autoZ3Numeric || autoZ3BitVec;
         if (autoZ3) {
             backend = "z3";
         }
@@ -240,7 +242,9 @@ public class Main
             try (PrintStream output = options.has("output") ? new PrintStream((File) options.valueOf("output")) : null) {
                 PrintStream destination = output == null ? System.out : output;
                 if (backend.equals("z3")) {
-                    if (autoZ3) {
+                    if (autoZ3BitVec) {
+                        System.out.println("Solving with Z3 (the model has bitvector values)...");
+                    } else if (autoZ3Numeric) {
                         System.out.println("Solving with Z3 (the static model has real or double values)...");
                     }
                     validationStatus = Z3Cli.run(inputFile, options, destination);
@@ -316,6 +320,8 @@ public class Main
             System.out.println(e.getMessage());
             if (Z3Cli.numericHint(inputFile, options))
                 System.out.println("For static models with real or double values, use --backend z3.");
+            else if (Z3Cli.bitVecHint(inputFile, options))
+                System.out.println("For models with bitvector values, use --backend z3.");
             System.exit(1);
             return;
         }
@@ -326,6 +332,8 @@ public class Main
             System.out.println(e.getMessage());
             if (Z3Cli.numericHint(inputFile, options))
                 System.out.println("For static models with real or double values, use --backend z3.");
+            else if (Z3Cli.bitVecHint(inputFile, options))
+                System.out.println("For models with bitvector values, use --backend z3.");
             System.exit(1);
             return;
         }

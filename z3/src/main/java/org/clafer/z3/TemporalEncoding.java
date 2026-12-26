@@ -176,21 +176,24 @@ final class TemporalEncoding {
             TemporalFormula formula = formulas.get(k);
             var value = formula.scalar(source.exp(), 0);
             if (value.kind() != SlotAllocator.Kind.INTEGER && value.kind() != SlotAllocator.Kind.DECIMAL
-                    && value.kind() != SlotAllocator.Kind.REAL)
-                throw new UnsupportedModel(source.span(), "objectives must be integer, decimal or real");
+                    && value.kind() != SlotAllocator.Kind.REAL && value.kind() != SlotAllocator.Kind.BITVEC)
+                throw new UnsupportedModel(source.span(), "objectives must be integer, decimal, real or bitvector");
             List<BoolExpr> defined = new ArrayList<>(List.of(value.defined()));
             if (policy == Z3Options.TemporalObjectivePolicy.WORST) for (int t = 1; t < formula.length; t++) {
                 var next = formula.scalar(source.exp(), t);
                 defined.add(next.defined());
-                BoolExpr worse = source.maximize() ? ctx.mkLt((ArithExpr<?>) next.value(), (ArithExpr<?>) value.value())
-                        : ctx.mkGt((ArithExpr<?>) next.value(), (ArithExpr<?>) value.value());
-                value = new NumericEncoding.Scalar(value.kind(), ctx.mkITE(worse, next.value(), value.value()), ctx.mkTrue());
+                BoolExpr worse = value.kind() == SlotAllocator.Kind.BITVEC
+                        ? (source.maximize() ? ctx.mkBVULT((BitVecExpr) next.value(), (BitVecExpr) value.value())
+                                : ctx.mkBVUGT((BitVecExpr) next.value(), (BitVecExpr) value.value()))
+                        : (source.maximize() ? ctx.mkLt((ArithExpr<?>) next.value(), (ArithExpr<?>) value.value())
+                                : ctx.mkGt((ArithExpr<?>) next.value(), (ArithExpr<?>) value.value()));
+                value = new NumericEncoding.Scalar(value.kind(), value.bitWidth(), ctx.mkITE(worse, next.value(), value.value()), ctx.mkTrue());
             }
             domains.add(ctx.mkImplies(loopAt[k], ctx.mkAnd(defined.toArray(BoolExpr[]::new))));
-            selected = new NumericEncoding.Scalar(value.kind(), selected == null ? value.value()
+            selected = new NumericEncoding.Scalar(value.kind(), value.bitWidth(), selected == null ? value.value()
                     : ctx.mkITE(loopAt[k], value.value(), selected.value()), ctx.mkTrue());
         }
-        return new NumericEncoding.Scalar(selected.kind(), selected.value(), ctx.mkAnd(domains.toArray(BoolExpr[]::new)));
+        return new NumericEncoding.Scalar(selected.kind(), selected.bitWidth(), selected.value(), ctx.mkAnd(domains.toArray(BoolExpr[]::new)));
     }
 
     private int loop(Model model) {

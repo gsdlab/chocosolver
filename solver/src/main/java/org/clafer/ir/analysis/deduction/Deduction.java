@@ -483,6 +483,29 @@ class Deduction {
         }
     }
 
+    private void tightenSetEqualCards() {
+        if (setEquals != null) {
+            for (Set<IrSetVar> component : setEquals.connectedComponents()) {
+                if (component.size() > 1) {
+                    Iterator<IrSetVar> iter = component.iterator();
+                    IrSetVar first = iter.next();
+                    Domain ker = setContains.getOrDefault(first, first.getKer());
+                    Domain env = setSubsetOf.getOrDefault(first, first.getEnv());
+                    while (iter.hasNext()) {
+                        IrSetVar var = iter.next();
+                        ker = ker.union(setContains.getOrDefault(var, var.getKer()));
+                        env = env.intersection(setSubsetOf.getOrDefault(var, var.getEnv()));
+                    }
+                    failIf(!ker.isSubsetOf(env));
+                    Domain cardBound = Domains.boundDomain(ker.size(), env.size());
+                    for (IrSetVar var : component) {
+                        within(var.getCardVar(), cardBound);
+                    }
+                }
+            }
+        }
+    }
+
     public Coalesce apply(Set<IrSetVar> setVariables, Set<IrStringVar> stringVariables) {
         if (isEmpty()) {
             return new Coalesce();
@@ -503,6 +526,8 @@ class Deduction {
                 }
             }
         }
+
+        tightenSetEqualCards();
 
         if (intEquals != null) {
             for (Set<IrIntVar> component : intEquals.connectedComponents()) {
@@ -593,6 +618,8 @@ class Deduction {
         }
 
         Map<IrIntVar, IrIntVar> coalescedInts = new HashMap<>();
+        tightenSetEqualCards();
+
         if (intEquals != null) {
             for (Set<IrIntVar> component : intEquals.connectedComponents()) {
                 if (component.size() > 1) {

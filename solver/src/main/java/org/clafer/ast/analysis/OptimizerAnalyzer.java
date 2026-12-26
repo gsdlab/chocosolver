@@ -99,7 +99,8 @@ public class OptimizerAnalyzer extends AstExprRewriter<Analysis> implements Anal
                         return constant(right, childConstant);
                     }
                 }
-                assert childCard.getLow() != a.getScope(right) :
+                assert Format.TargetGroup.equals(a.getFormat(right))
+                        || childCard.getLow() != a.getScope(right) :
                         "Didn't run scope analysis before format analysis?";
             }
             return join(left, ast.right());
