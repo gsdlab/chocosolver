@@ -98,6 +98,7 @@ import org.clafer.collection.Either;
 import org.clafer.collection.Monoid;
 import org.clafer.collection.Pair;
 import org.clafer.collection.Triple;
+import org.clafer.common.IntegerRangeException;
 import org.clafer.common.Check;
 import org.clafer.common.UnsatisfiableException;
 import org.clafer.common.Util;
@@ -838,14 +839,21 @@ public class AstCompiler {
                             }
                         }
                     }
-                    IrIntExpr size
-                            = ref.getTargetType() instanceof AstIntClafer
-                                    ? constant(analysis.getScope().getIntHigh() - analysis.getScope().getIntLow() + 1)
-                                    : ref.getTargetType() instanceof AstDecimalClafer
-                                            ? constant(analysis.getScope().getDecimalHigh() - analysis.getScope().getDecimalLow() + 1)
-                                            : card(sets.get(ref.getTargetType()));
-                    for (IrSetExpr sibling : siblingSet) {
-                        module.addConstraint(lessThanEqual(card(sibling), size));
+                    long primitiveSize = ref.getTargetType() instanceof AstIntClafer
+                            ? (long) analysis.getScope().getIntHigh() - (long) analysis.getScope().getIntLow() + 1
+                            : ref.getTargetType() instanceof AstDecimalClafer
+                                    ? (long) analysis.getScope().getDecimalHigh() - (long) analysis.getScope().getDecimalLow() + 1
+                                    : -1;
+                    if (primitiveSize < 0) {
+                        IrIntExpr size = card(sets.get(ref.getTargetType()));
+                        for (IrSetExpr sibling : siblingSet) {
+                            module.addConstraint(lessThanEqual(card(sibling), size));
+                        }
+                    } else if (primitiveSize < Integer.MAX_VALUE) {
+                        IrIntExpr size = constant((int) primitiveSize);
+                        for (IrSetExpr sibling : siblingSet) {
+                            module.addConstraint(lessThanEqual(card(sibling), size));
+                        }
                     }
                 }
                 assert refs.length == members.length;
@@ -3080,11 +3088,20 @@ public class AstCompiler {
      */
     private int getUninitalizedRef(AstClafer clafer) {
         if (clafer instanceof AstDecimalClafer) {
-            return analysis.getScope().getDecimalHigh() + 1;
+            long uninit = (long) analysis.getScope().getDecimalHigh() + 1;
+            if (uninit >= Integer.MAX_VALUE) {
+                throw new IntegerRangeException("decimal scope", analysis.getScope().getDecimalLow(), uninit);
+            }
+            return (int) uninit;
         }
-        return clafer instanceof AstIntClafer
-                ? analysis.getScope().getIntHigh() + 1
-                : getScope(clafer);
+        if (clafer instanceof AstIntClafer) {
+            long uninit = (long) analysis.getScope().getIntHigh() + 1;
+            if (uninit >= Integer.MAX_VALUE) {
+                throw new IntegerRangeException("integer scope", analysis.getScope().getIntLow(), uninit);
+            }
+            return (int) uninit;
+        }
+        return getScope(clafer);
     }
 
     private int getScope(AstClafer clafer) {

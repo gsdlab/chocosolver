@@ -4,15 +4,20 @@ import gnu.trove.set.hash.TIntHashSet;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import org.chocosolver.solver.Model;
 import org.chocosolver.solver.constraints.Constraint;
 import org.chocosolver.solver.constraints.Operator;
+import org.chocosolver.solver.constraints.nary.sum.PropScalarWithLong;
+import org.chocosolver.solver.constraints.nary.sum.SumConstraint;
+import org.chocosolver.solver.constraints.ternary.PropTimesNaiveWithLong;
 import org.chocosolver.solver.variables.BoolVar;
 import org.chocosolver.solver.variables.CStringVar;
 import org.chocosolver.solver.variables.IntVar;
 import org.chocosolver.solver.variables.SetVar;
+import org.chocosolver.solver.variables.view.integer.IntAffineView;
 import static org.chocosolver.solver.variables.Var.mapCard;
 import static org.chocosolver.solver.variables.Var.mapChars;
 import static org.chocosolver.solver.variables.Var.mapLength;
@@ -20,6 +25,7 @@ import org.chocosolver.util.ESat;
 import org.clafer.choco.constraint.Constraints;
 import org.clafer.collection.Pair;
 import org.clafer.common.Check;
+import org.clafer.common.IntegerRangeException;
 import org.clafer.common.Util;
 import org.clafer.domain.BoolDomain;
 import org.clafer.domain.Domain;
@@ -195,25 +201,36 @@ public class IrCompiler {
     }
 
     private IntVar intVar(String name, Domain domain) {
+        int lb = domain.getLowBound();
+        int ub = domain.getHighBound();
+        // Choco rejects endpoints at MIN_VALUE / MAX_VALUE and wraps getDomainSize()
+        // when ub - lb + 1 exceeds Integer.MAX_VALUE.
+        if (lb <= Integer.MIN_VALUE || ub >= Integer.MAX_VALUE) {
+            throw new IntegerRangeException("integer variable " + name, lb, ub);
+        }
+        if ((long) ub - (long) lb >= Integer.MAX_VALUE) {
+            throw new IntegerRangeException("Choco integer variable " + name + " has bounds ["
+                    + lb + ", " + ub + "] whose span exceeds Choco's representable integer range width. "
+                    + "Use smaller integer bounds/constants or --backend z3.");
+        }
         if (domain.isConstant()) {
-            int constant = domain.getLowBound();
-            switch (domain.getLowBound()) {
+            switch (lb) {
                 case 0:
                     return model.boolVar(false);
                 case 1:
                     return model.boolVar(true);
                 default:
-                    return model.intVar(constant);
+                    return model.intVar(lb);
             }
         }
-        if (domain.getLowBound() == 0 && domain.getHighBound() == 1) {
+        if (lb == 0 && ub == 1) {
             return model.boolVar(name);
         }
         if (domain.isBounded()) {
             // An enumerated domain of a large interval, e.g. the default range of
             // decimals, would take a bitset per variable.
-            return model.intVar(name, domain.getLowBound(), domain.getHighBound(),
-                    domain.size() > LargeDomain);
+            return model.intVar(name, lb, ub,
+                    domain.sizeLong() > LargeDomain);
         }
         return model.intVar(name, domain.getValues());
     }
@@ -222,9 +239,24 @@ public class IrCompiler {
      * Intervals with more values are bounded domains in Choco.
      */
     private static final int LargeDomain = 1 << 16;
+    /**
+     * Maximum envelope size for Choco's enumerated SetVar representation.
+     * Larger envelopes would exhaust heap memory or overflow Trove's hash table.
+     */
+    private static final int MaxSetEnvelope = 1 << 20;
+
+    private static void checkSetEnvelope(String name, Domain env) {
+        if (env.sizeLong() > MaxSetEnvelope) {
+            throw new IntegerRangeException("Choco set envelope " + name + " has " + env.sizeLong()
+                    + " elements (bounds [" + env.getLowBound() + ", " + env.getHighBound()
+                    + "]), exceeding Choco's representable set size " + MaxSetEnvelope
+                    + ". Use smaller integer bounds/constants or --backend z3.");
+        }
+    }
 
     private SetVar setVar(String name, Domain env, Domain ker) {
-        if (env.size() == ker.size()) {
+        checkSetEnvelope(name, env);
+        if (env.sizeLong() == ker.sizeLong()) {
             int[] values = ker.getValues();
             TIntHashSet valueSet = new TIntHashSet(values);
             SetVar var = cachedSetConstants.get(valueSet);
@@ -238,10 +270,11 @@ public class IrCompiler {
     }
 
     private SetVar setVar(String name, Domain env, Domain ker, Domain card) {
-        if (card.getLowBound() == env.size()) {
+        checkSetEnvelope(name, env);
+        if (card.getLowBound() == env.sizeLong()) {
             return model.setVar(env.getValues());
         }
-        if (card.getHighBound() == ker.size()) {
+        if (card.getHighBound() == ker.sizeLong()) {
             return model.setVar(ker.getValues());
         }
         SetVar set = setVar(name, env, ker);
@@ -467,8 +500,11 @@ public class IrCompiler {
         return (Constraint) result;
     }
 
-    private Constraint compileArithm(IrIntExpr a, Rel op, int b) {
-        return compileArithm(a, op, Irs.constant(b));
+    private Constraint compileArithm(IrIntExpr a, Rel op, long b) {
+        if (!fitsStrictInt(b)) {
+            return _scalarLong(new IntVar[]{compile(a)}, new long[]{1L}, op.getSyntax(), b);
+        }
+        return compileArithm(a, op, Irs.constant((int) b));
     }
 
     private Constraint compileArithm(IrIntExpr a, Rel op, IrIntExpr b) {
@@ -520,18 +556,18 @@ public class IrCompiler {
         return _arithm(compile(a), op.getSyntax(), compile(b));
     }
 
-    private Constraint compileArithm(IrIntExpr a, Rel op1, IrIntExpr b, Arithm op2, int c) {
+    private Constraint compileArithm(IrIntExpr a, Rel op1, IrIntExpr b, Arithm op2, long c) {
         if (c == 0) {
             return compileArithm(a, op1, b);
         }
         if (a.isConstant()) {
-            int constant = a.getLowBound();
+            long constant = a.getLowBound();
             // a ◁ b + c <=> b ▷ a - c
             // a ◁ b - c <=> b ▷ a + c
             return compileArithm(b, op1.reverse(), op2.negate().compute(constant, c));
         }
         if (b.isConstant()) {
-            int constant = b.getLowBound();
+            long constant = b.getLowBound();
             return compileArithm(a, op1, op2.compute(constant, c));
         }
         if (a instanceof IrMinus) {
@@ -573,21 +609,25 @@ public class IrCompiler {
             // !a ◁ b + c <=> 1 - a ◁ b + c <=> a + b ▷ 1 - c
             // !a ◁ b - c <=> 1 - a ◁ b - c <=> a + b ▷ 1 + c
             return compileArithm(not.getExpr(), Arithm.ADD, b, op1.reverse(),
-                    Arithm.ADD.equals(op2) ? 1 - c : 1 + c);
+                    Arithm.ADD.equals(op2) ? 1L - c : 1L + c);
         }
         if (b instanceof IrNot) {
             IrNot not = (IrNot) b;
             // a ◁ !b + c <=> a ◁ 1 - b + c <=> a + b ▷ 1 + c
             // a ◁ !b - c <=> a ◁ 1 - b - c <=> a + b ▷ 1 - c
             return compileArithm(a, Arithm.ADD, not.getExpr(), op1.reverse(),
-                    Arithm.ADD.equals(op2) ? 1 + c : 1 - c);
+                    Arithm.ADD.equals(op2) ? 1L + c : 1L - c);
         }
-        return _arithm(compile(a), op1.getSyntax(), compile(b), op2.getSyntax(), c);
+        if (!fitsStrictInt(c)) {
+            long rhs = Arithm.ADD.equals(op2) ? c : -c;
+            return _scalarLong(new IntVar[]{compile(a), compile(b)}, new long[]{1L, -1L}, op1.getSyntax(), rhs);
+        }
+        return _arithm(compile(a), op1.getSyntax(), compile(b), op2.getSyntax(), (int) c);
     }
 
-    private Constraint compileArithm(IrIntExpr a, Arithm op1, IrIntExpr b, Rel op2, int c) {
+    private Constraint compileArithm(IrIntExpr a, Arithm op1, IrIntExpr b, Rel op2, long c) {
         if (a.isConstant()) {
-            int constant = a.getLowBound();
+            long constant = a.getLowBound();
             // a + b ◁ c <=> b ◁ c - a
             // a - b ◁ c <=> b ▷ a - c
             return Arithm.ADD.equals(op1)
@@ -597,7 +637,7 @@ public class IrCompiler {
         if (b.isConstant()) {
             // a + b ◁ c <=> a ◁ c - b
             // a - b ◁ c <=> a ◁ c + b
-            int constant = b.getLowBound();
+            long constant = b.getLowBound();
             return compileArithm(a, op2, op1.negate().compute(c, constant));
         }
         if (b instanceof IrMinus) {
@@ -630,12 +670,12 @@ public class IrCompiler {
                 if (a instanceof IrNot) {
                     IrNot not = (IrNot) a;
                     // !a + b ◁ c <=> 1 - a + b ◁ c <=> b ◁ a + c - 1
-                    return compileArithm(b, op2, not.getExpr(), Arithm.ADD, c - 1);
+                    return compileArithm(b, op2, not.getExpr(), Arithm.ADD, c - 1L);
                 }
                 if (b instanceof IrNot) {
                     IrNot not = (IrNot) b;
                     // a + !b ◁ c <=> a + 1 - b ◁ c <=> a ◁ b + c - 1
-                    return compileArithm(a, op2, not.getExpr(), Arithm.ADD, c - 1);
+                    return compileArithm(a, op2, not.getExpr(), Arithm.ADD, c - 1L);
                 }
                 if (a instanceof IrMinus) {
                     IrMinus minus = (IrMinus) a;
@@ -647,12 +687,12 @@ public class IrCompiler {
                 if (a instanceof IrNot) {
                     IrNot not = (IrNot) a;
                     // !a - b ◁ c <=> 1 - a - b ◁ c <=> -a - b ◁ c - 1 <=> a + b ▷ 1 - c
-                    return compileArithm(not.getExpr(), Arithm.ADD, b, op2.reverse(), 1 - c);
+                    return compileArithm(not.getExpr(), Arithm.ADD, b, op2.reverse(), 1L - c);
                 }
                 if (b instanceof IrNot) {
                     IrNot not = (IrNot) b;
                     // a - !b ◁ c <=> a - 1 + b ◁ c <=> a + b ◁ c + 1
-                    return compileArithm(a, Arithm.ADD, not.getExpr(), op2, c + 1);
+                    return compileArithm(a, Arithm.ADD, not.getExpr(), op2, c + 1L);
                 }
                 if (a instanceof IrMinus) {
                     IrMinus minus = (IrMinus) a;
@@ -661,26 +701,30 @@ public class IrCompiler {
                 }
                 break;
         }
-        return _arithm(compile(a), op1.getSyntax(), compile(b), op2.getSyntax(), c);
+        if (!fitsStrictInt(c)) {
+            long[] coeffs = new long[]{1L, Arithm.ADD.equals(op1) ? 1L : -1L};
+            return _scalarLong(new IntVar[]{compile(a), compile(b)}, coeffs, op2.getSyntax(), c);
+        }
+        return _arithm(compile(a), op1.getSyntax(), compile(b), op2.getSyntax(), (int) c);
     }
 
     private Constraint compileArithm(IrIntExpr a, IrCompare.Op op, IrIntExpr b) {
         return compileArithm(a, Rel.from(op), b);
     }
 
-    private Constraint compileArithm(IrIntExpr a, IrCompare.Op op1, IrIntExpr b, Arithm op2, int c) {
+    private Constraint compileArithm(IrIntExpr a, IrCompare.Op op1, IrIntExpr b, Arithm op2, long c) {
         return compileArithm(a, Rel.from(op1), b, op2, c);
     }
 
-    private Constraint compileArithm(IrIntExpr a, Arithm op1, IrIntExpr b, IrCompare.Op op2, int c) {
+    private Constraint compileArithm(IrIntExpr a, Arithm op1, IrIntExpr b, IrCompare.Op op2, long c) {
         return compileArithm(a, op1, b, Rel.from(op2), c);
     }
 
-    private Constraint compileArithm(int c, IrCompare.Op op1, IrIntExpr a, Arithm op2, IrIntExpr b) {
+    private Constraint compileArithm(long c, IrCompare.Op op1, IrIntExpr a, Arithm op2, IrIntExpr b) {
         return compileArithm(b, op2, a, Rel.from(op1).reverse(), c);
     }
 
-    private Constraint compileArithm(int c, Arithm op1, IrIntExpr a, IrCompare.Op op2, IrIntExpr b) {
+    private Constraint compileArithm(long c, Arithm op1, IrIntExpr a, IrCompare.Op op2, IrIntExpr b) {
         return compileArithm(b, Rel.from(op2).reverse(), a, op1, c);
     }
 
@@ -886,25 +930,34 @@ public class IrCompiler {
             IrCompare.Op op = ir.getOp();
             IrIntExpr left = ir.getLeft();
             IrIntExpr right = ir.getRight();
+            if (hasScaledMul(left) || hasScaledMul(right)) {
+                return compileLinearCompare(left, op, right, a);
+            }
             if (left instanceof IrAdd) {
                 IrAdd add = (IrAdd) left;
                 IrIntExpr[] addends = add.getAddends();
                 if (addends.length == 1) {
-                    return compileArithm(addends[0], Arithm.MINUS, right, op, -add.getOffset());
+                    long negOffset = -(long) add.getOffset();
+                    if (!fitsStrictInt(negOffset)) {
+                        return compileLinearCompare(left, op, right, a);
+                    }
+                    return compileArithm(addends[0], Arithm.MINUS, right, op, (int) negOffset);
                 }
                 if (addends.length == 2) {
                     if (right.isConstant()) {
-                        return compileArithm(addends[0], Arithm.ADD, addends[1], op, right.getLowBound() - add.getOffset());
+                        long rhs = (long) right.getLowBound() - add.getOffset();
+                        if (!fitsStrictInt(rhs)) {
+                            return compileLinearCompare(left, op, right, a);
+                        }
+                        return compileArithm(addends[0], Arithm.ADD, addends[1], op, (int) rhs);
                     }
                 }
                 if (addends.length >= 2 && IrCompare.Op.LessThanEqual.equals(op)
                         && !commonSubexpressions.contains(left)) {
                     if (right.isConstant()) {
                         long rhs = (long) right.getLowBound() - add.getOffset();
-                        if (rhs >= Integer.MIN_VALUE && rhs <= Integer.MAX_VALUE) {
-                            Pair<int[], IrIntExpr[]> coeffs = getCoefficients(addends);
-                            return _scalar(compile(coeffs.getSnd()), coeffs.getFst(), "<=", (int) rhs);
-                        }
+                        Pair<int[], IrIntExpr[]> coeffs = getCoefficients(addends);
+                        return _scalarLong(compile(coeffs.getSnd()), toLongArray(coeffs.getFst()), "<=", rhs);
                     } else if (add.getOffset() == 0 && !(right instanceof IrAdd)) {
                         Pair<int[], IrIntExpr[]> coeffs = getCoefficients(addends);
                         return _scalar(compile(coeffs.getSnd()), coeffs.getFst(), "<=", compile(right));
@@ -915,21 +968,26 @@ public class IrCompiler {
                 IrAdd add = (IrAdd) right;
                 IrIntExpr[] addends = add.getAddends();
                 if (addends.length == 1) {
+                    if (!fitsStrictInt(add.getOffset())) {
+                        return compileLinearCompare(left, op, right, a);
+                    }
                     return compileArithm(left, Arithm.MINUS, addends[0], op, add.getOffset());
                 }
                 if (addends.length == 2) {
                     if (left.isConstant()) {
-                        return compileArithm(left.getLowBound() - add.getOffset(), op, addends[0], Arithm.ADD, addends[1]);
+                        long rhs = (long) left.getLowBound() - add.getOffset();
+                        if (!fitsStrictInt(rhs)) {
+                            return compileLinearCompare(left, op, right, a);
+                        }
+                        return compileArithm((int) rhs, op, addends[0], Arithm.ADD, addends[1]);
                     }
                 }
                 if (addends.length >= 2 && IrCompare.Op.LessThanEqual.equals(op)
                         && !commonSubexpressions.contains(right)) {
                     if (left.isConstant()) {
                         long rhs = (long) left.getLowBound() - add.getOffset();
-                        if (rhs >= Integer.MIN_VALUE && rhs <= Integer.MAX_VALUE) {
-                            Pair<int[], IrIntExpr[]> coeffs = getCoefficients(addends);
-                            return _scalar(compile(coeffs.getSnd()), coeffs.getFst(), ">=", (int) rhs);
-                        }
+                        Pair<int[], IrIntExpr[]> coeffs = getCoefficients(addends);
+                        return _scalarLong(compile(coeffs.getSnd()), toLongArray(coeffs.getFst()), ">=", rhs);
                     } else if (add.getOffset() == 0 && !(left instanceof IrAdd)) {
                         Pair<int[], IrIntExpr[]> coeffs = getCoefficients(addends);
                         return _scalar(compile(coeffs.getSnd()), coeffs.getFst(), ">=", compile(left));
@@ -1158,6 +1216,9 @@ public class IrCompiler {
             switch (addends.length) {
                 case 0:
                     // This case should have already been optimized earlier.
+                    if (!fitsStrictInt(offset)) {
+                        throw new IntegerRangeException("integer constant", offset, offset);
+                    }
                     return model.intVar(offset);
                 case 1:
                     if (reify == null) {
@@ -1169,11 +1230,18 @@ public class IrCompiler {
                     int[] coefficients = coeffs.getFst();
                     IntVar[] operands = compile(coeffs.getSnd());
                     if (reify == null) {
-                        IntVar sum = numIntVar("Sum", ir.getDomain().offset(-offset));
+                        IntVar sum = numIntVar("Sum", ir.getDomain().offset(-(long) offset));
                         post(_scalar(sum, coefficients, operands));
                         return _offset(sum, offset);
                     }
                     if (offset != 0) {
+                        if (!fitsStrictInt(offset)) {
+                            IntVar[] vars = Arrays.copyOf(operands, operands.length + 1);
+                            vars[operands.length] = reify;
+                            long[] longCoeffs = Arrays.copyOf(toLongArray(coefficients), coefficients.length + 1);
+                            longCoeffs[coefficients.length] = -1L;
+                            return _scalarLong(vars, longCoeffs, "=", -(long) offset);
+                        }
                         coefficients = Util.cons(1, coefficients);
                         operands = Util.cons(model.intVar(offset), operands);
                     }
@@ -1186,29 +1254,31 @@ public class IrCompiler {
             IrIntExpr multiplicand = ir.getMultiplicand();
             IrIntExpr multiplier = ir.getMultiplier();
             if (multiplicand.isConstant()) {
-                switch (multiplicand.getLowBound()) {
+                int c = multiplicand.getLowBound();
+                switch (c) {
                     case 0:
                         return compileAsConstraint(multiplicand, reify);
                     case 1:
                         return compileAsConstraint(multiplier, reify);
                     default:
-                        if (multiplicand.getLowBound() >= -1) {
-                            return _scale(compile(multiplier), multiplicand.getLowBound());
+                        if (reify != null) {
+                            return _scalarLong(new IntVar[]{compile(multiplier), reify}, new long[]{c, -1L}, "=", 0L);
                         }
-                        return _minus(_scale(compile(multiplier), -multiplicand.getLowBound()));
+                        return _scale(compile(multiplier), c);
                 }
             }
             if (multiplier.isConstant()) {
-                switch (multiplier.getLowBound()) {
+                int c = multiplier.getLowBound();
+                switch (c) {
                     case 0:
                         return compileAsConstraint(multiplier, reify);
                     case 1:
                         return compileAsConstraint(multiplicand, reify);
                     default:
-                        if (multiplier.getLowBound() >= -1) {
-                            return _scale(compile(multiplicand), multiplier.getLowBound());
+                        if (reify != null) {
+                            return _scalarLong(new IntVar[]{compile(multiplicand), reify}, new long[]{c, -1L}, "=", 0L);
                         }
-                        return _minus(_scale(compile(multiplicand), -multiplier.getLowBound()));
+                        return _scale(compile(multiplicand), c);
                 }
             }
             if (reify != null) {
@@ -1303,6 +1373,35 @@ public class IrCompiler {
 
         @Override
         public Object visit(IrSetSum ir, IntVar reify) {
+            if (ir.getSet() instanceof IrArrayToSet ats
+                    && ats.getEnv().sizeLong() > LargeDomain
+                    && (!ats.hasGlobalCardinality() || ats.getGlobalCardinality() >= ats.getArray().length)) {
+                // Lower wide-domain set sums directly over the array elements rather than
+                // materializing an enumerated SetVar over millions of integers.
+                IntVar[] array = compile(ats.getArray());
+                IntVar[] terms = new IntVar[array.length];
+                terms[0] = array[0];
+                for (int i = 1; i < array.length; i++) {
+                    BoolVar[] distinct = new BoolVar[i];
+                    for (int j = 0; j < i; j++) {
+                        distinct[j] = _arithm(array[i], "!=", array[j]).reify();
+                    }
+                    BoolVar isFirst = i == 1 ? distinct[0] : Constraints.and(distinct).reify();
+                    Domain elemDomain = ats.getArray()[i].getDomain();
+                    Domain termDomain = Domain.boundDomain(
+                            Math.min(0, elemDomain.getLowBound()),
+                            Math.max(0, elemDomain.getHighBound()));
+                    IntVar term = numIntVar("SetSumTerm", termDomain);
+                    post(_times(isFirst, array[i], term));
+                    terms[i] = term;
+                }
+                if (reify == null) {
+                    IntVar sum = numIntVar("SetSum", ir.getDomain());
+                    post(_sum(terms, "=", sum));
+                    return sum;
+                }
+                return _sum(terms, "=", reify);
+            }
             SetVar set = compile(ir.getSet());
             if (reify == null) {
                 IntVar sum = numIntVar("SetSum", ir.getDomain());
@@ -1790,13 +1889,299 @@ public class IrCompiler {
         return new Pair<>(coefficients, exprs);
     }
 
-    private Constraint _sum(IntVar sum, IntVar... vars) {
-        for (IntVar var : vars) {
-            if (!(var instanceof BoolVar)) {
-                return model.sum(vars, "=", sum);
+    private static boolean fitsStrictInt(long value) {
+        return value > Integer.MIN_VALUE && value < Integer.MAX_VALUE;
+    }
+
+    private static long[] toLongArray(int[] values) {
+        long[] result = new long[values.length];
+        for (int i = 0; i < values.length; i++) {
+            result[i] = values[i];
+        }
+        return result;
+    }
+
+    private static boolean hasScaledMul(IrIntExpr expr) {
+        if (expr instanceof IrMul mul) {
+            return mul.getMultiplicand().isConstant() || mul.getMultiplier().isConstant();
+        }
+        if (expr instanceof IrMinus minus) {
+            return hasScaledMul(minus.getExpr());
+        }
+        if (expr instanceof IrAdd add) {
+            for (IrIntExpr addend : add.getAddends()) {
+                if (hasScaledMul(addend)) {
+                    return true;
+                }
             }
         }
-        return _sum(sum, Arrays.copyOf(vars, vars.length, BoolVar[].class));
+        return false;
+    }
+
+    private static void collectLinearTerms(IrIntExpr expr, long coeff, Map<IrIntExpr, Long> terms, long[] rhs) {
+        if (coeff == 0) {
+            return;
+        }
+        if (expr.isConstant()) {
+            try {
+                rhs[0] = Math.subtractExact(rhs[0], Math.multiplyExact(coeff, (long) expr.getLowBound()));
+            } catch (ArithmeticException e) {
+                throw new IntegerRangeException("linear comparison", Long.MIN_VALUE, Long.MAX_VALUE);
+            }
+            return;
+        }
+        if (expr instanceof IrMinus minus) {
+            try {
+                collectLinearTerms(minus.getExpr(), Math.negateExact(coeff), terms, rhs);
+            } catch (ArithmeticException e) {
+                throw new IntegerRangeException("linear comparison", Long.MIN_VALUE, Long.MAX_VALUE);
+            }
+            return;
+        }
+        if (expr instanceof IrMul mul) {
+            if (mul.getMultiplicand().isConstant()) {
+                try {
+                    collectLinearTerms(mul.getMultiplier(), Math.multiplyExact(coeff, (long) mul.getMultiplicand().getLowBound()), terms, rhs);
+                } catch (ArithmeticException e) {
+                    throw new IntegerRangeException("linear comparison", Long.MIN_VALUE, Long.MAX_VALUE);
+                }
+                return;
+            }
+            if (mul.getMultiplier().isConstant()) {
+                try {
+                    collectLinearTerms(mul.getMultiplicand(), Math.multiplyExact(coeff, (long) mul.getMultiplier().getLowBound()), terms, rhs);
+                } catch (ArithmeticException e) {
+                    throw new IntegerRangeException("linear comparison", Long.MIN_VALUE, Long.MAX_VALUE);
+                }
+                return;
+            }
+        }
+        if (expr instanceof IrAdd add) {
+            if (add.getOffset() != 0) {
+                try {
+                    rhs[0] = Math.subtractExact(rhs[0], Math.multiplyExact(coeff, (long) add.getOffset()));
+                } catch (ArithmeticException e) {
+                    throw new IntegerRangeException("linear comparison", Long.MIN_VALUE, Long.MAX_VALUE);
+                }
+            }
+            for (IrIntExpr addend : add.getAddends()) {
+                collectLinearTerms(addend, coeff, terms, rhs);
+            }
+            return;
+        }
+        Long existing = terms.get(expr);
+        try {
+            long updated = existing == null ? coeff : Math.addExact(existing, coeff);
+            if (updated == 0) {
+                terms.remove(expr);
+            } else {
+                terms.put(expr, updated);
+            }
+        } catch (ArithmeticException e) {
+            throw new IntegerRangeException("linear comparison", Long.MIN_VALUE, Long.MAX_VALUE);
+        }
+    }
+
+    private Object compileLinearCompare(IrIntExpr left, IrCompare.Op op, IrIntExpr right, BoolArg a) {
+        Map<IrIntExpr, Long> terms = new LinkedHashMap<>();
+        long[] rhs = new long[]{0L};
+        collectLinearTerms(left, 1L, terms, rhs);
+        collectLinearTerms(right, -1L, terms, rhs);
+        IntVar[] vars = new IntVar[terms.size()];
+        long[] coeffs = new long[terms.size()];
+        int idx = 0;
+        for (Map.Entry<IrIntExpr, Long> entry : terms.entrySet()) {
+            vars[idx] = compile(entry.getKey());
+            coeffs[idx] = entry.getValue();
+            idx++;
+        }
+        Constraint constraint = _scalarLong(vars, coeffs, Rel.from(op).getSyntax(), rhs[0]);
+        if (a.hasReify()) {
+            return _arithm(a.useReify(), "=", constraint.reify());
+        }
+        if (Preference.BoolVar.equals(a.getPreference())) {
+            return constraint.reify();
+        }
+        return constraint;
+    }
+
+    private static boolean evalConstantCompare(long lhs, Operator op, long rhs) {
+        return switch (op) {
+            case EQ -> lhs == rhs;
+            case NQ -> lhs != rhs;
+            case LE -> lhs <= rhs;
+            case LT -> lhs < rhs;
+            case GE -> lhs >= rhs;
+            case GT -> lhs > rhs;
+            default -> throw new IllegalArgumentException("Unexpected operator: " + op);
+        };
+    }
+
+    private boolean fitsScalarInt32(IntVar[] vars, long[] coeffs, long rhs) {
+        if (vars.length > model.getSettings().getMinCardForSumDecomposition()) {
+            return false;
+        }
+        if (!fitsStrictInt(rhs)) {
+            return false;
+        }
+        long sumLB = 0;
+        long sumUB = 0;
+        for (int i = 0; i < vars.length; i++) {
+            long c = coeffs[i];
+            if (c == 0) {
+                continue;
+            }
+            if (!fitsStrictInt(c)) {
+                return false;
+            }
+            IntVar v = vars[i];
+            if (v instanceof IntAffineView) {
+                return false;
+            }
+            long lb = v.getLB();
+            long ub = v.getUB();
+            try {
+                long t1 = Math.multiplyExact(c, lb);
+                long t2 = Math.multiplyExact(c, ub);
+                long tLo = Math.min(t1, t2);
+                long tHi = Math.max(t1, t2);
+                if (!fitsStrictInt(tLo) || !fitsStrictInt(tHi) || !fitsStrictInt(Math.subtractExact(tHi, tLo))) {
+                    return false;
+                }
+                sumLB = Math.addExact(sumLB, tLo);
+                sumUB = Math.addExact(sumUB, tHi);
+            } catch (ArithmeticException e) {
+                return false;
+            }
+            if (!fitsStrictInt(sumLB) || !fitsStrictInt(sumUB)) {
+                return false;
+            }
+        }
+        try {
+            return fitsStrictInt(Math.subtractExact(rhs, sumLB))
+                    && fitsStrictInt(Math.subtractExact(sumUB, rhs));
+        } catch (ArithmeticException e) {
+            return false;
+        }
+    }
+
+    private Constraint _scalarLong(IntVar[] rawVars, long[] rawCoeffs, String op, long rawRhs) {
+        if (fitsScalarInt32(rawVars, rawCoeffs, rawRhs)) {
+            int[] intCoeffs = new int[rawCoeffs.length];
+            boolean allOnes = true;
+            for (int i = 0; i < rawCoeffs.length; i++) {
+                intCoeffs[i] = (int) rawCoeffs[i];
+                if (intCoeffs[i] != 1) {
+                    allOnes = false;
+                }
+            }
+            if (allOnes && rawVars.length > 0) {
+                return _sumInt32(rawVars, op, (int) rawRhs);
+            }
+            if (rawVars.length > 0) {
+                return model.scalar(rawVars, intCoeffs, op, (int) rawRhs);
+            }
+        }
+
+        // Normalize into distinct underlying IntVars in exact 64-bit arithmetic and
+        // delegate directly to PropScalarWithLong, bypassing Choco's 32-bit IntLinCombFactory paths.
+        Map<Integer, IntVar> varById = new LinkedHashMap<>();
+        Map<Integer, Long> coeffById = new LinkedHashMap<>();
+        long rhs = rawRhs;
+        try {
+            for (int i = 0; i < rawVars.length; i++) {
+                IntVar var = rawVars[i];
+                long coeff = rawCoeffs[i];
+                while (coeff != 0 && var instanceof IntAffineView<?> affine) {
+                    long a = affine.p ? affine.a : -(long) affine.a;
+                    if (affine.b != 0) {
+                        rhs = Math.subtractExact(rhs, Math.multiplyExact(coeff, (long) affine.b));
+                    }
+                    coeff = Math.multiplyExact(coeff, a);
+                    var = affine.getVariable();
+                }
+                if (coeff == 0) {
+                    continue;
+                }
+                if (var.isInstantiated()) {
+                    rhs = Math.subtractExact(rhs, Math.multiplyExact(coeff, (long) var.getValue()));
+                    continue;
+                }
+                int id = var.getId();
+                varById.putIfAbsent(id, var);
+                Long prev = coeffById.get(id);
+                long next = prev == null ? coeff : Math.addExact(prev, coeff);
+                if (next == 0) {
+                    coeffById.remove(id);
+                    varById.remove(id);
+                } else {
+                    coeffById.put(id, next);
+                }
+            }
+        } catch (ArithmeticException e) {
+            throw new IntegerRangeException("linear arithmetic", Long.MIN_VALUE, Long.MAX_VALUE);
+        }
+
+        Operator operator = Operator.get(op);
+        if (varById.isEmpty()) {
+            return evalConstantCompare(0L, operator, rhs) ? model.trueConstraint() : model.falseConstraint();
+        }
+
+        int n = varById.size();
+        IntVar[] sortedVars = new IntVar[n];
+        long[] sortedCoeffs = new long[n];
+        int pos = 0;
+        int neg = n;
+        long sumLB = 0;
+        long sumUB = 0;
+        try {
+            for (Map.Entry<Integer, IntVar> entry : varById.entrySet()) {
+                IntVar v = entry.getValue();
+                long c = coeffById.get(entry.getKey());
+                long t1 = Math.multiplyExact(c, (long) v.getLB());
+                long t2 = Math.multiplyExact(c, (long) v.getUB());
+                long tLo = Math.min(t1, t2);
+                long tHi = Math.max(t1, t2);
+                // Ensure PropScalarWithLong's internal long intermediates cannot overflow.
+                Math.subtractExact(tHi, tLo);
+                sumLB = Math.addExact(sumLB, tLo);
+                sumUB = Math.addExact(sumUB, tHi);
+                if (c > 0) {
+                    sortedVars[pos] = v;
+                    sortedCoeffs[pos] = c;
+                    pos++;
+                } else {
+                    neg--;
+                    sortedVars[neg] = v;
+                    sortedCoeffs[neg] = c;
+                }
+            }
+            if (operator == Operator.GT) {
+                operator = Operator.GE;
+                rhs = Math.addExact(rhs, 1L);
+            } else if (operator == Operator.LT) {
+                operator = Operator.LE;
+                rhs = Math.subtractExact(rhs, 1L);
+            }
+            Math.subtractExact(rhs, sumLB);
+            Math.subtractExact(sumUB, rhs);
+        } catch (ArithmeticException e) {
+            throw new IntegerRangeException("linear arithmetic", Long.MIN_VALUE, Long.MAX_VALUE);
+        }
+        return new SumConstraint(new PropScalarWithLong(sortedVars, sortedCoeffs, pos, operator, rhs));
+    }
+
+    private Constraint _sumInt32(IntVar[] vars, String op, int sum) {
+        for (IntVar var : vars) {
+            if (!(var instanceof BoolVar)) {
+                return model.sum(vars, op, sum);
+            }
+        }
+        return model.sum(Arrays.copyOf(vars, vars.length, BoolVar[].class), op, sum);
+    }
+
+    private Constraint _sum(IntVar sum, IntVar... vars) {
+        return _sum(vars, "=", sum);
     }
 
     private Constraint _sum(IntVar sum, BoolVar... vars) {
@@ -1804,21 +2189,26 @@ public class IrCompiler {
     }
 
     private Constraint _sum(IntVar[] vars, String op, IntVar sum) {
-        for (IntVar var : vars) {
-            if (!(var instanceof BoolVar)) {
-                return model.sum(vars, op, sum);
+        IntVar[] allVars = Arrays.copyOf(vars, vars.length + 1);
+        allVars[vars.length] = sum;
+        long[] coeffs = new long[vars.length + 1];
+        Arrays.fill(coeffs, 1L);
+        coeffs[vars.length] = -1L;
+        if (fitsScalarInt32(allVars, coeffs, 0L)) {
+            for (IntVar var : vars) {
+                if (!(var instanceof BoolVar)) {
+                    return model.sum(vars, op, sum);
+                }
             }
+            return model.sum(Arrays.copyOf(vars, vars.length, BoolVar[].class), op, sum);
         }
-        return model.sum(Arrays.copyOf(vars, vars.length, BoolVar[].class), op, sum);
+        return _scalarLong(allVars, coeffs, op, 0L);
     }
 
     private Constraint _sum(IntVar[] vars, String op, int sum) {
-        for (IntVar var : vars) {
-            if (!(var instanceof BoolVar)) {
-                return model.sum(vars, op, sum);
-            }
-        }
-        return model.sum(Arrays.copyOf(vars, vars.length, BoolVar[].class), op, sum);
+        long[] coeffs = new long[vars.length];
+        Arrays.fill(coeffs, 1L);
+        return _scalarLong(vars, coeffs, op, sum);
     }
 
     private Constraint _scalar(IntVar sum, int[] coefficients, IntVar[] vars) {
@@ -1836,24 +2226,33 @@ public class IrCompiler {
         if (allOnes) {
             return _sum(vars, op, sum);
         }
-        return model.scalar(vars, coefficients, op, sum);
+        IntVar[] allVars = Arrays.copyOf(vars, vars.length + 1);
+        allVars[vars.length] = sum;
+        long[] allCoeffs = Arrays.copyOf(toLongArray(coefficients), coefficients.length + 1);
+        allCoeffs[coefficients.length] = -1L;
+        if (fitsScalarInt32(allVars, allCoeffs, 0L)) {
+            return model.scalar(vars, coefficients, op, sum);
+        }
+        return _scalarLong(allVars, allCoeffs, op, 0L);
     }
 
     private Constraint _scalar(IntVar[] vars, int[] coefficients, String op, int sum) {
-        boolean allOnes = true;
-        for (int coefficient : coefficients) {
-            if (coefficient != 1) {
-                allOnes = false;
-                break;
-            }
-        }
-        if (allOnes) {
-            return _sum(vars, op, sum);
-        }
-        return model.scalar(vars, coefficients, op, sum);
+        return _scalarLong(vars, toLongArray(coefficients), op, sum);
     }
 
     private Constraint _times(IntVar multiplicand, IntVar multiplier, IntVar product) {
+        if (multiplicand.isInstantiated()) {
+            return _scalarLong(new IntVar[]{multiplier, product}, new long[]{multiplicand.getValue(), -1L}, "=", 0L);
+        }
+        if (multiplier.isInstantiated()) {
+            return _scalarLong(new IntVar[]{multiplicand, product}, new long[]{multiplier.getValue(), -1L}, "=", 0L);
+        }
+        if (multiplicand == multiplier) {
+            long maxAbs = Math.max(Math.abs((long) multiplicand.getLB()), Math.abs((long) multiplicand.getUB()));
+            if (maxAbs >= 46341L) {
+                return new Constraint("TIMES", new PropTimesNaiveWithLong(multiplicand, multiplier, product));
+            }
+        }
         return model.times(multiplicand, multiplier, product);
     }
 
@@ -1869,11 +2268,29 @@ public class IrCompiler {
     }
 
     private Constraint _arithm(IntVar var1, String op1, IntVar var2, String op2, int cste) {
+        Operator o1 = Operator.get(op1);
+        Operator o2 = Operator.get(op2);
         if (cste == 0) {
-            switch (Operator.get(op2)) {
+            switch (o2) {
                 case PL:
                 case MN:
-                    return model.arithm(var1, op1, var2);
+                    return _arithm(var1, op1, var2);
+            }
+        }
+        if (o1 == Operator.PL || o1 == Operator.MN) {
+            // var1 (+/-) var2 op2 cste
+            long[] coeffs = new long[]{1L, o1 == Operator.PL ? 1L : -1L};
+            IntVar[] vars = new IntVar[]{var1, var2};
+            if (!fitsScalarInt32(vars, coeffs, cste)) {
+                return _scalarLong(vars, coeffs, op2, cste);
+            }
+        } else if (o2 == Operator.PL || o2 == Operator.MN) {
+            // var1 op1 var2 (+/-) cste  <=>  var1 - var2 op1 (+/- cste)
+            long rhs = o2 == Operator.PL ? (long) cste : -(long) cste;
+            long[] coeffs = new long[]{1L, -1L};
+            IntVar[] vars = new IntVar[]{var1, var2};
+            if (!fitsScalarInt32(vars, coeffs, rhs)) {
+                return _scalarLong(vars, coeffs, op1, rhs);
             }
         }
         return model.arithm(var1, op1, var2, op2, cste);
@@ -1971,6 +2388,14 @@ public class IrCompiler {
     }
 
     private IntVar _offset(IntVar var, int offset) {
+        if (offset == 0) {
+            return var;
+        }
+        long low = (long) var.getLB() + offset;
+        long high = (long) var.getUB() + offset;
+        if (!fitsStrictInt(low) || !fitsStrictInt(high) || !fitsStrictInt(high - low)) {
+            throw new IntegerRangeException("integer addition", low, high);
+        }
         Pair<IntVar, Integer> pair = new Pair<>(var, offset);
         IntVar cache = cachedOffset.get(pair);
         if (cache == null) {
@@ -1985,6 +2410,11 @@ public class IrCompiler {
     }
 
     private IntVar _minus(IntVar var) {
+        long low = -(long) var.getUB();
+        long high = -(long) var.getLB();
+        if (!fitsStrictInt(low) || !fitsStrictInt(high) || !fitsStrictInt(high - low)) {
+            throw new IntegerRangeException("integer negation", low, high);
+        }
         IntVar minus = cachedMinus.get(var);
         if (minus == null) {
             minus = model.intMinusView(var);
@@ -1994,6 +2424,26 @@ public class IrCompiler {
     }
 
     private IntVar _scale(IntVar var, int scale) {
+        if (scale == 0) {
+            return model.intVar(0);
+        }
+        if (scale == 1) {
+            return var;
+        }
+        if (scale == -1) {
+            return _minus(var);
+        }
+        long a = (long) var.getLB() * scale;
+        long b = (long) var.getUB() * scale;
+        long low = Math.min(a, b);
+        long high = Math.max(a, b);
+        if (scale == Integer.MIN_VALUE || !fitsStrictInt(low) || !fitsStrictInt(high)
+                || !fitsStrictInt(high - low)) {
+            throw new IntegerRangeException("integer scaling", low, high);
+        }
+        if (scale < 0) {
+            return _minus(_scale(var, -scale));
+        }
         Pair<IntVar, Integer> pair = new Pair<>(var, scale);
         IntVar cache = cachedScale.get(pair);
         if (cache == null) {
@@ -2072,7 +2522,7 @@ public class IrCompiler {
             return syntax;
         }
 
-        private int compute(int a, int b) {
+        private long compute(long a, long b) {
             switch (this) {
                 case ADD:
                     return a + b;
