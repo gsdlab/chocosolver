@@ -1,0 +1,1 @@
+Choco's linear equation optimizer checks scaled bounds before emitting derived constraints, skipping expressions outside the representable integer range and retaining the original constraints. Increasing integer scopes no longer causes false UNSAT through coefficient-scaling overflow (fixes #242).
