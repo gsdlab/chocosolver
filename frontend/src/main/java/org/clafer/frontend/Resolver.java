@@ -3118,7 +3118,19 @@ final class Resolver {
             // Constraints prefer comparing referenced values. A reference target
             // names the objects themselves, including inside -- and **, so prefer
             // the alternative with the fewest inserted dereferences.
-            result = resolveTPExp(new Ctx(c, null, List.of()), named).stream()
+            List<P> alternatives = resolveTPExp(new Ctx(c, null, List.of()), named);
+            if (ref.clafer().isPresent()) {
+                // Disjoint object operands can type check only after dereferencing.
+                // Reject that fallback, while allowing dereferences inside a path
+                // that are needed to navigate to its final named object.
+                alternatives = alternatives.stream().filter(p -> !isTBoolean(p.type())
+                        && !getRefIds(p).contains("dref")).toList();
+                if (alternatives.isEmpty()) {
+                    throw new Abort(named.span(),
+                            "The object types in a reference target must be compatible without dereferencing");
+                }
+            }
+            result = alternatives.stream()
                     .min(java.util.Comparator.comparingInt(Resolver::dereferenceCount)).orElseThrow();
         } catch (Abort a) {
             diagnostics.add(a.diagnostic);

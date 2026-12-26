@@ -31,6 +31,9 @@ public class SetReferenceTargetTest {
             }
             agrees(declarations + "r -> A -- A ?\n", 1);
             agrees(declarations + "r -> A -- A\n", 0);
+            agrees(declarations + "r -> (A -- v) ** v ?\n", 1);
+            agrees(declarations + "r -> (A -- v) ** v\n", 0);
+            agrees(declarations + "r -> ((A -- v) ** v) ++ w ?\n", 2);
         }
     }
 
@@ -49,6 +52,14 @@ public class SetReferenceTargetTest {
                 w : A = b
                 v : A = b
                 r -> A -- v ?
+                """, 2);
+        agrees("""
+                abstract A -> integer
+                box
+                    w : A = 1
+                    v : A = 1
+                link -> box
+                r -> (link.w ++ link.v) -- link.v ?
                 """, 2);
     }
 

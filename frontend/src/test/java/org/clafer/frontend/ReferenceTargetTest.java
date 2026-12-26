@@ -26,6 +26,20 @@ public class ReferenceTargetTest {
         assertTrue(constraint, constraint.contains("w.dref -- v.dref"));
     }
 
+    @Test public void disjointObjectTargetsDoNotFallBackToReferencedValues() {
+        for (String referencedType : List.of("integer", "bv8", "B")) {
+            String declarations = "abstract B\nabstract A -> " + referencedType + "\nw : A\nv : A\n";
+            for (String target : List.of("w ** v", "w -- v", "(w ** v) ++ w")) {
+                var result = ToIr.toIr(declarations + "r -> " + target + " ?\n");
+                assertEquals(target, 1, result.diagnostics().size());
+                var diagnostic = result.diagnostics().getFirst();
+                assertEquals(5, diagnostic.span().line());
+                assertTrue(diagnostic.toString(), diagnostic.toString().contains(
+                        "object types in a reference target must be compatible without dereferencing"));
+            }
+        }
+    }
+
     private static String explicit(String source) {
         ToIr.Result result = ToIr.toIr(source);
         assertEquals(List.of(), result.messages());
