@@ -168,8 +168,11 @@ class PackageFailures(unittest.TestCase):
         (root / 'pom.xml').write_text('<project xmlns="http://maven.apache.org/POM/4.0.0"><version>1.2.3</version></project>')
         (root / 'release').mkdir()
         (root / 'release/dependencies.json').write_text('{}')
-        for doc in ('LICENSE', 'CHANGES.md', 'README.md', 'release/README.md', 'release/THIRD_PARTY.md', 'release/ECORE-LICENSE'):
-            (root / doc).write_text('doc\n')
+        for doc in ('LICENSE', 'CHANGES.md', 'README.md', 'release/README.md', 'release/THIRD_PARTY.md',
+                    'release/ECORE-LICENSE', 'lsp/README.md', 'docs/cli.md', 'docs/language-and-backends.md'):
+            path = root / doc
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('doc\n')
         for tool, (module, artifact) in (('claferc', ('frontend', 'clafer-frontend')),
                                          ('clafersg', ('solver', 'clafersg')),
                                          ('clafer-ls', ('lsp', 'clafer-language-server'))):
@@ -208,11 +211,14 @@ class PackageFailures(unittest.TestCase):
                               'clafer-tools-java-1.2.3.zip', 'clafer-tools-java-1.2.3.zip.sha256'],
                              sorted(p.name for p in output.iterdir() if p.is_file()))
             added = {'lib/linux-x86_64/libminisatprover.so', 'lib/windows-x86_64/minisatprover.dll', 'doc/notes.txt'}
+            bundled_docs = {'clafersg-README.md', 'docs/cli.md', 'docs/language-and-backends.md', 'lsp/README.md'}
             manifest = json.loads((output / 'bundle/manifest.json').read_text())
-            self.assertLessEqual(added, set(manifest['files']))
+            self.assertLessEqual(added | bundled_docs, set(manifest['files']))
             with tarfile.open(output / 'clafer-tools-java-1.2.3.tar.gz') as archive:
                 names = archive.getnames()
                 self.assertEqual(0o644, archive.getmember('clafer-tools-1.2.3/lib/linux-x86_64/libminisatprover.so').mode)
+                self.assertEqual(0o644, archive.getmember('clafer-tools-1.2.3/docs/cli.md').mode)
+                self.assertEqual(0o644, archive.getmember('clafer-tools-1.2.3/lsp/README.md').mode)
                 self.assertEqual(0o755, archive.getmember('clafer-tools-1.2.3/clafersg').mode)
             with zipfile.ZipFile(output / 'clafer-tools-java-1.2.3.zip') as archive:
                 self.assertEqual(names, archive.namelist())
@@ -228,7 +234,7 @@ class PackageFailures(unittest.TestCase):
                 self.assertEqual(b'dll', (bundle / 'lib/windows-x86_64/minisatprover.dll').read_bytes())
 
     def test_added_files_cannot_replace_bundled_files(self):
-        for destination in ('clafersg.jar', 'manifest.json', 'clafersg/extra'):
+        for destination in ('clafersg.jar', 'manifest.json', 'clafersg/extra', 'docs/cli.md', 'lsp/README.md'):
             with self.subTest(destination=destination), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 self.project(root)
