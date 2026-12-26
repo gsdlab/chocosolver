@@ -1,0 +1,1 @@
+Choco's AST `OptimizerAnalyzer` now only folds `if ... then ... else ...` over set tests when both branches are scalar equalities (`=`), instead of silently rewriting `!=` branches into `=` and making contradictory constraints such as `if c then !c else c` satisfiable (fixes #284).
