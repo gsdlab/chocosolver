@@ -147,7 +147,11 @@ public final class ToIr {
         }
         // the compiler's checks before the names are resolved, in its order
         ModelOptions o = files.options();
-        Syntax.Model model = parsed.model();
+        StaticExpansion.Result expanded = StaticExpansion.expand(parsed.model());
+        if (!expanded.diagnostics().isEmpty()) {
+            return failed(expanded.diagnostics(), files);
+        }
+        Syntax.Model model = expanded.model();
         Optional<String> keywords = ModelChecks.keywordNames(model);
         if (keywords.isPresent()) {
             return failed(keywords.get(), files);
@@ -359,6 +363,8 @@ public final class ToIr {
                     boolean maximize = g.kind() == Syntax.GoalKind.Maximize || g.kind() == Syntax.GoalKind.MaxDeprecated;
                     resolver.goal(g, parent).ifPresent(x -> objectives.add(new Ir.Objective(g.span(), maximize, x)));
                 }
+                case Syntax.ForLoop fl -> throw new IllegalStateException("Unexpanded for loop");
+                case Syntax.StaticIf si -> throw new IllegalStateException("Unexpanded static if");
             }
         }
 

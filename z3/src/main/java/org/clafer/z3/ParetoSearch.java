@@ -47,9 +47,9 @@ final class ParetoSearch {
         for (Ir.Objective objective : source) {
             var scalar = evaluate.apply(objective);
             switch (scalar.kind()) {
-                case INTEGER, DECIMAL, REAL -> { }
+                case INTEGER, DECIMAL, REAL, BITVEC -> { }
                 default -> throw new UnsupportedModel(objective.span(), "objective type " + scalar.kind()
-                        + "; objectives must be integer, decimal or real");
+                        + "; objectives must be integer, decimal, real or bitvector");
             }
             objectives.add(new Objective(objective.maximize(), scalar));
             domain.add(scalar.defined());
@@ -59,7 +59,7 @@ final class ParetoSearch {
         dominators = session.optimizationSolver(constraints);
         List<Expr<?>> terms = new ArrayList<>(domain);
         objectives.forEach(o -> terms.add(o.scalar().value()));
-        if (linear(terms)) {
+        if (linear(terms) || pureBitVec(terms)) {
             try {
                 nativeSearch = ctx.mkOptimize();
                 Params params = session.optimizationParameters();
@@ -122,8 +122,10 @@ final class ParetoSearch {
                 dominators.add(dominates(vector));
                 if (!session.satOptimization(dominators)) {
                     List<Value> copied = new ArrayList<>();
-                    for (int i = 0; i < objectives.size(); i++)
-                        copied.add(decoder.value(candidate, objectives.get(i).scalar().kind(), vector[i]));
+                    for (int i = 0; i < objectives.size(); i++) {
+                        var scalar = objectives.get(i).scalar();
+                        copied.add(decoder.value(candidate, scalar.kind(), scalar.bitWidth(), vector[i]));
+                    }
                     values = List.copyOf(copied);
                     // For one objective, this proof excludes every better vector.
                     // Enumerate its ties, then stop without another Optimize check.
@@ -188,6 +190,11 @@ final class ParetoSearch {
 
     private BoolExpr better(int i, Expr<?> bound, boolean strict) {
         Objective o = objectives.get(i);
+        if (o.scalar().value() instanceof BitVecExpr value) {
+            BitVecExpr other = (BitVecExpr) bound;
+            return o.maximize() ? (strict ? ctx.mkBVUGT(value, other) : ctx.mkBVUGE(value, other))
+                    : (strict ? ctx.mkBVULT(value, other) : ctx.mkBVULE(value, other));
+        }
         ArithExpr<?> value = (ArithExpr<?>) o.scalar().value(), other = (ArithExpr<?>) bound;
         return o.maximize() ? (strict ? ctx.mkGt(value, other) : ctx.mkGe(value, other))
                 : (strict ? ctx.mkLt(value, other) : ctx.mkLe(value, other));
@@ -204,6 +211,23 @@ final class ParetoSearch {
         for (int i = 0; i < vector.length; i++) all.add(better(i, vector[i], false));
         all.add(improves(vector));
         return ctx.mkAnd(all.toArray(BoolExpr[]::new));
+    }
+
+    /** Native Optimize also supports quantifier-free pure BitVec + Bool objectives cleanly. */
+    private static boolean pureBitVec(List<Expr<?>> roots) {
+        Set<Integer> seen = new HashSet<>();
+        Deque<Expr<?>> pending = new ArrayDeque<>(roots);
+        boolean sawBitVec = false;
+        while (!pending.isEmpty()) {
+            Expr<?> e = pending.pop();
+            if (!seen.add(e.getId())) continue;
+            if ((seen.size() & 255) == 0) EncodingBudget.check();
+            if (e instanceof Quantifier) return false;
+            if (e instanceof BitVecExpr) sawBitVec = true;
+            else if (!(e instanceof BoolExpr)) return false;
+            Collections.addAll(pending, e.getArgs());
+        }
+        return sawBitVec;
     }
 
     /** Conservative eligibility: arbitrary Boolean combinations of linear integer/real arithmetic. */

@@ -168,6 +168,13 @@ final class KInductionChecker {
                 L2SChecker l2s = null;
                 List<Ir.Assertion> provedDefined = new ArrayList<>();
                 List<Ir.Assertion> provedTruth = new ArrayList<>();
+                L2SChecker.StrengtheningProvider l2sStrengthening = new L2SChecker.StrengtheningProvider() {
+                    @Override public List<LemmaTemplate> currentHoudiniLemmas() { return houdiniCache.current(); }
+                    @Override public List<LemmaTemplate> synthesizeHoudiniIfNeeded() { return houdiniCache.synthesizeIfNeeded(); }
+                    @Override public boolean houdiniHasRun() { return houdiniCache.hasRun(); }
+                    @Override public List<Ir.Assertion> provedDefined() { return provedDefined; }
+                    @Override public List<Ir.Assertion> provedTruth() { return provedTruth; }
+                };
 
                 // Stage A: Strict Definedness across all supported assertions.
                 List<Integer> activeDef = new ArrayList<>();
@@ -185,7 +192,7 @@ final class KInductionChecker {
                                     && (defResults[i].outcome() == PhaseOutcome.UNCONFIRMED_FAIL
                                         || defResults[i].outcome() == PhaseOutcome.INCONCLUSIVE));
                         if (!needsL2sDef) continue;
-                        if (l2s == null) l2s = new L2SChecker(source, core, lowering, options, low, high, naming);
+                        if (l2s == null) l2s = new L2SChecker(source, core, lowering, options, low, high, naming, l2sStrengthening);
                         L2SChecker.Result lr = l2s.check(assertions.get(i), true, maxDepth);
                         if (lr.outcome() == L2SChecker.Outcome.PROVED) {
                             defResults[i] = new PhaseResult(PhaseOutcome.PROVED, lr.depth(), null, List.of(), lr.detail());
@@ -224,12 +231,13 @@ final class KInductionChecker {
                                     && (truthResults[i].outcome() == PhaseOutcome.UNCONFIRMED_FAIL
                                         || truthResults[i].outcome() == PhaseOutcome.INCONCLUSIVE));
                         if (!needsL2sTruth) continue;
-                        if (l2s == null) l2s = new L2SChecker(source, core, lowering, options, low, high, naming);
+                        if (l2s == null) l2s = new L2SChecker(source, core, lowering, options, low, high, naming, l2sStrengthening);
                         L2SChecker.Result lr = l2s.check(assertions.get(i), false, maxDepth);
                         switch (lr.outcome()) {
                             case PROVED -> {
                                 truthResults[i] = new PhaseResult(PhaseOutcome.PROVED, lr.depth(), null, List.of(), lr.detail());
                                 truthUnsupported[i] = null;
+                                provedTruth.add(assertions.get(i));
                             }
                             case VACUOUS_NO_RUN -> {
                                 truthResults[i] = new PhaseResult(PhaseOutcome.VACUOUS_NO_RUN, lr.depth(), null, List.of(), lr.detail());
@@ -256,9 +264,9 @@ final class KInductionChecker {
                 } else {
                     int feasibilityDepth = Math.max(maxDepth, maxSuffixLength);
                     if (modelExactSafety) {
-                        modelFeasibility = checkSafetyModelFeasibility(feasibilityDepth, l2s);
+                        modelFeasibility = checkSafetyModelFeasibility(feasibilityDepth, l2s, l2sStrengthening);
                     } else if (strengtheningEnabled) {
-                        if (l2s == null) l2s = new L2SChecker(source, core, lowering, options, low, high, naming);
+                        if (l2s == null) l2s = new L2SChecker(source, core, lowering, options, low, high, naming, l2sStrengthening);
                         modelFeasibility = l2s.checkModelFeasibility(feasibilityDepth);
                     }
                 }
@@ -399,7 +407,8 @@ final class KInductionChecker {
      * Any timeout or unsupported construct yields {@link ModelFeasibility#UNKNOWN} without discarding
      * already-proved assertions.
      */
-    private FeasibilityResult checkSafetyModelFeasibility(int maxDepth, L2SChecker existingL2s) {
+    private FeasibilityResult checkSafetyModelFeasibility(int maxDepth, L2SChecker existingL2s,
+            L2SChecker.StrengtheningProvider l2sStrengthening) {
         try {
             for (int k = 1; k <= maxDepth; k++) {
                 EncodingBudget.check();
@@ -411,7 +420,7 @@ final class KInductionChecker {
                                     "model contains liveness/fairness constraints");
                         }
                         L2SChecker l2s = existingL2s != null ? existingL2s
-                                : new L2SChecker(source, core, lowering, options, low, high, naming);
+                                : new L2SChecker(source, core, lowering, options, low, high, naming, l2sStrengthening);
                         return l2s.checkModelFeasibility(maxDepth);
                     }
                     Solver solver = newSolver(ctx);
@@ -441,7 +450,7 @@ final class KInductionChecker {
             }
             if (strengtheningEnabled) {
                 L2SChecker l2s = existingL2s != null ? existingL2s
-                        : new L2SChecker(source, core, lowering, options, low, high, naming);
+                        : new L2SChecker(source, core, lowering, options, low, high, naming, l2sStrengthening);
                 if (l2s.tryProveNoModelRunBySpacer()) {
                     return FeasibilityResult.noRun(maxDepth,
                             "model has no infinite trace (proved by finite-state l2s)");

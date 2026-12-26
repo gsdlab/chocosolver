@@ -3,13 +3,18 @@ package org.clafer.z3;
 import com.microsoft.z3.*;
 import java.util.*;
 import java.math.BigInteger;
+import org.clafer.frontend.BitVec;
 import org.clafer.frontend.Ir;
 import org.clafer.frontend.Scopes;
 
 /** Candidate identities have a fixed parent. Scopes bound the entire declaration extent. */
 final class SlotAllocator {
-    enum Kind { OBJECT, INTEGER, DECIMAL, REAL, DOUBLE, STRING, BOOLEAN }
-    record Slot(int id, Ir.ClaferDecl declaration, Slot parent, BoolExpr alive, Expr<?> reference, Kind kind) {}
+    enum Kind { OBJECT, INTEGER, DECIMAL, REAL, DOUBLE, STRING, BITVEC, BOOLEAN }
+    record Slot(int id, Ir.ClaferDecl declaration, Slot parent, BoolExpr alive, Expr<?> reference, Kind kind, int bitWidth) {
+        Slot(int id, Ir.ClaferDecl declaration, Slot parent, BoolExpr alive, Expr<?> reference, Kind kind) {
+            this(id, declaration, parent, alive, reference, kind, 0);
+        }
+    }
 
     final Map<String, Ir.ClaferDecl> declarations = new LinkedHashMap<>();
     final Map<String, String> parents = new LinkedHashMap<>();
@@ -53,7 +58,7 @@ final class SlotAllocator {
             for (Ir.ClaferDecl ancestor : hierarchy(d)) if (ancestor.ref().isPresent()) {
                 String child = selected.target().text(), parent = ancestor.ref().get().target().text();
                 Kind c = kind(child), p = kind(parent);
-                boolean compatible = child.equals(parent) || c == p && c != Kind.OBJECT
+                boolean compatible = child.equals(parent) || c == p && c != Kind.OBJECT && c != Kind.BITVEC
                         || c == Kind.INTEGER && (p == Kind.DECIMAL || p == Kind.DOUBLE || p == Kind.REAL)
                         || (c == Kind.DECIMAL || c == Kind.DOUBLE) && p == Kind.REAL
                         || c == Kind.OBJECT && p == Kind.OBJECT && declarations.containsKey(child)
@@ -131,8 +136,12 @@ final class SlotAllocator {
             case "real" -> Kind.REAL;
             case "double" -> Kind.DOUBLE;
             case "string" -> Kind.STRING;
-            default -> Kind.OBJECT;
+            default -> BitVec.isTypeName(target) ? Kind.BITVEC : Kind.OBJECT;
         };
+    }
+
+    static int bitWidth(String target) {
+        return BitVec.parseWidth(target).orElse(0);
     }
 
     boolean under(Ir.ClaferDecl child, Slot parent) {
@@ -230,6 +239,7 @@ final class SlotAllocator {
             if (size > maxSlots - slots.size()) throw slotLimit(d, size);
             Ir.RefDecl ref = reference(d);
             Kind kind = ref == null ? Kind.OBJECT : kind(ref.target().text());
+            int bitWidth = ref == null ? 0 : bitWidth(ref.target().text());
             for (int i = 0; i < size; i++) {
                 if (slots.size() >= maxSlots) throw slotLimit(d, size - i);
                 int id = slots.size() + 1;
@@ -241,11 +251,12 @@ final class SlotAllocator {
                     case REAL -> ctx.mkRealConst("ref!" + id + suffix);
                     case DOUBLE -> ctx.mkConst("ref!" + id + suffix, ctx.mkFPSort64());
                     case STRING -> ctx.mkConst("ref!" + id + suffix, ctx.mkStringSort());
+                    case BITVEC -> ctx.mkBVConst("ref!" + id + suffix, bitWidth);
                     case BOOLEAN -> throw new IllegalStateException();
                 };
                 Slot original = shared && first != null ? first.slots.get(id - 1) : null;
                 Slot slot = new Slot(id, d, parent, original == null ? ctx.mkBoolConst("alive!" + id + suffix) : original.alive(),
-                        original == null ? value : original.reference(), kind);
+                        original == null ? value : original.reference(), kind, bitWidth);
                 slots.add(slot);
                 childrenById.add(new ArrayList<>());
                 parentChildren.add(slot);

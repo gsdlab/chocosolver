@@ -166,12 +166,53 @@ public final class Lexer {
         emit(tokens, TokenKind.WORD, startPos, startLine, startColumn);
     }
 
+    private static boolean isHexDigit(char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+    }
+
+    private static boolean isBinDigit(char c) {
+        return c == '0' || c == '1';
+    }
+
     /**
-     * An integer, or a decimal if a point and a digit follow the digits, so
-     * that {@code 1..2} is a range of integers.
+     * An integer (decimal, hexadecimal {@code 0x...}, or binary {@code 0b...}),
+     * or a decimal if a point and a digit follow the digits, so that
+     * {@code 1..2} is a range of integers.
      */
     private void number() {
         int startPos = pos, startLine = line, startColumn = column;
+        if (peek(0) == '0' && (peek(1) == 'x' || peek(1) == 'X' || peek(1) == 'b' || peek(1) == 'B')) {
+            boolean hex = peek(1) == 'x' || peek(1) == 'X';
+            advance();
+            advance();
+            int digitCount = 0;
+            boolean prevUnderscore = false;
+            boolean invalid = false;
+            while (pos < source.length() && isWordPart(source.charAt(pos))) {
+                char ch = source.charAt(pos);
+                if (ch == '_') {
+                    if (digitCount == 0 || prevUnderscore) {
+                        invalid = true;
+                    }
+                    prevUnderscore = true;
+                } else if (hex ? isHexDigit(ch) : isBinDigit(ch)) {
+                    digitCount++;
+                    prevUnderscore = false;
+                } else {
+                    invalid = true;
+                    prevUnderscore = false;
+                }
+                advance();
+            }
+            if (digitCount == 0 || prevUnderscore || invalid) {
+                Token error = emit(tokens, TokenKind.ERROR, startPos, startLine, startColumn);
+                diagnostics.add(new Diagnostic(error.span(),
+                        "Invalid " + (hex ? "hexadecimal" : "binary") + " literal '" + error.text() + "'"));
+            } else {
+                emit(tokens, TokenKind.INT, startPos, startLine, startColumn);
+            }
+            return;
+        }
         while (pos < source.length() && isDigit(source.charAt(pos))) {
             advance();
         }

@@ -180,6 +180,8 @@ public final class Core {
             }
             case IntLit e -> {
             }
+            case BitVecLit e -> {
+            }
             case DecimalLit e -> {
             }
             case DoubleLit e -> {

@@ -3,6 +3,7 @@ package org.clafer.z3;
 import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.Map;
+import org.clafer.frontend.BitVec;
 import org.clafer.ig.ClaferModel;
 import org.clafer.ig.ClaferModel.*;
 import org.clafer.ig.JsonGenerator;
@@ -68,6 +69,7 @@ final class ChocoText {
             case RealValue r -> "real";
             case DoubleValue d -> "double";
             case StringValue s -> "string";
+            case BitVecValue bv -> BitVec.typeName(bv.width());
             case AliasValue a -> {
                 // the clafer's own reference or the one it inherits, as Choco's getInheritedRef
                 for (String uid = c.uid(); uid != null; ) {
@@ -91,6 +93,7 @@ final class ChocoText {
             case DoubleValue d -> Double.isFinite(d.value())
                     ? new DecimalValue(new BigDecimal(Double.toString(d.value()))).text() : Double.toString(d.value());
             case StringValue s -> s.value();
+            case BitVecValue bv -> bv.hex();
             case AliasValue a -> a.alias().name();
         };
     }
