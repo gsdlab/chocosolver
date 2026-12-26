@@ -900,7 +900,8 @@ public class AstCompiler {
                     IrSetVar targetSet = sets.get(ref.getTargetType());
                     for (int i = 0; i < refs.length; i++) {
                         // The ref pointers must point to a target that exists.
-                        if (getFormat(ref.getTargetType()).equals(Format.LowGroup)) {
+                        if (getFormat(ref.getTargetType()).equals(Format.LowGroup)
+                                && fullSymmetryBreaking) {
                             module.addConstraint(ifOnlyIf(members[i], lessThan(refs[i], card(targetSet))));
                         } else {
                             module.addConstraint(ifOnlyIf(members[i], member(refs[i], targetSet)));
@@ -2058,13 +2059,15 @@ public class AstCompiler {
                 IrIntArrayExpr leftArray = (IrIntArrayExpr) left;
                 if (right instanceof IrIntArrayExpr) {
                     IrIntArrayExpr rightArray = (IrIntArrayExpr) right;
-                    return equal(leftArray, rightArray);
+                    IrBoolExpr equal = equal(leftArray, rightArray);
+                    return AstSetTest.Op.Equal.equals(ast.op()) ? equal : not(equal);
                 } else if (right instanceof IrSetArrayExpr) {
                     Type type = getType(ast.left());
                     AstClafer returnType = type.getCommonSupertype().get(1);
                     IrSetArrayExpr rightArray = (IrSetArrayExpr) right;
                     // TODO use asRelation
-                    return equal(IrUtil.asArray(filterNotEqual(leftArray, getUninitalizedRef(returnType))), IrUtil.asArray(rightArray));
+                    IrBoolExpr equal = equal(IrUtil.asArray(filterNotEqual(leftArray, getUninitalizedRef(returnType))), IrUtil.asArray(rightArray));
+                    return AstSetTest.Op.Equal.equals(ast.op()) ? equal : not(equal);
                 }
             } else if (left instanceof IrSetArrayExpr) {
                 IrSetArrayExpr leftArray = (IrSetArrayExpr) left;
@@ -2073,10 +2076,12 @@ public class AstCompiler {
                     AstClafer returnType = type.getCommonSupertype().get(1);
                     IrIntArrayExpr rightArray = (IrIntArrayExpr) right;
                     // TODO use asRelation
-                    return equal(IrUtil.asArray(leftArray), IrUtil.asArray(filterNotEqual(rightArray, getUninitalizedRef(returnType))));
+                    IrBoolExpr equal = equal(IrUtil.asArray(leftArray), IrUtil.asArray(filterNotEqual(rightArray, getUninitalizedRef(returnType))));
+                    return AstSetTest.Op.Equal.equals(ast.op()) ? equal : not(equal);
                 } else if (right instanceof IrSetArrayExpr) {
                     IrSetArrayExpr rightArray = (IrSetArrayExpr) right;
-                    return equal(IrUtil.asArray(leftArray), IrUtil.asArray(rightArray));
+                    IrBoolExpr equal = equal(IrUtil.asArray(leftArray), IrUtil.asArray(rightArray));
+                    return AstSetTest.Op.Equal.equals(ast.op()) ? equal : not(equal);
                 }
             }
 

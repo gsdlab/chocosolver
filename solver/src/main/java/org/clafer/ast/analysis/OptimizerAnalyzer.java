@@ -90,10 +90,10 @@ public class OptimizerAnalyzer extends AstExprRewriter<Analysis> implements Anal
                         int[] value = constant.value()[0];
                         assert childCard.isExact();
                         int[] childConstant = new int[value.length * childCard.getLow()];
-                        for (int i = 0; i < constant.value().length; i++) {
+                        for (int i = 0; i < value.length; i++) {
                             for (int j = 0; j < childCard.getLow(); j++) {
                                 childConstant[i * childCard.getLow() + j]
-                                        = i * value[i] + j;
+                                        = value[i] * childCard.getLow() + j;
                             }
                         }
                         return constant(right, childConstant);
