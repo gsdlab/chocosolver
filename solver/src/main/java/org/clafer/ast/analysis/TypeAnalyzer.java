@@ -51,6 +51,7 @@ import org.clafer.ast.AstParentRelation;
 import org.clafer.ast.AstPrefix;
 import org.clafer.ast.AstProduct;
 import org.clafer.ast.AstQuantify;
+import org.clafer.ast.AstFilteredAggregate;
 import org.clafer.ast.AstRangeRestriction;
 import org.clafer.ast.AstRef;
 import org.clafer.ast.AstRefRelation;
@@ -352,6 +353,7 @@ public class TypeAnalyzer implements Analyzer {
                 case AstParentRelation e -> visit(e);
                 case AstPrefix e -> visit(e);
                 case AstProduct e -> visit(e);
+                case AstFilteredAggregate e -> visit(e);
                 case AstQuantify e -> visit(e);
                 case AstRangeRestriction e -> visit(e);
                 case AstRefRelation e -> visit(e);
@@ -889,6 +891,16 @@ public class TypeAnalyzer implements Analyzer {
                 throw new AnalysisException(ast + " type not analyzed yet.");
             }
             return put(localType, ast);
+        }
+
+        private TypedExpr<AstSetExpr> visit(AstFilteredAggregate ast) {
+            TypedExpr<AstSetExpr> domain = typeCheck(ast.domain());
+            put(domain.getType(), ast.local());
+            TypedExpr<AstBoolExpr> filter = typeCheck(ast.filter());
+            TypedExpr<AstSetExpr> body = typeCheck(ast.body());
+            if (!body.getType().isInt()) throw new TypeException("A filtered aggregate requires an integer body");
+            return put(IntType, new AstFilteredAggregate(ast.product(), ast.local(), domain.getExpr(),
+                    filter.getExpr(), body.getExpr()));
         }
 
         private TypedExpr<AstBoolExpr> visit(AstQuantify ast) {

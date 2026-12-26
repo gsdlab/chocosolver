@@ -409,7 +409,7 @@ final class AlloyLtl {
     static boolean isPrimitive(String name) {
         return switch (name) {
             case "string", "int", "integer", "decimal", "double", "real" -> true;
-            default -> false;
+            default -> org.clafer.frontend.BitVec.isTypeName(name);
         };
     }
 
@@ -434,6 +434,14 @@ final class AlloyLtl {
         if (target.exp() instanceof IClaferId id) {
             return isPrimitive(id.sident()) ? "Int" : id.sident();
         }
+        // Empty slice targets lower to T -- T. A field bound cannot refer to
+        // the mutable alive_T relation used when evaluating ordinary formulas.
+        if (target.exp() instanceof IFunExp f && f.op().equals("--") && f.exps().size() == 2
+                && f.exps().get(0).exp() instanceof IClaferId left
+                && f.exps().get(1).exp() instanceof IClaferId right
+                && left.sident().equals(right.sident())) {
+            return "(" + targetType(c, f.exps().get(0)) + " - " + targetType(c, f.exps().get(1)) + ")";
+        }
         // Field bounds cannot use the arithmetic function calls used in formulas.
         // In particular, genPExp rewrites a negative literal to -1.mul[abs(value)].
         if (target.exp() instanceof IInt i) {
@@ -443,8 +451,19 @@ final class AlloyLtl {
                 && f.exps().size() == 1 && f.exps().getFirst().exp() instanceof IInt i) {
             return Long.toString(-i.value());
         }
-        if (target.exp() instanceof IFunExp f && f.op().equals("++")) {
-            return f.exps().stream().map(p -> targetType(c, p)).collect(Collectors.joining(" + "));
+        if (target.exp() instanceof IFunExp f
+                && (f.op().equals("++") || (staticModel && (f.op().equals("--") || f.op().equals("**"))))) {
+            String op = switch (f.op()) {
+                case "++" -> " + ";
+                case "--" -> " - ";
+                default -> " & ";
+            };
+            return f.exps().stream().map(p -> {
+                String part = targetType(c, p);
+                boolean wrap = !f.op().equals("++") && p.exp() instanceof IFunExp child
+                        && (child.op().equals("++") || child.op().equals("--") || child.op().equals("**"));
+                return wrap ? "(" + part + ")" : part;
+            }).collect(Collectors.joining(op));
         }
         return flatten(genPExp(List.of(c.uid), target));
     }
@@ -1067,6 +1086,8 @@ final class AlloyLtl {
         List<PExp> exps = f.exps();
         IrTrace trace = new IrPExp(pid);
         if (op.equals("$value")) return brArg(genPExp(resPath, exps.getFirst()));
+        if (op.equals("$sum")) return cconcat(cs("(sum "), genPExp2(resPath, exps.get(0)),
+                cs(" : "), genPExp2(resPath, exps.get(1)), cs(" | "), genPExp(resPath, exps.get(2)), cs(")"));
         if (op.equals("$comprehension")) return cconcat(cs("{"), genPExp2(resPath, exps.get(0)),
                 cs(" : "), genPExp2(resPath, exps.get(1)), cs(" | "), genPExp(resPath, exps.get(2)), cs("}"));
         if (op.equals("$guard")) return genIFunExp(pid, resPath, new IFunExp(iImpl, exps));

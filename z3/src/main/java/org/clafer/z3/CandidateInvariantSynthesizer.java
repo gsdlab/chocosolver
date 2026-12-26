@@ -9,19 +9,48 @@ import org.clafer.z3.SlotAllocator.Slot;
 
 /**
  * Lightweight 1-inductive candidate invariant synthesis (template Houdini) over
- * state-local {@link SlotAllocator} predicates.
+ * state-local {@link SlotState} predicates.
  *
  * <p>Soundness: every returned {@link LemmaTemplate} is proved to hold in every initial state
  * ({@code Base(0)}) and to be mutually preserved across every 1-step transition ({@code Step(1)})
  * on the over-approximating {@link TemporalTester}. Because every template depends solely on
- * live slot state at frame {@code t} (zero extra latches), strengthening {@code Step} or
- * {@code SpacerChcChecker} with synthesized lemmas preserves {@code ObsCongruence} and every
- * infinite run of the model.
+ * live slot state at frame {@code t} (never constraining {@code reference(i)} when
+ * {@code !alive(i)}, and introducing zero extra latches), strengthening {@code Step},
+ * {@link SpacerChcChecker}, or {@link L2SChecker} (on both {@code cur} and {@code saved}
+ * snapshots) preserves {@code FairObsCongruence} / {@code ObsCongruence} and every infinite run
+ * of the model.
  */
 final class CandidateInvariantSynthesizer {
-    /** Frame-parametric state-local predicate over a single {@link SlotAllocator} frame. */
+    /**
+     * Read-only view of a single state's observable slot presence and reference expressions,
+     * shared by {@link SlotAllocator} frames ({@code cur} / {@code prev}) and
+     * {@link L2SChecker}'s frozen loop-entry shadow snapshots ({@code saved} / {@code savePrev}).
+     */
+    interface SlotState {
+        BoolExpr alive(int slotIndex);
+        Expr<?> reference(int slotIndex);
+
+        static SlotState of(SlotAllocator frame) {
+            return new SlotState() {
+                @Override public BoolExpr alive(int slotIndex) { return frame.slots.get(slotIndex).alive(); }
+                @Override public Expr<?> reference(int slotIndex) { return frame.slots.get(slotIndex).reference(); }
+            };
+        }
+    }
+
+    /**
+     * Frame-parametric, observable-state-invariant ({@code FairObsCongruence}-preserving)
+     * predicate over a single {@link SlotState}. Implementations must only inspect
+     * {@link SlotState#alive(int)} and live-guarded {@link SlotState#reference(int)} expressions
+     * ({@code alive(i) => ... reference(i) ...}), never constraining dead-slot references.
+     */
+    @FunctionalInterface
     interface LemmaTemplate {
-        BoolExpr instantiate(Context ctx, SlotAllocator frame);
+        BoolExpr instantiate(Context ctx, SlotState state);
+
+        default BoolExpr instantiate(Context ctx, SlotAllocator frame) {
+            return instantiate(ctx, SlotState.of(frame));
+        }
     }
 
     private static final int MAX_CANDIDATES = 96;
@@ -90,7 +119,7 @@ final class CandidateInvariantSynthesizer {
 
             List<BigInteger> intConstants = collectSmallIntConstants();
 
-            // 1. Unary numeric sign & model-constant bounds.
+            // 1. Unary numeric sign & model-constant bounds (live-guarded for FairObsCongruence).
             int unaryLimit = Math.min(numericIndices.size(), MAX_UNARY_NUMERIC_SLOTS);
             for (int k = 0; k < unaryLimit && out.size() < MAX_CANDIDATES; k++) {
                 final int idx = numericIndices.get(k);
@@ -99,43 +128,32 @@ final class CandidateInvariantSynthesizer {
                     for (BigInteger c : intConstants) {
                         if (out.size() + 2 > MAX_CANDIDATES) break;
                         final String lit = c.toString();
-                        out.add((cCtx, frame) -> {
-                            Slot s = frame.slots.get(idx);
-                            return cCtx.mkImplies(s.alive(), cCtx.mkGe((IntExpr) s.reference(), cCtx.mkInt(lit)));
-                        });
-                        out.add((cCtx, frame) -> {
-                            Slot s = frame.slots.get(idx);
-                            return cCtx.mkImplies(s.alive(), cCtx.mkLe((IntExpr) s.reference(), cCtx.mkInt(lit)));
-                        });
+                        out.add((cCtx, state) -> cCtx.mkImplies(state.alive(idx),
+                                cCtx.mkGe((IntExpr) state.reference(idx), cCtx.mkInt(lit))));
+                        out.add((cCtx, state) -> cCtx.mkImplies(state.alive(idx),
+                                cCtx.mkLe((IntExpr) state.reference(idx), cCtx.mkInt(lit))));
                     }
                 } else if (kind == Kind.DECIMAL) {
                     // Decimal references are scaled integers; 0 is scale-invariant.
                     if (out.size() + 2 <= MAX_CANDIDATES) {
-                        out.add((cCtx, frame) -> {
-                            Slot s = frame.slots.get(idx);
-                            return cCtx.mkImplies(s.alive(), cCtx.mkGe((IntExpr) s.reference(), cCtx.mkInt(0)));
-                        });
-                        out.add((cCtx, frame) -> {
-                            Slot s = frame.slots.get(idx);
-                            return cCtx.mkImplies(s.alive(), cCtx.mkLe((IntExpr) s.reference(), cCtx.mkInt(0)));
-                        });
+                        out.add((cCtx, state) -> cCtx.mkImplies(state.alive(idx),
+                                cCtx.mkGe((IntExpr) state.reference(idx), cCtx.mkInt(0))));
+                        out.add((cCtx, state) -> cCtx.mkImplies(state.alive(idx),
+                                cCtx.mkLe((IntExpr) state.reference(idx), cCtx.mkInt(0))));
                     }
                 } else if (kind == Kind.REAL) {
                     if (out.size() + 2 <= MAX_CANDIDATES) {
-                        out.add((cCtx, frame) -> {
-                            Slot s = frame.slots.get(idx);
-                            return cCtx.mkImplies(s.alive(), cCtx.mkGe((RealExpr) s.reference(), cCtx.mkReal(0)));
-                        });
-                        out.add((cCtx, frame) -> {
-                            Slot s = frame.slots.get(idx);
-                            return cCtx.mkImplies(s.alive(), cCtx.mkLe((RealExpr) s.reference(), cCtx.mkReal(0)));
-                        });
+                        out.add((cCtx, state) -> cCtx.mkImplies(state.alive(idx),
+                                cCtx.mkGe((RealExpr) state.reference(idx), cCtx.mkReal(0))));
+                        out.add((cCtx, state) -> cCtx.mkImplies(state.alive(idx),
+                                cCtx.mkLe((RealExpr) state.reference(idx), cCtx.mkReal(0))));
                     }
                 }
             }
 
             // 2. Pairwise ordering templates between live numeric slots of the same kind
-            // (surviving both <= and >= automatically captures exact equality x = y).
+            // (surviving both <= and >= automatically captures exact equality x = y;
+            // guarded by both slots' alive flags for FairObsCongruence).
             if (numericIndices.size() <= MAX_PAIRWISE_NUMERIC_SLOTS) {
                 for (int a = 0; a < numericIndices.size(); a++) {
                     for (int b = a + 1; b < numericIndices.size(); b++) {
@@ -143,16 +161,12 @@ final class CandidateInvariantSynthesizer {
                         if (out.size() + 2 > MAX_CANDIDATES) break;
                         final int idxA = numericIndices.get(a);
                         final int idxB = numericIndices.get(b);
-                        out.add((cCtx, frame) -> {
-                            Slot sa = frame.slots.get(idxA), sb = frame.slots.get(idxB);
-                            return cCtx.mkImplies(cCtx.mkAnd(sa.alive(), sb.alive()),
-                                    cCtx.mkLe((ArithExpr<?>) sa.reference(), (ArithExpr<?>) sb.reference()));
-                        });
-                        out.add((cCtx, frame) -> {
-                            Slot sa = frame.slots.get(idxA), sb = frame.slots.get(idxB);
-                            return cCtx.mkImplies(cCtx.mkAnd(sa.alive(), sb.alive()),
-                                    cCtx.mkGe((ArithExpr<?>) sa.reference(), (ArithExpr<?>) sb.reference()));
-                        });
+                        out.add((cCtx, state) -> cCtx.mkImplies(
+                                cCtx.mkAnd(state.alive(idxA), state.alive(idxB)),
+                                cCtx.mkLe((ArithExpr<?>) state.reference(idxA), (ArithExpr<?>) state.reference(idxB))));
+                        out.add((cCtx, state) -> cCtx.mkImplies(
+                                cCtx.mkAnd(state.alive(idxA), state.alive(idxB)),
+                                cCtx.mkGe((ArithExpr<?>) state.reference(idxA), (ArithExpr<?>) state.reference(idxB))));
                     }
                 }
             }
@@ -161,8 +175,8 @@ final class CandidateInvariantSynthesizer {
             int presLimit = Math.min(presenceIndices.size(), MAX_PRESENCE_SLOTS);
             for (int k = 0; k < presLimit && out.size() + 2 <= MAX_CANDIDATES; k++) {
                 final int idx = presenceIndices.get(k);
-                out.add((cCtx, frame) -> frame.slots.get(idx).alive());
-                out.add((cCtx, frame) -> cCtx.mkNot(frame.slots.get(idx).alive()));
+                out.add((cCtx, state) -> state.alive(idx));
+                out.add((cCtx, state) -> cCtx.mkNot(state.alive(idx)));
             }
         } catch (UnsupportedModel e) {
             return List.of();

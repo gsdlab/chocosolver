@@ -189,6 +189,8 @@ public final class ToCore {
             case Unary x -> new Unary(x.span(), x.op(), t.apply(x.arg()));
             case Binary x -> new Binary(x.span(), x.op(), x.operands().stream().map(t).toList());
             case IfThenElse x -> new IfThenElse(x.span(), t.apply(x.condition()), t.apply(x.then()), t.apply(x.otherwise()));
+            case FilteredAggregate a -> new FilteredAggregate(a.span(), a.product(), a.local(),
+                    t.apply(a.domain()), t.apply(a.filter()), t.apply(a.body()));
             case Quantified x -> new Quantified(x.span(), x.quantifier(), x.decls().stream()
                     .map(d -> new Decl(d.span(), d.disjoint(), d.locals(), t.apply(d.set()))).toList(), t.apply(x.body()));
             case QuantifiedSet x -> new QuantifiedSet(x.span(), x.quantifier(), t.apply(x.set()));
@@ -496,6 +498,8 @@ public final class ToCore {
             case Unary x -> new Unary(x.span(), x.op(), t.apply(x.arg()));
             case Binary x -> new Binary(x.span(), x.op(), x.operands().stream().map(t).toList());
             case IfThenElse x -> new IfThenElse(x.span(), t.apply(x.condition()), t.apply(x.then()), t.apply(x.otherwise()));
+            case FilteredAggregate a -> new FilteredAggregate(a.span(), a.product(), a.local(),
+                    t.apply(a.domain()), t.apply(a.filter()), t.apply(a.body()));
             case Quantified x -> new Quantified(x.span(), x.quantifier(), x.decls().stream()
                     .map(d -> new Decl(d.span(), d.disjoint(), d.locals(), t.apply(d.set()))).toList(), t.apply(x.body()));
             case QuantifiedSet x -> new QuantifiedSet(x.span(), x.quantifier(), t.apply(x.set()));
@@ -910,6 +914,7 @@ public final class ToCore {
                         : bin(span, BinaryOp.OR, bin(span, BinaryOp.AND, x, neg(span, y)), bin(span, BinaryOp.AND, neg(span, x), y)),
                         positive, topLevel);
             }
+            case FilteredAggregate a -> { return classical(a, topLevel); }
             case IfThenElse i when !formula(i) -> {
                 return classical(i, topLevel);
             }
@@ -980,6 +985,9 @@ public final class ToCore {
             case Quantified q -> true;
             case QuantifiedSet q -> true;
             case Connected c -> true;
+            case Call c -> c.isLet() ? formula(c.args().get(2))
+                    : c.function().equals("prefix") || c.function().equals("suffix")
+                            || BitVec.isComparisonCall(c.function());
             case Unary u -> u.op() == UnaryOp.NOT;
             case Binary b -> switch (b.op()) {
                 case AND, OR, IMPLIES, IFF, XOR, LT, LE, GT, GE, EQ, NE, IN, NOT_IN -> true;

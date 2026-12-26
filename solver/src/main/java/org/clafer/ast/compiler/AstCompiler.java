@@ -55,6 +55,7 @@ import org.clafer.ast.AstParentRelation;
 import org.clafer.ast.AstPrefix;
 import org.clafer.ast.AstProduct;
 import org.clafer.ast.AstQuantify;
+import org.clafer.ast.AstFilteredAggregate;
 import org.clafer.ast.AstQuantify.Quantifier;
 import org.clafer.ast.AstRangeRestriction;
 import org.clafer.ast.AstRef;
@@ -1493,6 +1494,11 @@ public class AstCompiler {
         private final AstClafer thisType;
         private final int thisId;
         private final Map<AstLocal, IrIntExpr> locals = new HashMap<>();
+        private IrBoolExpr evaluationGuard = True;
+
+        private IrBoolExpr currentGuard() {
+            return and(memberships.get(thisType)[thisId], evaluationGuard);
+        }
 
         private ExpressionCompiler(AstClafer thisType, int thisId) {
             this.thisType = thisType;
@@ -1531,6 +1537,7 @@ public class AstCompiler {
                 case AstParentRelation e -> visit(e);
                 case AstPrefix e -> visit(e);
                 case AstProduct e -> visit(e);
+                case AstFilteredAggregate e -> visit(e);
                 case AstQuantify e -> visit(e);
                 case AstRangeRestriction e -> visit(e);
                 case AstRefRelation e -> visit(e);
@@ -2115,7 +2122,7 @@ public class AstCompiler {
                 case Sub:
                     return sub(operands);
                 case Mul:
-                    IrBoolVar member = memberships.get(thisType)[thisId];
+                    IrBoolExpr member = currentGuard();
                     // A decimal times an integer is limited by the range of decimals.
                     Domain mulRange = getType(ast).isDecimal() ? getDecimalRange() : getMulRange();
                     IrIntExpr product = operands[0];
@@ -2129,7 +2136,7 @@ public class AstCompiler {
                     }
                     return product;
                 case Div:
-                    member = memberships.get(thisType)[thisId];
+                    member = currentGuard();
                     IrIntExpr quotient = operands[0];
                     for (int i = 1; i < operands.length; i++) {
                         IrIntExpr operand = operands[i];
@@ -2145,7 +2152,7 @@ public class AstCompiler {
                     }
                     return decimalProduct;
                 case DecimalDiv:
-                    member = memberships.get(thisType)[thisId];
+                    member = currentGuard();
                     IrIntExpr decimalQuotient = operands[0];
                     for (int i = 1; i < operands.length; i++) {
                         IrIntExpr operand = operands[i];
@@ -2163,7 +2170,7 @@ public class AstCompiler {
         private IrExpr visit(AstMod ast) {
             IrIntExpr dividend = asInt(compile(ast.dividend()));
             IrIntExpr divisor = asInt(compile(ast.divisor()));
-            IrBoolVar member = memberships.get(thisType)[thisId];
+            IrBoolExpr member = currentGuard();
             // As for division, the remainder need not be defined where its
             // constraint's context does not exist.
             return mod(dividend, divisor.getDomain().contains(0)
@@ -2312,6 +2319,7 @@ public class AstCompiler {
                         && !members[i].equals(setMembers[i])
                         ? and(members[i], setMembers[i])
                         : members[i];
+                active = and(currentGuard(), active);
                 if (active.getDomain().isFalse()) {
                     continue;
                 }
@@ -2329,7 +2337,7 @@ public class AstCompiler {
         }
 
         private IrExpr visit(AstProduct ast) {
-            return concatRefs(ast.set(), new Product(getMulRange()));
+            return concatRefs(ast.set(), new Product(getMulRange().insert(1)));
         }
 
         private IrExpr visit(AstBoolArithm ast) {
@@ -2585,6 +2593,34 @@ public class AstCompiler {
             throw new AstException();
         }
 
+        private IrExpr visit(AstFilteredAggregate ast) {
+            var bindings = compileDecl(new AstDecl(false, new AstLocal[]{ast.local()}, ast.domain()));
+            List<IrIntExpr> terms = new ArrayList<>();
+            IrIntExpr previous = locals.get(ast.local());
+            IrBoolExpr outerGuard = evaluationGuard;
+            try {
+                for (var binding : bindings) {
+                    var member = binding[0];
+                    if (member.getThd().getDomain().isFalse()) continue;
+                    locals.put(ast.local(), member.getSnd());
+                    evaluationGuard = and(outerGuard, member.getThd());
+                    IrBoolExpr selected = and(currentGuard(), compile(ast.filter()));
+                    evaluationGuard = and(outerGuard, selected);
+                    IrIntExpr value = asInt(compile(ast.body()));
+                    terms.add(ternary(selected, value, ast.product() ? One : Zero));
+                }
+            } finally {
+                evaluationGuard = outerGuard;
+                if (previous == null) locals.remove(ast.local()); else locals.put(ast.local(), previous);
+            }
+            if (!ast.product()) return add(terms.toArray(new IrIntExpr[0]));
+            IrIntExpr result = One;
+            // A skipped term (and an empty prefix) contributes 1 even when the
+            // model's integer/multiplication range excludes that identity.
+            for (IrIntExpr term : terms) result = mul(result, term, getMulRange().insert(1));
+            return result;
+        }
+
         // TODO optimize SOME
         private IrExpr visit(AstQuantify ast) {
             FunctionalPartition matched = PartitionAnalyzer.matchPartition(ast, analysis, true).orElse(null);
@@ -2614,7 +2650,14 @@ public class AstCompiler {
                         locals.put(quantLocals.getFst(), quantLocals.getSnd());
                     }
                 }
-                IrBoolExpr compiledBody = compile(ast.body());
+                IrBoolExpr outerGuard = evaluationGuard;
+                IrBoolExpr compiledBody;
+                try {
+                    evaluationGuard = and(outerGuard, and(constraints));
+                    compiledBody = compile(ast.body());
+                } finally {
+                    evaluationGuard = outerGuard;
+                }
                 if (Quantifier.All.equals(ast.quantifier())) {
                     compiled.add(implies(and(constraints), compiledBody));
                 } else {

@@ -78,6 +78,7 @@ final class TypedCore {
             } else walk(expression(e), p -> {
                 if (p.exp() instanceof Q q) q.decls().forEach(v -> taken.addAll(v.locals()));
                 if (p.exp() instanceof LetE l) taken.add(l.local());
+                if (p.exp() instanceof FoldE a) taken.add(a.local());
                 return false;
             });
         }
@@ -114,6 +115,7 @@ final class TypedCore {
         return p.withExp(switch (p.exp()) {
             case Fun x -> new Fun(x.op(), x.args().stream().map(f).toList());
             case Q x -> new Q(x.quant(), x.decls().stream().map(d -> new D(d.disj(), d.locals(), f.apply(d.body()))).toList(), f.apply(x.body()));
+            case FoldE a -> new FoldE(a.product(), a.local(), f.apply(a.domain()), f.apply(a.filter()), f.apply(a.body()));
             case LetE x -> new LetE(x.local(), f.apply(x.value()), f.apply(x.body()), x.formula());
             default -> p.exp();
         });
@@ -124,11 +126,12 @@ final class TypedCore {
         return switch (p.exp()) {
             case Fun f -> f.args().stream().anyMatch(x -> walk(x, predicate));
             case Q q -> q.decls().stream().anyMatch(d -> walk(d.body(), predicate)) || walk(q.body(), predicate);
+            case FoldE a -> walk(a.domain(), predicate) || walk(a.filter(), predicate) || walk(a.body(), predicate);
             case LetE l -> walk(l.value(), predicate) || walk(l.body(), predicate);
             default -> false;
         };
     }
-    private static boolean hasLet(P p) { return walk(p, x -> x.exp() instanceof LetE); }
+    private static boolean needsDefinedness(P p) { return walk(p, x -> x.exp() instanceof LetE || x.exp() instanceof FoldE); }
     private static boolean rich(String op) { return TRANSITIONS.contains(op) || PATTERNS.contains(op.split(" ")[0]); }
     private static boolean hasTemporal(P p) { return walk(p, x -> x.exp() instanceof Fun f && (TEMPORAL.contains(f.op()) || rich(f.op()))); }
     private static boolean anchored(P p) { return walk(p, x -> x.exp() instanceof Fun f && Set.of("initially", "finally").contains(f.op())); }
@@ -158,7 +161,7 @@ final class TypedCore {
                     else if (!temporal && !i.constant() && !i.set() && !d.symbol.isAbstract()
                             && d.card.high() != 0 && d.card.high() != 1) lowered = each(d, eq, false);
                     else {
-                        if (hasLet(eq)) lowered = !d.symbol.isAbstract() && (d.card.high() == 0 || d.card.high() == 1)
+                        if (needsDefinedness(eq)) lowered = !d.symbol.isAbstract() && (d.card.high() == 0 || d.card.high() == 1)
                                 ? each(d, eq, false) : all(eq, fresh(d.symbol.name(), null), initialized(eq), eq);
                         else lowered = bool(eq, "=>", some(initialized(eq)), eq);
                         if (temporal && !i.constant() && i.set()) lowered = bool(eq, "initially", lowered);
@@ -188,7 +191,7 @@ final class TypedCore {
         P body = replaceLhs(eq, local, value);
         if (appearing) {
             P condition = bool(eq, "!", bool(eq, "previous", bool(eq, "in", local, xs)));
-            if (hasLet(value)) {
+            if (needsDefinedness(value)) {
                 String g = fresh("guard", v);
                 P domain = fun(xs.type(), eq.span(), "ifthenelse", condition, local, global(eq.span(), "noclafer", true, "noclafer"));
                 body = all(eq, g, domain, body);
@@ -351,6 +354,7 @@ final class TypedCore {
         if (p.exp() instanceof Q q) return p.withExp(new Q(q.quant(), q.decls().stream()
                 .map(d -> new D(d.disj(), d.locals(), classical(ctx, d.body()))).toList(),
                 q.quant() == ONE || q.quant() == LONE ? classical(ctx, q.body()) : signed(ctx, q.quant() == NO ? !sign : sign, q.body())));
+        if (p.exp() instanceof FoldE) return classical(ctx, p);
         if (p.exp() instanceof LetE l) return p.withExp(new LetE(l.local(), classical(ctx, l.value()), signed(ctx, sign, l.body()), l.formula()));
         return map(p, child -> signed(ctx, sign, child));
     }
@@ -367,7 +371,7 @@ final class TypedCore {
         return ctx.equals("root") ? previous : bool(p, "&&", present, previous);
     }
     private P guarded(String ctx, boolean sign, P p, P condition, P body) {
-        if (!hasLet(body)) return bool(p, sign ? "=>" : "&&", condition, body);
+        if (!needsDefinedness(body)) return bool(p, sign ? "=>" : "&&", condition, body);
         String name;
         do { name = "guard_" + guard++; } while (!taken.add(name));
         P yes, no;

@@ -30,7 +30,7 @@ public class GuardedCore {
     private Model lower(Model m, boolean temporal, java.util.function.Function<SourceSpan, Position> position) {
         collectNames(m);
         Model marked = new Model(m.span(), m.options(), mark(m.elements()), m.objectives(), m.assertions());
-        if (lowersValueAggregates() && ValueAggregates.isIn(marked)) {
+        if (lowersValueAggregates() && ValueAggregates.isIn(marked) && !containsBitVec(marked)) {
             ValueAggregates aggregates = new ValueAggregates(taken);
             marked = new Model(marked.span(), marked.options(), aggregates.elements(marked.elements()),
                     marked.objectives().stream().map(o -> new Objective(o.span(), o.maximize(),
@@ -46,6 +46,14 @@ public class GuardedCore {
     /** Whether the backend needs the aggregates of values lowered to those of references. */
     protected boolean lowersValueAggregates() {
         return true;
+    }
+
+    private static boolean containsBitVec(Node node) {
+        if (node instanceof RefDecl r && BitVec.isTypeName(r.target().text())) return true;
+        if (node instanceof BitVecLit) return true;
+        if (node instanceof Call c && BitVec.isIrCall(c.function())) return true;
+        for (Node child : Core.children(node)) if (containsBitVec(child)) return true;
+        return false;
     }
 
     private void collectNames(Node node) {

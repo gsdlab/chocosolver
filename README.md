@@ -66,6 +66,48 @@ The bundle requires Java 21 and does not install the legacy `clafer` command.
 
 It is the module `lsp/` (the artifact `clafer-language-server`), built on [Eclipse LSP4J](https://github.com/eclipse-lsp4j/lsp4j); `mvn package` writes `lsp/target/clafer-language-server-0.6.2-jar-with-dependencies.jar`, and `make install` copies it as `clafer-ls.jar`, with the launcher `clafer-ls`.
 
+### Filtered integer aggregates
+
+Use `sum v : D where P | e` or `product v : D where P | e` to fold an integer
+expression over the selected instances of a clafer domain. For example:
+
+```clafer
+abstract Server
+  ram -> integer
+  [ sum v : VM where v.host = this | v.ram <= ram ]
+VM 3
+  host -> Server
+  ram -> integer = 2
+s0 : Server
+  [ ram = 4 ]
+s1 : Server
+  [ ram = 4 ]
+```
+
+The local `v` is in scope in the filter and body; `this` still names the enclosing
+server. Reserved navigation names such as `this` cannot be used as binders.
+Each domain instance contributes once, even if several contribute the same
+number. An empty selection yields `0` for `sum` and `1` for `product`. The filter
+must be defined for every member of the domain. The body needs to be defined only
+for selected members: `sum v : VM where 1 = 0 | 1 / 0` is zero, but an undefined
+filter invalidates the aggregate. Integer collections in the body use the usual
+arithmetic coercion (an empty collection is zero).
+
+The body extends through arithmetic and stops before comparisons. Parenthesize a
+comprehension when using it inside arithmetic, for example
+`1 + (sum v : VM where v.host = s0 | v.ram)`. `where` remains a legal identifier
+outside its delimiter position. Choco and Z3 use bounded per-instance terms;
+Alloy uses a quantified sum or finite exact-domain cases for a product. Existing
+backend integer bounds and Alloy's modular arithmetic still apply.
+
+The definedness contract follows
+[`Fold.evalFiltered` and `foldFiltered_eq_guarded_sum` in clafer-semantics](https://github.com/kbak/clafer-semantics/blob/9c5eab9835c04ed78891c148bfa0a7dec691a693/Clafer/Behavioral/FilteredAggregate.lean).
+The integer-body scope and precedence follow
+[clafer-compiler-lean's elaboration](https://github.com/kbak/clafer-compiler-lean/blob/c125294348797e4ac99acb0701a77e74f796d40c/ClaferCompiler/Frontend/Behavioral/Expressions.lean)
+and [parser](https://github.com/kbak/clafer-compiler-lean/blob/c125294348797e4ac99acb0701a77e74f796d40c/ClaferCompiler/Frontend/Behavioral/Parser.lean).
+These are semantic references; the Java lowering is covered by regression tests,
+not by the Lean compiler's preservation proofs.
+
 ### Union and arithmetic precedence
 
 Union (`,` or `++`) binds tighter than arithmetic (`+`, `-`, `*`, `/`, `%`).

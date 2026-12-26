@@ -304,36 +304,55 @@ final class SafetyAssertionCompiler {
             Exp rhs = c.args().get(1), body = c.args().get(2);
             if (!isStateLocal(rhs)) return "temporal operator in let binding RHS of assertion";
             Value sample = evalPastValue(rhs, selfId, locals, 0);
+            boolean needsOccurrences = sample != null
+                    && sample.kind() != Kind.OBJECT
+                    && sample.kind() != Kind.BOOLEAN
+                    && ExpressionEncoder.aggregates(body);
+            Value occSample = needsOccurrences
+                    ? tester.evaluators.getFirst().occurrences(rhs, new Environment(tester.slotAt(selfId, 0), locals))
+                    : null;
             if (definedMode) {
                 for (int t = 0; t <= horizon; t++) {
                     Value rhsVal = t == 0 ? sample : evalPastValue(rhs, selfId, locals, t);
                     if (rhsVal == null) return "unsupported let RHS in assertion";
-                    require(t, ctx.mkImplies(guard[t], rhsVal.defined()));
+                    BoolExpr rhsDef = rhsVal.defined();
+                    if (needsOccurrences) {
+                        Value occVal = t == 0 ? occSample
+                                : tester.evaluators.get(t).occurrences(rhs, new Environment(tester.slotAt(selfId, t), locals));
+                        rhsDef = tester.and2(rhsDef, occVal.defined());
+                    }
+                    require(t, ctx.mkImplies(guard[t], rhsDef));
                 }
             }
-            String var = ((NameExp) c.args().getFirst()).name();
-            if (sample != null && TemporalTester.isFrameConstantEnv(Map.of(var, sample))) {
-                Map<String, Value> nextLocals = new HashMap<>(locals);
-                nextLocals.put(var, new Value(sample.types(), sample.terms(), ctx.mkTrue()));
-                return compileSub(guard, selfId, nextLocals, body, positive, definedMode);
-            }
-            Exp inner = extractCommonNext(body);
-            if (inner != null) {
-                if (!isStateLocal(inner))
-                    return "1-step relational let assertion requires a state-local body inside X";
+            if (isOneStep(body)) {
                 oneStepEdge = true;
                 final boolean innerSign = definedMode || positive;
                 for (int t = 1; t <= horizon; t++) {
                     final int prevT = t - 1;
                     final int curT = t;
-                    BoolExpr edgeGuard = tester.and2(guard[prevT], tester.parentPresent(selfId, curT));
                     Value res = tester.evaluators.get(prevT).let(c,
                             new Environment(tester.slotAt(selfId, prevT), locals),
-                            bound -> evalSingleAt(inner, bound, curT, innerSign));
-                    require(curT, ctx.mkImplies(edgeGuard, definedMode ? res.defined() : TemporalTester.truthOf(res)));
+                            bound -> evalOneStep(body, bound, prevT, curT, innerSign));
+                    require(curT, ctx.mkImplies(guard[prevT], definedMode ? res.defined() : TemporalTester.truthOf(res)));
                 }
                 return null;
             }
+            String var = ((NameExp) c.args().getFirst()).name();
+            if (sample != null) {
+                Value boundSample = new Value(sample.types(), sample.terms(), ctx.mkTrue());
+                Value boundOcc = occSample == null ? null : new Value(occSample.types(), occSample.terms(), ctx.mkTrue());
+                String occKey = ExpressionEncoder.occurrencesOf(var);
+                if (TemporalTester.isFrameConstantEnv(Map.of(var, boundSample))
+                        && (boundOcc == null || TemporalTester.isFrameConstantEnv(Map.of(occKey, boundOcc)))) {
+                    Map<String, Value> nextLocals = new HashMap<>(locals);
+                    nextLocals.put(var, boundSample);
+                    nextLocals.remove(occKey);
+                    if (boundOcc != null) nextLocals.put(occKey, boundOcc);
+                    return compileSub(guard, selfId, nextLocals, body, positive, definedMode);
+                }
+            }
+            if (extractCommonNext(body) != null)
+                return "1-step relational let assertion requires a state-local body inside X";
             return "unbounded temporal operator under let binding in assertion";
         }
 
@@ -349,6 +368,31 @@ final class SafetyAssertionCompiler {
                 if (nq.kind() != Quantifier.ALL)
                     return "existential quantifier over future subformula in assertion";
                 bodySign = nq.bodyPositive();
+            }
+            if (isOneStep(q.body())) {
+                oneStepEdge = true;
+                if (definedMode) {
+                    for (int t = 0; t <= horizon; t++) {
+                        final int time = t;
+                        // Evaluate dependent domains in their binding environments, without
+                        // imposing the body until the adjacent target frame is available.
+                        Value domains = tester.evaluators.get(t).quantified(q,
+                                new Environment(tester.slotAt(selfId, t), locals),
+                                bound -> tester.evaluators.get(time).bool(ctx.mkTrue(), ctx.mkTrue()));
+                        require(t, ctx.mkImplies(guard[t], domains.defined()));
+                    }
+                }
+                final boolean innerSign = definedMode || bodySign;
+                for (int t = 1; t <= horizon; t++) {
+                    final int prevT = t - 1;
+                    final int curT = t;
+                    Value res = tester.evaluators.get(prevT).quantified(
+                            new Quantified(q.span(), Quantifier.ALL, q.decls(), q.body()),
+                            new Environment(tester.slotAt(selfId, prevT), locals),
+                            bound -> evalOneStep(q.body(), bound, prevT, curT, innerSign));
+                    require(curT, ctx.mkImplies(guard[prevT], definedMode ? res.defined() : TemporalTester.truthOf(res)));
+                }
+                return null;
             }
             boolean allObject = true;
             for (Decl d : q.decls()) {
@@ -371,38 +415,71 @@ final class SafetyAssertionCompiler {
                     Map<String, Value> nextLocals = new HashMap<>(locals);
                     nextLocals.put(var, new Value(sets[0].types(),
                             List.of(new ExpressionEncoder.Term(ctx.mkTrue(), ctx.mkInt(cand.id()))), ctx.mkTrue()));
+                    nextLocals.remove(ExpressionEncoder.occurrencesOf(var));
                     String err = compileSub(memGuard, selfId, nextLocals, q.body(), bodySign, definedMode);
                     if (err != null) return err;
                 }
                 return null;
             }
-            Exp inner = extractCommonNext(q.body());
-            if (inner != null) {
-                if (!isStateLocal(inner))
-                    return "1-step relational quantified assertion requires a state-local body inside X";
-                oneStepEdge = true;
-                if (definedMode) {
-                    for (int t = 0; t <= horizon; t++) {
-                        for (Decl d : q.decls()) {
-                            Value set = tester.evaluators.get(t).evaluate(d.set(), new Environment(tester.slotAt(selfId, t), locals));
-                            require(t, ctx.mkImplies(guard[t], set.defined()));
-                        }
-                    }
-                }
-                final boolean innerSign = definedMode || bodySign;
-                for (int t = 1; t <= horizon; t++) {
-                    final int prevT = t - 1;
-                    final int curT = t;
-                    BoolExpr edgeGuard = tester.and2(guard[prevT], tester.parentPresent(selfId, curT));
-                    Value res = tester.evaluators.get(prevT).quantified(
-                            new Quantified(q.span(), Quantifier.ALL, q.decls(), inner),
-                            new Environment(tester.slotAt(selfId, prevT), locals),
-                            bound -> evalSingleAt(inner, bound, curT, innerSign));
-                    require(curT, ctx.mkImplies(edgeGuard, definedMode ? res.defined() : TemporalTester.truthOf(res)));
-                }
-                return null;
-            }
+            if (extractCommonNext(q.body()) != null)
+                return "1-step relational quantified assertion requires a state-local body inside X";
             return "quantified temporal assertion outside deterministic safety fragment";
+        }
+
+        /**
+         * The two-state fragment of {@code SafetyDuality.IsOneStep}. Counting quantifiers
+         * with future bodies remain outside this evaluator: they require classical raw truth.
+         */
+        private boolean isOneStep(Exp exp) {
+            if (isStateLocal(exp)) return true;
+            return switch (exp) {
+                case Call c when tester.lowering.markers.contains(c.function()) -> isOneStep(c.args().getFirst());
+                case Unary u when u.op() == UnaryOp.NOT -> isOneStep(u.arg());
+                case Binary b when Set.of(BinaryOp.AND, BinaryOp.OR, BinaryOp.IMPLIES, BinaryOp.IFF, BinaryOp.XOR).contains(b.op()) ->
+                    b.operands().stream().allMatch(this::isOneStep);
+                case IfThenElse i -> isOneStep(i.condition()) && isOneStep(i.then()) && isOneStep(i.otherwise());
+                case Temporal temp -> temp.op() == TemporalOp.X && isStateLocal(temp.args().getFirst());
+                case Call c when c.isLet() -> isStateLocal(c.args().get(1)) && isOneStep(c.args().get(2));
+                case Quantified q -> q.quantifier() != Quantifier.ONE && q.quantifier() != Quantifier.LONE
+                        && q.decls().stream().allMatch(d -> isStateLocal(d.set())) && isOneStep(q.body());
+                default -> false;
+            };
+        }
+
+        /**
+         * Implements {@code SafetyDuality.evalOneStepDefined}/{@code evalOneStepDenote}:
+         * bindings and local leaves use the source frame; each X leaf uses the target frame
+         * with T2 cancellation in both signs. Cancellation must not guard the whole body,
+         * since its source-frame truth and strict definedness still matter after parent death.
+         */
+        private Value evalOneStep(Exp exp, Environment env, int source, int target, boolean positive) {
+            EncodingBudget.check();
+            if (isStateLocal(exp)) return evalSingleAt(exp, env, source, positive);
+            return switch (exp) {
+                case Call c when tester.lowering.markers.contains(c.function()) ->
+                    evalOneStep(c.args().getFirst(), env, source, target, positive);
+                case Unary u when u.op() == UnaryOp.NOT -> evalOneStep(u.arg(), env, source, target, !positive);
+                case Binary b when Set.of(BinaryOp.AND, BinaryOp.OR, BinaryOp.IMPLIES, BinaryOp.IFF, BinaryOp.XOR).contains(b.op()) ->
+                    TemporalTester.evalSignedBinary(b, positive, tester.lowering.guards.contains(b),
+                            (sub, pos) -> evalOneStep(sub, env, source, target, pos), tester.valueAlgebra());
+                case IfThenElse i -> TemporalTester.evalSignedIfThenElse(i, positive,
+                        (sub, pos) -> evalOneStep(sub, env, source, target, pos), tester.valueAlgebra());
+                case Temporal temp when temp.op() == TemporalOp.X -> {
+                    Value body = evalSingleAt(temp.args().getFirst(), env, target, positive);
+                    BoolExpr parent = tester.parentPresent(env.self().id(), target);
+                    yield tester.evaluators.get(source).bool(ctx.mkImplies(parent, TemporalTester.truthOf(body)),
+                            ctx.mkImplies(parent, body.defined()));
+                }
+                case Call c when c.isLet() -> tester.evaluators.get(source).let(c, env,
+                        bound -> evalOneStep(c.args().get(2), bound, source, target, positive));
+                case Quantified q -> {
+                    TemporalTester.NormalizedQuant nq = TemporalTester.normalizeQuantifier(q.quantifier(), positive, false);
+                    yield tester.evaluators.get(source).quantified(
+                            new Quantified(q.span(), nq.kind(), q.decls(), q.body()), env,
+                            bound -> evalOneStep(q.body(), bound, source, target, nq.bodyPositive()));
+                }
+                default -> throw new IllegalArgumentException("not a 1-step safety expression: " + exp);
+            };
         }
 
         // --------------------------------------------------------------
@@ -855,12 +932,23 @@ final class SafetyAssertionCompiler {
                     };
                 }
                 case Call c when c.isLet() -> {
-                    if (!isStateLocal(c.args().get(1)) || !isStateLocal(c.args().get(2))) return null;
+                    if (!isStateLocal(c.args().get(1))) return null;
+                    boolean stateLocalBody = isStateLocal(c.args().get(2));
                     BoolExpr[] defs = new BoolExpr[horizon + 1], truths = new BoolExpr[horizon + 1];
+                    boolean[] failed = new boolean[1];
                     for (int t = 0; t <= horizon; t++) {
                         final int time = t;
-                        Value v = tester.evaluators.get(t).let(c, new Environment(tester.slotAt(selfId, t), locals),
-                                bound -> evalSingleAt(c.args().get(2), bound, time, positive));
+                        Value v = tester.evaluators.get(t).let(c, new Environment(tester.slotAt(selfId, t), locals), bound -> {
+                            if (stateLocalBody) return evalSingleAt(c.args().get(2), bound, time, positive);
+                            if (TemporalTester.isFrameConstantEnv(bound.locals())) {
+                                FramePair fp = evalPast(c.args().get(2), selfId, bound.locals(), positive);
+                                if (fp == null) { failed[0] = true; return tester.evaluators.get(time).bool(ctx.mkTrue(), ctx.mkTrue()); }
+                                return tester.evaluators.get(time).bool(fp.truth()[time], fp.defined()[time]);
+                            }
+                            failed[0] = true;
+                            return tester.evaluators.get(time).bool(ctx.mkTrue(), ctx.mkTrue());
+                        });
+                        if (failed[0]) return null;
                         defs[t] = v.defined();
                         truths[t] = TemporalTester.truthOf(v);
                     }
