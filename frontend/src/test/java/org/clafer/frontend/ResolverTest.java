@@ -35,6 +35,35 @@ public class ResolverTest {
     }
 
     @Test
+    public void nestedReferenceUnionsPreserveObjectDomains() {
+        for (String union : List.of("a ++ b ++ c", "(a ++ b) ++ c", "a ++ (b ++ c)",
+                "c ++ b ++ a")) {
+            var result = ToIr.toIr("a -> integer = 1\nb -> integer = 1\nc -> integer = 1\n"
+                    + "[ all x : (" + union + ") | x.dref = 1 ]\n");
+            assertEquals(union, List.of(), result.messages());
+            String explicit = ExplicitPrinter.print(result.model(), false);
+            String domain = explicit.substring(explicit.indexOf("[all x"), explicit.indexOf(" |"));
+            assertTrue(explicit, !domain.contains(".dref"));
+        }
+    }
+
+    @Test
+    public void unionRejectsIncompatibleValuesButRetainsNumericAndObjectCoercions() {
+        for (String source : List.of("a\n[ some (a ++ 1) ]\n", "[ some (1 ++ \"x\") ]\n")) {
+            List<String> messages = errors(source);
+            assertTrue(source, !messages.isEmpty());
+            assertTrue(messages.toString(), messages.getFirst().contains("compatible"));
+        }
+        for (String source : List.of(
+                "a -> integer\nb -> integer\nc -> integer\n[ 1 in (a ++ b ++ c) ]\n",
+                "a -> integer\nb -> decimal\nc -> integer\n[ 1.0 in (a ++ b ++ c) ]\n",
+                "abstract Person\np : Person\nr -> Person\n[ r ++ p in Person ]\n",
+                "a -> integer\nb -> integer\n[ #(a.dref ++ b.dref) = 1 ]\n")) {
+            assertEquals(source, List.of(), errors(source));
+        }
+    }
+
+    @Test
     public void explicitBooleansCannotBeUnionOperands() {
         List<String> diagnostics = errors("a ?\nb ?\n[ (some a) ++ (some b) ]\n");
         assertEquals(1, diagnostics.size());

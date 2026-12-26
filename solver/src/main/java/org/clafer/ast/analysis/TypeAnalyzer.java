@@ -562,7 +562,32 @@ public class TypeAnalyzer implements Analyzer {
                     AstRef ref = refs.iterator().next();
                     return put(ref.getTargetType(), joinRef(castTo(deref, ref.getSourceType())));
                 default:
-                    throw new TypeException("Ambiguous join " + deref.getType() + " . ref");
+                    // Disjoint owners partition the receiver. Keep the existing rejection
+                    // for overlapping refined references: those need a separate ownership rule.
+                    for (AstRef left : refs) {
+                        for (AstRef right : refs) {
+                            // Integer-to-decimal promotion currently uses scalar arithmetic;
+                            // applying it to possibly empty image branches would lose models.
+                            if (left.getTargetType() != right.getTargetType()
+                                    && (left.getTargetType().isPrimitive() || right.getTargetType().isPrimitive())) {
+                                throw new TypeException("Cannot join references with mixed primitive target types: "
+                                        + deref.getType() + " . ref");
+                            }
+                            if (left != right && AstUtil.isAssignable(left.getSourceType(), right.getSourceType())) {
+                                throw new TypeException("Ambiguous join " + deref.getType() + " . ref");
+                            }
+                        }
+                    }
+                    AstSetExpr image = null;
+                    for (ProductType type : deref.getUnionType()) {
+                        if (AstUtil.getInheritedRef(type.getClaferType()) != null) {
+                            // Restrict to the original alternative before upcasting to its
+                            // inherited owner; an owner may be wider than the receiver.
+                            AstSetExpr part = joinRef(castTo(deref, type));
+                            image = image == null ? part : union(image, part);
+                        }
+                    }
+                    return typeCheck(image);
             }
         }
 
