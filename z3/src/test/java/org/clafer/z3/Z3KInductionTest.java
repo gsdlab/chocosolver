@@ -2110,4 +2110,86 @@ public class Z3KInductionTest {
             assertEquals(InductionStatus.INCONCLUSIVE, plainCheck(finiteNonConstOcc, 3, 3).status());
         }
     }
+
+    private static final String ISSUE_276_BASE_MODEL = """
+            x -> integer
+            y -> integer
+            a ?
+                v -> integer
+                    [ this >= 0 && this <= 2 ]
+            [ x >= 0 && x <= 10 ]
+            [ y >= 0 && y <= 10 ]
+            [ initially (!(some a && a.v = 1)) ]
+            [ G ((x = y.dref || y = 6) => X (y = 5)) ]
+            [ G ((y = 9) => X ((some a && a.v = 1) || x = 3)) ]
+            [ G ((y = 7) => X (no a && x = 1)) ]
+            [ G (let o = x.dref in X (x = (if o = 10 then 0 else o + 1))) ]
+            [ G F (x = y.dref) ]
+            [ (y = 6) => F (y = 7) ]
+            """;
+
+    /** Child-JVM entry point for {@link #spacerGlobalGuidanceAvoidsNativeAssertionViolationAndCrash}. */
+    public static final class SpacerSubprocessProbe {
+        public static void main(String[] args) throws Exception {
+            // 1. Deterministic rlimit cancellation in Spacer global subsumption/concretization:
+            //    on unpatched Z3 5.3.3 this hits ASSERTION VIOLATION and SIGSEGV in model_evaluator::operator().
+            var crashIr = ToIr.toIr(ISSUE_276_BASE_MODEL + "assert [ G F (x = 5) ]\n", ToIr.LetMode.CAPTURE);
+            if (!crashIr.messages().isEmpty()) throw new IllegalStateException(crashIr.messages().toString());
+            Z3Options rlimitOpts = new Z3Options(Map.of(), null, null, 15000, 5_000_000, 10000, false, false, 256, 10);
+            try (var b = new Z3Backend(crashIr, rlimitOpts)) {
+                List<InductionResult> res = b.checkAssertionsByKInduction(1);
+                System.out.println("RLIMIT=" + res.getFirst().status() + " (" + res.getFirst().detail() + ")");
+            }
+
+            // 2. Timeout-bounded check verifying Spacer still proves with spacer.global=true (conjecture kept).
+            var proofIr = ToIr.toIr(ISSUE_276_BASE_MODEL
+                    + "assert [ F ((y = 1) => (y = 7)) ]\n"
+                    + "assert [ G F (x = 5) ]\n", ToIr.LetMode.CAPTURE);
+            if (!proofIr.messages().isEmpty()) throw new IllegalStateException(proofIr.messages().toString());
+            Z3Options timeoutOpts = new Z3Options(Map.of(), null, null, 3000, 0, 10000, false, false, 256, 10);
+            try (var b = new Z3Backend(proofIr, timeoutOpts)) {
+                List<InductionResult> res = b.checkAssertionsByKInduction(1);
+                for (int i = 0; i < res.size(); i++) {
+                    System.out.println("RESULT[" + i + "]=" + res.get(i).status() + " (" + res.get(i).detail() + ")");
+                }
+            }
+        }
+    }
+
+    @Test public void spacerGlobalGuidanceVersionGateMatchesUpstreamFixes() {
+        assertTrue(SpacerChcChecker.isAffectedSpacerGlobalVersion(4, 14, 1));
+        assertTrue(SpacerChcChecker.isAffectedSpacerGlobalVersion(5, 3, 3));
+        assertTrue(SpacerChcChecker.isAffectedSpacerGlobalVersion(5, 4, 0));
+        assertFalse(SpacerChcChecker.isAffectedSpacerGlobalVersion(5, 4, 1));
+        assertFalse(SpacerChcChecker.isAffectedSpacerGlobalVersion(5, 5, 0));
+        assertFalse(SpacerChcChecker.isAffectedSpacerGlobalVersion(6, 0, 0));
+    }
+
+    @Test(timeout = 60000) public void spacerGlobalGuidanceAvoidsNativeAssertionViolationAndCrash() throws Exception {
+        String javaBin = java.nio.file.Path.of(
+                System.getProperty("java.home"),
+                "bin",
+                System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win") ? "java.exe" : "java"
+        ).toString();
+        ProcessBuilder pb = new ProcessBuilder(
+                javaBin, "-cp", System.getProperty("java.class.path"), SpacerSubprocessProbe.class.getName());
+        pb.redirectErrorStream(true);
+        Process proc = pb.start();
+        String output;
+        try (var in = proc.getInputStream()) {
+            output = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        int exit = proc.waitFor();
+        assertEquals("Subprocess crashed or failed:\n" + output, 0, exit);
+        assertFalse("Native Z3 printed ASSERTION VIOLATION:\n" + output,
+                output.contains("ASSERTION VIOLATION")
+                        || output.contains("spacer_global_generalizer")
+                        || output.contains("UNEXPECTED CODE WAS REACHED"));
+        assertTrue("Expected rlimit probe to complete cleanly:\n" + output,
+                output.contains("RLIMIT="));
+        assertTrue("Expected assertion 0 to be proved by Spacer CHC:\n" + output,
+                output.contains("RESULT[0]=PROVED"));
+        assertTrue("Expected assertion 1 result line:\n" + output,
+                output.contains("RESULT[1]="));
+    }
 }

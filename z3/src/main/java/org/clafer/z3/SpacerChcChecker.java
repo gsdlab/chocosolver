@@ -231,6 +231,16 @@ final class SpacerChcChecker {
         Params params = ctx.mkParams();
         params.add("engine", "spacer");
         params.add("spacer.global", true);
+        if (hasUnsafeSpacerGlobalSubphases()) {
+            // Work around Z3 < 5.4.1 (z3-turnkey 5.3.3) Spacer global-guidance bugs under timeout/rlimit:
+            // - Z3 #11633 (PR #11635): spacer.gg.subsume hits UNREACHABLE() at spacer_global_generalizer.cpp:337
+            //   and ignores a failed find_model() call, dereferencing a null model_ref;
+            // - Z3 #11486 (PR #11487): spacer.gg.concretize passes a null model_ref to pob_concretizer
+            //   (SIGSEGV in model_evaluator::operator()(expr*)).
+            // Keeping spacer.global=true retains spacer.gg.conjecture, which is purely syntactic.
+            params.add("spacer.gg.subsume", false);
+            params.add("spacer.gg.concretize", false);
+        }
         params.add("timeout", TemporalTester.effectiveTimeoutMillis(options, TemporalTester.DEFAULT_SPACER_TIMEOUT_MS, 0));
         if (options.resourceLimit() > 0) params.add("rlimit", options.resourceLimit());
         fp.setParameters(params);
@@ -255,6 +265,14 @@ final class SpacerChcChecker {
         } catch (Z3Exception e) {
             return false;
         }
+    }
+
+    private static boolean hasUnsafeSpacerGlobalSubphases() {
+        return isAffectedSpacerGlobalVersion(Version.getMajor(), Version.getMinor(), Version.getBuild());
+    }
+
+    static boolean isAffectedSpacerGlobalVersion(int major, int minor, int build) {
+        return major < 5 || (major == 5 && (minor < 4 || (minor == 4 && build < 1)));
     }
 
     private static boolean slotsEligibleForSpacer(SlotAllocator f0) {
