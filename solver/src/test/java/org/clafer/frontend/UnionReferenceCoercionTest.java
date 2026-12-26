@@ -13,7 +13,7 @@ import static org.junit.Assert.*;
 /**
  * Explicit reference navigation retains object-union heads and takes a set image.
  * The adopted contracts are typed set union and relational image in
- * <a href="https://github.com/kbak/clafer-semantics/blob/eb574e0285acff177ce0e30e5ec17bf24f3ded45/Clafer/Constraints/Denotation.lean">Denotation.lean</a>.
+ * <a href="https://github.com/gsdlab/clafer-semantics/blob/eb574e0285acff177ce0e30e5ec17bf24f3ded45/Clafer/Constraints/Denotation.lean">Denotation.lean</a>.
  */
 public class UnionReferenceCoercionTest {
     @Test(timeout = 60000)
