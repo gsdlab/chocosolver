@@ -926,9 +926,9 @@ public class Z3KInductionTest {
         assertTrue(trace.loopState() >= 0 && trace.loopState() < trace.states().size());
         for (int i = 0; i < trace.states().size(); i++) {
             var phase = trace.states().get(i).topLevel().stream()
-                    .filter(c -> c.name().equals("Phase")).findFirst().orElseThrow();
+                    .filter(c -> c.uid().equals("Phase")).findFirst().orElseThrow();
             assertEquals(1, phase.children().size());
-            assertEquals("s" + i % length, phase.children().getFirst().name());
+            assertEquals("s" + i % length, phase.children().getFirst().uid());
         }
         // The closing edge must advance the same cycle, so it visits every fairness state.
         assertEquals(trace.states().size() % length, trace.loopState() % length);

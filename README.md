@@ -304,8 +304,8 @@ Option                                  Description
 --z3-improvement-limit <Integer>        Maximum guided Pareto improvements per vector (default: 256).
 --z3-max-slots <Integer>                Maximum Z3 candidate slots (default: 10000).
 --z3-enumerate-all                     Explicitly request exhaustive Z3 enumeration.
--u, --useuids                           Name the instances by the UIDs of their clafers and their
-                                          numbers (e.g., Car__name$1), as claferIG's --useuids.
+-u, --useuids                           Show qualified instance names throughout the tree
+                                          (e.g., Car__name); JSON includes declarationUid.
 -v                                      Run in validation mode; checks all assertions.
 --version                               Display the tool version.
 ```
@@ -327,7 +327,7 @@ Java diagnostics are final: invalid syntax, unresolved names, import errors and 
 
 Choco does not solve temporal models: `clafersg` solves them with Alloy 6.2.0, in the same JVM, as claferIG does (the module `alloy/`). It prints the traces, up to `-n`, and `clafersg --repl` on a temporal model is claferIG's REPL, with its traces, unsat cores, near-misses and `check`, `fork`, `config` and `tl`. On a static model, the REPL also has claferIG's `d`, `e`, `f`, `dot`, `scope` and `check`, which checks each assertion on its own within the scopes and shows a counterexample of each one that fails. `--diff` starts the REPL in the diff view, and a temporal model takes `--scope`, `--maxint` and `--minint` as a static one does.
 
-clafersg takes claferIG's `--useuids`, `--json`, `--all`, `--savedir` and `--dot`, for static and temporal models, with claferIG's names of the instances (`Car$1`, by the UID with `--useuids`: `Car__name$1`), its JSON (`ident`, `uid`, `super`, `reference`, `cardMin`, `cardMax`, `value` and `elements`; a trace's `states` and `loop`) and its files (`model.cfr.1.data`, ...). A trace is claferIG's, byte for byte, since Alloy finds it for both; static instances use Choco by default. Select `--backend alloy` to use Alloy for static instances too; enumeration order is solver-dependent.
+clafersg supports `--useuids`, `--json`, `--all`, `--savedir` and `--dot` for static and temporal models, and saves files as `model.cfr.1.data`, etc. Instance names follow the [stable naming contract](#instance-names-and-json-compatibility); JSON includes explicit declaration metadata. Alloy finds temporal traces; static instances use Choco by default. Select `--backend alloy` to use Alloy for static instances too. Enumeration order is solver-dependent.
 Select `--backend z3` to solve static or temporal models containing `real` and `double`.
 The default `--backend auto` selects Z3 for static models whose only Choco capability
 errors concern `real` or `double`. Other static models use Choco, and temporal
@@ -949,3 +949,42 @@ Formatted help runs without Haskell: `--help=html`, `--help=text`, `--help=all`,
 ### Java-only installation checks
 
 CI exercises the [installed compiler, solvers and language server](ci/installation/README.md) with isolated compiler lookup, and the strict retirement gate requires an empty compiler fallback inventory. The projects that use the tools (the web tools, the wiki and the editors) test them in their own CI, and together in the integration CI of the `clafer-tools` repository.
+
+## Instance names and JSON compatibility
+
+Instances are named by a short containment-path suffix, for example `Rack__cost`.
+Qualification considers every possible containment context in the model, including
+inherited children, so an optional branch appearing does not rename another branch.
+The tree shows local labels; references and diffs use qualified names. `--useuids`
+shows qualified instance names throughout the tree. Declaration UIDs do not change.
+
+Repeated instances of one declaration under one parent use `$1`, `$2`, etc.
+Numbers are reserved whenever the model allows repetition, even if only one is
+present. Temporal declarations that can be replaced reserve numbers too: identity
+is retained across absence and reappearance. Numbers follow first appearance,
+with backend identity breaking simultaneous ties; values never determine numbers.
+A fork preserves names in its retained prefix while its schema and identity bounds
+are unchanged. Reloads and scope/bitwidth changes start a new naming context.
+Independent solutions and backends do not promise a common identity for anonymous
+siblings. Distinct values alone do not establish such a correspondence.
+
+Path segments escape delimiter characters with UTF-8 percent encoding; ordinary
+single interior underscores remain readable. Ambiguous inherited local names add
+`@` and an escaped declaration UID. Recursive paths can use an explicit `@root__`
+anchor. These are presentation conventions, not Clafer syntax or semantic identity.
+
+`--json` emits format 2: each state/instance has `formatVersion: 2`; nodes have
+`uid` (qualified instance ID) and `declarationUid` (the compiler declaration UID),
+alongside the existing `ident`, type, cardinality, value and child metadata.
+Object-reference `value` equals the target node's `uid`. Consumers must use
+`declarationUid` for feature/objective/type lookup rather than stripping `$n`
+from instance names. Primitive values retain their existing JSON representations.
+Use `--moo --json` for machine consumption and new variant uploads. The coordinated
+web updates also read legacy text and JSON; human-readable text no longer carries
+enough information to recover declaration IDs by parsing labels.
+
+This separation follows the reference semantics' [shared identity and parent
+contract](https://github.com/kbak/clafer-semantics/blob/eb574e0285acff177ce0e30e5ec17bf24f3ded45/docs/behavioral-traces.md#shared-identities-and-presence)
+and the reference compiler's [identity-based names and metadata](https://github.com/kbak/clafer-compiler-lean/blob/b15dfa007e6a0387e9fad136c1060f8cfbd5500d/ClaferCompiler/Backend/Alloy/Names.lean).
+The naming implementation is tested against these boundaries; it does not add a
+formal proof of the Java serializer or change solver semantics.

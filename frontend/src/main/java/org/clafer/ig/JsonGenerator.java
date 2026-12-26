@@ -18,10 +18,10 @@ import org.clafer.ig.ClaferModel.DoubleValue;
 import org.clafer.ig.ClaferModel.BitVecValue;
 
 /**
- * The JSON of a solution, as claferIG's {@code JSONGenerator.hs} writes it
+ * The versioned JSON of a solution
  * ({@code --json}): each instance as an object with the {@code ident} of its
- * clafer, its {@code uid} (the UID of its clafer and its number, as
- * {@code --useuids} names it), the {@code super} and the {@code reference}
+ * clafer, its qualified instance {@code uid}, its {@code declarationUid},
+ * the {@code super} and the {@code reference}
  * of its clafer, if any, the clafer's {@code cardMin} and {@code cardMax},
  * its {@code value}, if any, and its {@code elements}; a trace as its
  * {@code states} and its {@code loop} state.
@@ -91,7 +91,7 @@ public final class JsonGenerator {
      * The JSON of an instance, or a state of a trace.
      */
     public static String generateJSON(ClaferModel model, Function<String, Info> clafers) {
-        StringBuilder sb = new StringBuilder("{");
+        StringBuilder sb = new StringBuilder("{\"formatVersion\":2,");
         elements(model.topLevel(), clafers, sb);
         return sb.append('}').toString();
     }
@@ -109,7 +109,7 @@ public final class JsonGenerator {
 
     private static void clafer(Clafer c, Function<String, Info> infos, StringBuilder sb) {
         String uid = c.name();
-        String claferUid = removeOrdinal(uid);
+        String claferUid = c.uid();
         Info info = infos.apply(claferUid);
         if (info == null) {
             throw new IllegalStateException("The JSON expects the clafer " + claferUid);
@@ -118,6 +118,8 @@ public final class JsonGenerator {
         string(info.ident(), sb);
         sb.append(",\"uid\":");
         string(uid, sb);
+        sb.append(",\"declarationUid\":");
+        string(claferUid, sb);
         if (info.superUid() != null) {
             sb.append(",\"super\":");
             string(info.superUid(), sb);
@@ -167,11 +169,6 @@ public final class JsonGenerator {
         sb.append(',');
         elements(c.children(), infos, sb);
         sb.append('}');
-    }
-
-    private static String removeOrdinal(String uid) {
-        int i = uid.indexOf('$');
-        return i < 0 ? uid : uid.substring(0, i);
     }
 
     // a JSON string, escaped as aeson escapes it
