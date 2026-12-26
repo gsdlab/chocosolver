@@ -1,0 +1,1 @@
+Choco preserves the empty result of `min` and `max` over empty integer sets, so equality, presence, cardinality and membership checks distinguish it from zero. Nonempty inputs still select one extreme; arithmetic converts the empty selection to zero. Added regressions against Z3 and Alloy (fixes #240).
