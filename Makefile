@@ -33,6 +33,15 @@ snapshotInstall:
 	cp -f solver/target/clafersg-0.6.2-SNAPSHOT-jar-with-dependencies.jar "$(to)/clafersg.jar"
 
 # Assemble an already-built Maven release; no Haskell compiler is packaged.
-.PHONY: release
+.PHONY: release changelog-lint changelog-check changelog
 release:
 	python3 release/package.py
+
+changelog-lint:
+	python3 release/changelog.py lint
+
+changelog-check:
+	python3 release/changelog.py check $(if $(BASE),--base $(BASE))
+
+changelog:
+	python3 release/changelog.py build $(if $(DATE),--date "$(DATE)") $(if $(VERSION),--version "$(VERSION)")
