@@ -9,6 +9,7 @@ import edu.mit.csail.sdg.alloy4.SafeList;
 import edu.mit.csail.sdg.ast.Command;
 import edu.mit.csail.sdg.ast.CommandScope;
 import edu.mit.csail.sdg.ast.Expr;
+import edu.mit.csail.sdg.ast.ExprList;
 import edu.mit.csail.sdg.ast.Func;
 import edu.mit.csail.sdg.ast.Sig;
 import edu.mit.csail.sdg.parser.CompModule;
@@ -371,6 +372,57 @@ public final class AlloySession {
         }
         return counterexample != null && counterexample.satisfiable()
                 ? Optional.of(toXml(counterexample)) : Optional.empty();
+    }
+
+    /** Checks model feasibility at the active bounds without consuming or blocking solutions. */
+    public boolean hasInstance() throws Err {
+        // Escapes can put an arbitrary run/check command first. Assertion checks use only its
+        // bounds, so feasibility must likewise exclude that command's predicate or negated assertion.
+        Command c = command;
+        Command feasibility = new Command(c.pos, c.nameExpr, "model feasibility", false,
+                c.overall, c.bitwidth, c.maxseq, c.minprefix, c.maxprefix, -1,
+                c.scope, c.additionalExactScopes, c.commandKeyword, world.getAllReachableFacts(), null);
+        return AlloySymmetryBridge.execute(new Reporter(), world.getAllReachableSigs(),
+                prepareCommand(feasibility), withoutCore(options), activeSymmetry(), List.of()).satisfiable();
+    }
+
+    /** The active explicit step bound; an escaped command may leave Alloy's default unspecified. */
+    public OptionalInt maxTraceLength() {
+        return command.maxprefix > 0 ? OptionalInt.of(command.maxprefix) : OptionalInt.empty();
+    }
+
+    /**
+     * Whether every selected assertion holds within the active scopes, bitwidth
+     * and trace bounds. Negates the conjunction of complete Alloy assertions,
+     * retaining their attachment, temporal and definedness guards. Like
+     * {@link #check}, this leaves the model's enumeration and unsat core alone.
+     * An empty selection holds vacuously; unknown assertion names are rejected.
+     */
+    public boolean checkAllHold(List<String> assertionNames) throws Err {
+        if (assertionNames.isEmpty()) {
+            return true;
+        }
+        Map<String, Expr> assertions = new java.util.HashMap<>();
+        for (var assertion : world.getAllAssertions()) {
+            assertions.put(assertion.label, assertion.expr);
+        }
+        List<Expr> bodies = new ArrayList<>();
+        for (String name : assertionNames) {
+            Expr body = assertions.get(name);
+            if (body == null) {
+                throw new IllegalArgumentException("Unknown assertion: " + name);
+            }
+            bodies.add(body);
+        }
+        Expr formula = world.getAllReachableFacts().and(
+                ExprList.make(Pos.UNKNOWN, Pos.UNKNOWN, ExprList.Op.AND, bodies).not());
+        Command c = command;
+        Command batch = new Command(c.pos, c.nameExpr, "checkAll", true, c.overall, c.bitwidth, c.maxseq,
+                c.minprefix, c.maxprefix, -1, c.scope, c.additionalExactScopes,
+                c.commandKeyword, formula, null);
+        A4Solution counterexample = AlloySymmetryBridge.execute(new Reporter(), world.getAllReachableSigs(),
+                prepareCommand(batch), withoutCore(options), activeSymmetry(), List.of());
+        return !counterexample.satisfiable();
     }
 
     /**

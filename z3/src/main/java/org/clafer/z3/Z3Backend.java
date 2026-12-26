@@ -402,7 +402,17 @@ public final class Z3Backend implements Backend, AutoCloseable {
             return checkKInduction(io, line, options.kInductionDepth(), display);
         }
         int status = 0;
-        for (AssertionResult result : checkAssertions(line)) {
+        List<AssertionResult> results = checkAssertions(line);
+        // A counterexample or undefinedness witness already establishes model feasibility.
+        // Use the base solver: enumeration may have excluded every trace shown so far.
+        if (isDynamic() && !results.isEmpty()
+                && results.stream().allMatch(r -> r.status() == AssertionStatus.HOLDS)
+                && !session.sat(session.base())) {
+            io.out().println("Warning: Model has no trace within the scopes and maximum trace length (tl="
+                    + core.options().traceLength().orElseThrow()
+                    + "); assertions hold vacuously. Increase --tl or the scopes, or check the model for contradictions.");
+        }
+        for (AssertionResult result : results) {
             io.out().println(input.files().format(new Diagnostic(result.assertion().span(), switch (result.status()) {
                 case HOLDS -> "Assertion holds within the scopes" + (isDynamic() ? " and maximum trace length." : ".");
                 case COUNTEREXAMPLE -> "Assertion has a counterexample.";
