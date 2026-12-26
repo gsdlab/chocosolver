@@ -28,6 +28,20 @@ public class Z3KInductionTest {
         return backend(source, Map.of());
     }
 
+    @Test public void saturatedChildIdentitiesAreStableButSlackAllowsReplacement() throws Exception {
+        String model = "final P 2\n  C\n"
+                + "assert [ all p : P | all c : p.C | X (c in p.C) ]\n";
+        try (var b = backend(model, Map.of("P", 2L, "C", 2L))) {
+            var result = b.checkAssertionsByKInduction(5).getFirst();
+            assertEquals(result.toString(), InductionStatus.PROVED, result.status());
+            assertTrue(result.traceEstablished());
+        }
+        try (var b = backend(model, Map.of("P", 2L, "C", 3L))) {
+            var result = b.checkAssertionsByKInduction(5).getFirst();
+            assertEquals(result.toString(), InductionStatus.COUNTEREXAMPLE, result.status());
+        }
+    }
+
     private InductionResult plainCheck(String source, int assertionIndex, int maxDepth) throws Exception {
         var input = ToIr.toIr(source, ToIr.LetMode.CAPTURE);
         assertEquals(input.messages().toString(), List.of(), input.messages());
