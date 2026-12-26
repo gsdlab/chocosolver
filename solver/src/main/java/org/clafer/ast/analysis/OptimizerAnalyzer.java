@@ -184,8 +184,14 @@ public class OptimizerAnalyzer extends AstExprRewriter<Analysis> implements Anal
         // to
         //   b = (if a then c else d)
         if (consequentLeft.equals(alternativeLeft)) {
-            return equal(consequentLeft,
-                    ifThenElse(antecedent, consequentRight, alternativeRight));
+            ProductType leftType = analysis.getCommonSupertype(consequentLeft);
+            if (leftType.isClaferType() && !leftType.isString()) {
+                return equal(rewrite(consequentLeft, analysis),
+                        ifThenElse(rewrite(antecedent, analysis),
+                                rewrite(consequentRight, analysis),
+                                rewrite(alternativeRight, analysis)));
+            }
+            return null;
         }
         // rewrite
         //   if a then b = c else none b
@@ -196,11 +202,14 @@ public class OptimizerAnalyzer extends AstExprRewriter<Analysis> implements Anal
             if (alternativeLeft instanceof AstCard && isZero(alternativeRight)) {
                 AstCard card = (AstCard) alternativeLeft;
                 if (removeUpCast(joinRef.deref()).equals(removeUpCast(card.set()))) {
-                    return equal(consequentLeft,
-                            ifThenElse(antecedent,
-                                    consequentRight,
-                                    constant(analysis.getType(consequentRight).getCommonSupertype().getClaferType())
-                            ));
+                    ProductType rightType = analysis.getType(consequentRight).getCommonSupertype();
+                    if (rightType.isClaferType() && !rightType.isString()) {
+                        return equal(rewrite(consequentLeft, analysis),
+                                ifThenElse(rewrite(antecedent, analysis),
+                                        rewrite(consequentRight, analysis),
+                                        constant(rightType.getClaferType())
+                                ));
+                    }
                 }
             }
         }
@@ -215,23 +224,26 @@ public class OptimizerAnalyzer extends AstExprRewriter<Analysis> implements Anal
             AstSetTest consequent = (AstSetTest) ast.consequent();
             AstSetTest alternative = (AstSetTest) ast.alternative();
 
-            AstExpr rewrite = rewriteIfThenElse(antecedent, consequent.left(), consequent.right(), alternative.left(), alternative.right(), a);
-            if (rewrite != null) {
-                return rewrite;
-            }
-            rewrite = rewriteIfThenElse(antecedent, consequent.left(), consequent.right(), alternative.right(), alternative.left(), a);
-            if (rewrite != null) {
-                return rewrite;
-            }
-            rewrite = rewriteIfThenElse(antecedent, consequent.right(), consequent.left(), alternative.left(), alternative.right(), a);
-            if (rewrite != null) {
-                return rewrite;
-            }
-            rewrite = rewriteIfThenElse(antecedent, consequent.right(), consequent.left(), alternative.right(), alternative.left(), a);
-            if (rewrite != null) {
-                return rewrite;
+            if (AstSetTest.Op.Equal.equals(consequent.op())
+                    && AstSetTest.Op.Equal.equals(alternative.op())) {
+                AstExpr rewrite = rewriteIfThenElse(antecedent, consequent.left(), consequent.right(), alternative.left(), alternative.right(), a);
+                if (rewrite != null) {
+                    return rewrite;
+                }
+                rewrite = rewriteIfThenElse(antecedent, consequent.left(), consequent.right(), alternative.right(), alternative.left(), a);
+                if (rewrite != null) {
+                    return rewrite;
+                }
+                rewrite = rewriteIfThenElse(antecedent, consequent.right(), consequent.left(), alternative.left(), alternative.right(), a);
+                if (rewrite != null) {
+                    return rewrite;
+                }
+                rewrite = rewriteIfThenElse(antecedent, consequent.right(), consequent.left(), alternative.right(), alternative.left(), a);
+                if (rewrite != null) {
+                    return rewrite;
+                }
             }
         }
-        return ast;
+        return super.visit(ast, a);
     }
 }
