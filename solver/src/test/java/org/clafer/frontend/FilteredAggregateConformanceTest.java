@@ -53,6 +53,43 @@ public class FilteredAggregateConformanceTest {
         sat(model + "[ sum v : VM where v.host in Server | v.ram = 2 ]\n", false);
     }
 
+    /** Filtered aggregates inside static expansion (#225): indexed sequences, slices, loops, templates. */
+    @Test public void indexedSequencesLoopsAndTemplates() throws Exception {
+        String servers = """
+                abstract Server
+                  ram -> integer = 4
+                s[2] : Server
+                VM 3
+                  host -> Server
+                  ram -> integer = 2
+                """;
+        String perServer = "for i in 0..1\n  [ sum v : VM where v.host = s[i] | v.ram <= s[i].ram ]\n";
+        sat(servers + perServer, true);
+        sat(servers + perServer + "[ VM.host = s[0] ]\n", false);
+        // The aggregate's local shadows a loop variable of the same name.
+        String shadowed = "for v in 0..1\n  [ sum v : VM where v.host = s[0] | v.ram <= 4 ]\n";
+        sat(servers + shadowed, true);
+        sat(servers + shadowed + "[ VM.host = s[0] ]\n", false);
+        String jobs = """
+                abstract Job
+                  cost -> integer = 3
+                j[3] : Job
+                """;
+        sat(jobs + "[ sum x : j[0..1] where x.cost > 0 | x.cost = 6 ]\n", true);
+        sat(jobs + "[ sum x : j[0..1] where x.cost > 0 | x.cost = 9 ]\n", false);
+        sat(jobs + "[ product x : j[*] where x.cost > 0 | x.cost = 27 ]\n", true);
+        String pool = """
+                abstract Member
+                  w -> integer = 2
+                abstract Pool<N>
+                  m[N] : Member
+                  [ sum x : m[0..N-1] where x.w > 0 | x.w = 2 * N ]
+                p : Pool<3>
+                """;
+        sat(pool, true);
+        sat(pool + "[ p.m[0].w = 3 ]\n", false);
+    }
+
     @Test public void neutralIdentitiesAndSkippedPartialBodies() throws Exception {
         for (String op : List.of("sum", "product")) {
             int identity = op.equals("sum") ? 0 : 1;

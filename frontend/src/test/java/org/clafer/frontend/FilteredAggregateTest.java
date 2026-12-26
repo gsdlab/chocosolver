@@ -41,6 +41,24 @@ public class FilteredAggregateTest {
         }
     }
 
+    @Test public void barEndsTheFilterButParenthesizedBitwiseOrStillParses() {
+        // `|` is also bitwise or (#224); a bare `|` ends the filter, a parenthesized one does not.
+        for (String source : List.of(
+                "A 2\n  n -> integer\n[ sum a : A where (a.n | 1) = 1 | a.n = 2 ]\n",
+                "A 2\n  n -> integer\n[ sum a : A where some b : A | b.n = a.n | a.n = 2 ]\n",
+                "A 2\n  n -> integer\n[ sum a : A where a.n > (sum b : A where b.n > 0 | b.n) | a.n = 2 ]\n")) {
+            var syntax = ClaferParser.parse(source);
+            assertEquals(source, List.of(), syntax.diagnostics());
+            String printed = SyntaxPrinter.print(syntax.model());
+            var reparsed = ClaferParser.parse(printed);
+            assertEquals(printed, List.of(), reparsed.diagnostics());
+            assertEquals(source, printed, SyntaxPrinter.print(reparsed.model()));
+        }
+        String printed = SyntaxPrinter.print(ClaferParser.parse(
+                "A 2\n  n -> integer\n[ sum a : A where (a.n | 1) = 1 | a.n = 2 ]\n").model());
+        assertTrue(printed, printed.replace(" ", "").contains("(a.n|1)="));
+    }
+
     @Test public void rejectsReservedBinderNames() {
         for (String name : List.of("Sing", "root", "this", "parent", "dref", "int", "integer", "string",
                 "real", "double", "bool", "boolean", "noclafer")) {
