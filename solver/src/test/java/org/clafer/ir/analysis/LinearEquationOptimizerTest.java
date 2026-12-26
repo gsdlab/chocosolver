@@ -11,6 +11,7 @@ import org.clafer.common.UnsatisfiableException;
 import org.clafer.compiler.ClaferCompiler;
 import org.clafer.compiler.ClaferOption;
 import org.clafer.frontend.ToIr;
+import org.clafer.ir.IrBoolExpr;
 import org.clafer.ir.IrIntVar;
 import org.clafer.ir.IrModule;
 import org.clafer.ir.Irs;
@@ -28,6 +29,106 @@ import org.junit.Test;
  * @author jimmy
  */
 public class LinearEquationOptimizerTest {
+
+    @Test(timeout = 60000)
+    public void testIssue242LargerIntegerScopePreservesSatisfiability() throws Exception {
+        String source = "a -> integer\n"
+                + "b -> integer\n"
+                + "c -> integer\n"
+                + "d -> integer\n"
+                + "e -> integer\n"
+                + "[ a <= b + b ]\n"
+                + "[ b <= c + c ]\n"
+                + "[ c <= d + d ]\n"
+                + "[ d <= e + e ]\n"
+                + "[ a >= 100 ]\n";
+        for (int sign : new int[]{1, -1}) {
+            String signedSource = sign > 0 ? source
+                    : source.replace("<=", ">=").replace("a >= 100", "a <= -100");
+            var input = ToIr.toIr(signedSource);
+            assertEquals(List.of(), input.messages());
+            var ast = ToAst.toAst(input.model());
+            assertEquals(List.of(), ast.diagnostics());
+
+            for (int bound : new int[]{134217727, 134217728, 134217729, 140000000}) {
+                for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+                    var scope = Scope.defaultScope(1).intLow(sign < 0 ? -bound : 0)
+                            .intHigh(sign > 0 ? bound : 0);
+                    var solver = ClaferCompiler.compile(ast.model(), scope, option);
+                    assertTrue("Expected an instance at bound=" + (sign * bound) + " with " + option,
+                            solver.find());
+                    var values = Arrays.stream(solver.instance().getTopClafers())
+                            .collect(Collectors.toMap(cl -> cl.getType().getName(), cl -> (Integer) cl.getRef()));
+                    assertTrue(sign * values.get("a") >= 100);
+                    for (String[] pair : new String[][]{{"a", "b"}, {"b", "c"}, {"c", "d"}, {"d", "e"}}) {
+                        assertTrue(sign * values.get(pair[0]) <= sign * 2L * values.get(pair[1]));
+                    }
+                }
+            }
+        }
+    }
+
+    @Test(timeout = 60000)
+    public void testDerivedScalesPreserveValidAndInvalidWitnesses() {
+        for (boolean equality : new boolean[]{false, true}) {
+            for (int sign : new int[]{-1, 1}) {
+                for (int offset : new int[]{0, 1}) {
+                    IrIntVar[] vars = new IrIntVar[5];
+                    IrModule module = new IrModule();
+                    for (int i = 0; i < vars.length; i++) {
+                        vars[i] = Irs.boundInt("v" + i, -140000000, 140000000);
+                    }
+                    for (int i = 0; i < vars.length - 1; i++) {
+                        var doubled = Irs.add(vars[i + 1], vars[i + 1]);
+                        var right = Irs.add(sign < 0 ? Irs.minus(doubled) : doubled, offset);
+                        module.addConstraint(equality ? Irs.equal(vars[i], right)
+                                : sign < 0 && i % 2 == 1 ? Irs.greaterThanEqual(vars[i], right)
+                                : Irs.lessThanEqual(vars[i], right));
+                    }
+                    IrModule optimized = LinearEquationOptimizer.optimize(module);
+
+                    // Fix values only after optimization, so narrow domains cannot hide overflow.
+                    int[] witness = new int[vars.length];
+                    witness[4] = 7;
+                    for (int i = 3; i >= 0; i--) {
+                        witness[i] = sign * 2 * witness[i + 1] + offset;
+                    }
+                    assertOptimizedWitness(optimized, vars, witness, true);
+                    witness[0]++;
+                    assertOptimizedWitness(optimized, vars, witness, false);
+                }
+            }
+        }
+    }
+
+    private static void assertOptimizedWitness(IrModule optimized, IrIntVar[] vars,
+            int[] witness, boolean expected) {
+        IrModule fixed = new IrModule().addConstraints(optimized.getConstraints());
+        for (int i = 0; i < vars.length; i++) {
+            fixed.addConstraint(Irs.equal(vars[i], witness[i]));
+        }
+        Model model = new Model();
+        try {
+            IrCompiler.compile(fixed, model, true);
+        } catch (UnsatisfiableException e) {
+            assertFalse("A valid witness was lost", expected);
+            return;
+        }
+        assertEquals("Witness " + Arrays.toString(witness), expected, model.getSolver().solve());
+    }
+
+    @Test
+    public void testNegatedScaleCannotReachExclusiveUpperEndpoint() {
+        IrIntVar x = Irs.boundInt("x", 0, 10);
+        IrIntVar y = Irs.boundInt("y", -Integer.MAX_VALUE, 0);
+        IrBoolExpr original = Irs.equal(Irs.add(x, y), 0);
+        IrModule optimized = LinearEquationOptimizer.optimize(new IrModule().addConstraint(original));
+
+        // Rewriting x + y = 0 to x = -y would give -y the forbidden MAX_VALUE bound.
+        assertTrue(optimized.getConstraints().contains(original));
+        assertOptimizedWitness(optimized, new IrIntVar[]{x, y}, new int[]{1, -1}, true);
+        assertOptimizedWitness(optimized, new IrIntVar[]{x, y}, new int[]{1, 0}, false);
+    }
 
     @Test
     public void testNotOptimizable() {
