@@ -24,6 +24,7 @@ import org.clafer.alloy.Mirror.PExp;
 import org.clafer.alloy.Mirror.TClafer;
 import org.clafer.alloy.Mirror.TMap;
 import org.clafer.alloy.Mirror.TPrim;
+import org.clafer.frontend.BitVec;
 import org.clafer.frontend.Ir;
 import org.clafer.frontend.Ir.Assertion;
 import org.clafer.frontend.Ir.Binary;
@@ -249,10 +250,15 @@ final class AlloyInput {
                 case RootBlock b -> b.constraints().forEach(k -> exps.add(k.exp()));
                 case ClaferDecl c -> {
                     c.ref().ifPresent(r -> {
-                        switch (r.target().text()) {
+                        String target = r.target().text();
+                        switch (target) {
                             case "real", "double", "decimal" -> throw new Unsupported("a reference to a "
-                                    + r.target().text(), r.target().span());
+                                    + target, r.target().span());
                             default -> {
+                                if (BitVec.isTypeName(target)) {
+                                    throw new Unsupported("a reference to bitvector type " + target
+                                            + "; use --backend z3", r.target().span());
+                                }
                             }
                         }
                     });
@@ -269,6 +275,9 @@ final class AlloyInput {
         switch (e) {
             case Ir.DecimalLit x -> throw new Unsupported("a decimal literal", x.span());
             case Ir.DoubleLit x -> throw new Unsupported("a real or double literal", x.span());
+            case Ir.BitVecLit x -> throw new Unsupported("a bitvector literal; use --backend z3", x.span());
+            case Ir.Call x when BitVec.isIrCall(x.function()) -> throw new Unsupported(
+                    "the bitvector operation " + x.function() + "; use --backend z3", x.span());
             case Ir.Unary u when u.op() == Ir.UnaryOp.PRODUCT -> throw new Unsupported("the product operator", u.span());
             default -> mapChildren(e, x -> {
                 unavailable(x);
@@ -707,7 +716,12 @@ final class AlloyInput {
                     case "int", "integer" -> TPrim.TInteger;
                     case "string" -> TPrim.TInteger;
                     case "real", "double", "decimal" -> throw new Unsupported("a reference to " + t);
-                    default -> clafer(r(t));
+                    default -> {
+                        if (BitVec.isTypeName(t)) {
+                            throw new Unsupported("a reference to bitvector type " + t + "; use --backend z3");
+                        }
+                        yield clafer(r(t));
+                    }
                 };
             }
             uid = c.superName().map(Ir.Name::text).orElse(null);
@@ -833,8 +847,12 @@ final class AlloyInput {
                     x.args().stream().map(a -> conv(a, ctx, locals)).toList()));
             case Ir.DecimalLit x -> throw new Unsupported("a decimal literal", x.span());
             case Ir.DoubleLit x -> throw new Unsupported("a real or double literal", x.span());
+            case Ir.BitVecLit x -> throw new Unsupported("a bitvector literal; use --backend z3", x.span());
             case Ir.Call x -> {
                 if (lowering.markers.contains(x.function())) yield conv(x.args().getFirst(), ctx, locals);
+                if (BitVec.isIrCall(x.function())) {
+                    throw new Unsupported("the bitvector operation " + x.function() + "; use --backend z3", x.span());
+                }
                 if (!x.isLet()) throw new Unsupported("the function " + x.function());
                 String name = ((NameExp) x.args().getFirst()).name();
                 PExp value = conv(x.args().get(1), ctx, locals);

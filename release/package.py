@@ -59,10 +59,10 @@ def download_dependency(name, url):
                 return response.read()
         except urllib.error.HTTPError as error:
             error.close()
-            if error.code != 429 or attempt == DOWNLOAD_ATTEMPTS - 1:
+            if error.code not in (429, 502, 503, 504) or attempt == DOWNLOAD_ATTEMPTS - 1:
                 raise
             delay = retry_delay(error.headers.get('Retry-After') if error.headers else None, attempt)
-            print(f'Rate limited downloading {name}; retrying in {delay:g}s '
+            print(f'HTTP {error.code} downloading {name}; retrying in {delay:g}s '
                   f'(attempt {attempt + 2}/{DOWNLOAD_ATTEMPTS}).', file=sys.stderr)
             time.sleep(delay)
 
