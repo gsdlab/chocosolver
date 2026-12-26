@@ -2346,6 +2346,31 @@ final class Resolver {
         return null;
     }
 
+    /** Closed integer arithmetic for bit indices and widths, without machine overflow. */
+    private static BigInteger extractIntConstant(P p) {
+        BigInteger literal = extractIntLiteral(p);
+        if (literal != null) return literal;
+        if (!(p.exp() instanceof Fun f)) return null;
+        if (f.op().equals("-") && f.args().size() == 1) {
+            BigInteger inner = extractIntConstant(f.args().getFirst());
+            return inner == null ? null : inner.negate();
+        }
+        if (f.args().size() != 2) return null;
+        BigInteger left = extractIntConstant(f.args().get(0));
+        BigInteger right = extractIntConstant(f.args().get(1));
+        if (left == null || right == null) return null;
+        return switch (f.op()) {
+            case "+" -> left.add(right);
+            case "-" -> left.subtract(right);
+            case "*" -> left.multiply(right);
+            // Match integer arithmetic: division truncates toward zero and
+            // the remainder has the dividend's sign. Zero divisors are invalid.
+            case "/" -> right.signum() == 0 ? null : left.divide(right);
+            case "%" -> right.signum() == 0 ? null : left.remainder(right);
+            default -> null;
+        };
+    }
+
     private static Coerced coerceToBitVec(P arg, int width, String op) {
         TBitVec bv = unwrapBitVec(arg.type());
         if (bv != null) {
@@ -2524,10 +2549,10 @@ final class Resolver {
                     out.add(Alt.err(src.span(), "'extract' requires a bitvector first argument, got " + showType(src)));
                     continue;
                 }
-                BigInteger hi = extractIntLiteral(hiArg);
-                BigInteger lo = extractIntLiteral(loArg);
+                BigInteger hi = extractIntConstant(hiArg);
+                BigInteger lo = extractIntConstant(loArg);
                 if (hi == null || lo == null) {
-                    specificErrors.add(Alt.err(pos, "'extract' bit indices hi and lo must be constant integer literals"));
+                    specificErrors.add(Alt.err(pos, "'extract' bit indices hi and lo must be constant integer expressions"));
                     continue;
                 }
                 if (lo.signum() < 0 || hi.compareTo(lo) < 0 || hi.compareTo(BigInteger.valueOf(bv.width())) >= 0) {
@@ -2561,9 +2586,9 @@ final class Resolver {
                     out.add(Alt.err(src.span(), "'" + op + "' requires a bitvector first argument, got " + showType(src)));
                     continue;
                 }
-                BigInteger wBig = extractIntLiteral(widthArg);
+                BigInteger wBig = extractIntConstant(widthArg);
                 if (wBig == null) {
-                    specificErrors.add(Alt.err(widthArg.span(), "'" + op + "' target width must be a constant integer literal"));
+                    specificErrors.add(Alt.err(widthArg.span(), "'" + op + "' target width must be a constant integer expression"));
                     continue;
                 }
                 if (wBig.compareTo(BigInteger.valueOf(bv.width())) < 0

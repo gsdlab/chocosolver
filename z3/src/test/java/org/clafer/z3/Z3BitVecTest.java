@@ -10,6 +10,29 @@ import static org.junit.Assert.*;
 
 public class Z3BitVecTest {
 
+    @Test public void constantIndicesAndWidthsSolveAfterLoopExpansion() throws Exception {
+        String source = """
+                w -> bv32 = 0x12345678
+                byte -> bv8 = extract(w, 8 + 7, 2 * 4)
+                zero -> bv16 = zext(bv8(0x80), 8 * 2)
+                sign -> bv16 = sext(bv8(0x80), 32 / 2)
+                for i in 0..3
+                    [ extract(w, i * 8 + 7, i * 8) != 0 ]
+                """;
+        try (Z3Backend b = backend(source)) {
+            var solution = b.nextInstance();
+            assertNotNull(solution);
+            Map<String, Value> values = new LinkedHashMap<>();
+            solution.model().topLevel().forEach(c -> values.put(c.uid(), c.value()));
+            assertEquals(new BitVecValue(8, BigInteger.valueOf(0x56)), values.get("byte"));
+            assertEquals(new BitVecValue(16, BigInteger.valueOf(0x80)), values.get("zero"));
+            assertEquals(new BitVecValue(16, BigInteger.valueOf(0xFF80)), values.get("sign"));
+            assertNull(b.nextInstance());
+        }
+        assertUnsat(source + "[ extract(w, 8 + 7, 8) != 0x56 ]\n");
+        assertUnsat(source.replace("0x12345678", "0x12005678"));
+    }
+
     private Z3Backend backend(String source) throws Exception {
         return backend(source, Z3Options.DEFAULT);
     }

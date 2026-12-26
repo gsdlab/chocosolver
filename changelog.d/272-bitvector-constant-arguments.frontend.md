@@ -1,0 +1,1 @@
+Bitvector `extract` bit indices and `zext`/`sext` target widths accept constant integer arithmetic expressions (`+`, `-`, `*`, `/`, `%`, and unary `-`), including expressions produced by `for` loop expansion, with exact folding and compile-time diagnostics on zero divisors, symbolic arguments, or out-of-range bounds (fixes #272).

@@ -557,6 +557,11 @@ from false counterexamples; neither is reported as an assertion holding.
   `[-2^(N-1), 2^N - 1]`. Widths never coerce implicitly and cannot mix with symbolic
   `integer` without explicit `bv<N>(expr)`, `toUInt(x)`, `toSInt(x)`, `zext(x, W)`,
   `sext(x, W)`, `extract(x, hi, lo)`, or `bvconcat(a, b, ...)`.
+  The indices of `extract` and target widths of `zext`/`sext` accept constant integer
+  expressions using `+`, `-`, `*`, `/`, `%`, and unary `-`, including expanded loop
+  variables (e.g. `extract(w, i * 8 + 7, i * 8)`). These arguments are evaluated
+  with exact integer arithmetic before bounds checking; division truncates toward
+  zero, and zero divisors and symbolic arguments are rejected.
   `+`, `-`, `*`, and unary `-` wrap modulo $2^N$; `/`, `%`, `<`, `<=`, `>`, and `>=` are
   unsigned (`udiv`, `urem`, `ult`, `ule`, `ugt`, `uge`), while `sdiv`, `srem`, `slt`,
   `sle`, `sgt`, and `sge` provide signed two's-complement semantics. Bitwise `~`, `&`,
