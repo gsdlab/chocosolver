@@ -1480,7 +1480,8 @@ public class Irs {
     }
 
     public static IrIntExpr div(IrIntExpr dividend, IrIntExpr divisor) {
-        if (dividend.isConstant() && dividend.getLowBound() == 0) {
+        if (dividend.isConstant() && dividend.getLowBound() == 0
+                && !divisor.getDomain().contains(0)) {
             return dividend;
         }
         if (divisor.isConstant() && divisor.getLowBound() == 1) {
@@ -1584,7 +1585,8 @@ public class Irs {
     }
 
     public static IrIntExpr mod(IrIntExpr dividend, IrIntExpr divisor) {
-        if (dividend.isConstant() && dividend.getLowBound() == 0) {
+        if (dividend.isConstant() && dividend.getLowBound() == 0
+                && !divisor.getDomain().contains(0)) {
             return dividend;
         }
         if (dividend.isConstant() && divisor.isConstant()) {

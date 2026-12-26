@@ -463,7 +463,10 @@ public class AstCompiler {
         Map<Assertion, IrBoolVar> assertionVars = new HashMap<>();
         Map<Assertion, AstBoolExpr> assertions = analysis.getAssertionExprs();
         for (Entry<Assertion, AstBoolExpr> assertion : assertions.entrySet()) {
-            IrBoolExpr assertionExpr = expressionCompiler.compile(assertion.getValue());
+            ExpressionCompiler assertionCompiler = new ExpressionCompiler(analysis.getModel().getRoot(), 0, true);
+            IrBoolExpr assertionExpr = assertionCompiler.compile(assertion.getValue());
+            // Counterexamples negate the complete property, including definedness.
+            assertionExpr = and(and(assertionCompiler.arithmeticDefinedness), assertionExpr);
             IrBoolVar assertionVar = bool("Assertion" + assertion.getKey());
             module.addConstraint(xor(assertionVar, assertionExpr));
             module.addVariable(assertionVar);
@@ -1457,14 +1460,41 @@ public class AstCompiler {
         private final int thisId;
         private final Map<AstLocal, IrIntExpr> locals = new HashMap<>();
         private IrBoolExpr evaluationGuard = True;
+        private final boolean reifyDefinedness;
+        private final List<IrBoolExpr> arithmeticDefinedness = new ArrayList<>();
 
         private IrBoolExpr currentGuard() {
             return and(memberships.get(thisType)[thisId], evaluationGuard);
         }
 
         private ExpressionCompiler(AstClafer thisType, int thisId) {
+            this(thisType, thisId, false);
+        }
+
+        private ExpressionCompiler(AstClafer thisType, int thisId, boolean reifyDefinedness) {
             this.thisType = thisType;
             this.thisId = thisId;
+            this.reifyDefinedness = reifyDefinedness;
+        }
+
+        private IrIntExpr guardDivisor(IrIntExpr divisor, IrIntExpr one) {
+            if (!divisor.getDomain().contains(0)) {
+                return divisor;
+            }
+            // D3 definedness survives simplification of the arithmetic result,
+            // Boolean connectives and both branches of a conditional. Only an
+            // absent context or quantified binding makes it vacuous.
+            IrBoolExpr guard = currentGuard();
+            IrBoolExpr nonzero = notEqual(divisor, Zero);
+            IrBoolExpr defined = implies(guard, nonzero);
+            if (reifyDefinedness) {
+                arithmeticDefinedness.add(defined);
+                // Keep undefined assertions evaluable so they yield counterexamples,
+                // rather than restricting this or other assertions' search space.
+                return ternary(and(guard, nonzero), divisor, one);
+            }
+            module.addConstraint(defined);
+            return ternary(guard, divisor, one);
         }
 
         private IrExpr compile(AstExpr expr) {
@@ -2098,12 +2128,9 @@ public class AstCompiler {
                     }
                     return product;
                 case Div:
-                    member = currentGuard();
                     IrIntExpr quotient = operands[0];
                     for (int i = 1; i < operands.length; i++) {
-                        IrIntExpr operand = operands[i];
-                        quotient = div(quotient,
-                                operand.getDomain().contains(0) ? ternary(member, operand, One) : operand);
+                        quotient = div(quotient, guardDivisor(operands[i], One));
                     }
                     return quotient;
                 case DecimalMul:
@@ -2114,13 +2141,10 @@ public class AstCompiler {
                     }
                     return decimalProduct;
                 case DecimalDiv:
-                    member = currentGuard();
                     IrIntExpr decimalQuotient = operands[0];
                     for (int i = 1; i < operands.length; i++) {
-                        IrIntExpr operand = operands[i];
-                        // The divisor is 1.0 where this Clafer does not exist.
                         decimalQuotient = decimalArithm(IrDecimalArithm.Op.Div, decimalQuotient,
-                                operand.getDomain().contains(0) ? ternary(member, operand, constant(getDecimalOne())) : operand,
+                                guardDivisor(operands[i], constant(getDecimalOne())),
                                 getDecimalOne(), getDecimalRange());
                     }
                     return decimalQuotient;
@@ -2132,11 +2156,7 @@ public class AstCompiler {
         private IrExpr visit(AstMod ast) {
             IrIntExpr dividend = asInt(compile(ast.dividend()));
             IrIntExpr divisor = asInt(compile(ast.divisor()));
-            IrBoolExpr member = currentGuard();
-            // As for division, the remainder need not be defined where its
-            // constraint's context does not exist.
-            return mod(dividend, divisor.getDomain().contains(0)
-                    ? ternary(member, divisor, One) : divisor);
+            return mod(dividend, guardDivisor(divisor, One));
         }
 
         private boolean startsAtThisSetChild(AstSetExpr expr) {
@@ -2612,16 +2632,17 @@ public class AstCompiler {
                         locals.put(quantLocals.getFst(), quantLocals.getSnd());
                     }
                 }
+                IrBoolExpr binding = and(constraints);
                 IrBoolExpr outerGuard = evaluationGuard;
                 IrBoolExpr compiledBody;
                 try {
-                    evaluationGuard = and(outerGuard, and(constraints));
+                    evaluationGuard = and(outerGuard, binding);
                     compiledBody = compile(ast.body());
                 } finally {
                     evaluationGuard = outerGuard;
                 }
                 if (Quantifier.All.equals(ast.quantifier())) {
-                    compiled.add(implies(and(constraints), compiledBody));
+                    compiled.add(implies(binding, compiledBody));
                 } else {
                     constraints.add(compiledBody);
                     compiled.add(and(constraints));
