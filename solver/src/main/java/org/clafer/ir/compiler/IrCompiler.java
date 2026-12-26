@@ -1494,8 +1494,8 @@ public class IrCompiler {
         public Object visit(IrSingleton ir, SetVar reify) {
             IntVar value = compile(ir.getValue());
             if (reify == null) {
-                SetVar singleton = numSetVar("Singleton", ir.getEnv(), ir.getKer());
-                post(Constraints.singleton(value, singleton, model.intVar(1)));
+                SetVar singleton = numSetVar("Singleton", ir.getEnv(), ir.getKer(), ir.getCard());
+                post(Constraints.singleton(value, singleton, singleton.getCard()));
                 return singleton;
             }
             return Constraints.singleton(value, reify, reify.getCard());

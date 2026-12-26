@@ -1,8 +1,20 @@
 package org.clafer.ir;
 
+import org.chocosolver.solver.Model;
+import org.chocosolver.solver.variables.SetVar;
+import org.clafer.domain.Domains;
+import static org.clafer.ir.Irs.EmptySet;
+import static org.clafer.ir.Irs.False;
+import static org.clafer.ir.Irs.True;
 import static org.clafer.ir.Irs.array;
+import static org.clafer.ir.Irs.boundInt;
 import static org.clafer.ir.Irs.constant;
+import static org.clafer.ir.Irs.set;
+import static org.clafer.ir.Irs.singleton;
 import static org.clafer.ir.Irs.subarray;
+import static org.clafer.ir.Irs.subsetEq;
+import org.clafer.ir.compiler.IrCompiler;
+import org.clafer.ir.compiler.IrSolutionMap;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
@@ -26,5 +38,38 @@ public class IrsTest {
         assertEquals(constant(3), elements[0]);
         assertEquals(constant(-1), elements[1]);
         assertEquals(constant(-1), elements[2]);
+    }
+
+    @Test
+    public void testSubsetEqSimplifications() {
+        IrIntVar value = boundInt("v", 0, 1);
+        IrSetExpr single = singleton(value);
+        IrSetVar maybeEmpty = set("s", Domains.boundDomain(0, 1), Domains.EmptyDomain, Domains.boundDomain(0, 1));
+        IrSetVar nonEmpty = set("n", Domains.boundDomain(0, 2), Domains.EmptyDomain, Domains.boundDomain(1, 2));
+        IrSetVar atLeastTwo = set("two", Domains.boundDomain(0, 2), Domains.EmptyDomain, Domains.boundDomain(2, 3));
+        IrSetVar outsideKer = set("k", Domains.boundDomain(0, 2), Domains.constantDomain(2), Domains.boundDomain(1, 2));
+
+        assertEquals(True, subsetEq(maybeEmpty, maybeEmpty));
+        assertEquals(True, subsetEq(EmptySet, single));
+        assertTrue(subsetEq(maybeEmpty, single) instanceof IrSubsetEq);
+        assertTrue(subsetEq(nonEmpty, single) instanceof IrSetEquality);
+        assertEquals(False, subsetEq(atLeastTwo, single));
+        assertEquals(False, subsetEq(outsideKer, single));
+    }
+
+    @Test
+    public void testSingletonSubsetEqPrunesCardinalityAtRoot() throws Exception {
+        IrModule module = new IrModule();
+        IrIntVar value = boundInt("v", 0, 2);
+        IrSetVar sub = set("sub", Domains.boundDomain(0, 2), Domains.EmptyDomain, Domains.boundDomain(0, 3));
+        module.addConstraint(subsetEq(sub, singleton(value)));
+
+        Model model = new Model();
+        IrSolutionMap map = IrCompiler.compile(module, model);
+        model.getSolver().propagate();
+
+        SetVar compiledSub = map.getVar(sub).getRight();
+        assertEquals(0, compiledSub.getCard().getLB());
+        assertEquals(1, compiledSub.getCard().getUB());
     }
 }
