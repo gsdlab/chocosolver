@@ -4,7 +4,7 @@ Use `claferc` to compile a model or generate artifacts, `clafersg` to find
 instances and optimize, and `clafer-ls` for editor language services. `clafersg`
 reads `.cfr` directly: generating a JavaScript model is not a prerequisite.
 
-This guide is for Clafer Tools 0.6.1. The 0.6.1 releases of the editors, the web
+This guide applies to Clafer Tools 0.6.1 and later. The 0.6.1+ releases of the editors, the web
 tools and the wiki use the Java tools by default, with the settings shown here.
 The [parity tracker](https://github.com/gsdlab/chocosolver/issues/117) records what
 remains. The Haskell `clafer` and `claferIG` are still released, but nothing below
@@ -14,7 +14,7 @@ needs them.
 
 Use a 64-bit Java 21 runtime on `PATH` and a matching Java tools bundle containing
 `claferc.jar`, `clafersg.jar`, and `clafer-ls.jar`. The Java release archives,
-`clafer-tools-java-0.6.1.tar.gz` and `.zip`, also contain the Alloy validator and
+`clafer-tools-java-0.6.2.tar.gz` and `.zip`, also contain the Alloy validator and
 the Ecore converter. See the [release guide](release/README.md) for platform
 requirements, assembly and the runtime image.
 
@@ -57,10 +57,12 @@ They include expected outcomes and work without generating JavaScript.
 ## Select a backend deliberately
 
 `--backend choco` selects static Choco solving. `--backend z3` supports static
-and temporal models, including unbounded integers and exact reals.
+and temporal models, including unbounded integers, exact reals, binary64 doubles,
+and fixed-width bitvectors (`bv<N>`).
 `--backend alloy` supports static and temporal models, without optimization, and
 replaces claferIG for both. The default, `auto`, selects Choco for a static model,
-Z3 for a static model with `real` or `double`, and Alloy for a temporal model.
+Z3 for a static model with `real` or `double` or a static/temporal model with `bv<N>`,
+and Alloy for other temporal models.
 
 These backends need not enumerate the same solutions in the same order, and
 their arithmetic domains differ. Preserve the model's scopes and explicit
@@ -129,7 +131,7 @@ for instance commands.
 
 ## Update web applications and the wiki
 
-Use the 0.6.1 releases of [ClaferIDE](https://github.com/gsdlab/ClaferIDE),
+Use the 0.6.1+ releases of [ClaferIDE](https://github.com/gsdlab/ClaferIDE),
 [ClaferConfigurator](https://github.com/gsdlab/ClaferConfigurator) and
 [ClaferMooVisualizer](https://github.com/gsdlab/ClaferMooVisualizer), each with the
 [shared web platform](https://github.com/gsdlab/ClaferToolsUICommonPlatform) that
@@ -144,7 +146,7 @@ for static models too. In a customized `Server/Backends/backends.json`, replace
 `claferIG` commands with the ones of the release rather than only the tool's name:
 the arguments differ.
 
-With [claferwiki](https://github.com/gsdlab/claferwiki) 0.6.1, place
+With [claferwiki](https://github.com/gsdlab/claferwiki) 0.6.1+, place
 `claferc` on the wiki process's `PATH` or set `CLAFERC` to its executable path.
 `CLAFERC` is a path, not a shell command or JAR path. The adapter calls
 `claferc --wiki`; Graphviz renders diagrams. The Gitit host still needs GHC even

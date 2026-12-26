@@ -1,0 +1,1 @@
+Reorganize and streamline `README.md` into a concise landing page and split detailed guides into `docs/cli.md`, `docs/java-api.md`, `docs/language-and-backends.md`, `docs/web-backends.md`, and `lsp/README.md`. Remove duplicated sections, update stale `0.6.1` references and cross-links across Markdown docs, and document the README layout convention in `AGENTS.md`.

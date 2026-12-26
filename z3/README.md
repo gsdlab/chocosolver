@@ -54,8 +54,8 @@ only `--maxint` does not invent a lower bound, and vice versa.
 Use the same explicit lower and upper integer bounds when comparing Choco and
 Z3 results, including Pareto fronts. A value outside Choco's default range can
 be feasible with Z3's unbounded defaults; that difference alone does not indicate
-a missing solution. See the [integer-bound comparison](../README.md#getting-started-with-the-cli) in
-the CLI guide.
+a missing solution. See the [integer-bound comparison](../docs/language-and-backends.md#integer-bounds-and-overflow) in
+the language and backend semantics guide.
 
 Automatic retry after a Choco addition-range error deliberately preserves the
 integer reference domain of the original Choco request. In that case, both
