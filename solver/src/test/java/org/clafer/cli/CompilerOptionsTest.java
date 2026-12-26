@@ -90,24 +90,24 @@ public class CompilerOptionsTest {
             Run result = run("", model, "--backend", backend, "-i", "--json", "-n", "1");
             success(result);
             assertTrue(result.output(), result.output().contains("\"ident\":\"child\""));
-            assertTrue(result.output(), result.output().contains("child__2$1"));
-            assertTrue(result.output(), result.output().contains("child__3$"));
+            assertTrue(result.output(), result.output().contains("\"declarationUid\":\"child__2\""));
+            assertTrue(result.output(), result.output().contains("\"declarationUid\":\"child__3\""));
         }
         Path temporal = file("temporal-flat.cfr",
                 "//# OPTIONS --tl=2\nabstract A\n  child ?\n  [ G some child ]\nB : A\nC : A\n");
         Run alloyFlat = run("", temporal, "--backend", "alloy", "-i", "--json", "-n", "1");
         success(alloyFlat);
         assertTrue(alloyFlat.output(), alloyFlat.output().contains("\"ident\":\"child\""));
-        assertTrue(alloyFlat.output(), alloyFlat.output().contains("child__2$"));
-        assertTrue(alloyFlat.output(), alloyFlat.output().contains("child__3$"));
+        assertTrue(alloyFlat.output(), alloyFlat.output().contains("\"declarationUid\":\"child__2\""));
+        assertTrue(alloyFlat.output(), alloyFlat.output().contains("\"declarationUid\":\"child__3\""));
 
         Path escaped = file("escaped-flat.cfr",
                 "abstract A\n  child ?\n  [ some child ]\nB : A\nC : A\n"
                 + "[choco|var Extra = Clafer(\"Extra\"); Constraint(some(global(Extra)));|]\n");
         Run escapedJson = run("", escaped, "--backend", "choco", "-i", "--json", "-n", "1");
         success(escapedJson);
-        assertTrue(escapedJson.output(), escapedJson.output().contains("\"ident\":\"child\",\"uid\":\"child__2$1\""));
-        assertTrue(escapedJson.output(), escapedJson.output().contains("\"ident\":\"child\",\"uid\":\"child__3$"));
+        assertTrue(escapedJson.output(), escapedJson.output().contains("\"ident\":\"child\",\"uid\":\"B__child\",\"declarationUid\":\"child__2\""));
+        assertTrue(escapedJson.output(), escapedJson.output().contains("\"ident\":\"child\",\"uid\":\"C__child\",\"declarationUid\":\"child__3\""));
         assertTrue(escapedJson.output(), escapedJson.output().contains("\"ident\":\"Extra\",\"uid\":\"Extra$1\""));
         assertFalse(escapedJson.output(), escapedJson.output().contains("\"ident\":\"2\""));
     }

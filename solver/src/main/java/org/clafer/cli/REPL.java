@@ -4,7 +4,6 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -30,7 +29,6 @@ import org.clafer.ig.JsonGenerator;
 import org.clafer.ig.ClaferModel;
 import org.clafer.ig.Repl;
 import org.clafer.ig.Solution;
-import org.clafer.instance.InstanceClafer;
 import org.clafer.instance.InstanceModel;
 import org.clafer.javascript.JavascriptFile;
 import org.clafer.objective.Objective;
@@ -112,7 +110,7 @@ public class REPL {
         private ClaferSearch solver;
         private boolean prettify;
         private final boolean addTypes;
-        // claferIG's names of the instances (--useuids, --json), or null
+        // Shared instance naming and source metadata.
         private IgNames igNames;
         private Runnable started = () -> {};
         private int instanceID = 0; // id of an instance generated previously
@@ -134,7 +132,7 @@ public class REPL {
             this.objectives = javascriptFile.getObjectives();
             this.prettify = options.has("prettify");
             this.addTypes = options.has("addtypes");
-            this.igNames = IgNames.wanted(options) ? IgNames.of(inputFile, javascriptFile, options) : null;
+            this.igNames = IgNames.of(inputFile, javascriptFile, options);
         }
 
         @Override
@@ -181,22 +179,10 @@ public class REPL {
             return shown(solver.instance());
         }
 
-        // an instance as it is shown: with claferIG's names, if they are asked for, otherwise as chocosolver
-        // prints it
+        // Every view uses the same instance identities.
         Shown shown(InstanceModel instance) throws IOException {
-            if (igNames != null) {
-                ClaferModel named = igNames.name(instance);
-                return new Shown(new Solution.Instance(named, named.toString()), null);
-            }
-            StringBuilder text = new StringBuilder();
-            if (prettify) {
-                instance.print(text, addTypes);
-            } else {
-                for (InstanceClafer c : instance.getTopClafers()) {
-                    Utils.printClafer(c, text);
-                }
-            }
-            return new Shown(new Solution.Instance(tree(instance), text.toString()), null);
+            ClaferModel named = igNames.name(instance);
+            return new Shown(new Solution.Instance(named, igNames.text(named, options, prettify)), null);
         }
 
         @Override
@@ -586,9 +572,7 @@ public class REPL {
                 model = javascriptFile.getModel();
                 scope = Utils.resolveScopes(inputFile, javascriptFile, options);
                 objectives = javascriptFile.getObjectives();
-                if (igNames != null) {
-                    igNames = IgNames.of(inputFile, javascriptFile, options);
-                }
+                igNames = IgNames.of(inputFile, javascriptFile, options);
                 solver = compileModel(io);
                 io.out().println(solver == null ? "Could not reload" : "Reloaded");
             } else {
@@ -596,38 +580,5 @@ public class REPL {
             }
         }
 
-        /**
-         * The instance as the loop's tree: each clafer named as chocosolver
-         * prints it.
-         */
-        private static ClaferModel tree(InstanceModel instance) {
-            List<ClaferModel.Clafer> top = new ArrayList<>();
-            for (InstanceClafer c : instance.getTopClafers()) {
-                top.add(tree(c));
-            }
-            return new ClaferModel(top);
-        }
-
-        private static String name(InstanceClafer c) {
-            return c.getType().getName() + Utils.countSuffix(c.getId());
-        }
-
-        private static ClaferModel.Clafer tree(InstanceClafer c) {
-            ClaferModel.Value value = null;
-            if (c.hasRef()) {
-                Object ref = c.getRef();
-                value = switch (ref) {
-                    case InstanceClafer r -> new ClaferModel.AliasValue(new ClaferModel.Id(name(r), 0));
-                    case Integer i -> new ClaferModel.IntValue(i);
-                    case BigDecimal d -> new ClaferModel.StringValue(d.toPlainString());
-                    default -> new ClaferModel.StringValue(ref.toString());
-                };
-            }
-            List<ClaferModel.Clafer> children = new ArrayList<>();
-            for (InstanceClafer child : c.getChildren()) {
-                children.add(tree(child));
-            }
-            return new ClaferModel.Clafer(new ClaferModel.Id(name(c), 0), c.getType().getName(), value, children);
-        }
     }
 }

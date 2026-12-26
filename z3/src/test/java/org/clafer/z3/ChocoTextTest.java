@@ -9,7 +9,7 @@ import org.clafer.ig.SolutionView;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
-/** Z3's instances as Choco prints them, for --moo and the web tools that parse Choco's text. */
+/** Typed MOO text shares local labels and qualified references with the other views. */
 public class ChocoTextTest {
     private static final Z3Options CHOCO_TEXT = new Z3Options(Map.of(), null, null, 0, 0, 10000, false, false,
             256, 0, Z3Options.TemporalObjectivePolicy.REJECT, 0, true);
@@ -28,16 +28,16 @@ public class ChocoTextTest {
         }
     }
 
-    @Test public void namesAreUidsWithSupersAndNumbersFromZero() throws Exception {
+    @Test public void localNamesRetainSupersWithoutInheritedUidPrefixes() throws Exception {
         assertEquals("""
                 aBike : Bike\s
                   Frame : Feature\s
                     cost -> real = 250.0\s
-                    Feature__weight -> real = 9.8\s
+                    weight -> real = 9.8\s
                   Bell : Feature\s
-                    cost$1 -> real = 4.75\s
-                    Feature__weight$1 -> real = 0.05\s
-                  Bike__weight -> real = 9.85\s
+                    cost -> real = 4.75\s
+                    weight -> real = 0.05\s
+                  weight -> real = 9.85\s
                 """, first("""
                 abstract Feature
                     cost -> real
@@ -84,7 +84,7 @@ public class ChocoTextTest {
 
     @Test public void aliasesAreNumberedLikeTheirTargets() throws Exception {
         String text = first("A 2\nB\n  ref -> A\n");
-        assertTrue(text, text.matches("A \nA\\$1 \nB \n  ref -> A = A(\\$1)? \n"));
+        assertTrue(text, text.matches("A\\$1 \nA\\$2 \nB \n  ref -> A = A\\$[12] \n"));
     }
 
     @Test public void rationalsHaveTheirFiniteDecimalExpansionOrStayExact() {

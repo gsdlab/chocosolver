@@ -281,8 +281,8 @@ public class Z3MainTest {
         try (var files = Files.list(saved)) { assertEquals(4, files.count()); }
         for (int i = 1; i <= 4; i++) {
             String json = Files.readString(saved.resolve("model.cfr." + i + ".data"));
-            assertTrue(json, json.startsWith("{\"elements\":"));
-            assertTrue(json, json.contains("\"uid\":\"x$1\""));
+            assertTrue(json, json.startsWith("{\"formatVersion\":2,\"elements\":"));
+            assertTrue(json, json.contains("\"uid\":\"x\""));
         }
         Path dots = temporary.getRoot().toPath().resolve("dots");
         z3(file, "--all", "--dot", "--savedir", dots.toString(), "-n", "1").success();
@@ -322,7 +322,7 @@ public class Z3MainTest {
                 """;
         Path file = model(bike);
         List<String> choco = mooInstances(run("", "--backend", "choco", "--file", file.toString(), "--moo").success().output());
-        Run z3 = z3(file, "--moo").success().contains("Bike__weight -> decimal = 10.05 ");
+        Run z3 = z3(file, "--moo").success().contains("weight -> decimal = 10.05 ");
         assertEquals(4, choco.size());
         assertEquals(choco, mooInstances(z3.output()));
         // auto chooses Z3 for reals; their values are decimal expansions, or exact fractions
@@ -330,11 +330,11 @@ public class Z3MainTest {
                 .replace("sum Feature.weight", "Frame.weight + (if some Light then Light.weight else 0)"
                         + " + (if some Rack then Rack.weight else 0)"));
         Run auto = run("", "--file", file.toString(), "--moo").success().contains("Solving with Z3")
-                .contains("aBike : Bike \n  Frame : Feature \n    cost -> real = 250.0 \n    Feature__weight -> real = 9.8 \n"
-                        + "  total -> real = 250/3 \n  Bike__weight -> real = 9.8 \n");
+                .contains("aBike : Bike \n  Frame : Feature \n    cost -> real = 250.0 \n    weight -> real = 9.8 \n"
+                        + "  total -> real = 250/3 \n  weight -> real = 9.8 \n");
         assertEquals(1, mooInstances(auto.output()).size());
         // claferIG's names when they are asked for
-        run("", "--file", file.toString(), "--moo", "--useuids").success().contains("aBike$1\n").contains("total$1 -> 250/3\n");
+        run("", "--file", file.toString(), "--moo", "--useuids").success().contains("aBike\n").contains("total -> 250/3\n");
     }
 
     // as the other backends show them: reals as decimals when they can be, and Alloy's last messages

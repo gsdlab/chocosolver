@@ -126,7 +126,12 @@ public record ClaferModel(List<Clafer> topLevel) {
      * An instance of a clafer: its name, the UID of its clafer, its value
      * (or null) and its children.
      */
-    public record Clafer(Id id, String uid, Value value, List<Clafer> children) {
+    public record Clafer(Id id, String uid, Value value, List<Clafer> children,
+            String localName, String annotation, Id identity) {
+
+        public Clafer(Id id, String uid, Value value, List<Clafer> children) {
+            this(id, uid, value, children, null, "", id);
+        }
 
         public Clafer {
             children = List.copyOf(children);
@@ -171,7 +176,7 @@ public record ClaferModel(List<Clafer> topLevel) {
     }
 
     private static void show(Clafer c, String indent, StringBuilder sb) {
-        sb.append(indent).append(c.id().name());
+        sb.append(indent).append(c.localName() == null ? c.name() : c.localName()).append(c.annotation());
         if (c.value() != null) {
             sb.append(showValue(c.value()));
         }

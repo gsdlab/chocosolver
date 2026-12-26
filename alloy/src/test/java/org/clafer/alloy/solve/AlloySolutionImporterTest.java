@@ -44,7 +44,7 @@ public class AlloySolutionImporterTest {
         var json = read(SOURCE, xml, true, false);
         String output = JsonGenerator.solutionJSON(json.solution(), json.infos()::get);
         assertTrue(output, output.contains("\"value\":\"hello\\nworld\""));
-        assertTrue(output, output.contains("\"uid\":\"Box$1\""));
+        assertTrue(output, output.contains("\"uid\":\"Box\""));
         assertTrue(output, output.contains("\"super\":\"Base\""));
         assertTrue(SolutionView.solutionDot(imported.solution()).contains("digraph"));
         // Import is decoding, even when a constraint has changed since saving the witness.
@@ -58,7 +58,7 @@ public class AlloySolutionImporterTest {
         var imported = read("Box\n  count -> integer\n", xml, true, false);
         var instance = (Solution.Instance) imported.solution();
         assertEquals(1, instance.model().topLevel().size());
-        assertEquals("Box$1", instance.model().topLevel().getFirst().name());
+        assertEquals("Box", instance.model().topLevel().getFirst().name());
         assertEquals(1, instance.model().topLevel().getFirst().children().size());
     }
 
@@ -97,8 +97,8 @@ public class AlloySolutionImporterTest {
                 refNamedModel.model(), refNamedModel.scopes().orElseThrow().clafers(), 1).code());
         var refNamedImported = read(refNamedSource, refNamedXml, false, false);
         String refNamedText = SolutionView.solutionText(refNamedImported.solution());
-        assertTrue(refNamedText, refNamedText.contains("my_ref -> 3"));
-        assertTrue(refNamedText, refNamedText.contains("r_x -> 2"));
+        assertTrue(refNamedText, refNamedText.contains("my_ref$1 -> 3"));
+        assertTrue(refNamedText, refNamedText.contains("r_x$1 -> 2"));
 
         String legacyWithIntAtoms = "<alloy><instance>"
                 + "<sig label=\"Int\" ID=\"0\" builtin=\"yes\"><atom label=\"-1\"/><atom label=\"0\"/><atom label=\"1\"/></sig>"
