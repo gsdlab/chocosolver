@@ -1505,6 +1505,18 @@ public class AstCompiler {
             this.thisId = thisId;
         }
 
+        private IrIntExpr guardDivisor(IrIntExpr divisor, IrIntExpr one) {
+            if (!divisor.getDomain().contains(0)) {
+                return divisor;
+            }
+            // D3 definedness survives simplification of the arithmetic result,
+            // Boolean connectives and both branches of a conditional. Only an
+            // absent context or quantified binding makes it vacuous.
+            IrBoolExpr guard = currentGuard();
+            module.addConstraint(implies(guard, notEqual(divisor, Zero)));
+            return ternary(guard, divisor, one);
+        }
+
         private IrExpr compile(AstExpr expr) {
             return switch (expr) {
                 case AstArithm e -> visit(e);
@@ -2136,12 +2148,9 @@ public class AstCompiler {
                     }
                     return product;
                 case Div:
-                    member = currentGuard();
                     IrIntExpr quotient = operands[0];
                     for (int i = 1; i < operands.length; i++) {
-                        IrIntExpr operand = operands[i];
-                        quotient = div(quotient,
-                                operand.getDomain().contains(0) ? ternary(member, operand, One) : operand);
+                        quotient = div(quotient, guardDivisor(operands[i], One));
                     }
                     return quotient;
                 case DecimalMul:
@@ -2152,13 +2161,10 @@ public class AstCompiler {
                     }
                     return decimalProduct;
                 case DecimalDiv:
-                    member = currentGuard();
                     IrIntExpr decimalQuotient = operands[0];
                     for (int i = 1; i < operands.length; i++) {
-                        IrIntExpr operand = operands[i];
-                        // The divisor is 1.0 where this Clafer does not exist.
                         decimalQuotient = decimalArithm(IrDecimalArithm.Op.Div, decimalQuotient,
-                                operand.getDomain().contains(0) ? ternary(member, operand, constant(getDecimalOne())) : operand,
+                                guardDivisor(operands[i], constant(getDecimalOne())),
                                 getDecimalOne(), getDecimalRange());
                     }
                     return decimalQuotient;
@@ -2170,11 +2176,7 @@ public class AstCompiler {
         private IrExpr visit(AstMod ast) {
             IrIntExpr dividend = asInt(compile(ast.dividend()));
             IrIntExpr divisor = asInt(compile(ast.divisor()));
-            IrBoolExpr member = currentGuard();
-            // As for division, the remainder need not be defined where its
-            // constraint's context does not exist.
-            return mod(dividend, divisor.getDomain().contains(0)
-                    ? ternary(member, divisor, One) : divisor);
+            return mod(dividend, guardDivisor(divisor, One));
         }
 
         private boolean startsAtThisSetChild(AstSetExpr expr) {
@@ -2650,16 +2652,17 @@ public class AstCompiler {
                         locals.put(quantLocals.getFst(), quantLocals.getSnd());
                     }
                 }
+                IrBoolExpr binding = and(constraints);
                 IrBoolExpr outerGuard = evaluationGuard;
                 IrBoolExpr compiledBody;
                 try {
-                    evaluationGuard = and(outerGuard, and(constraints));
+                    evaluationGuard = and(outerGuard, binding);
                     compiledBody = compile(ast.body());
                 } finally {
                     evaluationGuard = outerGuard;
                 }
                 if (Quantifier.All.equals(ast.quantifier())) {
-                    compiled.add(implies(and(constraints), compiledBody));
+                    compiled.add(implies(binding, compiledBody));
                 } else {
                     constraints.add(compiledBody);
                     compiled.add(and(constraints));
