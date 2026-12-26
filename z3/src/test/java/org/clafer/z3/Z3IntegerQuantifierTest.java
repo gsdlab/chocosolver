@@ -100,4 +100,45 @@ public class Z3IntegerQuantifierTest {
         rejected("P ?\n  [ all v : integer | v = v ]\n[ no P ]\n");
         rejected("assert [ all v : integer | v = v ]\n");
     }
+
+    @Test public void filteredAggregateBindersShadowOuterLocals() throws Exception {
+        // Inner filtered-aggregate binder m : VM (decimal) must shadow outer m : Host (integer)
+        // so the integer quantifier does not inherit the outer integer type and unsoundly rewrite.
+        rejected("""
+                Host ->> integer 2 = 5
+                VM ->> decimal 2 = 2.5
+                [ all m : Host | (sum m : VM where (all v : integer | m = v => 1 = 0) | 1) = 2 ]
+                """);
+        // Conversely, shadowing an outer decimal binder with an integer-referenced domain works.
+        sat("""
+                Host ->> decimal 2 = 2.5
+                VM ->> integer 2 = 5
+                [ all m : Host | (sum m : VM where (all v : integer | m = v => v = 5) | 1) = 2 ]
+                """, 0, true);
+    }
+
+    @Test public void sameNamedNestedClafersKeepDistinctIrUids() throws Exception {
+        // ToIr disambiguates nested clafers into unique UIDs before IntegerQuantifiers runs.
+        sat("""
+                A
+                  x -> integer = 3
+                B
+                  x -> decimal = 2.5
+                [ all v : integer | A.x = v => v = 3 ]
+                """, 0, true);
+        rejected("""
+                A
+                  x -> integer = 3
+                B
+                  x -> decimal = 2.5
+                [ all v : integer | B.x = v => v = 3 ]
+                """);
+        rejected("""
+                B
+                  x -> decimal = 2.5
+                A
+                  x -> integer = 3
+                [ all v : integer | B.x = v => v = 3 ]
+                """);
+    }
 }

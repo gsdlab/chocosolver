@@ -9,6 +9,7 @@ import static org.clafer.frontend.Ir.*;
 final class IntegerQuantifiers {
     private static final String INTEGER = "integer", BOOLEAN = "boolean";
     private static final Set<String> PRIMITIVES = Set.of("int", INTEGER, "decimal", "real", "double", "string");
+    /** Keyed by globally unique IR declaration UIDs (already disambiguated by {@code ToIr}). */
     private final Map<String, ClaferDecl> declarations = new HashMap<>();
 
     Model lower(Model model) {
@@ -62,6 +63,14 @@ final class IntegerQuantifiers {
             bound.put(((NameExp) c.args().getFirst()).name(), totalType(value, owner, locals));
             return new Call(c.span(), c.function(), List.of(c.args().getFirst(), value,
                     expression(c.args().get(2), owner, bound)));
+        }
+        if (exp instanceof FilteredAggregate a) {
+            if (primitive(a.domain(), locals)) throw unsupported(a.domain());
+            Exp domain = expression(a.domain(), owner, locals);
+            Map<String, String> bound = new HashMap<>(locals);
+            bound.put(a.local().text(), totalType(domain, owner, locals));
+            return new FilteredAggregate(a.span(), a.product(), a.local(), domain,
+                    expression(a.filter(), owner, bound), expression(a.body(), owner, bound));
         }
         if (exp instanceof QuantifiedSet q && primitive(q.set(), locals)) throw unsupported(q.set());
         return ToCore.mapChildren(exp, e -> expression(e, owner, locals));
