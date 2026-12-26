@@ -200,6 +200,13 @@ public abstract class IrTraverser<T>
     }
 
     @Override
+    public Void visit(IrBinPacking ir, T a) {
+        traverse(ir.getItemBins(), a);
+        traverse(ir.getBinLoads(), a);
+        return null;
+    }
+
+    @Override
     public Void visit(IrSortStrings ir, T a) {
         traverse(ir.getStrings(), a);
         return null;
