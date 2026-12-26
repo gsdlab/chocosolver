@@ -54,7 +54,7 @@ This groups all fragments in `changelog.d/` into `CHANGES.md`, auto-links their 
 
 ## Pull Requests, Stacking, and Merging
 
-`master` and `release-*` are protected by a repository ruleset requiring **1 approving review** (retained across pushes) and the **`verify (ubuntu-latest)`** GitHub Actions check (Organization Admins may bypass for version bumps and release commits).
+`master` and `release-*` are protected by a repository ruleset requiring **1 approving review** (retained across pushes) and the **`verify (ubuntu-latest)`** and **`Changelog fragment`** GitHub Actions checks (Organization Admins may bypass for version bumps and release commits).
 
 ### Opening & Flagging PRs
 
@@ -95,7 +95,7 @@ git diff --quiet "$T" HEAD -- . ':!CHANGES.md' ':!changelog.d' && echo fast-path
 git range-diff <old-base>..<approved-sha> <new-base>..HEAD -- ':!CHANGES.md' ':!changelog.d'
 ```
 
-- **Fast path (merge directly):** No post-approval push was needed, **or** the refresh changed only `CHANGES.md` / `changelog.d/*` (`fast-path` above), **and** `verify (ubuntu-latest)` is green on the new head (plus full Linux/macOS/Windows matrix if flagged cross-platform) → squash-merge directly.
+- **Fast path (merge directly):** No post-approval push was needed, **or** the refresh changed only `CHANGES.md` / `changelog.d/*` (`fast-path` above), **and** `verify (ubuntu-latest)` and `Changelog fragment` are green on the new head (plus full Linux/macOS/Windows matrix if flagged cross-platform) → squash-merge directly.
 - **Re-test path (wait before merging):** Any post-approval push or rebase onto a moved base touches a non-changelog file → push, comment with the non-changelog delta since `<approved_sha>`, and wait for reviewer confirmation / automated re-test before merging.
 
 ## Build and Verification
