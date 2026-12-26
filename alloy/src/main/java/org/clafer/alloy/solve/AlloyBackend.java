@@ -687,13 +687,13 @@ public final class AlloyBackend implements Backend {
      */
     public int checkStatus(Repl.Io io, Integer line, Repl.Displayer display) throws Exception {
         ensureGroupCardinalityBitwidth();
-        List<String[]> assertions = new ArrayList<>();
+        List<String> assertions = new ArrayList<>();
         List<ConstraintInfo> infos = new ArrayList<>();
         List<String> text = Constraints.text(ir.files());
         for (AlloyGenerator.Assertion a : translation.assertions()) {
             ConstraintInfo info = Constraints.constraintInfoOf(ir.files(), text, a.span());
             if (line == null || info.isOnLine(line)) {
-                assertions.add(new String[]{a.name()});
+                assertions.add(a.name());
                 infos.add(info);
             }
         }
@@ -702,9 +702,19 @@ public final class AlloyBackend implements Backend {
                     : "The model has no assertion on line " + line + ".");
             return 0;
         }
+        boolean allHold = false;
+        if (assertions.size() > 1) {
+            try {
+                allHold = session.checkAllHold(assertions);
+            } catch (Err e) {
+                // Batching is optional: Alloy can reject a combined formula
+                // (including trivially UNSAT temporal formulas) that its single
+                // checks handle. Individual checks still propagate their errors.
+            }
+        }
         int failed = 0;
         for (int i = 0; i < assertions.size(); i++) {
-            Optional<String> xml = session.check(assertions.get(i)[0]);
+            Optional<String> xml = allHold ? Optional.empty() : session.check(assertions.get(i));
             if (xml.isEmpty()) {
                 io.out().println("No counterexample: " + infos.get(i));
             } else {
