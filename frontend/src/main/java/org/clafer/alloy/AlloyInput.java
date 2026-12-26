@@ -24,6 +24,7 @@ import org.clafer.alloy.Mirror.PExp;
 import org.clafer.alloy.Mirror.TClafer;
 import org.clafer.alloy.Mirror.TMap;
 import org.clafer.alloy.Mirror.TPrim;
+import org.clafer.alloy.Mirror.TUnion;
 import org.clafer.frontend.BitVec;
 import org.clafer.frontend.Ir;
 import org.clafer.frontend.Ir.Assertion;
@@ -758,8 +759,45 @@ final class AlloyInput {
         return p == null || p.equals(AlloyLtl.rootIdent) ? AlloyLtl.rootIdent : r(p);
     }
 
-    private static String head(IType t) {
-        return t instanceof TClafer c && !c.hi().isEmpty() ? c.hi().get(0) : null;
+    /** Set alternatives are not an inheritance chain; keep each possible navigation source. */
+    private static IType unionType(IType a, IType b) {
+        if (a == null || a instanceof TClafer c && c.hi().isEmpty()) return b;
+        if (b == null || b instanceof TClafer c && c.hi().isEmpty()) return a;
+        Set<IType> alternatives = new LinkedHashSet<>();
+        alternatives.addAll(a instanceof TUnion u ? u.alternatives() : List.of(a));
+        alternatives.addAll(b instanceof TUnion u ? u.alternatives() : List.of(b));
+        return alternatives.size() == 1 ? alternatives.iterator().next() : new TUnion(List.copyOf(alternatives));
+    }
+
+    private static List<String> objectTypes(IType type) {
+        if (type instanceof TUnion u) return u.alternatives().stream()
+                .flatMap(t -> objectTypes(t).stream()).distinct().toList();
+        if (type instanceof TClafer c) return c.hi().isEmpty() ? List.of() : List.of(c.hi().getFirst());
+        throw new Unsupported("navigation from an expression of type " + type);
+    }
+
+    /** Abstract extents include concrete children whose actual parents can have different types. */
+    private IType parentType(String source) {
+        IType target = null;
+        for (ClaferDecl candidate : decls.values()) {
+            if (candidate.isAbstract()) continue;
+            String uid = candidate.name().text();
+            Set<String> seen = new HashSet<>();
+            while (uid != null && seen.add(uid)) {
+                if (r(uid).equals(source)) {
+                    target = unionType(target, clafer(parentOf(r(candidate.name().text()))));
+                    break;
+                }
+                ClaferDecl d = decls.get(uid);
+                uid = d == null ? null : d.superName().map(Ir.Name::text).orElse(null);
+            }
+        }
+        return target == null ? clafer(parentOf(source)) : target;
+    }
+
+    private static PExp union(PExp a, PExp b) {
+        return a == null ? b : new PExp(unionType(a.type(), b.type()), b.pid(), b.inPos(),
+                new IFunExp("++", List.of(a, b)));
     }
 
     /**
@@ -812,10 +850,14 @@ final class AlloyInput {
             }
             case Ir.ParentOf x -> {
                 PExp l = conv(x.left(), ctx, locals);
-                String c = head(l.type());
-                IType t = c == null ? null : clafer(parentOf(c));
-                yield new PExp(t, x, s, new IFunExp(".", List.of(l,
-                        new PExp(t, x, s, new IClaferId(AlloyLtl.parentIdent, false, false)))));
+                PExp result = null;
+                for (String c : objectTypes(l.type())) {
+                    IType t = parentType(c);
+                    // Each typed navigation is adjusted to that declaration's complete parent relation.
+                    result = union(result, new PExp(t, x, s, new IFunExp(".", List.of(l.withType(clafer(c)),
+                            new PExp(t, x, s, new IClaferId(AlloyLtl.parentIdent, false, false))))));
+                }
+                yield result == null ? l : result;
             }
             case Ir.Unary x -> {
                 PExp a = conv(x.arg(), ctx, locals);
@@ -835,7 +877,7 @@ final class AlloyInput {
                 PExp c = conv(x.condition(), ctx, locals);
                 PExp a = conv(x.then(), ctx, locals);
                 PExp b = conv(x.otherwise(), ctx, locals);
-                IType t = a.type() == TPrim.TBoolean ? TPrim.TBoolean : a.type();
+                IType t = unionType(a.type(), b.type());
                 yield new PExp(t, x, s, new IFunExp("ifthenelse", List.of(c, a, b)));
             }
             case Ir.FilteredAggregate a -> {
@@ -904,14 +946,24 @@ final class AlloyInput {
     }
 
     private PExp dref(Exp x, PExp l) {
-        String c = head(l.type());
-        if (c == null) {
+        List<String> types = objectTypes(l.type());
+        if (types.isEmpty()) {
             throw new Unsupported("dref of an expression of type " + l.type());
         }
-        IType ta = refTarget(c);
-        // the clafer that declares the reference, which the type of dref names (Finality.owner)
-        PExp d = new PExp(new TMap(clafer(owner(c)), ta), x, x.span(), new IClaferId("dref", true, false));
-        return new PExp(ta, x, x.span(), new IFunExp(".", List.of(l, d)));
+        PExp relation = null;
+        IType target = null;
+        Set<String> owners = new LinkedHashSet<>();
+        // Relational image distributes over the owner relations. Joining the original
+        // source set retains its head identities, including captures across temporal steps.
+        for (String c : types) {
+            IType ta = refTarget(c);
+            target = unionType(target, ta);
+            // Inherited references share one field; refined references retain their own owner.
+            String owner = owner(c);
+            if (owners.add(owner)) relation = union(relation,
+                    new PExp(new TMap(clafer(owner), ta), x, x.span(), new IClaferId("dref", true, false)));
+        }
+        return new PExp(target, x, x.span(), new IFunExp(".", List.of(l, relation)));
     }
 
     private PExp binary(Binary x, String ctx, Map<String, IType> locals) {
@@ -947,7 +999,8 @@ final class AlloyInput {
             PExp b = args.get(i);
             IType t = switch (x.op()) {
                 case ADD, SUB, MUL, DIV, MOD -> TPrim.TInteger;
-                case UNION, DIFF, INTER, DOMAIN, RANGE -> acc.type();
+                case UNION -> unionType(acc.type(), b.type());
+                case DIFF, INTER, DOMAIN, RANGE -> acc.type();
                 default -> TPrim.TBoolean;
             };
             acc = new PExp(t, x, x.span(), new IFunExp(op, List.of(acc, b)));
