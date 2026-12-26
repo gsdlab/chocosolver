@@ -1,0 +1,1 @@
+Reference targets written as set expressions (such as `r -> A -- v` and `r -> w ** w`) resolve to clafer objects rather than coercing through their referenced primitive values, rejecting disjoint object operands cleanly in the frontend and enforcing full set-expression membership in Alloy (fixes #271).
