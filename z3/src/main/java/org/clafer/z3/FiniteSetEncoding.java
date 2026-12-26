@@ -19,10 +19,11 @@ import org.clafer.z3.SlotAllocator.Slot;
  *
  * <p>Definitional membership and overlap Tseitin variables ({@code in!}, {@code both!})
  * are conservative extensions shared with both {@code enumeration} and {@code base}.
- * Redundant set-reference indicator cardinalities, exact disjoint-partition covers, and
- * constant-pinned monotonic lookup rewrites are applied only to static {@code enumeration}
- * search. Reference-domain lowering relies on tracked live-reference constraints;
- * unsat cores lazily re-encode affected clauses without that assumption.
+ * Redundant set-reference indicator cardinalities, exact disjoint-partition covers,
+ * constant-pinned monotonic lookup rewrites, and ordered set-reference equalities are
+ * applied only to static {@code enumeration} search. Reference-domain lowering relies on
+ * tracked live-reference constraints; unsat cores lazily re-encode affected clauses
+ * without that assumption.
  */
 @SuppressWarnings({"rawtypes", "unchecked"})
 final class FiniteSetEncoding {
@@ -39,6 +40,7 @@ final class FiniteSetEncoding {
         }
     }
     private record DisjointEdge(IndicatorSet left, IndicatorSet right) {}
+    private record OrderedSetEquality(List<Slot> leaves, List<Slot> targets) {}
     private record MonotonicLookup(Slot keySlot, TreeMap<Long, Long> table, Long constant) {}
 
     private final Context ctx;
@@ -59,6 +61,9 @@ final class FiniteSetEncoding {
     private final Map<PairKey, BoolExpr[]> bothCache = new HashMap<>();
     private final List<BoolExpr> searchClauses = new ArrayList<>();
     private final Map<BoolExpr, DisjointEdge> constraintDisjointEdges = new LinkedHashMap<>();
+    private final Map<BoolExpr, OrderedSetEquality> constraintOrderedSetEqualities = new LinkedHashMap<>();
+    private final List<OrderedSetEquality> requiredOrderedSetEqualities = new ArrayList<>();
+    private final Map<Integer, Set<Integer>> strictRefOrder = new LinkedHashMap<>();
     private final Map<List<IntNum>, Map<List<Term>, Set<List<Term>>>> topDisjointGraph = new LinkedHashMap<>();
     private final Map<Expr<?>, Long> pinnedInts = new HashMap<>();
     private final Map<BoolExpr, BoolExpr> searchRewrites = new LinkedHashMap<>();
@@ -81,6 +86,7 @@ final class FiniteSetEncoding {
     void beginConstraint() {
         usedReferenceDomain = false;
         constraintDisjointEdges.clear();
+        constraintOrderedSetEqualities.clear();
         searchRewrites.clear();
     }
 
@@ -102,6 +108,19 @@ final class FiniteSetEncoding {
         if (slots.temporal || !isAlwaysAliveGuard(guard)) return;
         collectPinnedInts(body, new HashSet<>());
         if (!constraintDisjointEdges.isEmpty()) collectRequiredDisjointEdges(body, new HashSet<>());
+        if (!constraintOrderedSetEqualities.isEmpty()) collectRequiredOrderedSetEqualities(body, new HashSet<>());
+    }
+
+    void recordSearchOrdering(BoolExpr guard, BoolExpr rewritten) {
+        if (slots.temporal || !isAlwaysAliveGuard(guard)) return;
+        collectStrictRefOrder(rewritten, new HashSet<>());
+    }
+
+    void recordSetEquality(BoolExpr eqExpr, Value a, Value b) {
+        if (slots.temporal || !defining) return;
+        OrderedSetEquality eq = matchOrderedSetEquality(a, b);
+        if (eq == null) eq = matchOrderedSetEquality(b, a);
+        if (eq != null) constraintOrderedSetEqualities.put(eqExpr, eq);
     }
 
     boolean hasSearchRewrites() { return !searchRewrites.isEmpty(); }
@@ -115,11 +134,31 @@ final class FiniteSetEncoding {
     void finishSearch(Solver enumeration) {
         defining = false;
         constraintDisjointEdges.clear();
+        constraintOrderedSetEqualities.clear();
         searchRewrites.clear();
         pinnedInts.clear();
-        if (slots.temporal) return;
+        if (slots.temporal) {
+            requiredOrderedSetEqualities.clear();
+            strictRefOrder.clear();
+            return;
+        }
         List<BoolExpr> extra = new ArrayList<>(searchClauses);
         searchClauses.clear();
+        if (!requiredOrderedSetEqualities.isEmpty()) {
+            addInterchangeableLeafOrderingEdges();
+            Map<Integer, Set<Integer>> reachCache = new HashMap<>();
+            for (OrderedSetEquality eq : requiredOrderedSetEqualities) {
+                List<Slot> ordered = orderStrictly(eq.targets(), reachCache);
+                if (ordered == null) continue;
+                for (int i = 0; i < eq.leaves().size(); i++) {
+                    Expr<?> lhs = eq.leaves().get(i).reference();
+                    Expr<?> rhs = ordered.get(i).reference();
+                    if (!lhs.equals(rhs)) extra.add(ctx.mkEq(lhs, rhs));
+                }
+            }
+        }
+        requiredOrderedSetEqualities.clear();
+        strictRefOrder.clear();
         for (var entry : topDisjointGraph.entrySet()) {
             List<IntNum> domain = entry.getKey();
             var graph = entry.getValue();
@@ -673,6 +712,181 @@ final class FiniteSetEncoding {
             Expr<?>[] args = expr.getArgs();
             if (isAlwaysAliveGuard((BoolExpr) args[0])) collectRequiredDisjointEdges((BoolExpr) args[1], seen);
         }
+    }
+
+    private OrderedSetEquality matchOrderedSetEquality(Value left, Value right) {
+        List<Slot> leaves = extractOrderedSetRefLeaves(left);
+        if (leaves == null) return null;
+        List<Slot> targets = extractAlwaysAliveObjectRefs(right);
+        if (targets == null || targets.size() != leaves.size()) return null;
+        return new OrderedSetEquality(leaves, targets);
+    }
+
+    private List<Slot> extractOrderedSetRefLeaves(Value value) {
+        List<Term> active = activeTerms(value);
+        if (active.size() < 2) return null;
+        Slot parent = null;
+        Ir.ClaferDecl decl = null;
+        Set<Slot> distinct = new LinkedHashSet<>();
+        for (Term t : active) {
+            Slot s = slotByRef.get(t.value());
+            if (s == null || s.kind() != Kind.OBJECT || !alwaysAlive(s) || !isAlwaysAliveGuard(t.active()))
+                return null;
+            if (parent == null) {
+                parent = s.parent();
+                decl = s.declaration();
+                if (!isOrderedObjectSetLeaves(decl)) return null;
+            } else if (s.parent() != parent || s.declaration() != decl) {
+                return null;
+            }
+            distinct.add(s);
+        }
+        if (distinct.size() < 2) return null;
+        List<Slot> sorted = new ArrayList<>(distinct);
+        sorted.sort(Comparator.comparingInt(Slot::id));
+        return sorted;
+    }
+
+    private List<Slot> extractAlwaysAliveObjectRefs(Value value) {
+        List<Term> active = activeTerms(value);
+        if (active.size() < 2) return null;
+        Set<Slot> distinct = new LinkedHashSet<>();
+        for (Term t : active) {
+            Slot s = slotByRef.get(t.value());
+            if (s == null || s.kind() != Kind.OBJECT || !alwaysAlive(s) || !isAlwaysAliveGuard(t.active()))
+                return null;
+            distinct.add(s);
+        }
+        return distinct.size() < 2 ? null : new ArrayList<>(distinct);
+    }
+
+    private void collectRequiredOrderedSetEqualities(BoolExpr expr, Set<Integer> seen) {
+        if (!seen.add(expr.getId())) return;
+        if ((seen.size() & 255) == 0) EncodingBudget.check();
+        OrderedSetEquality eq = constraintOrderedSetEqualities.get(expr);
+        if (eq != null) {
+            requiredOrderedSetEqualities.add(eq);
+            return;
+        }
+        if (expr.isAnd()) {
+            for (Expr<?> arg : expr.getArgs()) collectRequiredOrderedSetEqualities((BoolExpr) arg, seen);
+        } else if (expr.isImplies()) {
+            Expr<?>[] args = expr.getArgs();
+            if (isAlwaysAliveGuard((BoolExpr) args[0])) collectRequiredOrderedSetEqualities((BoolExpr) args[1], seen);
+        }
+    }
+
+    private void collectStrictRefOrder(BoolExpr expr, Set<Integer> seen) {
+        if (!seen.add(expr.getId())) return;
+        if ((seen.size() & 255) == 0) EncodingBudget.check();
+        if (expr.isAnd()) {
+            for (Expr<?> arg : expr.getArgs()) collectStrictRefOrder((BoolExpr) arg, seen);
+            return;
+        }
+        if (expr.isImplies()) {
+            Expr<?>[] args = expr.getArgs();
+            if (isAlwaysAliveGuard((BoolExpr) args[0])) collectStrictRefOrder((BoolExpr) args[1], seen);
+            return;
+        }
+        if (expr.isLT()) {
+            Expr<?>[] args = expr.getArgs();
+            addStrictRefEdge(args[0], args[1]);
+        } else if (expr.isGT()) {
+            Expr<?>[] args = expr.getArgs();
+            addStrictRefEdge(args[1], args[0]);
+        } else if (expr.isNot()) {
+            Expr<?> inner = expr.getArgs()[0];
+            if (inner.isLE()) {
+                Expr<?>[] args = inner.getArgs();
+                addStrictRefEdge(args[1], args[0]);
+            } else if (inner.isGE()) {
+                Expr<?>[] args = inner.getArgs();
+                addStrictRefEdge(args[0], args[1]);
+            }
+        }
+    }
+
+    private void addStrictRefEdge(Expr<?> smaller, Expr<?> larger) {
+        Slot a = slotByRef.get(unwrapAlwaysAliveIte(smaller));
+        Slot b = slotByRef.get(unwrapAlwaysAliveIte(larger));
+        if (a != null && b != null && a.kind() == Kind.OBJECT && b.kind() == Kind.OBJECT
+                && alwaysAlive(a) && alwaysAlive(b)) {
+            strictRefOrder.computeIfAbsent(a.id(), k -> new LinkedHashSet<>()).add(b.id());
+        }
+    }
+
+    private boolean isOrderedObjectSetLeaves(Ir.ClaferDecl decl) {
+        if (!slots.interchangeableReferenceLeaves(decl)) return false;
+        return slots.hierarchy(decl).stream()
+                .flatMap(t -> t.ref().stream())
+                .anyMatch(r -> r.isSet() && SlotAllocator.kind(r.target().text()) == Kind.OBJECT);
+    }
+
+    private void addInterchangeableLeafOrderingEdges() {
+        for (Ir.ClaferDecl d : slots.declarations.values()) {
+            if (!isOrderedObjectSetLeaves(d)) continue;
+            Map<Integer, List<Slot>> byParent = new LinkedHashMap<>();
+            for (Slot s : slots.extent(d)) {
+                if (s.kind() == Kind.OBJECT && alwaysAlive(s)) {
+                    byParent.computeIfAbsent(s.parent().id(), k -> new ArrayList<>()).add(s);
+                }
+            }
+            for (List<Slot> group : byParent.values()) {
+                if (group.size() < 2) continue;
+                group.sort(Comparator.comparingInt(Slot::id));
+                for (int i = 1; i < group.size(); i++) {
+                    strictRefOrder.computeIfAbsent(group.get(i - 1).id(), k -> new LinkedHashSet<>())
+                            .add(group.get(i).id());
+                }
+            }
+        }
+    }
+
+    /**
+     * Returns the unique strictly ascending permutation of {@code targets} implied by
+     * {@link #strictRefOrder}, or {@code null} if the edges do not form a cycle-free total order.
+     */
+    private List<Slot> orderStrictly(List<Slot> targets, Map<Integer, Set<Integer>> reachCache) {
+        int k = targets.size();
+        Slot[] ordered = new Slot[k];
+        for (Slot start : targets) {
+            int startId = start.id();
+            Set<Integer> reachable = reachableFrom(startId, reachCache);
+            if (reachable == null) return null;
+            int after = 0;
+            for (Slot other : targets) {
+                int otherId = other.id();
+                if (otherId != startId && reachable.contains(otherId)) after++;
+            }
+            int pos = k - 1 - after;
+            if (ordered[pos] != null) return null;
+            ordered[pos] = start;
+        }
+        return Arrays.asList(ordered);
+    }
+
+    /** Returns all slot IDs reachable from {@code startId} via >= 1 strict edges, or {@code null} on a cycle. */
+    private Set<Integer> reachableFrom(int startId, Map<Integer, Set<Integer>> cache) {
+        if (cache.containsKey(startId)) return cache.get(startId);
+        Set<Integer> reachable = new HashSet<>();
+        Deque<Integer> queue = new ArrayDeque<>();
+        for (Integer nb : strictRefOrder.getOrDefault(startId, Set.of())) {
+            if (reachable.add(nb)) queue.add(nb);
+        }
+        int steps = 0;
+        while (!queue.isEmpty()) {
+            if ((++steps & 255) == 0) EncodingBudget.check();
+            int cur = queue.remove();
+            if (cur == startId) {
+                cache.put(startId, null);
+                return null;
+            }
+            for (Integer nb : strictRefOrder.getOrDefault(cur, Set.of())) {
+                if (reachable.add(nb)) queue.add(nb);
+            }
+        }
+        cache.put(startId, reachable);
+        return reachable;
     }
 
     private void collectPinnedInts(BoolExpr expr, Set<Integer> seen) {
