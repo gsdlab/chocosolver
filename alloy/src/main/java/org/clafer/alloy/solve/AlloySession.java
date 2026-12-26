@@ -184,8 +184,8 @@ public final class AlloySession {
         world = CompUtil.parseEverything_fromString(rep, model);
         sigs = world.getAllSigs();
         Util.splitFacts(world.getAllReachableSigs());
-        dynamic = isDynamic(sigs);
         command = world.getAllCommands().get(0);
+        dynamic = isDynamic(sigs, command);
         modelFile = command.pos.filename;
         this.symmetryMetadata = symmetryMetadata;
         this.constraintsMutated = false;
@@ -781,8 +781,13 @@ public final class AlloySession {
         return xml.toString();
     }
 
-    // A dynamic model has mutable sigs or fields; its solutions are traces.
-    private static boolean isDynamic(SafeList<Sig> sigs) {
+    // A dynamic model has mutable sigs or fields, or a temporal trace bound (`steps`);
+    // Alloy 6 solves any command with maxprefix > 0 in temporal mode, so its solutions
+    // are traces enumerated by blocking previously seen visible relations.
+    private static boolean isDynamic(SafeList<Sig> sigs, Command command) {
+        if (command.maxprefix > 0) {
+            return true;
+        }
         for (Sig sig : sigs) {
             if (sig.isVariable != null) {
                 return true;
