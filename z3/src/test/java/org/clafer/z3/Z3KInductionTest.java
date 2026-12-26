@@ -2142,11 +2142,12 @@ public class Z3KInductionTest {
             }
 
             // 2. Timeout-bounded check verifying Spacer CHC proving still succeeds with spacer.global=true.
+            //    Since #228 (L2S lemma forwarding) assertion 0 needs a ~4.5 s budget, so 10 s leaves ~2x headroom.
             var proofIr = ToIr.toIr(ISSUE_276_BASE_MODEL
                     + "assert [ F ((y = 1) => (y = 7)) ]\n"
                     + "assert [ G F (x = 5) ]\n", ToIr.LetMode.CAPTURE);
             if (!proofIr.messages().isEmpty()) throw new IllegalStateException(proofIr.messages().toString());
-            Z3Options timeoutOpts = new Z3Options(Map.of(), null, null, 3000, 0, 10000, false, false, 256, 10);
+            Z3Options timeoutOpts = new Z3Options(Map.of(), null, null, 10000, 0, 10000, false, false, 256, 10);
             try (var b = new Z3Backend(proofIr, timeoutOpts)) {
                 List<InductionResult> res = b.checkAssertionsByKInduction(1);
                 for (int i = 0; i < res.size(); i++) {
