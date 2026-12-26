@@ -33,11 +33,16 @@ public final class Z3Backend implements Backend, AutoCloseable {
     private final Loader loader;
     private final String fileName;
     private Z3Options options;
+    private boolean dynamic;
+    private int traceLength;
+    private boolean closed;
     private ToIr.Result input;
     private Ir.Model core;
     private GuardedLowering lowering;
     private BigInteger intLow;
     private BigInteger intHigh;
+    private SlotAllocator.Metadata metadata;
+    private Set<String> staticNames = Set.of();
     private SolverSession session;
     private SlotAllocator slots;
     private ExpressionEncoder expressions;
@@ -72,61 +77,130 @@ public final class Z3Backend implements Backend, AutoCloseable {
     private void reloadWithinBudget() throws Exception {
         ToIr.Result next = loader.load();
         if (!next.messages().isEmpty()) throw new IllegalArgumentException(String.join("\n", next.messages()));
-        boolean dynamic = options.traceLength() > 0 || next.model().options().traceLength().isPresent()
+        boolean nextDynamic = options.traceLength() > 0 || next.model().options().traceLength().isPresent()
                 || Core.firstTemporal(next.model()).isPresent();
         int length = options.traceLength() > 0 ? options.traceLength() : next.model().options().traceLength().orElse(10);
-        if (dynamic && !next.model().objectives().isEmpty() && options.temporalObjectives() == Z3Options.TemporalObjectivePolicy.REJECT)
+        if (nextDynamic && !next.model().objectives().isEmpty() && options.temporalObjectives() == Z3Options.TemporalObjectivePolicy.REJECT)
             throw new UnsupportedModel(next.model().objectives().getFirst().span(), "temporal objectives without an explicit time policy");
-        if (dynamic) {
+        if (nextDynamic) {
+            if (length < 1) throw new IllegalArgumentException("Trace length must be positive");
+            if (length > 1000) throw new UnsupportedModel(next.model().span(), "trace lengths above 1000");
             Ir.Model m = next.model();
             next = new ToIr.Result(new Ir.Model(m.span(), new Ir.Options(m.options().core(), OptionalInt.of(length)),
                     m.elements(), m.objectives(), m.assertions()), next.diagnostics(), next.errors(), next.scopes(), next.files(), next.names());
         }
-        GuardedLowering lowering = new GuardedLowering();
-        Ir.Model lowered = lowering.lower(next, dynamic);
+        GuardedLowering nextLowering = new GuardedLowering();
+        Ir.Model lowered = nextLowering.lower(next, nextDynamic);
+        var sourceOptions = next.files().options();
+        BigInteger low = options.minInt() != null ? options.minInt() : sourceOptions.minInt().isPresent()
+                ? BigInteger.valueOf(sourceOptions.minInt().getAsLong()) : null;
+        BigInteger high = options.maxInt() != null ? options.maxInt() : sourceOptions.maxInt().isPresent()
+                ? BigInteger.valueOf(sourceOptions.maxInt().getAsLong()) : null;
+        long digits = next.scopes().orElseThrow().decimalDigits();
+        if (digits < 0) throw new IllegalArgumentException("Negative decimal scale");
+        Math.toIntExact(digits);
+        SlotAllocator.Metadata freshMetadata = new SlotAllocator.Metadata(lowered, next.scopes().orElseThrow(), options);
+        Map<String, Sugarer.ClaferInfo> names = new LinkedHashMap<>();
+        Map<String, JsonGenerator.Info> freshInfos = new LinkedHashMap<>(JsonGenerator.infos(next.names().clafers()));
+        for (Ir.ClaferDecl d : freshMetadata.declarations.values()) {
+            JsonGenerator.Info info = freshInfos.get(d.name().text());
+            String ident = info == null ? d.name().text() : info.ident();
+            Ir.RefDecl refDecl = freshMetadata.reference(d);
+            String ref = refDecl == null ? null : refDecl.target().text();
+            names.put(d.name().text(), new Sugarer.ClaferInfo(ident, d.superName().map(Ir.Name::text).orElse(null), ref));
+            freshInfos.putIfAbsent(d.name().text(), new JsonGenerator.Info(ident, d.superName().map(Ir.Name::text).orElse(null),
+                    ref, d.card().low(), d.card().high()));
+        }
+        Sugarer.Naming freshNaming = new Sugarer.Naming(names, UnaryOperator.identity(), options.useUids(), options.addTypes(), Map.of());
+
+        Set<String> freshStatics = Set.of();
+        if (nextDynamic) {
+            freshStatics = new HashSet<>();
+            TemporalEncoding.staticNames(next.model(), freshStatics);
+        }
+        if (nextDynamic && (lowered.objectives().isEmpty() || options.kInductionDepth() > 0)) {
+            // Defer bounded TemporalEncoding and SolverSession until a bounded operation actually needs them,
+            // so k-induction and metadata/REPL setup avoid building and pinning an unused native lasso context.
+            // Models with explicit temporal objectives outside k-induction still build eagerly so unsupported
+            // objective scalar kinds fail before search, matching static optimization.
+            freshMetadata.checkTemporalAllocationSize(options.maxSlots(), freshStatics);
+            if (options.kInductionDepth() == 0) {
+                int depth = TemporalFormula.pastDepth(lowered, nextLowering);
+                if (length + (long) depth * length > 10000)
+                    throw new IllegalArgumentException("Temporal history expansion exceeds 10000 states");
+            }
+            EncodingBudget.check();
+            if (session != null) session.close();
+            session = null; slots = null; expressions = null; decoder = null;
+            optimization = null; instances = null; temporal = null;
+            dynamic = true; traceLength = length;
+            input = next; core = lowered; lowering = nextLowering; intLow = low; intHigh = high;
+            metadata = freshMetadata; staticNames = freshStatics; infos = freshInfos; naming = freshNaming;
+            number = 0;
+            return;
+        }
+
         SolverSession fresh = new SolverSession(options);
         try {
-            NumericEncoding numeric = new NumericEncoding(fresh.context, next.scopes().orElseThrow().decimalDigits());
-            var sourceOptions = next.files().options();
-            BigInteger low = options.minInt() != null ? options.minInt() : sourceOptions.minInt().isPresent()
-                    ? BigInteger.valueOf(sourceOptions.minInt().getAsLong()) : null;
-            BigInteger high = options.maxInt() != null ? options.maxInt() : sourceOptions.maxInt().isPresent()
-                    ? BigInteger.valueOf(sourceOptions.maxInt().getAsLong()) : null;
-            TemporalEncoding freshTemporal = dynamic ? new TemporalEncoding(fresh, next, lowered, lowering, numeric, options, length, low, high) : null;
-            SlotAllocator allocated = dynamic ? freshTemporal.frames.getFirst()
-                    : new SlotAllocator(fresh.context, lowered, next.scopes().orElseThrow(), options);
-            ExpressionEncoder evaluator = new ExpressionEncoder(fresh.context, allocated, numeric, lowering);
-            if (!dynamic) new StructuralEncoder(fresh, allocated, evaluator).encode(lowered, low, high);
+            NumericEncoding numeric = new NumericEncoding(fresh.context, digits);
+            TemporalEncoding freshTemporal = nextDynamic
+                    ? new TemporalEncoding(fresh, next, lowered, nextLowering, numeric, options, length, low, high, freshMetadata) : null;
+            SlotAllocator allocated = nextDynamic ? freshTemporal.frames.getFirst()
+                    : new SlotAllocator(fresh.context, lowered, next.scopes().orElseThrow(), options,
+                            false, 0, null, Set.of(), freshMetadata);
+            ExpressionEncoder evaluator = new ExpressionEncoder(fresh.context, allocated, numeric, nextLowering);
+            if (!nextDynamic) new StructuralEncoder(fresh, allocated, evaluator).encode(lowered, low, high);
             // Compile assertions now as well, so unsupported syntax cannot hide behind an empty search.
-            if (!dynamic) for (Ir.Assertion a : lowered.assertions()) evaluator.evaluate(a.exp(), new ExpressionEncoder.Environment(allocated.root, Map.of()));
-            if (!dynamic) SymmetryBreaking.encode(fresh, allocated, lowered);
+            if (!nextDynamic) for (Ir.Assertion a : lowered.assertions()) evaluator.evaluate(a.exp(), new ExpressionEncoder.Environment(allocated.root, Map.of()));
+            if (!nextDynamic) SymmetryBreaking.encode(fresh, allocated, lowered);
             ModelDecoder freshDecoder = new ModelDecoder(fresh.context, allocated, numeric);
             ParetoSearch freshOptimization = lowered.objectives().isEmpty() ? null
-                    : dynamic ? new ParetoSearch(fresh, freshDecoder, lowered.objectives(),
+                    : nextDynamic ? new ParetoSearch(fresh, freshDecoder, lowered.objectives(),
                             o -> freshTemporal.objective(o, options.temporalObjectives()), freshTemporal::assignment)
                     : new ParetoSearch(fresh, freshDecoder, evaluator, allocated, lowered.objectives());
             EncodingBudget.check();
             if (session != null) session.close();
-            session = fresh; input = next; core = lowered; this.lowering = lowering; intLow = low; intHigh = high;
-            slots = allocated; expressions = evaluator;
+            session = fresh; dynamic = nextDynamic; traceLength = nextDynamic ? length : 0;
+            input = next; core = lowered; lowering = nextLowering; intLow = low; intHigh = high;
+            metadata = freshMetadata; staticNames = freshStatics; slots = allocated; expressions = evaluator;
             decoder = freshDecoder; optimization = freshOptimization; temporal = freshTemporal;
-            Map<String, Sugarer.ClaferInfo> names = new LinkedHashMap<>();
-            infos = new LinkedHashMap<>(JsonGenerator.infos(input.names().clafers()));
-            for (Ir.ClaferDecl d : slots.declarations.values()) {
-                JsonGenerator.Info info = infos.get(d.name().text());
-                String ident = info == null ? d.name().text() : info.ident();
-                String ref = slots.reference(d) == null ? null : slots.reference(d).target().text();
-                names.put(d.name().text(), new Sugarer.ClaferInfo(ident, d.superName().map(Ir.Name::text).orElse(null), ref));
-                infos.putIfAbsent(d.name().text(), new JsonGenerator.Info(ident, d.superName().map(Ir.Name::text).orElse(null),
-                        ref, d.card().low(), d.card().high()));
-            }
-            naming = new Sugarer.Naming(names, UnaryOperator.identity(), options.useUids(), options.addTypes(), Map.of());
+            infos = freshInfos; naming = freshNaming;
             instances = new InstanceIsomorphism(allocated.fixedIdentities);
             number = 0;
         } catch (Throwable error) { fresh.close(); throw error; }
     }
 
-    private void open() { if (session == null) throw new IllegalStateException("Z3 backend is closed"); }
+    /** Lazily materialize the bounded temporal encoding and native Z3 session on first bounded query. */
+    private void ensureBounded() {
+        open();
+        if (!dynamic || temporal != null) return;
+        try (var budget = EncodingBudget.start(options.encodingTimeoutMillis())) {
+            SolverSession fresh = new SolverSession(options);
+            try {
+                NumericEncoding numeric = new NumericEncoding(fresh.context, input.scopes().orElseThrow().decimalDigits());
+                TemporalEncoding freshTemporal = new TemporalEncoding(fresh, input, core, lowering, numeric, options,
+                        traceLength, intLow, intHigh, metadata);
+                SlotAllocator allocated = freshTemporal.frames.getFirst();
+                ExpressionEncoder evaluator = new ExpressionEncoder(fresh.context, allocated, numeric, lowering);
+                ModelDecoder freshDecoder = new ModelDecoder(fresh.context, allocated, numeric);
+                ParetoSearch freshOptimization = core.objectives().isEmpty() ? null
+                        : new ParetoSearch(fresh, freshDecoder, core.objectives(),
+                                o -> freshTemporal.objective(o, options.temporalObjectives()), freshTemporal::assignment);
+                EncodingBudget.check();
+                session = fresh;
+                slots = allocated;
+                expressions = evaluator;
+                decoder = freshDecoder;
+                optimization = freshOptimization;
+                temporal = freshTemporal;
+                instances = new InstanceIsomorphism(allocated.fixedIdentities);
+            } catch (Throwable error) { fresh.close(); throw error; }
+        }
+    }
+
+    boolean hasBoundedSession() { return session != null; }
+
+    private void open() { if (closed) throw new IllegalStateException("Z3 backend is closed"); }
     private Solution.Instance solution(Model model) {
         ClaferModel raw = decoder.decode(model);
         return new Solution.Instance(Sugarer.sugarInstance(naming, raw), options.chocoText() ? ChocoText.print(raw, infos) : null);
@@ -135,7 +209,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
     /** Returns null only after a conclusive UNSAT check of the remaining observable assignments. */
     public Solution.Instance nextInstance() {
         open();
-        if (temporal != null) throw new IllegalStateException("Use nextTrace or nextSolution for a temporal model");
+        if (dynamic) throw new IllegalStateException("Use nextTrace or nextSolution for a temporal model");
         while (true) {
             Model model;
             if (optimization != null) model = optimization.next();
@@ -153,7 +227,8 @@ public final class Z3Backend implements Backend, AutoCloseable {
 
     public Solution.Trace nextTrace() {
         open();
-        if (temporal == null) throw new IllegalStateException("The model is static");
+        if (!dynamic) throw new IllegalStateException("The model is static");
+        ensureBounded();
         if (optimization == null) {
             Model model = temporal.next();
             return model == null ? null : temporal.decode(model, naming);
@@ -166,7 +241,9 @@ public final class Z3Backend implements Backend, AutoCloseable {
 
     public Solution.Trace forkTrace(int state) {
         open();
-        if (temporal == null) throw new IllegalStateException("The model is static");
+        if (!dynamic) throw new IllegalStateException("The model is static");
+        if (state < 0 || state >= traceLength) throw new IllegalArgumentException("Fork state is outside the trace");
+        if (temporal == null) throw new IllegalStateException("Generate a trace before forking");
         if (optimization != null) return reoptimize(temporal.forkRestriction(state));
         Model model = temporal.fork(state);
         return model == null ? null : temporal.decode(model, naming);
@@ -174,7 +251,8 @@ public final class Z3Backend implements Backend, AutoCloseable {
 
     public Solution.Trace nextConfigurationTrace() {
         open();
-        if (temporal == null) throw new IllegalStateException("The model is static");
+        if (!dynamic) throw new IllegalStateException("The model is static");
+        if (temporal == null) throw new IllegalStateException("Generate a trace before requesting another configuration");
         if (optimization != null) return reoptimize(temporal.configurationRestriction());
         Model model = temporal.configuration();
         return model == null ? null : temporal.decode(model, naming);
@@ -198,7 +276,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
         return nextTrace();
     }
 
-    public boolean hasObjectives() { open(); return optimization != null; }
+    public boolean hasObjectives() { open(); return !core.objectives().isEmpty(); }
 
     /** Exact values of the most recently selected Pareto vector, in source objective order. */
     public List<ClaferModel.Value> objectiveValues() {
@@ -211,7 +289,8 @@ public final class Z3Backend implements Backend, AutoCloseable {
      */
     public ParetoBatch nextParetoBatch() {
         open();
-        if (optimization == null) throw new IllegalStateException("The model has no objectives");
+        if (core.objectives().isEmpty()) throw new IllegalStateException("The model has no objectives");
+        ensureBounded();
         return optimization.advance() ? new ParetoBatch(optimization) : null;
     }
 
@@ -252,25 +331,29 @@ public final class Z3Backend implements Backend, AutoCloseable {
         open();
         boolean boundedIntegers = (options.minInt() != null || input.files().options().minInt().isPresent())
                 && (options.maxInt() != null || input.files().options().maxInt().isPresent());
-        return slots.slots.stream().anyMatch(s -> s.reference() != null && switch (s.kind()) {
-            case INTEGER -> !boundedIntegers;
-            case DECIMAL, REAL, STRING, DOUBLE -> true;
-            case BITVEC -> s.bitWidth() > 8;
-            default -> false;
-        });
+        if (slots != null) {
+            return slots.slots.stream().anyMatch(s -> s.reference() != null && switch (s.kind()) {
+                case INTEGER -> !boundedIntegers;
+                case DECIMAL, REAL, STRING, DOUBLE -> true;
+                case BITVEC -> s.bitWidth() > 8;
+                default -> false;
+            });
+        }
+        return metadata.hasUnboundedTemporalReference(boundedIntegers, staticNames);
     }
 
     /** Explain source definedness obligations only when they occur in an unsatisfiable core. */
     public List<String> definednessDiagnostics() {
         open();
+        ensureBounded();
         if (!session.hasNonTrivialDefinedness()) return List.of();
         return unsatCore().stream().filter(item -> item.description().startsWith("definedness of constraint"))
                 .map(item -> input.files().format(new Diagnostic(item.span(), item.description()))).toList();
     }
 
-    SolverSession session() { open(); return session; }
+    SolverSession session() { open(); ensureBounded(); return session; }
 
-    public List<CoreItem> unsatCore() { open(); return session.unsatCore(); }
+    public List<CoreItem> unsatCore() { open(); ensureBounded(); return session.unsatCore(); }
 
     /** Independent checks on the base model, unaffected by next() blocking clauses. */
     public List<AssertionResult> checkAssertions() {
@@ -321,7 +404,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
     private List<InductionResult> checkAssertionsByKInduction(Integer line, int maxDepth, int maxSuffixLength,
             Consumer<InductionResult> listener) {
         open();
-        if (temporal == null) throw new IllegalStateException("k-induction requires a temporal model");
+        if (!dynamic) throw new IllegalStateException("k-induction requires a temporal model");
         List<Ir.Assertion> targets = new ArrayList<>();
         for (Ir.Assertion assertion : core.assertions()) {
             if (line != null && assertion.span().line() != line) continue;
@@ -338,13 +421,14 @@ public final class Z3Backend implements Backend, AutoCloseable {
      */
     public OptionalInt proveNoInfiniteTrace(int maxDepth) {
         open();
-        if (temporal == null) throw new IllegalStateException("k-induction requires a temporal model");
+        if (!dynamic) throw new IllegalStateException("k-induction requires a temporal model");
         return new KInductionChecker(input, core, lowering, options, intLow, intHigh, naming)
                 .proveNoInfiniteTrace(maxDepth);
     }
 
     private List<AssertionResult> checkAssertions(Integer line) {
         open();
+        if (dynamic) ensureBounded();
         List<AssertionResult> results = new ArrayList<>();
         if (temporal != null) {
             for (var assertion : temporal.assertions) if (line == null || assertion.source().span().line() == line)
@@ -375,8 +459,8 @@ public final class Z3Backend implements Backend, AutoCloseable {
     }
 
     /** The scope of each clafer, by its name, as the {@code scope} command shows them. */
-    public Map<String, Long> scopes() { open(); return Collections.unmodifiableMap(slots.scopes); }
-    @Override public boolean isDynamic() { return temporal != null; }
+    public Map<String, Long> scopes() { open(); return Collections.unmodifiableMap(metadata.scopes); }
+    @Override public boolean isDynamic() { return dynamic; }
     @Override public String prompt() { return "\nZ3> "; }
     @Override public String help() { return "next, check, ki [MAX_K], scope [UID N], r (reload), unsatCore, fork STATE, config, tl N, quit\n"; }
     @Override public void start(Repl.Io io) { io.out().println("Z3 " + (isDynamic() ? "temporal" : "static") + " backend; type help for commands."); }
@@ -472,12 +556,13 @@ public final class Z3Backend implements Backend, AutoCloseable {
         return status;
     }
     @Override public boolean command(Repl.Io io, String input, List<String> words, Repl.Context context) throws Exception {
+        open();
         if (words.isEmpty()) return false;
         switch (words.getFirst()) {
             case "r", "reload" -> { reload(); io.out().println("Reloaded."); }
             case "scope" -> {
-                if (words.size() == 1) slots.scopes.forEach((uid, n) -> io.out().println(uid + " = " + n));
-                else if (words.size() == 3 && slots.declarations.containsKey(words.get(1))) {
+                if (words.size() == 1) metadata.scopes.forEach((uid, n) -> io.out().println(uid + " = " + n));
+                else if (words.size() == 3 && metadata.declarations.containsKey(words.get(1))) {
                     Map<String, Long> scopes = new LinkedHashMap<>(options.scopes());
                     scopes.put(words.get(1), Long.parseLong(words.get(2)));
                     Z3Options previous = options;
@@ -521,5 +606,14 @@ public final class Z3Backend implements Backend, AutoCloseable {
     @Override public JsonGenerator.Info jsonInfo(String uid) { return infos.get(uid); }
     @Override public String modelFileName() { return fileName; }
     @Override public void quit() { close(); }
-    @Override public void close() { if (session != null) { session.close(); session = null; } }
+    @Override public void close() {
+        closed = true;
+        if (session != null) { session.close(); session = null; }
+        temporal = null;
+        slots = null;
+        expressions = null;
+        decoder = null;
+        optimization = null;
+        instances = null;
+    }
 }

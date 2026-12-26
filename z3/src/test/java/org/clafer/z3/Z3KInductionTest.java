@@ -2665,4 +2665,339 @@ public class Z3KInductionTest {
         assertTrue("Expected assertion 1 result line:\n" + output,
                 output.contains("RESULT[1]="));
     }
+
+    @Test public void kInductionAndNoInfiniteTraceSkipEagerBoundedEncoding() throws Exception {
+        String source = """
+                A ?
+                x -> integer := 0
+                [ G (let old = x.dref in X (x = old + 1 || x = old)) ]
+                assert [ G (x >= 0) ]
+                assert [ G some A ]
+                """;
+        var input = ToIr.toIr(source, ToIr.LetMode.CAPTURE);
+        assertEquals(input.messages().toString(), List.of(), input.messages());
+        Z3Options opts = Z3Options.DEFAULT.withKInductionDepth(10);
+
+        try (var b = new Z3Backend(input, opts)) {
+            assertTrue(b.isDynamic());
+            assertFalse("Temporal Z3Backend should not eagerly allocate bounded TemporalEncoding/SolverSession",
+                    b.hasBoundedSession());
+            assertTrue(b.scopes().containsKey("A"));
+            assertTrue(b.scopes().containsKey("x"));
+            assertFalse(b.hasObjectives());
+            assertTrue(b.needsEnumerationLimit());
+            assertNotNull(b.jsonInfo("x"));
+            assertEquals("x", b.names().apply("x"));
+
+            assertEquals(OptionalInt.empty(), b.proveNoInfiniteTrace(3));
+            assertFalse(b.hasBoundedSession());
+
+            List<InductionResult> results = b.checkAssertionsByKInduction();
+            assertEquals(2, results.size());
+            assertEquals(InductionStatus.PROVED, results.get(0).status());
+            assertEquals(InductionStatus.COUNTEREXAMPLE, results.get(1).status());
+            assertNotNull(results.get(1).witness());
+            assertFalse("checkAssertionsByKInduction must not materialize bounded TemporalEncoding",
+                    b.hasBoundedSession());
+
+            var outBytes = new java.io.ByteArrayOutputStream();
+            var io = new Repl.Io(new java.io.BufferedReader(new java.io.StringReader("")),
+                    new java.io.PrintStream(outBytes), new java.io.PrintStream(outBytes));
+            int status = b.checkStatus(io, null, shown -> {
+                String json = JsonGenerator.solutionJSON(shown.solution(), b::jsonInfo);
+                assertTrue(json, json.contains("\"states\""));
+            });
+            assertEquals(2, status);
+            assertFalse("checkStatus in k-induction mode must not materialize bounded TemporalEncoding",
+                    b.hasBoundedSession());
+
+            // Calling a bounded method lazily materializes TemporalEncoding and SolverSession.
+            Solution.Trace trace = b.nextTrace();
+            assertNotNull(trace);
+            assertTrue(b.hasBoundedSession());
+
+            // Bounded assertion checking uses the materialized bounded encoding.
+            var bounded = b.checkAssertions();
+            assertEquals(2, bounded.size());
+            assertEquals(Z3Backend.AssertionStatus.HOLDS, bounded.get(0).status());
+            assertEquals(Z3Backend.AssertionStatus.COUNTEREXAMPLE, bounded.get(1).status());
+        }
+
+        // Closing a lazy temporal backend (without ever materializing bounded encoding) marks it closed.
+        Z3Backend closedLazy = new Z3Backend(input, opts);
+        assertFalse(closedLazy.hasBoundedSession());
+        closedLazy.close();
+        assertFalse(closedLazy.hasBoundedSession());
+        assertThrows(IllegalStateException.class, closedLazy::checkAssertionsByKInduction);
+        assertThrows(IllegalStateException.class, () -> closedLazy.proveNoInfiniteTrace(2));
+        assertThrows(IllegalStateException.class, closedLazy::nextTrace);
+        assertThrows(IllegalStateException.class, closedLazy::checkAssertions);
+        assertThrows(IllegalStateException.class, closedLazy::unsatCore);
+        assertThrows(IllegalStateException.class, closedLazy::scopes);
+        assertThrows(IllegalStateException.class, closedLazy::needsEnumerationLimit);
+        assertThrows(IllegalStateException.class, closedLazy::hasObjectives);
+        assertThrows(IllegalStateException.class, closedLazy::objectiveValues);
+        assertThrows(IllegalStateException.class, closedLazy::nextParetoBatch);
+        var dummyIo = new Repl.Io(new java.io.BufferedReader(new java.io.StringReader("")),
+                new java.io.PrintStream(new java.io.ByteArrayOutputStream()),
+                new java.io.PrintStream(new java.io.ByteArrayOutputStream()));
+        assertThrows(IllegalStateException.class, () -> closedLazy.command(dummyIo, "r", List.of("r"), null));
+    }
+
+    @Test public void replKInductionAndReloadKeepTemporalEncodingLazyUntilBoundedQuery() throws Exception {
+        var dynamicSource = new java.util.concurrent.atomic.AtomicBoolean(true);
+        Z3Backend.Loader loader = () -> ToIr.toIr(dynamicSource.get()
+                ? "A ?\n[ initially some A ]\n[ G (some A => X some A) ]\nassert [ G some A ]\n"
+                : "A\nassert [ some A ]\n", ToIr.LetMode.CAPTURE);
+
+        try (var b = new Z3Backend(loader, "model.cfr", Z3Options.DEFAULT)) {
+            assertTrue(b.isDynamic());
+            assertFalse(b.hasBoundedSession());
+
+            var bytes = new java.io.ByteArrayOutputStream();
+            var io = new Repl.Io(new java.io.BufferedReader(new java.io.StringReader("")),
+                    new java.io.PrintStream(bytes), new java.io.PrintStream(bytes));
+            var ctx = new Repl.Context();
+
+            assertTrue(b.command(io, "scope", List.of("scope"), ctx));
+            assertTrue(b.command(io, "scope A 2", List.of("scope", "A", "2"), ctx));
+            assertEquals(Long.valueOf(2L), b.scopes().get("A"));
+            assertTrue(b.command(io, "tl 4", List.of("tl", "4"), ctx));
+            assertTrue(b.command(io, "ki 5", List.of("ki", "5"), ctx));
+            assertTrue(b.command(io, "r", List.of("r"), ctx));
+            assertFalse("REPL scope/tl/ki/reload commands should not materialize bounded encoding",
+                    b.hasBoundedSession());
+            assertTrue(bytes.toString(), bytes.toString().contains("Assertion proved for all infinite traces"));
+
+            // Bounded REPL command materializes the bounded session.
+            assertTrue(b.command(io, "unsatCore", List.of("unsatCore"), ctx));
+            assertTrue(b.hasBoundedSession());
+
+            // Reloading releases the materialized bounded session and returns to lazy mode.
+            assertTrue(b.command(io, "tl 2", List.of("tl", "2"), ctx));
+            assertFalse(b.hasBoundedSession());
+        }
+
+        // Reloading between dynamic and static models (with traceLength == 0) transitions cleanly.
+        dynamicSource.set(true);
+        try (var b = new Z3Backend(loader, "model.cfr", Z3Options.DEFAULT)) {
+            var bytes = new java.io.ByteArrayOutputStream();
+            var io = new Repl.Io(new java.io.BufferedReader(new java.io.StringReader("")),
+                    new java.io.PrintStream(bytes), new java.io.PrintStream(bytes));
+            var ctx = new Repl.Context();
+            assertTrue(b.isDynamic());
+            assertFalse(b.hasBoundedSession());
+
+            dynamicSource.set(false);
+            assertTrue(b.command(io, "r", List.of("r"), ctx));
+            assertFalse(b.isDynamic());
+            assertTrue(b.hasBoundedSession());
+            assertNotNull(b.nextInstance());
+
+            dynamicSource.set(true);
+            assertTrue(b.command(io, "r", List.of("r"), ctx));
+            assertTrue(b.isDynamic());
+            assertFalse(b.hasBoundedSession());
+            assertEquals(InductionStatus.PROVED, b.checkAssertionsByKInduction(3).getFirst().status());
+            assertFalse(b.hasBoundedSession());
+        }
+    }
+
+    @Test public void lazyTemporalMetadataMatchesMaterializedBehaviorAndValidations() throws Exception {
+        // 1. needsEnumerationLimit parity between lazy metadata and materialized slots, including
+        //    all primitive kinds, inherited primitive refs, abstract super with scope 0, and recursive containment.
+        record Case(String source, Z3Options opts, boolean expected) {}
+        Z3Options boundedInts = new Z3Options(Map.of(), java.math.BigInteger.ZERO, java.math.BigInteger.TEN,
+                10000, 0, 10000, false, false, 256, 2);
+        List<Case> cases = List.of(
+                new Case("A ?\n[ G (some A || no A) ]\n", Z3Options.DEFAULT, false),
+                new Case("x -> integer\n[ G (x >= 0) ]\n", Z3Options.DEFAULT, true),
+                new Case("x -> integer\n[ G (x >= 0) ]\n", boundedInts, false),
+                new Case("x -> decimal\n[ G (x >= 0.0) ]\n", boundedInts, true),
+                new Case("x -> real\n[ G (x >= 0) ]\n", boundedInts, true),
+                new Case("x -> double\n[ G (x >= 0.0e0) ]\n", boundedInts, true),
+                new Case("x -> string\n[ G (x = \"a\") ]\n", boundedInts, true),
+                new Case("P ?\n  x -> integer\n[ G no P ]\n",
+                        Z3Options.DEFAULT.withScopes(Map.of("P", 0L)).withTraceLength(2), false),
+                new Case("abstract T\n  x -> integer\nB : T\n[ G (B.x >= 0) ]\n",
+                        Z3Options.DEFAULT.withTraceLength(2), true),
+                new Case("abstract T -> integer\nB : T\n[ G (B >= 0) ]\n",
+                        Z3Options.DEFAULT.withTraceLength(2), true),
+                new Case("abstract T -> integer\nB : T\n[ G (B >= 0) ]\n",
+                        Z3Options.DEFAULT.withScopes(Map.of("T", 0L, "B", 1L)).withTraceLength(2), true),
+                new Case("//# OPTIONS --keep-unused\nabstract T\n  x -> integer\nA\n[ G some A ]\n",
+                        Z3Options.DEFAULT.withTraceLength(2), false),
+                new Case("abstract N\n  child : N ?\n  x -> integer\nn : N\n[ G (n.x >= 0) ]\n",
+                        Z3Options.DEFAULT.withTraceLength(2), true)
+        );
+        for (Case c : cases) {
+            var ir = ToIr.toIr(c.source(), ToIr.LetMode.CAPTURE);
+            assertEquals(ir.messages().toString(), List.of(), ir.messages());
+            try (var b = new Z3Backend(ir, c.opts())) {
+                assertTrue(b.isDynamic());
+                assertFalse(b.hasBoundedSession());
+                boolean lazyAnswer = b.needsEnumerationLimit();
+                assertEquals(c.source(), c.expected(), lazyAnswer);
+                assertFalse(b.hasBoundedSession());
+                // needsEnumerationLimit() must also stay consistent on an interrupted thread (no EncodingBudget throw).
+                Thread.currentThread().interrupt();
+                try {
+                    assertEquals(c.source(), lazyAnswer, b.needsEnumerationLimit());
+                } finally {
+                    Thread.interrupted();
+                }
+                b.nextTrace();
+                assertTrue(b.hasBoundedSession());
+                assertEquals(c.source(), lazyAnswer, b.needsEnumerationLimit());
+            }
+        }
+
+        // 2. Direct lazy materialization as the first call on a fresh temporal backend via
+        //    checkAssertions(), non-k-induction checkStatus(), and definednessDiagnostics().
+        var checkIr = ToIr.toIr("A ?\n[ G some A ]\nassert [ G some A ]\n", ToIr.LetMode.CAPTURE);
+        try (var b = new Z3Backend(checkIr, Z3Options.DEFAULT.withTraceLength(2))) {
+            assertFalse(b.hasBoundedSession());
+            assertEquals(Z3Backend.AssertionStatus.HOLDS, b.checkAssertions().getFirst().status());
+            assertTrue(b.hasBoundedSession());
+        }
+        try (var b = new Z3Backend(checkIr, Z3Options.DEFAULT.withTraceLength(2))) {
+            assertFalse(b.hasBoundedSession());
+            var bytes = new java.io.ByteArrayOutputStream();
+            var io = new Repl.Io(new java.io.BufferedReader(new java.io.StringReader("")),
+                    new java.io.PrintStream(bytes), new java.io.PrintStream(bytes));
+            assertEquals(0, b.checkStatus(io, null, shown -> {}));
+            assertTrue(b.hasBoundedSession());
+        }
+        var undefIr = ToIr.toIr("x -> integer = 0\n[ G (1 / x = 1) ]\n", ToIr.LetMode.CAPTURE);
+        try (var b = new Z3Backend(undefIr, Z3Options.DEFAULT.withTraceLength(1))) {
+            assertFalse(b.hasBoundedSession());
+            assertEquals(List.of(), b.definednessDiagnostics());
+            assertTrue(b.hasBoundedSession());
+            assertFalse(b.unsatCore().isEmpty());
+        }
+
+        // 3. forkTrace() and nextConfigurationTrace() fail preconditions without materializing a bounded session.
+        try (var b = new Z3Backend(checkIr, Z3Options.DEFAULT.withTraceLength(2))) {
+            assertFalse(b.hasBoundedSession());
+            var rangeErr = assertThrows(IllegalArgumentException.class, () -> b.forkTrace(2));
+            assertTrue(rangeErr.getMessage(), rangeErr.getMessage().contains("outside the trace"));
+            assertFalse(b.hasBoundedSession());
+            var stateErr = assertThrows(IllegalStateException.class, () -> b.forkTrace(0));
+            assertTrue(stateErr.getMessage(), stateErr.getMessage().contains("Generate a trace before forking"));
+            assertFalse(b.hasBoundedSession());
+            var cfgErr = assertThrows(IllegalStateException.class, b::nextConfigurationTrace);
+            assertTrue(cfgErr.getMessage(), cfgErr.getMessage().contains("Generate a trace before requesting"));
+            assertFalse(b.hasBoundedSession());
+        }
+
+        // 4. Eager constructor validations remain intact for temporal models:
+        //    acyclic maxSlots, recursive containment maxSlots (and REPL scope rollback),
+        //    tl > 1000, temporal history expansion > 10000, negative decimal scale,
+        //    and unsupported temporal objective scalar kind outside k-induction.
+        var bigModel = ToIr.toIr("P 3\n  C 4\n[ G some P ]\n", ToIr.LetMode.CAPTURE);
+        var slotErr = assertThrows(IllegalArgumentException.class,
+                () -> new Z3Backend(bigModel, new Z3Options(Map.of(), null, null, 0, 0, 10, false, false, 256, 2)));
+        assertTrue(slotErr.getMessage(), slotErr.getMessage().contains("needs 15 candidate slots"));
+
+        var recursiveBig = ToIr.toIr("""
+                abstract N
+                  child : N ?
+                n : N
+                P 3
+                  C 4
+                [ G some n ]
+                """, ToIr.LetMode.CAPTURE);
+        var recErr = assertThrows(IllegalArgumentException.class,
+                () -> new Z3Backend(recursiveBig, new Z3Options(Map.of(), null, null, 0, 0, 10, false, false, 256, 2)));
+        assertTrue(recErr.getMessage(), recErr.getMessage().contains("needs at least"));
+
+        var recursiveOnly = ToIr.toIr("abstract N\n  child : N ?\nn : N\n[ G some n ]\n", ToIr.LetMode.CAPTURE);
+        try (var b = new Z3Backend(recursiveOnly, new Z3Options(Map.of(), null, null, 0, 0, 10, false, false, 256, 2))) {
+            assertNotNull(b.nextTrace());
+            assertTrue(b.hasBoundedSession());
+            var bytes = new java.io.ByteArrayOutputStream();
+            var io = new Repl.Io(new java.io.BufferedReader(new java.io.StringReader("")),
+                    new java.io.PrintStream(bytes), new java.io.PrintStream(bytes));
+            var ctx = new Repl.Context();
+            // Failed REPL scope reload on recursive containment rolls back options and preserves materialized session.
+            assertThrows(IllegalArgumentException.class,
+                    () -> b.command(io, "scope child 5", List.of("scope", "child", "5"), ctx));
+            assertEquals(Long.valueOf(1L), b.scopes().get("child"));
+            assertTrue(b.hasBoundedSession());
+            // Failed REPL tl reload (>1000) also rolls back options and preserves materialized session.
+            assertThrows(UnsupportedModel.class,
+                    () -> b.command(io, "tl 1001", List.of("tl", "1001"), ctx));
+            assertTrue(b.hasBoundedSession());
+        }
+
+        var tooLong = ToIr.toIr("A\n[ G some A ]\n", ToIr.LetMode.CAPTURE);
+        var tlErr = assertThrows(UnsupportedModel.class,
+                () -> new Z3Backend(tooLong, Z3Options.DEFAULT.withTraceLength(1001)));
+        assertTrue(tlErr.getMessage(), tlErr.getMessage().contains("trace lengths above 1000"));
+
+        // Temporal history expansion > 10000 fails eagerly outside k-induction (and rolls back REPL tl),
+        // while k-induction mode does not construct bounded TemporalFormula so it remains unaffected.
+        String deepPast = "A\n[ initially (" + "previous ".repeat(11) + "some A || some A) ]\n";
+        var deepPastIr = ToIr.toIr(deepPast, ToIr.LetMode.CAPTURE);
+        var histErr = assertThrows(IllegalArgumentException.class,
+                () -> new Z3Backend(deepPastIr, Z3Options.DEFAULT.withTraceLength(950)));
+        assertTrue(histErr.getMessage(), histErr.getMessage().contains("Temporal history expansion exceeds 10000"));
+        try (var b = new Z3Backend(deepPastIr, Z3Options.DEFAULT.withTraceLength(950).withKInductionDepth(2))) {
+            assertTrue(b.isDynamic());
+            assertFalse(b.hasBoundedSession());
+        }
+
+        // Negative decimal scale fails eagerly on temporal models.
+        var badScaleIr = new ToIr.Result(tooLong.model(), tooLong.diagnostics(), tooLong.errors(),
+                Optional.of(new Scopes(tooLong.scopes().orElseThrow().clafers(), -128, 127, 16, -1)),
+                tooLong.files(), tooLong.names());
+        assertThrows(IllegalArgumentException.class, () -> new Z3Backend(badScaleIr, Z3Options.DEFAULT.withTraceLength(2)));
+
+        // Unsupported double objective with INITIAL policy fails eagerly outside k-induction (matching static).
+        var doubleOptIr = ToIr.toIr("x -> double\n[ G (x >= 0.0e0) ]\n<< minimize x >>\n", ToIr.LetMode.CAPTURE);
+        var optOpts = new Z3Options(Map.of(), null, null, 10000, 0, 10000, true, false, 256, 2,
+                Z3Options.TemporalObjectivePolicy.INITIAL, 10000);
+        assertThrows(UnsupportedModel.class, () -> new Z3Backend(doubleOptIr, optOpts));
+
+        // 5. Failed lazy ensureBounded (e.g., interrupted thread) does not leak a session or corrupt the backend.
+        var simple = ToIr.toIr("A\n[ G some A ]\nassert [ G some A ]\n", ToIr.LetMode.CAPTURE);
+        try (var b = new Z3Backend(simple, Z3Options.DEFAULT.withTraceLength(2))) {
+            assertFalse(b.hasBoundedSession());
+            Thread.currentThread().interrupt();
+            try {
+                assertThrows(Z3Backend.Inconclusive.class, b::nextTrace);
+            } finally {
+                Thread.interrupted();
+            }
+            assertFalse("Failed ensureBounded must leave no leaked SolverSession", b.hasBoundedSession());
+            assertEquals(InductionStatus.PROVED, b.checkAssertionsByKInduction(3).getFirst().status());
+            assertFalse(b.hasBoundedSession());
+            assertNotNull(b.nextTrace());
+            assertTrue(b.hasBoundedSession());
+        }
+
+        // 6. Temporal Pareto optimization stays lazy when kInductionDepth > 0, materializes on demand,
+        //    and invalidates active ParetoBatch instances across reload back into lazy mode.
+        var optIr = ToIr.toIr("x -> integer\n[ G (x >= 1 && x <= 3) ]\n<< minimize x >>\nassert [ G (x >= 1) ]\n",
+                ToIr.LetMode.CAPTURE);
+        try (var b = new Z3Backend(optIr, optOpts.withKInductionDepth(5))) {
+            assertTrue(b.isDynamic());
+            assertTrue(b.hasObjectives());
+            assertEquals(List.of(), b.objectiveValues());
+            assertFalse(b.hasBoundedSession());
+            assertEquals(InductionStatus.PROVED, b.checkAssertionsByKInduction().getFirst().status());
+            assertFalse(b.hasBoundedSession());
+            var batch = b.nextParetoBatch();
+            assertNotNull(batch);
+            assertTrue(b.hasBoundedSession());
+            assertNotNull(batch.nextTrace());
+
+            var bytes = new java.io.ByteArrayOutputStream();
+            var io = new Repl.Io(new java.io.BufferedReader(new java.io.StringReader("")),
+                    new java.io.PrintStream(bytes), new java.io.PrintStream(bytes));
+            assertTrue(b.command(io, "r", List.of("r"), new Repl.Context()));
+            assertFalse(b.hasBoundedSession());
+            assertThrows(IllegalStateException.class, batch::nextTrace);
+        }
+    }
 }
