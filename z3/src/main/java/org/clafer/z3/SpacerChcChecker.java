@@ -265,6 +265,10 @@ final class SpacerChcChecker {
         return true;
     }
 
+    static boolean isFormulaEligible(Expr<?> root) {
+        return checkFormulaEligible(root, new HashSet<>());
+    }
+
     private static boolean checkFormulaEligible(Expr<?> root, Set<Expr<?>> visited) {
         Deque<Expr<?>> stack = new ArrayDeque<>();
         stack.push(root);
