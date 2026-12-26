@@ -149,3 +149,14 @@ abstract Group<S>
 - Models that do not use these constructs (with whitespace before inline `[`
   constraints) bypass `StaticExpansion` in O(n) with identical parse trees,
   IR, scopes, and backend encodings.
+
+### Aggregate occurrences and empty selections
+
+Each individual slice visits each selected slot once. A user-written union keeps
+its operand occurrences for aggregation: `sum (a[0..1] ++ a[1..2])` counts `a[1]`
+twice, just as spelling out the individual indices or using a `let` binding does.
+Set comparisons and cardinality retain their ordinary set semantics.
+
+An empty trailing slice still evaluates its receiver. An undefined receiver does
+not become defined merely because the selected range is empty. Empty decimal
+sums retain the decimal type, including its distinction from `double`.

@@ -434,6 +434,14 @@ final class AlloyLtl {
         if (target.exp() instanceof IClaferId id) {
             return isPrimitive(id.sident()) ? "Int" : id.sident();
         }
+        // Empty slice targets lower to T -- T. A field bound cannot refer to
+        // the mutable alive_T relation used when evaluating ordinary formulas.
+        if (target.exp() instanceof IFunExp f && f.op().equals("--") && f.exps().size() == 2
+                && f.exps().get(0).exp() instanceof IClaferId left
+                && f.exps().get(1).exp() instanceof IClaferId right
+                && left.sident().equals(right.sident())) {
+            return "(" + targetType(c, f.exps().get(0)) + " - " + targetType(c, f.exps().get(1)) + ")";
+        }
         // Field bounds cannot use the arithmetic function calls used in formulas.
         // In particular, genPExp rewrites a negative literal to -1.mul[abs(value)].
         if (target.exp() instanceof IInt i) {

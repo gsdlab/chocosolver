@@ -551,16 +551,16 @@ public class IndexedSequencesBackendTest {
 
     /**
      * B8 end-to-end verification on Choco and Z3:
-     * overlapping slice union {@code sum (a[0..1] ++ a[1..2])} does not double-count {@code a_1},
+     * overlapping slice union {@code sum (a[0..1] ++ a[1..2])} retains both occurrences of {@code a_1},
      * whereas explicit {@code sum (a[0] ++ a[0])} retains Clafer's union-operand sum semantics.
      */
     @Test(timeout = 60000)
-    public void b8OverlappingSliceUnionDoesNotDoubleCountOnChocoAndZ3() throws Exception {
+    public void b8OverlappingSliceUnionRetainsOccurrencesOnChocoAndZ3() throws Exception {
         String source = """
                 //# OPTIONS --minint=0 --maxint=20
                 a[3] -> integer
                 [ a[0] = 2 && a[1] = 3 && a[2] = 5 ]
-                assert [ sum (a[0..1] ++ a[1..2]) = 10 ]
+                assert [ sum (a[0..1] ++ a[1..2]) = 13 ]
                 assert [ sum (a[0] ++ a[0]) = 4 ]
                 """;
         ToIr.Result ir = compile(source);
@@ -722,6 +722,64 @@ public class IndexedSequencesBackendTest {
         assertEquals("Choco let-to-quant should find 6 permutations", 6, countChoco(letToQuantIr, 10));
         assertEquals("Z3 let-to-quant should find 6 permutations", 6, countZ3(letToQuantIr, 10));
         assertEquals("Alloy let-to-quant should find 6 permutations", 6, countAlloy(letToQuantIr, 10));
+    }
+
+    @Test(timeout = 60000)
+    public void sliceUnionsMatchExplicitAndLetBoundOccurrences() throws Exception {
+        for (String operand : List.of("a[0] ++ a[0]", "a[0..0] ++ a[0..0]",
+                "let s = a[0..0] in s ++ s")) {
+            ToIr.Result ir = compile("a[2] -> integer\n[ a[0] = 2 ]\n[ sum (" + operand + ") = 4 ]\n");
+            assertTrue(operand, chocoSolver(ir).find());
+            try (Z3Backend z3 = new Z3Backend(ir)) {
+                assertNotNull(operand, z3.nextInstance());
+            }
+        }
+    }
+
+    @Test(timeout = 60000)
+    public void emptyTrailingSlicesRetainReceiverDefinedness() throws Exception {
+        for (String selection : List.of("x[1..0]", "x[1..0].dref", "z", "z[*]", "z[*].dref")) {
+            for (int divisor : List.of(0, 1)) {
+                String source = "d -> integer = " + divisor + "\nA[2]\n"
+                        + "  x[2] -> integer\n  z[0] -> integer\n"
+                        + "[ no (if (1 / d = 0) then A[0] else A[1])." + selection + " ]\n";
+                ToIr.Result ir = compile(source);
+                try (Z3Backend z3 = new Z3Backend(ir)) {
+                    assertEquals(source, divisor != 0, z3.nextInstance() != null);
+                }
+            }
+        }
+    }
+
+    @Test(timeout = 60000)
+    public void temporalEmptySliceReferenceTargetsUseLegalAlloyBounds() throws Exception {
+        for (String cardinality : List.of("?", "1")) {
+            ToIr.Result ir = compile("//# OPTIONS --tl=2\nn[2] ?\np -> n[0..-1] "
+                    + cardinality + "\n[ initially (no p) ]\n");
+            try (Z3Backend z3 = new Z3Backend(ir)) {
+                assertEquals(cardinality, cardinality.equals("?"), z3.nextTrace() != null);
+            }
+            AlloyBackend alloy = new AlloyBackend(() -> ir, "test.cfr",
+                    new AlloyBackend.Options(4, true, false));
+            try {
+                alloy.prepare();
+                assertEquals(cardinality, cardinality.equals("?"), alloy.next(QUIET) != null);
+            } finally {
+                alloy.quit();
+            }
+        }
+    }
+
+    @Test
+    public void emptyDecimalAggregateRetainsItsType() {
+        for (String suffix : List.of("", ".dref")) {
+            for (String size : List.of("0", "2")) {
+                String source = "d[" + size + "] -> decimal\nv -> double\n[ sum d[1..0]"
+                        + suffix + " = v ]\n";
+                assertFalse(source, ToIr.toIr(source).messages().isEmpty());
+            }
+        }
+        compile("d[2] -> decimal\nv -> decimal\n[ sum d[1..0] = v ]\n");
     }
 
     private static void assertAssertionHoldsChoco(ToIr.Result ir) throws Exception {

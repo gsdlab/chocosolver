@@ -8,7 +8,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -2685,7 +2684,9 @@ final class StaticExpansion {
                     PathResult el = lowerPath(i.otherwise(), ctx, locals);
                     Exp thExp = collapseEmptyAgainstPrim(th, el.primType(), i.then().span());
                     Exp elExp = collapseEmptyAgainstPrim(el, th.primType(), i.otherwise().span());
-                    ScopeNode cs = commonScope(th.elemScope(), el.elemScope());
+                    ScopeNode cs = sameLogicalSlotFamily(th.elemScope(), el.elemScope())
+                            ? mergedLogicalScope(th.elemScope(), el.elemScope())
+                            : commonScope(th.elemScope(), el.elemScope());
                     ScopeNode ds = cs == null ? commonDrefScope(th, el) : null;
                     String dp = cs == null && ds == null ? commonDrefPrim(th, el) : null;
                     yield new PathResult(List.of(new IfThenElse(i.span(), cond, thExp, elExp)),
@@ -2727,25 +2728,11 @@ final class StaticExpansion {
                                         "Union of slices exceeds maximum limit of " + MAX_EXPANSION_ELEMENTS
                                                 + " elements");
                             }
-                            List<Exp> combined;
-                            if (mergedFromSlice) {
-                                combined = new ArrayList<>((int) sum);
-                                Set<String> seenKeys = new LinkedHashSet<>((int) sum);
-                                for (Exp e : l.exps()) {
-                                    if (seenKeys.add(structuralExpKey(e))) {
-                                        combined.add(e);
-                                    }
-                                }
-                                for (Exp e : r.exps()) {
-                                    if (seenKeys.add(structuralExpKey(e))) {
-                                        combined.add(e);
-                                    }
-                                }
-                            } else {
-                                combined = new ArrayList<>((int) sum);
-                                combined.addAll(l.exps());
-                                combined.addAll(r.exps());
-                            }
+                            // Syntactic union operands retain their occurrences for aggregates,
+                            // whether written as individual indices, slices, or let-bound values.
+                            List<Exp> combined = new ArrayList<>((int) sum);
+                            combined.addAll(l.exps());
+                            combined.addAll(r.exps());
                             ScopeNode mergedScope = sameClaferFamily
                                     ? mergedLogicalScope(l.elemScope(), r.elemScope()) : null;
                             String mergedPrim = sameSlicePrim ? l.primType() : null;
@@ -2943,17 +2930,6 @@ final class StaticExpansion {
             return a;
         }
 
-        private static String structuralExpKey(Exp e) {
-            return switch (e) {
-                case ClaferId id -> id.name().path().size() == 1
-                        ? id.name().path().get(0).text()
-                        : SyntaxPrinter.print(id).trim();
-                case Binary b when b.op() == BinaryOp.Join ->
-                        structuralExpKey(b.left()) + "." + structuralExpKey(b.right());
-                default -> SyntaxPrinter.print(e).trim();
-            };
-        }
-
         private String findDirectPrimitiveRefType(ScopeNode scope) {
             if (scope == null) {
                 return null;
@@ -3133,7 +3109,8 @@ final class StaticExpansion {
             }
             if (op == UnaryOp.Sum) {
                 return switch (primType) {
-                    case "integer", "int", "decimal", "real" -> new Literal(span, LiteralKind.Int, "0");
+                    case "integer", "int", "real" -> new Literal(span, LiteralKind.Int, "0");
+                    case "decimal" -> new Literal(span, LiteralKind.Real, "0.0");
                     case "double" -> new Literal(span, LiteralKind.Double, "0.0e0");
                     default -> null;
                 };
@@ -3234,8 +3211,9 @@ final class StaticExpansion {
                 if (member.equals("dref")) {
                     ScopeNode nextScope = directRefScopeOf(left);
                     String nextPrim = nextScope == null ? directRefPrimOf(left) : null;
-                    if (left.exps().isEmpty()) {
-                        return new PathResult(List.of(), nextScope, nextPrim, left.fromSlice());
+                    if (left.alwaysEmpty()
+                            && (left.exps().isEmpty() || nextScope != null || nextPrim != null)) {
+                        return emptyAfterReceiver(left, nextScope, nextPrim, left.fromSlice(), join.span());
                     }
                     List<Exp> out = new ArrayList<>(left.exps().size());
                     for (Exp l : left.exps()) {
@@ -3245,8 +3223,8 @@ final class StaticExpansion {
                 }
                 if (member.equals("parent")) {
                     ScopeNode nextScope = left.elemScope() != null ? left.elemScope().parent : null;
-                    if (left.exps().isEmpty()) {
-                        return new PathResult(List.of(), nextScope, null, left.fromSlice());
+                    if (left.alwaysEmpty()) {
+                        return emptyAfterReceiver(left, nextScope, null, left.fromSlice(), join.span());
                     }
                     List<Exp> out = new ArrayList<>(left.exps().size());
                     for (Exp l : left.exps()) {
@@ -3272,7 +3250,7 @@ final class StaticExpansion {
                     }
                     List<String> names = expandSliceNames(info, List.of(), rightId.span());
                     if (!info.owner().emitted || names.isEmpty()) {
-                        return new PathResult(List.of(), info.prototype(), null, true);
+                        return emptyAfterReceiver(left, info.prototype(), true, join.span());
                     }
                     long prod = (long) left.exps().size() * names.size();
                     if (prod > MAX_EXPANSION_ELEMENTS) {
@@ -3296,8 +3274,9 @@ final class StaticExpansion {
                     fallbackPrim = findChildPrimitiveTypeInTemplate(memberBase.prototypeSuperTemplate, member,
                             Collections.newSetFromMap(new IdentityHashMap<>()));
                 }
-                if (left.exps().isEmpty()) {
-                    return new PathResult(List.of(), nextScope, fallbackPrim, left.fromSlice());
+                if (left.alwaysEmpty()
+                        && (left.exps().isEmpty() || nextScope != null || fallbackPrim != null)) {
+                    return emptyAfterReceiver(left, nextScope, fallbackPrim, left.fromSlice(), join.span());
                 }
                 List<Exp> out = new ArrayList<>(left.exps().size());
                 for (Exp l : left.exps()) {
@@ -3310,6 +3289,41 @@ final class StaticExpansion {
             Exp rExp = collapsePath(right, join.right().span());
             return new PathResult(List.of(new Binary(join.span(), BinaryOp.Join, lExp, rExp)),
                     right.elemScope(), right.primType());
+        }
+
+        /** An empty selection still evaluates its receiver under strict definedness. */
+        private PathResult emptyAfterReceiver(PathResult receiver, ScopeNode elemScope,
+                boolean slice, SourceSpan span) {
+            return emptyAfterReceiver(receiver, elemScope, null, slice, span);
+        }
+
+        private PathResult emptyAfterReceiver(PathResult receiver, ScopeNode elemScope,
+                String resultPrim, boolean slice, SourceSpan span) {
+            if (receiver.exps().isEmpty()) {
+                return new PathResult(List.of(), elemScope, resultPrim, slice);
+            }
+            ScopeNode target = elemScope == null ? null : findEmittedRefTargetType(elemScope);
+            String prim = resultPrim != null ? resultPrim
+                    : target == null ? findEffectivePrimitiveType(elemScope) : null;
+            Exp empty = target == root ? claferIdAt(span, "noclafer") : target == null
+                    ? collapsePath(new PathResult(List.of(), null, prim), span)
+                    : new Binary(span, BinaryOp.Difference,
+                            qualifiedScopeExp(span, target), qualifiedScopeExp(span, target));
+            Exp condition = receiverProbe(collapsePath(receiver, span));
+            Exp guarded = new IfThenElse(span, condition, empty, empty);
+            return new PathResult(List.of(guarded), elemScope,
+                    resultPrim, slice, true, null, null);
+        }
+
+        private Exp receiverProbe(Exp value) {
+            // A conditional may select unrelated generated slot types. Probe
+            // each branch before combining them so no common slot supertype is
+            // needed merely to preserve strict condition/branch definedness.
+            if (value instanceof IfThenElse conditional) {
+                return new IfThenElse(value.span(), conditional.condition(),
+                        receiverProbe(conditional.then()), receiverProbe(conditional.otherwise()));
+            }
+            return new QuantExp(value.span(), Quant.Some, value);
         }
 
         private static boolean isSliceArgs(List<IndexArg> args, int rank) {
@@ -3380,7 +3394,7 @@ final class StaticExpansion {
                             ? info.owner().children.getOrDefault(names.get(0), info.prototype())
                             : info.prototype();
                     if (recv.exps().isEmpty() || !info.owner().emitted || names.isEmpty()) {
-                        return new PathResult(List.of(), elemScope, null, slice);
+                        return emptyAfterReceiver(recv, elemScope, slice, exp.span());
                     }
                     long prod = (long) recv.exps().size() * names.size();
                     if (prod > MAX_EXPANSION_ELEMENTS) {
@@ -3402,7 +3416,7 @@ final class StaticExpansion {
                 boolean slice = recv.fromSlice() || args.stream().anyMatch(a -> !(a instanceof IndexSingle));
                 List<String> names = expandUncheckedNames(member, args, exp.span());
                 if (recv.exps().isEmpty() || names.isEmpty()) {
-                    return new PathResult(List.of(), null, null, slice);
+                    return emptyAfterReceiver(recv, null, slice, exp.span());
                 }
                 long prod = (long) recv.exps().size() * names.size();
                 if (prod > MAX_EXPANSION_ELEMENTS) {

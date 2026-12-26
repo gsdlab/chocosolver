@@ -1123,7 +1123,7 @@ public class IndexedSequencesTest {
     }
 
     @Test
-    public void b8OverlappingSliceUnionDeduplicatesWhileExplicitUnionRetainsOperands() {
+    public void b8OverlappingSliceUnionAndExplicitUnionRetainOperands() {
         String source = """
                 //# OPTIONS --minint=0 --maxint=30
                 a[3] -> integer
@@ -1133,12 +1133,12 @@ public class IndexedSequencesTest {
         ToIr.Result res = ToIr.toIr(source);
         assertEquals(List.of(), res.messages());
         String explicit = ExplicitPrinter.print(res.model(), false);
-        // Overlapping slice union a[0..1] ++ a[1..2] must contain a_1 only once in its sum
+        // Overlapping slice union a[0..1] ++ a[1..2] must retain both occurrences of a_1 in its sum
         String[] lines = explicit.split("\n");
         String sliceSumLine = java.util.Arrays.stream(lines)
                 .filter(l -> l.contains("= 10")).findFirst().orElseThrow();
-        assertEquals("a_1 should appear once in overlapping slice sum: " + sliceSumLine,
-                1, sliceSumLine.split("a_1", -1).length - 1);
+        assertEquals("a_1 should appear twice in overlapping slice sum: " + sliceSumLine,
+                2, sliceSumLine.split("a_1", -1).length - 1);
         String explicitDupLine = java.util.Arrays.stream(lines)
                 .filter(l -> l.contains("= 4")).findFirst().orElseThrow();
         assertEquals("a_0 should appear twice in explicit a[0] ++ a[0] sum: " + explicitDupLine,
@@ -1221,6 +1221,20 @@ public class IndexedSequencesTest {
                 """;
         ToIr.Result res = ToIr.toIr(source);
         assertEquals(List.of(), res.messages());
+    }
+
+    @Test
+    public void guardedEmptySelectionsValidateNavigationAndPreserveRootParent() {
+        for (String receiver : List.of("(if 1 = 1 then A[1..0] else A[1..0])",
+                "(A[1..0] ** A[0])")) {
+            String prefix = "A[2]\n  x[2] -> integer\n[ no " + receiver;
+            for (String member : List.of("missing", "dref")) {
+                String source = prefix + "." + member + " ]\n";
+                assertFalse(source, ToIr.toIr(source).messages().isEmpty());
+            }
+            String source = prefix + ".parent ]\n";
+            assertEquals(source, List.of(), ToIr.toIr(source).messages());
+        }
     }
 
     @Test
