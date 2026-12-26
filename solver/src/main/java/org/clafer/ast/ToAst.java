@@ -388,7 +388,7 @@ public final class ToAst {
     private AstExpr convertTop(Exp exp) {
         try {
             AstExpr value = convert(exp, false);
-            if (!hasLet(exp)) return value;
+            if (!needsDefinedness(exp)) return value;
             AstBoolExpr defined = defined(exp, false);
             if (value instanceof AstBoolExpr predicate) return Asts.and(defined, predicate);
             model.addConstraint(defined, exp.span());
@@ -401,14 +401,17 @@ public final class ToAst {
         }
     }
 
-    private static boolean hasLet(Exp exp) {
+    private int filteredDepth;
+
+    private static boolean needsDefinedness(Exp exp) {
+        if (exp instanceof Ir.FilteredAggregate) return true;
         if (exp instanceof Ir.Call c && c.isLet()) return true;
-        return Core.children(exp).stream().anyMatch(n -> n instanceof Exp e && hasLet(e));
+        return Core.children(exp).stream().anyMatch(n -> n instanceof Exp e && needsDefinedness(e));
     }
 
     /** Definedness is separate from truth: Boolean connectives cannot erase an unused RHS. */
     private AstBoolExpr defined(Exp exp, boolean operand) {
-        if (!operand && !hasLet(exp)) return Asts.equal(Asts.constant(0), Asts.constant(0));
+        if (!operand && !needsDefinedness(exp)) return Asts.equal(Asts.constant(0), Asts.constant(0));
         if (exp instanceof Ir.Call let && let.isLet()) {
             Exp rhs = let.args().get(1);
             AstBoolExpr rhsDefined = defined(rhs, true);
@@ -416,6 +419,28 @@ public final class ToAst {
             locals.push(Map.of(((Ir.NameExp) let.args().getFirst()).name(), value));
             try { return Asts.and(rhsDefined, defined(let.args().get(2), operand)); }
             finally { locals.pop(); }
+        }
+        if (exp instanceof Ir.FilteredAggregate a) {
+            AstBoolExpr domainDefined = defined(a.domain(), true);
+            AstSetExpr domain = set(a, convert(a.domain(), false));
+            AstLocal local = Asts.local(a.local().text());
+            locals.push(Map.of(a.local().text(), local));
+            filteredDepth++;
+            try {
+                AstBoolExpr filterDefined = defined(a.filter(), true);
+                AstBoolExpr filter = bool(a, convert(a.filter(), false));
+                AstBoolExpr bodyDefined = defined(a.body(), true);
+                // Compile definedness under the same evaluation guards as values.
+                // An implication alone would still compile partial arithmetic in
+                // the skipped body and impose its auxiliary bounds on the model.
+                AstSetExpr filtersDefined = new AstFilteredAggregate(true, local, domain,
+                        Asts.equal(Asts.constant(1), Asts.constant(1)),
+                        Asts.ifThenElse(filterDefined, Asts.constant(1), Asts.constant(0)));
+                AstSetExpr bodiesDefined = new AstFilteredAggregate(true, local, domain, filter,
+                        Asts.ifThenElse(bodyDefined, Asts.constant(1), Asts.constant(0)));
+                return Asts.and(domainDefined, Asts.equal(filtersDefined, Asts.constant(1)),
+                        Asts.equal(bodiesDefined, Asts.constant(1)));
+            } finally { filteredDepth--; locals.pop(); }
         }
         if (exp instanceof Ir.Quantified q) return definedQuantified(q, operand, 0);
         if (exp instanceof Ir.Binary b && lowering.guards.contains(b)) {
@@ -499,6 +524,16 @@ public final class ToAst {
                 AstSetExpr c = set(e, consequent);
                 AstSetExpr a = set(e, alternative);
                 yield new AstTernary(antecedent, typedBeside(c, a), typedBeside(a, c));
+            }
+            case Ir.FilteredAggregate a -> {
+                AstSetExpr domain = set(a, convert(a.domain(), false));
+                AstLocal local = Asts.local(a.local().text());
+                locals.push(Map.of(a.local().text(), local));
+                filteredDepth++;
+                try {
+                    yield new AstFilteredAggregate(a.product(), local, domain,
+                            bool(a, convert(a.filter(), false)), set(a, convert(a.body(), false)));
+                } finally { filteredDepth--; locals.pop(); }
             }
             case Ir.Quantified e -> quantified(e);
             case Ir.QuantifiedSet e -> {
@@ -601,6 +636,14 @@ public final class ToAst {
     private AstExpr binary(Ir.Binary e, boolean relation) {
         List<AstExpr> operands = e.operands().stream().map(o -> convert(o, relation)).toList();
         BinaryOp op = e.op();
+        if (filteredDepth > 0 && (op == BinaryOp.DIV || op == BinaryOp.MOD)) {
+            List<AstExpr> safe = new ArrayList<>(operands);
+            for (int i = 1; i < safe.size(); i++) {
+                AstSetExpr divisor = Asts.add(set(e, safe.get(i)), Asts.constant(0));
+                safe.set(i, new AstTernary(Asts.notEqual(divisor, Asts.constant(0)), divisor, Asts.constant(1)));
+            }
+            operands = safe;
+        }
         if (ArithmOps.containsKey(op)) {
             return new AstArithm(ArithmOps.get(op), operands.stream().map(o -> set(e, o)).toArray(AstSetExpr[]::new));
         }

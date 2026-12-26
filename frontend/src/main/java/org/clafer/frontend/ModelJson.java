@@ -187,6 +187,10 @@ final class ModelJson {
                             : tag(switch (i.bind()) { case LOCAL -> "LocalBind"; case CAPTURED -> "CapturedBind";
                                 default -> "GlobalBind"; }, "contents", i.bound()));
             case Fun f -> tag("IFunExp", "_op", f.op(), "_exps", f.args().stream().map(x -> expression(x, false, locals)).toList());
+            case FoldE a -> tag("IFilteredAggregate", "_product", a.product(), "_local", a.local(),
+                    "_domain", expression(a.domain(), false, locals),
+                    "_filter", expression(a.filter(), false, extend(locals, List.of(a.local()))),
+                    "_body", expression(a.body(), false, extend(locals, List.of(a.local()))));
             case LetE l -> tag("ILet", "_letName", l.local(), "_letValue", expression(l.value(), false, locals),
                     "_letBody", expression(l.body(), false, extend(locals, List.of(l.local()))));
             case Q q -> {
@@ -216,6 +220,7 @@ final class ModelJson {
             case Id i -> originalIds.add(i);
             case Fun f -> f.args().forEach(this::rememberIds);
             case Q q -> { q.decls().forEach(d -> rememberIds(d.body())); rememberIds(q.body()); }
+            case FoldE a -> { rememberIds(a.domain()); rememberIds(a.filter()); rememberIds(a.body()); }
             case LetE l -> { rememberIds(l.value()); rememberIds(l.body()); }
             default -> {}
         }
