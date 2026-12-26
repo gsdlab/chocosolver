@@ -25,19 +25,20 @@ class DependencyDownloads(unittest.TestCase):
         self.pin = {'url': 'https://example.invalid/tool.jar',
                     'sha256': hashlib.sha256(self.payload).hexdigest()}
 
-    def rate_limit(self, retry_after=None):
+    def http_error(self, code=429, retry_after=None):
         headers = {} if retry_after is None else {'Retry-After': retry_after}
-        return HTTPError(self.pin['url'], 429, 'Too Many Requests', headers, io.BytesIO())
+        return HTTPError(self.pin['url'], code, 'Download failed', headers, io.BytesIO())
 
-    def test_rate_limit_recovery_obeys_retry_after_and_caches_only_verified_bytes(self):
+    def test_transient_error_recovery_obeys_retry_after_and_caches_only_verified_bytes(self):
         now = 1609459200
         cases = [('7', 7), (formatdate(now + 12, usegmt=True), 12),
                  (None, 5), ('invalid', 5), ('-2', 5), ('0', 0),
                  (formatdate(now - 12, usegmt=True), 0), ('999999', 60)]
-        for header, delay in cases:
-            with self.subTest(header=header), tempfile.TemporaryDirectory() as temporary:
+        for code, header, delay in [(code, header, delay)
+                                    for code in (429, 502, 503, 504) for header, delay in cases]:
+            with self.subTest(code=code, header=header), tempfile.TemporaryDirectory() as temporary:
                 cache = Path(temporary)
-                error = self.rate_limit(header)
+                error = self.http_error(code, header)
                 with patch('package.time.sleep') as sleep, patch('package.time.time', return_value=now), \
                         patch('urllib.request.urlopen', side_effect=[error, io.BytesIO(self.payload)]) as download:
                     result = dependency('tool.jar', self.pin, cache)
@@ -47,22 +48,49 @@ class DependencyDownloads(unittest.TestCase):
                 self.assertEqual(cache / 'tool.jar', result)
                 self.assertEqual(self.payload, result.read_bytes())
 
-    def test_repeated_rate_limits_are_bounded_and_leave_no_cache(self):
+    def test_repeated_transient_errors_are_bounded_and_leave_no_cache(self):
+        for codes in ([429] * 5, [502] * 5, [503] * 5, [504] * 5, [429, 502, 503, 504, 503]):
+            with self.subTest(codes=codes), tempfile.TemporaryDirectory() as temporary:
+                cache = Path(temporary)
+                errors = [self.http_error(code) for code in codes]
+                with patch('package.time.sleep') as sleep, \
+                        patch('urllib.request.urlopen', side_effect=errors) as download:
+                    with self.assertRaises(HTTPError) as raised:
+                        dependency('tool.jar', self.pin, cache)
+                self.assertIs(errors[-1], raised.exception)
+                self.assertEqual(5, download.call_count)
+                self.assertEqual([5, 10, 20, 40], [call.args[0] for call in sleep.call_args_list])
+                self.assertTrue(all(error.fp.closed for error in errors))
+                self.assertEqual([], list(cache.iterdir()))
+
+    def test_last_attempt_can_recover_from_gateway_overload(self):
         with tempfile.TemporaryDirectory() as temporary:
             cache = Path(temporary)
-            errors = [self.rate_limit() for _ in range(5)]
+            errors = [self.http_error(503) for _ in range(4)]
+            with patch('package.time.sleep') as sleep, \
+                    patch('urllib.request.urlopen', side_effect=[*errors, io.BytesIO(self.payload)]) as download:
+                result = dependency('tool.jar', self.pin, cache)
+            self.assertEqual(self.payload, result.read_bytes())
+            self.assertEqual(5, download.call_count)
+            self.assertEqual(4, sleep.call_count)
+            self.assertTrue(all(error.fp.closed for error in errors))
+
+    def test_permanent_error_after_gateway_error_stops_without_caching(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            cache = Path(temporary)
+            errors = [self.http_error(503), self.http_error(404)]
             with patch('package.time.sleep') as sleep, \
                     patch('urllib.request.urlopen', side_effect=errors) as download:
                 with self.assertRaises(HTTPError) as raised:
                     dependency('tool.jar', self.pin, cache)
             self.assertIs(errors[-1], raised.exception)
-            self.assertEqual(5, download.call_count)
-            self.assertEqual([5, 10, 20, 40], [call.args[0] for call in sleep.call_args_list])
+            self.assertEqual(2, download.call_count)
+            sleep.assert_called_once_with(5)
             self.assertTrue(all(error.fp.closed for error in errors))
             self.assertEqual([], list(cache.iterdir()))
 
     def test_other_http_errors_fail_without_retries_or_cache(self):
-        for code in (403, 404, 503):
+        for code in (400, 401, 403, 404, 500, 501, 505):
             with self.subTest(code=code), tempfile.TemporaryDirectory() as temporary:
                 cache = Path(temporary)
                 error = HTTPError(self.pin['url'], code, 'Failure', {}, io.BytesIO())
@@ -76,15 +104,16 @@ class DependencyDownloads(unittest.TestCase):
                 self.assertEqual([], list(cache.iterdir()))
 
     def test_checksum_failure_after_retry_is_not_retried_or_cached(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            cache = Path(temporary)
-            with patch('package.time.sleep') as sleep, \
-                    patch('urllib.request.urlopen', side_effect=[self.rate_limit('0'), io.BytesIO(b'corrupt')]) as download:
-                with self.assertRaisesRegex(ValueError, 'Downloaded dependency checksum mismatch'):
-                    dependency('tool.jar', self.pin, cache)
-            self.assertEqual(2, download.call_count)
-            sleep.assert_called_once_with(0)
-            self.assertEqual([], list(cache.iterdir()))
+        for code in (429, 502, 503, 504):
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as temporary:
+                cache = Path(temporary)
+                with patch('package.time.sleep') as sleep, \
+                        patch('urllib.request.urlopen', side_effect=[self.http_error(code, '0'), io.BytesIO(b'corrupt')]) as download:
+                    with self.assertRaisesRegex(ValueError, 'Downloaded dependency checksum mismatch'):
+                        dependency('tool.jar', self.pin, cache)
+                self.assertEqual(2, download.call_count)
+                sleep.assert_called_once_with(0)
+                self.assertEqual([], list(cache.iterdir()))
 
     def test_verified_cache_does_not_download_or_wait(self):
         with tempfile.TemporaryDirectory() as temporary:

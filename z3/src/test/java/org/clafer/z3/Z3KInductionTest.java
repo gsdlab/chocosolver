@@ -1816,6 +1816,33 @@ public class Z3KInductionTest {
         }
     }
 
+    /** Bitvectors keep their multiplicity in let bindings too, with wrapping aggregates. */
+    @Test public void frameConstantBitVectorLetsInSafetyAssertions() throws Exception {
+        String source = """
+                x -> bv8
+                [ x = 0 || x = 1 ]
+                [ initially x = 0 ]
+                [ G (let old = x.dref in X (x = 1 - old)) ]
+                assert [ let s = (bv8(1) ++ bv8(1)) in G (sum s = 2) ]
+                assert [ let s = (bv8(1) ++ bv8(1)) in G (sum s = 1) ]
+                assert [ let s = (bv8(0x10) ++ bv8(0x10)) in G (product s = 0) ]
+                assert [ G (let s = (x.dref ++ x.dref) in X (sum s = 0)) ]
+                assert [ G (let s = (x.dref ++ x.dref) in X (sum s != 1)) ]
+                """;
+        boolean[] holds = {true, false, true, false, true};
+        try (var b = backend(source)) {
+            var bounded = b.checkAssertions();
+            var ki = b.checkAssertionsByKInduction(5);
+            assertEquals(holds.length, ki.size());
+            for (int i = 0; i < holds.length; i++) {
+                assertEquals("bounded " + i, holds[i] ? Z3Backend.AssertionStatus.HOLDS
+                        : Z3Backend.AssertionStatus.COUNTEREXAMPLE, bounded.get(i).status());
+                assertEquals("ki " + i + ": " + ki.get(i), holds[i] ? InductionStatus.PROVED
+                        : InductionStatus.COUNTEREXAMPLE, ki.get(i).status());
+            }
+        }
+    }
+
     @Test public void frameConstantLetPreservesOccurrencesAndShadowingInSafetyAssertions() throws Exception {
         // 1. Duplicate-value let union with sum & product (issue #226):
         //    both bounded Z3 and k-induction (including plain SafetyAssertionCompiler without l2s)

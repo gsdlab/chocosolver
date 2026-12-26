@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.clafer.assertion.Assertion;
+import org.clafer.frontend.BitVec;
 import org.clafer.frontend.Core;
 import org.clafer.frontend.Diagnostic;
 import org.clafer.frontend.ExplicitParser;
@@ -92,6 +93,10 @@ public final class ToAst {
             BinaryOp.LT, AstCompare.Op.LessThan, BinaryOp.LE, AstCompare.Op.LessThanEqual,
             BinaryOp.GT, AstCompare.Op.GreaterThan, BinaryOp.GE, AstCompare.Op.GreaterThanEqual);
     private static final Set<String> Unsolved = Set.of("real", "double");
+
+    private static boolean isUnsolvedPrimitive(String name) {
+        return Unsolved.contains(name) || BitVec.isTypeName(name);
+    }
 
     private final org.clafer.frontend.GuardedCore lowering = new org.clafer.frontend.GuardedCore();
     private final List<Diagnostic> diagnostics = new ArrayList<>();
@@ -344,7 +349,7 @@ public final class ToAst {
             Ir.Name targetName = ref.target();
             AstClafer target = clafers.get(targetName.text());
             if (target == null) {
-                diagnostics.add(new Diagnostic(targetName.span(), Unsolved.contains(targetName.text())
+                diagnostics.add(new Diagnostic(targetName.span(), isUnsolvedPrimitive(targetName.text())
                         ? "Chocosolver does not solve " + targetName.text()
                         : "No clafer named " + targetName.text()));
             } else if (ref.isSet()) {
@@ -469,6 +474,7 @@ public final class ToAst {
             }
             case Ir.DecimalLit e -> new AstDecimalConstant(new BigDecimal(e.text()));
             case Ir.DoubleLit e -> throw error(e, "Chocosolver does not solve double");
+            case Ir.BitVecLit e -> throw error(e, "Chocosolver does not solve " + BitVec.typeName(e.width()));
             // The IR retains source syntax; the solver operates on character values.
             case Ir.StringLit e -> new AstStringConstant(org.clafer.frontend.Lexer.unescape(e.text()));
             case Ir.NoClafer e -> noClafer(null);
@@ -512,6 +518,9 @@ public final class ToAst {
                     locals.push(Map.of(((Ir.NameExp) e.args().getFirst()).name(), value));
                     try { yield convert(e.args().get(2), relation); }
                     finally { locals.pop(); }
+                }
+                if (BitVec.isIrCall(e.function())) {
+                    throw error(e, "Chocosolver does not solve bitvector operation " + e.function());
                 }
                 AstSetExpr first = set(e, convert(e.args().get(0), false));
                 AstSetExpr second = set(e, convert(e.args().get(1), false));

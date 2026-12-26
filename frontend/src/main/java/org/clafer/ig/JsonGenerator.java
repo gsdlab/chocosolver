@@ -15,6 +15,7 @@ import org.clafer.ig.ClaferModel.BigIntValue;
 import org.clafer.ig.ClaferModel.DecimalValue;
 import org.clafer.ig.ClaferModel.RealValue;
 import org.clafer.ig.ClaferModel.DoubleValue;
+import org.clafer.ig.ClaferModel.BitVecValue;
 
 /**
  * The JSON of a solution, as claferIG's {@code JSONGenerator.hs} writes it
@@ -154,6 +155,13 @@ public final class JsonGenerator {
             case StringValue s -> {
                 sb.append(",\"value\":");
                 string(s.value(), sb);
+            }
+            case BitVecValue v -> {
+                sb.append(",\"value\":{\"type\":\"bv\",\"width\":").append(v.width()).append(",\"hex\":");
+                string(v.hex(), sb);
+                sb.append(",\"unsigned\":");
+                string(v.value().toString(), sb);
+                sb.append('}');
             }
         }
         sb.append(',');

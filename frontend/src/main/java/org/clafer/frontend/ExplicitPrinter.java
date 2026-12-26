@@ -120,6 +120,7 @@ public final class ExplicitPrinter {
             case This e -> "this";
             case NameExp e -> e.name();
             case IntLit e -> Long.toString(e.value());
+            case BitVecLit e -> BitVec.typeName(e.width()) + "(" + BitVec.formatHex(e.value(), e.width()) + ")";
             case DecimalLit e -> e.text();
             case DoubleLit e -> e.text();
             case StringLit e -> e.text();
@@ -191,7 +192,7 @@ public final class ExplicitPrinter {
     }
 
     private static boolean isConstant(Exp exp) {
-        return exp instanceof IntLit || exp instanceof DecimalLit || exp instanceof NoClafer
+        return exp instanceof IntLit || exp instanceof BitVecLit || exp instanceof DecimalLit || exp instanceof NoClafer
                 || exp instanceof ConstantSet;
     }
 
@@ -203,6 +204,7 @@ public final class ExplicitPrinter {
             case This e -> true;
             case NameExp e -> true;
             case IntLit e -> true;
+            case BitVecLit e -> true;
             case DecimalLit e -> true;
             case DoubleLit e -> true;
             case StringLit e -> true;
