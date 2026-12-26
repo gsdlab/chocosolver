@@ -29,7 +29,7 @@ keep the unordered domain.
 
 For AADL, the search assertion count falls from 159,802 to 18,412. The candidate
 count remains 5,779; this change does not reduce the model's domain. The
-[structural contract](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-structure.md)
+[structural contract](https://github.com/gsdlab/clafer-semantics/blob/main/docs/behavioral-structure.md)
 requires set keys within each declaration's containment fiber; the optimization
 uses that requirement, not a stronger global uniqueness assumption.
 

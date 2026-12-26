@@ -101,10 +101,10 @@ Alloy uses a quantified sum or finite exact-domain cases for a product. Existing
 backend integer bounds and Alloy's modular arithmetic still apply.
 
 The definedness contract follows
-[`Fold.evalFiltered` and `foldFiltered_eq_guarded_sum` in clafer-semantics](https://github.com/kbak/clafer-semantics/blob/9c5eab9835c04ed78891c148bfa0a7dec691a693/Clafer/Behavioral/FilteredAggregate.lean).
+[`Fold.evalFiltered` and `foldFiltered_eq_guarded_sum` in clafer-semantics](https://github.com/gsdlab/clafer-semantics/blob/9c5eab9835c04ed78891c148bfa0a7dec691a693/Clafer/Behavioral/FilteredAggregate.lean).
 The integer-body scope and precedence follow
-[clafer-compiler-lean's elaboration](https://github.com/kbak/clafer-compiler-lean/blob/c125294348797e4ac99acb0701a77e74f796d40c/ClaferCompiler/Frontend/Behavioral/Expressions.lean)
-and [parser](https://github.com/kbak/clafer-compiler-lean/blob/c125294348797e4ac99acb0701a77e74f796d40c/ClaferCompiler/Frontend/Behavioral/Parser.lean).
+[clafer-compiler-lean's elaboration](https://github.com/gsdlab/clafer-compiler-lean/blob/c125294348797e4ac99acb0701a77e74f796d40c/ClaferCompiler/Frontend/Behavioral/Expressions.lean)
+and [parser](https://github.com/gsdlab/clafer-compiler-lean/blob/c125294348797e4ac99acb0701a77e74f796d40c/ClaferCompiler/Frontend/Behavioral/Parser.lean).
 These are semantic references; the Java lowering is covered by regression tests,
 not by the Lean compiler's preservation proofs.
 
@@ -859,7 +859,7 @@ and automatic backend selection. `let old = v.dref in X (old = 1)` captures the
 current target value; `let head = v in X (head.dref = 2)` captures the object
 identity and reads its reference in the next state. Empty sets and lexical
 shadowing follow the same rule. See the [capture decision](https://github.com/gsdlab/clafer/issues/132)
-and [formal capture contract](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-formulas.md#let-capture-and-substitution).
+and [formal capture contract](https://github.com/gsdlab/clafer-semantics/blob/main/docs/behavioral-formulas.md#let-capture-and-substitution).
 
 The `sum` or `product` of a bound name is that of the bound expression, in the state of
 the `let`: equal values of different references count each time, although the captured

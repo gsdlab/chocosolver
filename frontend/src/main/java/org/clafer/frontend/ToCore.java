@@ -869,7 +869,7 @@ public final class ToCore {
     /**
      * The anchors of a constraint as guards on the birth or the death of the
      * context instance, as the source semantics reads them
-     * (kbak/clafer-semantics#200, {@code Formula.denote}).
+     * (gsdlab/clafer-semantics#200, {@code Formula.denote}).
      */
     private static Exp anchors(Exp exp, boolean topLevel) {
         return signed(exp, true, topLevel);

@@ -12,7 +12,7 @@ Choco's symmetry order compares child structure, reference values and incoming-r
 
 The shortcut now requires both rows to contain their actual reference and no child or incoming-reference components. For live siblings under the same parent, the parent and unused-head tie breakers are equal, so strict ordering then implies different reference values. Otherwise uniqueness is enforced explicitly. Mandatory object-reference groups under a single parent use Choco's existing all-different constraint instead of quadratic pairwise checks. Optional heads, multiple parents and primitive references retain guarded checks.
 
-Keys remain local to each declaration and parent, matching the [structural contract](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-structure.md). Bags retain repeated targets, and absent heads do not acquire uniqueness obligations.
+Keys remain local to each declaration and parent, matching the [structural contract](https://github.com/gsdlab/clafer-semantics/blob/main/docs/behavioral-structure.md). Bags retain repeated targets, and absent heads do not acquire uniqueness obligations.
 
 ## Correctness boundaries
 

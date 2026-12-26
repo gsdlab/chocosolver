@@ -32,9 +32,9 @@ equivalent only for a defined singleton and a guard/body defined for **every**
 integer, including values that fail the equality guard. Implication does not
 suppress undefined operands. These conditions follow the equality modes and
 strict D3 results in
-[clafer-semantics' LetCapture](https://github.com/kbak/clafer-semantics/blob/817ffe9/Clafer/Behavioral/LetCapture.lean)
+[clafer-semantics' LetCapture](https://github.com/gsdlab/clafer-semantics/blob/817ffe9/Clafer/Behavioral/LetCapture.lean)
 and the captured-collection/definedness contract in
-[clafer-compiler-lean](https://github.com/kbak/clafer-compiler-lean/blob/b15dfa007e6a0387e9fad136c1060f8cfbd5500d/ClaferCompiler/SemanticsBridge/Behavioral/Formula.lean).
+[clafer-compiler-lean](https://github.com/gsdlab/clafer-compiler-lean/blob/b15dfa007e6a0387e9fad136c1060f8cfbd5500d/ClaferCompiler/SemanticsBridge/Behavioral/Formula.lean).
 
 ```java
 try (var backend = new Z3Backend(ToIr.toIr("x -> real\n[ x * x = 2 ]\n", ToIr.LetMode.CAPTURE))) {
@@ -260,8 +260,8 @@ final target images, and resets at lifetime gaps. Enums and their literals remai
 static. Decoding uses a shared identity census across all states.
 
 The evaluator follows the [temporal errata](https://github.com/gsdlab/clafer/blob/master/doc/temporal-semantics-errata.md)
-and the formalization's [formula contract](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-formulas.md)
-and [past contract](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-past.md):
+and the formalization's [formula contract](https://github.com/gsdlab/clafer-semantics/blob/main/docs/behavioral-formulas.md)
+and [past contract](https://github.com/gsdlab/clafer-semantics/blob/main/docs/behavioral-past.md):
 
 - Source negations are normalized before applying lifetime guards. Future
   obligations lapse at the first absence of the original attachment's fixed
@@ -337,7 +337,7 @@ the explicit suffix bound, with fair-lasso search through at least `maxDepth`.
 Exhausting certification depth without a witness does not prove the assertion.
 
 The verifier follows the soundness contract formalized in
-[`clafer-semantics`](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-k-induction.md):
+[`clafer-semantics`](https://github.com/gsdlab/clafer-semantics/blob/main/docs/behavioral-k-induction.md):
 
 - **T1 trace-wide scopes:** non-primitive declaration scopes are tracked across
   unbounded time with a monotone `everAlive` history latch; primitive domains
@@ -511,10 +511,10 @@ instances remain usable.
 ## Arithmetic and definedness
 
 The accepted semantics follows the formalization's
-[strict partial domain](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-structure.md)
-and [finite integer-set conversion](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-structure.md#integer-set-conversion).
+[strict partial domain](https://github.com/gsdlab/clafer-semantics/blob/main/docs/behavioral-structure.md)
+and [finite integer-set conversion](https://github.com/gsdlab/clafer-semantics/blob/main/docs/behavioral-structure.md#integer-set-conversion).
 The latter extends the historical
-[singleton extraction contract](https://github.com/kbak/clafer-semantics/blob/main/docs/integer-extraction.md)
+[singleton extraction contract](https://github.com/gsdlab/clafer-semantics/blob/main/docs/integer-extraction.md)
 with a distinct operation for finite arithmetic operands.
 An ordinary implication or conditional does not suppress undefined operands.
 For example, `false => (1 / 0 = 0)` is undefined. Constraints require both
@@ -607,7 +607,7 @@ and sufficient ranges for every intermediate arithmetic result. Agreement on
 that fragment does not establish agreement outside it.
 
 The Z3 CLI retains source `let` bindings using Lean's
-[evaluated-set capture contract](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-formulas.md#let-capture-and-substitution).
+[evaluated-set capture contract](https://github.com/gsdlab/clafer-semantics/blob/main/docs/behavioral-formulas.md#let-capture-and-substitution).
 `let old = v.dref in X (old = 1)` captures the current target value before moving
 to the next state. `let head = v in X (head.dref = 2)` instead captures the head
 identities and reads their references at the later state. Bindings capture whole
@@ -650,7 +650,7 @@ Only implications introduced outside those wrappers are declaration guards;
 source implications inside the RHS remain strict. This supports nonliteral
 initializers without interpreting provenance comments as semantics. Inherited obligations remain attached to their original declaration.
 See the formalization's
-[initializer contract](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-initializers.md).
+[initializer contract](https://github.com/gsdlab/clafer-semantics/blob/main/docs/behavioral-initializers.md).
 
 Object constants in explicit tables use zero-based candidate indices within the
 named type's pool; object identities survive casts. Numeric downcasts filter out
