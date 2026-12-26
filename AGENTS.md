@@ -52,6 +52,47 @@ python3 release/changelog.py build --date "<Month Day, Year>"
 
 This groups all fragments in `changelog.d/` into `CHANGES.md`, auto-links their PR numbers from git history, and deletes the fragment files. You can preview first with `--dry-run` and edit `CHANGES.md` afterward for final release polish. Release PRs fail CI if any unreleased fragment remains in `changelog.d/`.
 
+## Pull Requests, Stacking, and Merging
+
+`master` and `release-*` are protected by a repository ruleset requiring **1 approving review** (retained across pushes) and the **`verify (ubuntu-latest)`** GitHub Actions check (Organization Admins may bypass for version bumps and release commits).
+
+### Opening & Flagging PRs
+
+- **Create feature branches directly in `gsdlab/chocosolver`** (not personal forks) whenever you have push access, so native GitHub stacking, automatic base retargeting, and branch auto-deletion on merge work automatically.
+- **Cross-platform CI flag:** If a PR touches native libraries, OS-specific paths/shells, Maven/packaging plugins (`pom.xml`, `release/`), or `.github/workflows/`, prepend this banner to the PR description:
+  ```markdown
+  > **CI requirement:** Must pass GitHub CI across Linux, macOS, and Windows.
+  ```
+  Otherwise, passing Linux CI (`verify (ubuntu-latest)` + the reviewer's Linux CI run) is sufficient; do not block merges on cancelled or unavailable macOS runners.
+
+### Stacking Dependent PRs
+
+- Stack PRs that conflict in code or tests linearly: PR `1/N` targets the release/default branch (`release-0-6-2` or `master`), and PR `i/N` targets PR `(i-1)`'s branch directly on `gsdlab/chocosolver` with a short top banner stating the merge order.
+- **Advancing after a squash-merge (CRITICAL):** When the lower PR `#A` is squash-merged into `<target>`, **never run `git merge <target>` into the upper PR `#B`** — a 3-way merge against a squashed commit can silently duplicate code without reporting a conflict. Always replay only `#B`'s commits with `--onto`:
+  ```sh
+  git fetch upstream
+  git rebase --onto upstream/<target> <old-A-head-sha>
+  git push --force-with-lease
+  ```
+  Then retarget `#B` to `<target>` (if not auto-retargeted) and delete any temporary `stack/pr-<A>` mirror branch.
+
+### Post-Approval Refresh & Merge Rule
+
+Approvals stay valid after pushes, so before merging an approved PR compare the new head against the reviewer's approved `commit_id`:
+
+```sh
+# Latest approving review commit
+gh api repos/gsdlab/chocosolver/pulls/<PR>/reviews \
+  --jq '[.[] | select(.state=="APPROVED")] | last | {user: .user.login, commit_id}'
+
+# Verify non-changelog diff vs approved patch
+diff -u <(git diff <old-base>..<approved-sha> -- . ':!CHANGES.md' ':!changelog.d') \
+        <(git diff <new-base>..HEAD          -- . ':!CHANGES.md' ':!changelog.d')
+```
+
+- **Fast path (merge directly):** No post-approval push was needed, **or** the refresh changed only `CHANGES.md` / `changelog.d/*` (empty diff above), **and** `verify (ubuntu-latest)` is green on the new head (plus full Linux/macOS/Windows matrix if flagged cross-platform) → squash-merge directly.
+- **Re-test path (wait before merging):** Any post-approval push or rebase onto a moved base touches a non-changelog file → push, comment with the non-changelog delta since `<approved_sha>`, and wait for reviewer confirmation / automated re-test before merging.
+
 ## Build and Verification
 
 - Build and test everything: `mvn -B -ntp verify`
