@@ -380,7 +380,7 @@ final class AlloyLet {
                     && a.get(1).exp() instanceof IClaferId n) {
                 if (n.sident().equals("dref")) return live(a.get(0), env);
                 if (n.sident().equals("parent")) return a.get(0).type() instanceof TClafer t
-                        && !t.hi().isEmpty() && !t.hi().contains("root");
+                        && !t.hi().isEmpty() && !t.hi().contains("root") && live(a.get(0), env);
                 IClafer child = childOf(a.get(0), n.sident());
                 return child != null && child.card.low() >= 1 && live(a.get(0), env);
             }

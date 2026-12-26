@@ -328,6 +328,11 @@ public class LetBackendConformanceTest {
         temporalSat("v -> integer ?\n[ initially (no v && X some v) ]\n"
                 + "[ initially (let old = v.dref in X no old) ]\n", 2, true);
         temporalSat("v -> integer 2\n[ v = 1, 2 ]\n[ let old = v.dref in X (#old = 2) ]\n", 2, true);
+        String parent = "P ?\n  C ?\n[ initially (some P.C && X no P) ]\n";
+        temporalSat(parent + "[ initially (all c : P.C | X (let old = c.parent in X no old)) ]\n", 3, true);
+        temporalSat(parent + "[ initially (let c = P.C in X (let old = c.parent in X no old)) ]\n", 3, true);
+        temporalSat(parent + "[ initially (all c : P.C | X (let old = c.parent in X no old)) ]\n"
+                + "[ initially (all c : P.C | X (let old = c.parent in X some old)) ]\n", 3, false);
     }
 
 }
