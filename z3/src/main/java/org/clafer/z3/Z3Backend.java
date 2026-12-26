@@ -18,6 +18,20 @@ public final class Z3Backend implements Backend, AutoCloseable {
         PROVED, VACUOUS, COUNTEREXAMPLE, UNDEFINED,
         UNCONFIRMED_COUNTEREXAMPLE, UNCONFIRMED_UNDEFINED, INCONCLUSIVE
     }
+    public enum FeasibilityStatus { HAS_RUN, NO_RUN, UNKNOWN }
+    public record FeasibilityResult(FeasibilityStatus status, int depth, Solution.Trace witness, String detail) {
+        static FeasibilityResult hasRun(int depth, Solution.Trace witness, String detail) {
+            return new FeasibilityResult(FeasibilityStatus.HAS_RUN, depth, witness, detail);
+        }
+
+        static FeasibilityResult noRun(int depth, String detail) {
+            return new FeasibilityResult(FeasibilityStatus.NO_RUN, depth, null, detail);
+        }
+
+        static FeasibilityResult unknown(int depth, String detail) {
+            return new FeasibilityResult(FeasibilityStatus.UNKNOWN, depth, null, detail);
+        }
+    }
     public record InductionResult(Ir.Assertion assertion, InductionStatus status, int depth,
             Solution.Trace witness, List<ClaferModel> prefixStates, String detail, boolean traceEstablished) {
         public InductionResult(Ir.Assertion assertion, InductionStatus status, int depth,
@@ -84,7 +98,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
             throw new UnsupportedModel(next.model().objectives().getFirst().span(), "temporal objectives without an explicit time policy");
         if (nextDynamic) {
             if (length < 1) throw new IllegalArgumentException("Trace length must be positive");
-            if (length > 1000) throw new UnsupportedModel(next.model().span(), "trace lengths above 1000");
+            if (options.traceLength() > 1000) throw new UnsupportedModel(next.model().span(), "trace lengths above 1000");
             Ir.Model m = next.model();
             next = new ToIr.Result(new Ir.Model(m.span(), new Ir.Options(m.options().core(), OptionalInt.of(length)),
                     m.elements(), m.objectives(), m.assertions()), next.diagnostics(), next.errors(), next.scopes(), next.files(), next.names());
@@ -120,11 +134,11 @@ public final class Z3Backend implements Backend, AutoCloseable {
         }
         if (nextDynamic && (lowered.objectives().isEmpty() || options.kInductionDepth() > 0)) {
             // Defer bounded TemporalEncoding and SolverSession until a bounded operation actually needs them,
-            // so k-induction and metadata/REPL setup avoid building and pinning an unused native lasso context.
-            // Models with explicit temporal objectives outside k-induction still build eagerly so unsupported
-            // objective scalar kinds fail before search, matching static optimization.
+            // so k-induction, model-feasibility, and metadata/REPL setup avoid building and pinning an unused
+            // native lasso context. Models with explicit temporal objectives outside k-induction still build
+            // eagerly so unsupported objective scalar kinds fail before search, matching static optimization.
             freshMetadata.checkTemporalAllocationSize(options.maxSlots(), freshStatics);
-            if (options.kInductionDepth() == 0) {
+            if (options.kInductionDepth() == 0 && options.traceLength() > 0) {
                 int depth = TemporalFormula.pastDepth(lowered, nextLowering);
                 if (length + (long) depth * length > 10000)
                     throw new IllegalArgumentException("Temporal history expansion exceeds 10000 states");
@@ -415,9 +429,63 @@ public final class Z3Backend implements Backend, AutoCloseable {
     }
 
     /**
-     * Checks {@code NoInitPath k} for {@code k = 0 .. maxDepth}. Returns the smallest horizon
-     * {@code k} with no initial path of length {@code k} (proving no infinite trace satisfies
-     * the model), or {@link OptionalInt#empty()} if paths exist through {@code maxDepth}.
+     * Checks unbounded temporal model feasibility over all infinite traces (within the
+     * non-primitive identity scopes, keeping primitive domains unbounded unless explicitly
+     * bounded), without compiling or checking any {@code assert} blocks in the model.
+     * Uses the configured k-induction depth (default {@code 20}).
+     */
+    public FeasibilityResult checkModelFeasibility() {
+        int depth = options.kInductionDepth() > 0 ? options.kInductionDepth() : 20;
+        return checkModelFeasibility(depth);
+    }
+
+    /**
+     * Checks unbounded temporal model feasibility up to depth {@code maxDepth} without
+     * compiling or checking any {@code assert} blocks in the model.
+     *
+     * <p>Returns a three-valued {@link FeasibilityResult}:
+     * <ul>
+     *   <li>{@link FeasibilityStatus#HAS_RUN}: a certified infinite trace (lasso, or fair lasso
+     *       when the model has liveness/fairness constraints) was found, with
+     *       {@link FeasibilityResult#witness()} holding the decoded {@link Solution.Trace}.
+     *       Sound on both finite-state and infinite-state models.</li>
+     *   <li>{@link FeasibilityStatus#NO_RUN}: proved that no infinite trace satisfies the model,
+     *       either via {@code NoInitPath(0..maxDepth)} (sound on arbitrary state spaces) or via
+     *       finite-state {@code l2s} emptiness (gated strictly to provably finite-state models).</li>
+     *   <li>{@link FeasibilityStatus#UNKNOWN}: neither a certified infinite trace nor emptiness
+     *       could be established within {@code maxDepth} and the solver/encoding budgets.</li>
+     * </ul>
+     */
+    public FeasibilityResult checkModelFeasibility(int maxDepth) {
+        open();
+        if (!dynamic) throw new IllegalStateException("Unbounded model feasibility checking requires a temporal model");
+        return new KInductionChecker(input, core, lowering, options, intLow, intHigh, naming)
+                .checkModelFeasibility(maxDepth);
+    }
+
+    /**
+     * Checks unbounded temporal model feasibility using combined horizon
+     * {@code Math.max(maxDepth, maxSuffixLength)}, matching the feasibility horizon used by
+     * {@link #checkAssertionsByKInduction(int, int)}, without compiling or checking any
+     * {@code assert} blocks in the model.
+     */
+    public FeasibilityResult checkModelFeasibility(int maxDepth, int maxSuffixLength) {
+        if (maxDepth < 1) throw new IllegalArgumentException("maxDepth must be at least 1");
+        if (maxSuffixLength < 0) throw new IllegalArgumentException("maxSuffixLength must be nonnegative");
+        return checkModelFeasibility(Math.max(maxDepth, maxSuffixLength));
+    }
+
+    /**
+     * Checks bounded prefix impossibility {@code NoInitPath k} for {@code k = 0 .. maxDepth}
+     * without compiling or checking any {@code assert} blocks in the model. Returns the smallest
+     * horizon {@code k} with no initial path of length {@code k} (proving no infinite trace
+     * satisfies the model, on both finite- and infinite-state models), or
+     * {@link OptionalInt#empty()} if initial paths exist through {@code maxDepth}.
+     *
+     * <p>This method does not search for certified infinite lassos and does not run finite-state
+     * {@code l2s} emptiness proving for fair models or dead ends beyond {@code maxDepth}.
+     * For full unbounded model-feasibility checking ({@code HAS_RUN}, {@code NO_RUN}, or
+     * {@code UNKNOWN}), use {@link #checkModelFeasibility(int)}.
      */
     public OptionalInt proveNoInfiniteTrace(int maxDepth) {
         open();
@@ -462,7 +530,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
     public Map<String, Long> scopes() { open(); return Collections.unmodifiableMap(metadata.scopes); }
     @Override public boolean isDynamic() { return dynamic; }
     @Override public String prompt() { return "\nZ3> "; }
-    @Override public String help() { return "next, check, ki [MAX_K], scope [UID N], r (reload), unsatCore, fork STATE, config, tl N, quit\n"; }
+    @Override public String help() { return "next, check, ki [MAX_K], feasible [MAX_K], scope [UID N], r (reload), unsatCore, fork STATE, config, tl N, quit\n"; }
     @Override public void start(Repl.Io io) { io.out().println("Z3 " + (isDynamic() ? "temporal" : "static") + " backend; type help for commands."); }
     @Override public Shown next(Repl.Io io) {
         Solution solution = nextSolution();
@@ -477,12 +545,24 @@ public final class Z3Backend implements Backend, AutoCloseable {
     }
     @Override public Shown fork(Repl.Io io, int state) {
         if (!isDynamic()) { io.out().println("fork requires a temporal model."); return null; }
+        if (temporal == null || !temporal.hasLast()) {
+            io.out().println("No current bounded trace to fork; type 'n' first.");
+            return null;
+        }
+        if (state < 0 || state >= traceLength) {
+            io.out().println("Fork state must be between 0 and " + (traceLength - 1) + ".");
+            return null;
+        }
         Solution.Trace trace = forkTrace(state);
         if (trace == null) io.out().println("No trace differs at the requested state with that prefix.");
         return trace == null ? null : new Shown(trace, null);
     }
     @Override public Shown nextConfiguration(Repl.Io io) {
         if (!isDynamic()) { io.out().println("config requires a temporal model."); return null; }
+        if (temporal == null || !temporal.hasLast()) {
+            io.out().println("No current bounded trace for config; type 'n' first.");
+            return null;
+        }
         Solution.Trace trace = nextConfigurationTrace();
         if (trace == null) io.out().println("No other configuration within the scopes.");
         return trace == null ? null : new Shown(trace, null);
@@ -524,6 +604,44 @@ public final class Z3Backend implements Backend, AutoCloseable {
             if (result.witness() != null) display.display(new Shown(result.witness(), null));
         }
         return status;
+    }
+
+    /**
+     * Checks unbounded temporal model feasibility up to {@code maxDepth}, prints a script-friendly
+     * verdict ({@code HAS_RUN}, {@code NO_RUN}, or {@code UNKNOWN}), optionally displays the
+     * certified witness trace via {@code display}, and returns the CLI exit status:
+     * {@code 0} for {@link FeasibilityStatus#HAS_RUN}, {@code 2} for {@link FeasibilityStatus#NO_RUN},
+     * or {@code 3} for {@link FeasibilityStatus#UNKNOWN}.
+     */
+    public int checkModelFeasibilityStatus(Repl.Io io, int maxDepth, Repl.Displayer display) {
+        FeasibilityResult result = checkModelFeasibility(maxDepth);
+        io.out().println(switch (result.status()) {
+            case HAS_RUN -> "HAS_RUN: Model has a certified infinite trace within the scopes (" + result.detail() + ").";
+            case NO_RUN -> formatNoRun(result.detail());
+            case UNKNOWN -> "UNKNOWN: Model feasibility is inconclusive (" + result.detail() + ").";
+        });
+        if (result.witness() != null && display != null) {
+            display.display(new Shown(result.witness(), null));
+        }
+        return switch (result.status()) {
+            case HAS_RUN -> 0;
+            case NO_RUN -> 2;
+            case UNKNOWN -> 3;
+        };
+    }
+
+    private static String formatNoRun(String detail) {
+        String infPrefix = "model has no infinite trace (";
+        String fairPrefix = "model has no fair infinite trace (";
+        if (detail != null && detail.startsWith(infPrefix) && detail.endsWith(")")) {
+            return "NO_RUN: Model has no infinite trace within the scopes ("
+                    + detail.substring(infPrefix.length(), detail.length() - 1) + ").";
+        }
+        if (detail != null && detail.startsWith(fairPrefix) && detail.endsWith(")")) {
+            return "NO_RUN: Model has no fair infinite trace within the scopes ("
+                    + detail.substring(fairPrefix.length(), detail.length() - 1) + ").";
+        }
+        return "NO_RUN: Model has no infinite trace within the scopes (" + detail + ").";
     }
 
     private int checkKInduction(Repl.Io io, Integer line, int maxDepth, Repl.Displayer display) {
@@ -590,6 +708,31 @@ public final class Z3Backend implements Backend, AutoCloseable {
                             : options.kInductionDepth() > 0 ? options.kInductionDepth() : 20;
                     if (maxK < 1) throw new IllegalArgumentException("k-induction depth must be positive");
                     checkKInduction(io, null, maxK, shown -> io.out().println(show(number(context), shown)));
+                }
+            }
+            case "feasible", "feas", "feasibility" -> {
+                if (!isDynamic()) io.out().println("feasible requires a temporal model.");
+                else if (words.size() > 2) io.out().println("Usage: feasible [MAX_K]");
+                else {
+                    int maxK;
+                    if (words.size() == 2) {
+                        try {
+                            maxK = Integer.parseInt(words.get(1));
+                        } catch (NumberFormatException e) {
+                            io.out().println("Usage: feasible [MAX_K]");
+                            break;
+                        }
+                    } else {
+                        maxK = options.kInductionDepth() > 0 ? options.kInductionDepth() : 20;
+                    }
+                    if (maxK < 1) {
+                        io.out().println("feasibility depth must be positive.");
+                    } else {
+                        // Print the unbounded witness directly without mutating Repl.Context.unsaved,
+                        // matching `ki`, so bounded `fork`/`config` stay anchored to `next()` traces.
+                        checkModelFeasibilityStatus(io, maxK,
+                                shown -> io.out().println(show(number(context), shown)));
+                    }
                 }
             }
             case "u", "unsatCore" -> {
