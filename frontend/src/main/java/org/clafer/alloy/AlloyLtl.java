@@ -1315,7 +1315,7 @@ final class AlloyLtl {
     private Nav adjustNav(List<String> resPath, IExp x) {
         if (x instanceof IFunExp f && f.exps().size() >= 2) {
             if (!f.op().equals(iJoin)) {
-                return new Nav(x, resPath);
+                return new Nav(adjustIExp(resPath, x), resPath);
             }
             PExp pexp0 = f.exps().get(0);
             PExp pexp = f.exps().get(1);
@@ -1331,7 +1331,7 @@ final class AlloyLtl {
             return new Nav(new IFunExp(iJoin, List.of(pexp0.withExp(n0.exp()), pexp.withExp(n.exp()))), n.path());
         }
         if (x instanceof IFunExp) {
-            return new Nav(x, resPath);
+            return new Nav(adjustIExp(resPath, x), resPath);
         }
         if (x instanceof IClaferId id) {
             if (id.sident().equals(parentIdent)) {
