@@ -254,15 +254,20 @@ public final class Z3Backend implements Backend, AutoCloseable {
         return slots.slots.stream().anyMatch(s -> s.reference() != null && switch (s.kind()) {
             case INTEGER -> !boundedIntegers;
             case DECIMAL, REAL, STRING, DOUBLE -> true;
+            case BITVEC -> s.bitWidth() > 8;
             default -> false;
         });
     }
 
     /** Explain source definedness obligations only when they occur in an unsatisfiable core. */
     public List<String> definednessDiagnostics() {
+        open();
+        if (!session.hasNonTrivialDefinedness()) return List.of();
         return unsatCore().stream().filter(item -> item.description().startsWith("definedness of constraint"))
                 .map(item -> input.files().format(new Diagnostic(item.span(), item.description()))).toList();
     }
+
+    SolverSession session() { open(); return session; }
 
     public List<CoreItem> unsatCore() { open(); return session.unsatCore(); }
 

@@ -409,7 +409,7 @@ final class AlloyLtl {
     static boolean isPrimitive(String name) {
         return switch (name) {
             case "string", "int", "integer", "decimal", "double", "real" -> true;
-            default -> false;
+            default -> org.clafer.frontend.BitVec.isTypeName(name);
         };
     }
 

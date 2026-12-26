@@ -8,6 +8,7 @@ import static org.clafer.ir.Irs.decimalArithm;
 import static org.clafer.ir.Irs.and;
 import static org.clafer.ir.Irs.array;
 import static org.clafer.ir.Irs.arrayToSet;
+import static org.clafer.ir.Irs.binPacking;
 import static org.clafer.ir.Irs.boolChannel;
 import static org.clafer.ir.Irs.card;
 import static org.clafer.ir.Irs.compare;
@@ -376,6 +377,15 @@ public abstract class IrRewriter<T>
         IrSetExpr[] sets = rewrite(ir.getSets(), a);
         return changed(ir.getInts(), ints) || changed(ir.getSets(), sets)
                 ? intChannel(ints, sets)
+                : ir;
+    }
+
+    @Override
+    public IrBoolExpr visit(IrBinPacking ir, T a) {
+        IrIntExpr[] itemBins = rewrite(ir.getItemBins(), a);
+        IrIntExpr[] binLoads = rewrite(ir.getBinLoads(), a);
+        return changed(ir.getItemBins(), itemBins) || changed(ir.getBinLoads(), binLoads)
+                ? binPacking(itemBins, ir.getItemSizes(), binLoads)
                 : ir;
     }
 

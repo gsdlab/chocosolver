@@ -30,6 +30,26 @@ public class IndexedSequencesBackendTest {
             new PrintStream(OutputStream.nullOutputStream()),
             new PrintStream(OutputStream.nullOutputStream()));
 
+    @Test(timeout = 60000)
+    public void bitVectorSequencesOnZ3() throws Exception {
+        String source = """
+                abstract Buf<T, N>
+                    d[N] -> T
+                b : Buf<bv4, 3>
+                [ all disj x; y : b.d | x.dref != y.dref ]
+                [ max (b.d.dref) = 2 ]
+                """;
+        ToIr.Result ir = ToIr.toIr(source);
+        assertEquals(List.of(), ir.messages());
+        try (Z3Backend z3 = new Z3Backend(ir)) {
+            int count = 0;
+            while (z3.nextInstance() != null) {
+                count++;
+            }
+            assertEquals(6, count);
+        }
+    }
+
     /**
      * 9x9 Inkala Sudoku (SSBE 8.1.1) expressed in pure Clafer using indexed
      * sequences ({@code abstract Row { c[9] : Digit }}, {@code r[9] : Row}),

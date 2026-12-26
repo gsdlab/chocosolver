@@ -846,6 +846,7 @@ final class Index {
                     }
                 }
                 case Syntax.TemplateApp t -> t.args().forEach(this::exp);
+                case Syntax.Call c -> c.args().forEach(this::exp);
                 case Syntax.Literal l -> {
                 }
             }

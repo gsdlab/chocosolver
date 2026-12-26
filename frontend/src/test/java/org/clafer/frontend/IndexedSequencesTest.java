@@ -1294,6 +1294,74 @@ public class IndexedSequencesTest {
         assertEquals(List.of(), ok.messages());
     }
 
+    /** Sequences of bitvectors expand to the same model as the elements written out. */
+    @Test
+    public void bitVectorSequencesExpandLikePlainClafers() {
+        assertSameModel("""
+                w[0x2] -> bv8
+                for i in 1..1
+                    [ w[i] = rotl(w[i - 1], 1) | ~w[0] ]
+                [ bvconcat(w[0], w[1]) >>> 4 = 0xff ]
+                [ (w[0] & w[1]) = 3 ]
+                [ sum w[1..0] = 0 ]
+                [ product w[1..0] = 1 ]
+                a[2] ?
+                [ lone (a[0] & a[0..1]) ]
+                """, """
+                w_0 -> bv8
+                w_1 -> bv8
+                [ w_1 = rotl(w_0, 1) | ~w_0 ]
+                [ bvconcat(w_0, w_1) >>> 4 = 0xff ]
+                [ (w_0 & w_1) = 3 ]
+                [ bv8(0) = 0 ]
+                [ bv8(1) = 1 ]
+                a_0 ?
+                a_1 ?
+                [ lone (a_0 & (a_0 ++ a_1)) ]
+                """);
+    }
+
+    /** {@code >>>} is one token, but closes three nested template argument lists. */
+    @Test
+    public void unsignedShiftTokenClosesNestedTemplateArguments() {
+        String nested = """
+                abstract Leaf<N>
+                    v[N] -> bv8
+                abstract Box<T>
+                    t : T
+                a : Box<Box<Leaf<2>>>
+                b : Box<Box<Box<Leaf<2>>>>
+                [ a.t.t.v[1] >>> 1 = a.t.t.v[0] >> 1 ]
+                """;
+        assertSameModel(nested, nested.replace(">>>\n", "> > >\n").replace(">>>>", "> > > >")
+                .replace("Leaf<2>>", "Leaf<2> >"));
+    }
+
+    @Test
+    public void bitVectorSequencesPrintAndParseBack() {
+        String source = """
+                abstract Wd<N, T>
+                    v[N] -> T
+                w : Wd<(if 2 > 1 then (1 + 1) * 2 else 3), bv8>
+                [ (w.v[0] | w.v[1]) ^ bvand(w.v[0], ~w.v[1]) = extract(bvconcat(w.v[2..2], w.v[3]), 7, 0) << 1 ]
+                << maximize (toUInt(w.v[0] >> 1)) >>
+                """;
+        ClaferParser.Result parsed = ClaferParser.parse(source);
+        assertEquals(List.of(), parsed.diagnostics());
+        String printed = SyntaxPrinter.print(parsed.model());
+        ClaferParser.Result reparsed = ClaferParser.parse(printed);
+        assertEquals(printed, List.of(), reparsed.diagnostics());
+        assertEquals(printed, SyntaxPrinter.print(reparsed.model()));
+        assertEquals(List.of(), ToIr.toIr(source).messages());
+    }
+
+    private static void assertSameModel(String expected, String actual) {
+        ToIr.Result a = ToIr.toIr(expected), b = ToIr.toIr(actual);
+        assertEquals(List.of(), a.messages());
+        assertEquals(List.of(), b.messages());
+        assertEquals(ExplicitPrinter.print(a.model(), false), ExplicitPrinter.print(b.model(), false));
+    }
+
     private static void assertDiagnostic(String source, String expectedSubstring) {
         assertDiagnostics(source, expectedSubstring);
     }

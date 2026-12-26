@@ -48,6 +48,10 @@ final class StaticExpansion {
     private static final Set<String> PrimitiveTypes = Set.of(
             "int", "integer", "string", "decimal", "double", "real");
 
+    private static boolean isPrimitiveType(String name) {
+        return PrimitiveTypes.contains(name) || BitVec.isTypeName(name);
+    }
+
     record Result(Model model, List<Diagnostic> diagnostics) {
     }
 
@@ -120,6 +124,7 @@ final class StaticExpansion {
             case Binary b -> needsExpansion(b.left()) || needsExpansion(b.right());
             case Unary u -> needsExpansion(u.exp());
             case QuantExp q -> needsExpansion(q.exp());
+            case Call c -> c.args().stream().anyMatch(StaticExpansion::needsExpansion);
             case ClaferId c -> false;
             case Literal l -> false;
         };
@@ -1094,6 +1099,8 @@ final class StaticExpansion {
                         substExp(b.left(), scope, env), substExp(b.right(), scope, env));
                 case Unary u -> new Unary(u.span(), u.op(), substExp(u.exp(), scope, env));
                 case QuantExp q -> new QuantExp(q.span(), q.quant(), substExp(q.exp(), scope, env));
+                case Call c -> new Call(c.span(), c.function(),
+                        c.args().stream().map(x -> substExp(x, scope, env)).toList());
                 case Literal l -> l;
             };
         }
@@ -1252,7 +1259,7 @@ final class StaticExpansion {
             }
             if (exp instanceof ClaferId id && id.name().path().size() == 1) {
                 String name = id.name().path().get(0).text();
-                if (PrimitiveTypes.contains(name) || name.equals("clafer") || name.equals("noclafer")
+                if (isPrimitiveType(name) || name.equals("clafer") || name.equals("noclafer")
                         || name.equals("root") || name.equals("this") || name.equals("parent")) {
                     return id;
                 }
@@ -1338,7 +1345,7 @@ final class StaticExpansion {
                 }
                 if (b.op() == BinaryOp.Union || b.op() == BinaryOp.UnionCom
                         || b.op() == BinaryOp.Difference || b.op() == BinaryOp.Intersection
-                        || b.op() == BinaryOp.IntersectionDeprecated
+                        || b.op() == BinaryOp.IntersectionDeprecated || b.op() == BinaryOp.BitAnd
                         || b.op() == BinaryOp.Domain || b.op() == BinaryOp.Range) {
                     return new Binary(b.span(), b.op(),
                             canonicalizeTypeArg(b.left(), callScope),
@@ -1653,7 +1660,7 @@ final class StaticExpansion {
         private ScopeNode resolveStaticSuperExp(Exp exp, ScopeNode from, ScopeNode self) {
             if (exp instanceof ClaferId id && id.name().path().size() == 1) {
                 String name = id.name().path().get(0).text();
-                if (PrimitiveTypes.contains(name) || name.equals("clafer")
+                if (isPrimitiveType(name) || name.equals("clafer")
                         || name.equals("root") || name.equals("noclafer")) {
                     return null;
                 }
@@ -2094,7 +2101,7 @@ final class StaticExpansion {
         private ScopeNode resolveSuperScope(Exp exp, ScopeNode from, ScopeNode self) {
             if (exp instanceof ClaferId id && id.name().path().size() == 1) {
                 String name = id.name().path().get(0).text();
-                if (PrimitiveTypes.contains(name) || name.equals("clafer")
+                if (isPrimitiveType(name) || name.equals("clafer")
                         || name.equals("root") || name.equals("noclafer")) {
                     return null;
                 }
@@ -2188,7 +2195,7 @@ final class StaticExpansion {
             }
             if (exp instanceof ClaferId id) {
                 String name = id.name().path().get(id.name().path().size() - 1).text();
-                if (PrimitiveTypes.contains(name) || name.equals("root") || name.equals("noclafer")) {
+                if (isPrimitiveType(name) || name.equals("root") || name.equals("noclafer")) {
                     return null;
                 }
                 if (name.equals("this")) {
@@ -2231,7 +2238,7 @@ final class StaticExpansion {
             }
             if (exp instanceof Binary b && (b.op() == BinaryOp.Union || b.op() == BinaryOp.UnionCom
                     || b.op() == BinaryOp.Difference || b.op() == BinaryOp.Intersection
-                    || b.op() == BinaryOp.IntersectionDeprecated)) {
+                    || b.op() == BinaryOp.IntersectionDeprecated || b.op() == BinaryOp.BitAnd)) {
                 ScopeNode left = resolveScopePath(b.left(), from, skipSelf);
                 if (b.op() == BinaryOp.Difference) {
                     return left;
@@ -2739,33 +2746,37 @@ final class StaticExpansion {
                             yield new PathResult(combined, mergedScope, mergedPrim, mergedFromSlice);
                         }
                     }
-                    ScopeNode inferred = switch (b.op()) {
+                    // On bitvectors '&' is bitwise; otherwise it is the deprecated set intersection.
+                    BinaryOp op = b.op() != BinaryOp.BitAnd ? b.op()
+                            : isBitVecPrim(effectivePrimOf(l)) || isBitVecPrim(effectivePrimOf(r))
+                                    ? BinaryOp.BitAnd : BinaryOp.IntersectionDeprecated;
+                    ScopeNode inferred = switch (op) {
                         case Difference -> l.elemScope();
                         case Union, UnionCom, Intersection, IntersectionDeprecated ->
                                 commonScope(l.elemScope(), r.elemScope());
                         default -> null;
                     };
-                    ScopeNode inferredDrefScope = switch (b.op()) {
+                    ScopeNode inferredDrefScope = switch (op) {
                         case Difference -> inferred == null ? l.drefScope() : null;
                         case Union, UnionCom, Intersection, IntersectionDeprecated ->
                                 inferred == null ? commonDrefScope(l, r) : null;
                         default -> null;
                     };
-                    String inferredDrefPrim = switch (b.op()) {
+                    String inferredDrefPrim = switch (op) {
                         case Difference -> inferred == null && inferredDrefScope == null ? l.drefPrim() : null;
                         case Union, UnionCom, Intersection, IntersectionDeprecated ->
                                 inferred == null && inferredDrefScope == null ? commonDrefPrim(l, r) : null;
                         default -> null;
                     };
-                    String inferredPrim = switch (b.op()) {
+                    String inferredPrim = switch (op) {
                         case Difference -> l.primType();
                         case Union, UnionCom, Intersection, IntersectionDeprecated ->
                                 commonPrimType(l.primType(), r.primType());
-                        case Add, Sub, Mul, Div, Rem ->
+                        case Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, AShr, LShr ->
                                 commonPrimType(effectivePrimOf(l), effectivePrimOf(r));
                         default -> null;
                     };
-                    boolean inferredEmpty = switch (b.op()) {
+                    boolean inferredEmpty = switch (op) {
                         case Difference -> l.alwaysEmpty();
                         case Intersection, IntersectionDeprecated -> l.alwaysEmpty() || r.alwaysEmpty();
                         case Union, UnionCom -> l.alwaysEmpty() && r.alwaysEmpty();
@@ -2773,17 +2784,19 @@ final class StaticExpansion {
                     };
                     Exp lExp;
                     Exp rExp;
-                    if (b.op() == BinaryOp.Eq || b.op() == BinaryOp.Neq
-                            || b.op() == BinaryOp.In || b.op() == BinaryOp.NotIn
-                            || b.op() == BinaryOp.Difference || b.op() == BinaryOp.Intersection
-                            || b.op() == BinaryOp.IntersectionDeprecated) {
+                    if (op == BinaryOp.Eq || op == BinaryOp.Neq
+                            || op == BinaryOp.In || op == BinaryOp.NotIn
+                            || op == BinaryOp.Difference || op == BinaryOp.Intersection
+                            || op == BinaryOp.IntersectionDeprecated) {
                         lExp = collapseEmptyAgainstPrim(l, r.primType(), b.left().span());
                         rExp = collapseEmptyAgainstPrim(r, l.primType(), b.right().span());
-                    } else if (b.op() == BinaryOp.Lt || b.op() == BinaryOp.Lte
-                            || b.op() == BinaryOp.Gt || b.op() == BinaryOp.Gte
-                            || b.op() == BinaryOp.Add || b.op() == BinaryOp.Sub
-                            || b.op() == BinaryOp.Mul || b.op() == BinaryOp.Div
-                            || b.op() == BinaryOp.Rem) {
+                    } else if (op == BinaryOp.Lt || op == BinaryOp.Lte
+                            || op == BinaryOp.Gt || op == BinaryOp.Gte
+                            || op == BinaryOp.Add || op == BinaryOp.Sub
+                            || op == BinaryOp.Mul || op == BinaryOp.Div
+                            || op == BinaryOp.Rem || op == BinaryOp.BitAnd
+                            || op == BinaryOp.BitOr || op == BinaryOp.BitXor
+                            || op == BinaryOp.Shl || op == BinaryOp.AShr || op == BinaryOp.LShr) {
                         lExp = collapseEmptyAsPrim(l, b.left().span());
                         rExp = collapseEmptyAsPrim(r, b.right().span());
                     } else {
@@ -2804,7 +2817,7 @@ final class StaticExpansion {
                             }
                         } else if (u.op() == UnaryOp.GMin || u.op() == UnaryOp.GMax) {
                             String prim = effectivePrimOf(arg);
-                            if (isNumericPrim(prim)) {
+                            if (isNumericPrim(prim) || isBitVecPrim(prim)) {
                                 Exp emptySet = emptyPrimitiveSet(u.exp().span(), prim);
                                 if (emptySet != null) {
                                     yield new PathResult(List.of(new Unary(u.span(), u.op(), emptySet)), null, prim);
@@ -2814,10 +2827,10 @@ final class StaticExpansion {
                     }
                     String resultPrim = switch (u.op()) {
                         case Card -> "integer";
-                        case Minus, GMin, GMax, Sum, Product -> effectivePrimOf(arg);
+                        case Minus, BitNot, GMin, GMax, Sum, Product -> effectivePrimOf(arg);
                         default -> null;
                     };
-                    Exp argExp = u.op() == UnaryOp.Minus
+                    Exp argExp = u.op() == UnaryOp.Minus || u.op() == UnaryOp.BitNot
                             ? collapseEmptyAsPrim(arg, u.exp().span())
                             : collapsePath(arg, u.exp().span());
                     yield new PathResult(List.of(new Unary(u.span(), u.op(), argExp)),
@@ -2826,6 +2839,17 @@ final class StaticExpansion {
                 case QuantExp q -> new PathResult(List.of(
                         new QuantExp(q.span(), q.quant(), lowerExp(q.exp(), ctx, locals))), null);
                 case Literal l -> new PathResult(List.of(l), null, literalPrimType(l));
+                case Call c -> {
+                    List<Exp> args = new ArrayList<>(c.args().size());
+                    List<String> prims = new ArrayList<>(c.args().size());
+                    for (Exp a : c.args()) {
+                        PathResult arg = lowerPath(a, ctx, locals);
+                        prims.add(effectivePrimOf(arg));
+                        args.add(collapseEmptyAsPrim(arg, a.span()));
+                    }
+                    yield new PathResult(List.of(new Call(c.span(), c.function(), args)), null,
+                            callPrimType(c.function().text(), args, prims));
+                }
                 case TemplateApp t -> {
                     diagnostics.add(new Diagnostic(t.span(), "Unresolved template application"));
                     yield new PathResult(List.of(t), null);
@@ -3027,19 +3051,21 @@ final class StaticExpansion {
         private static String extractPrimitiveRefType(Exp exp) {
             return switch (exp) {
                 case Literal l -> literalPrimType(l);
+                case Call c when BitVec.isTypeName(c.function().text()) -> c.function().text();
                 case Unary u when u.op() == UnaryOp.Minus -> extractPrimitiveRefType(u.exp());
                 case ClaferId id -> {
                     String name = id.name().path().get(id.name().path().size() - 1).text();
                     yield switch (name) {
                         case "int", "integer" -> "integer";
                         case "decimal", "double", "real", "string" -> name;
-                        default -> null;
+                        default -> isBitVecPrim(name) ? name : null;
                     };
                 }
                 case Binary b when b.op() == BinaryOp.Union || b.op() == BinaryOp.UnionCom
                         || b.op() == BinaryOp.Difference || b.op() == BinaryOp.Intersection
                         || b.op() == BinaryOp.IntersectionDeprecated
                         || b.op() == BinaryOp.Add || b.op() == BinaryOp.Sub
+                        || b.op() == BinaryOp.BitAnd
                         || b.op() == BinaryOp.Mul || b.op() == BinaryOp.Div || b.op() == BinaryOp.Rem ->
                         commonPrimType(extractPrimitiveRefType(b.left()), extractPrimitiveRefType(b.right()));
                 default -> null;
@@ -3065,6 +3091,10 @@ final class StaticExpansion {
             if (a.equals("string") || b.equals("string")) {
                 return null;
             }
+            if (isBitVecPrim(a) || isBitVecPrim(b)) {
+                // Integer literals take the width of the bitvector operand.
+                return a.equals("integer") ? b : b.equals("integer") ? a : null;
+            }
             if ((a.equals("decimal") && b.equals("integer")) || (a.equals("integer") && b.equals("decimal"))) {
                 return "decimal";
             }
@@ -3075,6 +3105,51 @@ final class StaticExpansion {
                 return "real";
             }
             return null;
+        }
+
+        private static boolean isBitVecPrim(String p) {
+            return BitVec.isTypeName(p);
+        }
+
+        /** The primitive type a bitvector call returns, or null for a Boolean or unknown one. */
+        private static String callPrimType(String function, List<Exp> args, List<String> prims) {
+            if (BitVec.isTypeName(function)) {
+                return function;
+            }
+            String name = BitVec.canonicalCall(function);
+            if (BitVec.isComparisonCall(name)) {
+                return null;
+            }
+            try {
+                return switch (name) {
+                    case "toUInt", "toSInt" -> "integer";
+                    case "extract" -> args.size() != 3 ? null : bitVecPrim(Math.addExact(1, Math.subtractExact(
+                            ConstEval.evalInt(args.get(1), Map.of()), ConstEval.evalInt(args.get(2), Map.of()))));
+                    case "zext", "sext" -> args.size() != 2 ? null
+                            : bitVecPrim(ConstEval.evalInt(args.get(1), Map.of()));
+                    case "bvconcat" -> {
+                        long width = 0;
+                        for (String prim : prims) {
+                            if (!isBitVecPrim(prim)) {
+                                yield null;
+                            }
+                            width += BitVec.parseWidth(prim).getAsInt();
+                        }
+                        yield bitVecPrim(width);
+                    }
+                    default -> prims.stream().filter(StaticExpansion.Expander::isBitVecPrim).findFirst().orElse(null);
+                };
+            } catch (EvalException | ArithmeticException e) {
+                return null; // The resolver reports invalid arguments.
+            }
+        }
+
+        private static String bitVecPrim(long width) {
+            return width >= 1 && width <= BitVec.MAX_WIDTH ? BitVec.typeName((int) width) : null;
+        }
+
+        private static Exp bitVecLiteral(SourceSpan span, String primType, String value) {
+            return new Call(span, new Ident(span, primType), List.of(new Literal(span, LiteralKind.Int, value)));
         }
 
         private static boolean isNumericPrim(String p) {
@@ -3099,7 +3174,8 @@ final class StaticExpansion {
                 case "string" -> new Binary(span, BinaryOp.Difference,
                         new Literal(span, LiteralKind.Str, "\"\""),
                         new Literal(span, LiteralKind.Str, "\"\""));
-                default -> null;
+                default -> isBitVecPrim(primType) ? new Binary(span, BinaryOp.Difference,
+                        bitVecLiteral(span, primType, "0"), bitVecLiteral(span, primType, "0")) : null;
             };
         }
 
@@ -3112,14 +3188,14 @@ final class StaticExpansion {
                     case "integer", "int", "real" -> new Literal(span, LiteralKind.Int, "0");
                     case "decimal" -> new Literal(span, LiteralKind.Real, "0.0");
                     case "double" -> new Literal(span, LiteralKind.Double, "0.0e0");
-                    default -> null;
+                    default -> isBitVecPrim(primType) ? bitVecLiteral(span, primType, "0") : null;
                 };
             }
             if (op == UnaryOp.Product) {
                 return switch (primType) {
                     case "integer", "int", "real" -> new Literal(span, LiteralKind.Int, "1");
                     case "double" -> new Literal(span, LiteralKind.Double, "1.0e0");
-                    default -> null;
+                    default -> isBitVecPrim(primType) ? bitVecLiteral(span, primType, "1") : null;
                 };
             }
             return null;
@@ -3159,8 +3235,8 @@ final class StaticExpansion {
                     String prim = refTarget == null && ctx != null ? findDirectPrimitiveRefType(ctx) : null;
                     return new PathResult(List.of(id), refTarget, prim);
                 }
-                if (text.equals("root") || text.equals("noclafer") || PrimitiveTypes.contains(text)) {
-                    String prim = PrimitiveTypes.contains(text)
+                if (text.equals("root") || text.equals("noclafer") || isPrimitiveType(text)) {
+                    String prim = isPrimitiveType(text)
                             ? (text.equals("int") ? "integer" : text) : null;
                     return new PathResult(List.of(id), null, prim);
                 }

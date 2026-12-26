@@ -93,6 +93,11 @@ public abstract class IrBoolExprVisitorAdapter<A, B> implements IrBoolExprVisito
     }
 
     @Override
+    public B visit(IrBinPacking ir, A a) {
+        return null;
+    }
+
+    @Override
     public B visit(IrSortStrings ir, A a) {
         return null;
     }

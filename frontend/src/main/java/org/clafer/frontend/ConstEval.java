@@ -50,8 +50,8 @@ final class ConstEval {
                     throw new EvalException(l.span(), context + " must be an integer, got " + l.text());
                 }
                 try {
-                    yield Long.parseLong(l.text());
-                } catch (NumberFormatException e) {
+                    yield BitVec.parseIntegerLiteral(l.text()).longValueExact();
+                } catch (ArithmeticException | NumberFormatException e) {
                     throw new EvalException(l.span(), "Integer literal out of range: " + l.text());
                 }
             }
@@ -230,6 +230,7 @@ final class ConstEval {
                     || b.op() == BinaryOp.Difference
                     || b.op() == BinaryOp.Intersection
                     || b.op() == BinaryOp.IntersectionDeprecated
+                    || b.op() == BinaryOp.BitAnd
                     || b.op() == BinaryOp.Domain
                     || b.op() == BinaryOp.Range;
             default -> false;
