@@ -93,6 +93,7 @@ public final class AlloySession {
         if (System.getProperty("org.slf4j.simpleLogger.defaultLogLevel") == null) {
             System.setProperty("org.slf4j.simpleLogger.defaultLogLevel", "error");
         }
+        AlloyNativeLibs.configure();
     }
 
     private final Reporter rep = new Reporter();
