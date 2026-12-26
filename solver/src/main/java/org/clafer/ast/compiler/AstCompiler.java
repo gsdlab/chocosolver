@@ -1968,31 +1968,75 @@ public class AstCompiler {
                         Util.concat(new IrStringExpr[][]{strings, other.strings}));
             }
 
+            StringSet guard(IrBoolExpr condition) {
+                IrBoolExpr[] guarded = new IrBoolExpr[members.length];
+                for (int i = 0; i < guarded.length; i++) {
+                    guarded[i] = and(condition, members[i]);
+                }
+                return new StringSet(guarded, strings);
+            }
+
+            IrBoolExpr contains(IrStringExpr string) {
+                IrBoolExpr[] matches = new IrBoolExpr[strings.length];
+                for (int i = 0; i < matches.length; i++) {
+                    matches[i] = and(members[i], equal(string, strings[i]));
+                }
+                return or(matches);
+            }
+
+            StringSet difference(StringSet other) {
+                IrBoolExpr[] remaining = new IrBoolExpr[members.length];
+                for (int i = 0; i < remaining.length; i++) {
+                    remaining[i] = and(members[i], not(other.contains(strings[i])));
+                }
+                return new StringSet(remaining, strings);
+            }
+
+            StringSet intersection(StringSet other) {
+                IrBoolExpr[] common = new IrBoolExpr[members.length];
+                for (int i = 0; i < common.length; i++) {
+                    common[i] = and(members[i], other.contains(strings[i]));
+                }
+                return new StringSet(common, strings);
+            }
+
             /*
              * Every string of this set is in the other set.
              */
             IrBoolExpr subsetEq(StringSet other) {
                 IrBoolExpr[] subset = new IrBoolExpr[strings.length];
                 for (int i = 0; i < strings.length; i++) {
-                    IrBoolExpr[] in = new IrBoolExpr[other.strings.length];
-                    for (int j = 0; j < in.length; j++) {
-                        in[j] = and(other.members[j], equal(strings[i], other.strings[j]));
-                    }
-                    subset[i] = implies(members[i], or(in));
+                    subset[i] = implies(members[i], other.contains(strings[i]));
                 }
                 return and(subset);
             }
         }
 
         /*
-         * Comparisons retain the membership conditions of string-reference sets and
-         * their unions. In particular an empty optional reference is not the empty string.
+         * Comparisons retain membership through string set operations and conditionals.
+         * In particular an empty optional reference is not the singleton empty string.
          */
         private Object compileComparand(AstSetExpr ast) {
-            if (ast instanceof AstUnion union && getCommonSupertype(ast).arity() == 1
-                    && getCommonSupertype(ast).getClaferType() instanceof AstStringClafer) {
+            if (!getType(ast).isString()) {
+                return compile(ast);
+            }
+            if (ast instanceof AstUnion union) {
                 return asStringSet(compileComparand(union.left()))
                         .union(asStringSet(compileComparand(union.right())));
+            }
+            if (ast instanceof AstDifference difference) {
+                return asStringSet(compileComparand(difference.left()))
+                        .difference(asStringSet(compileComparand(difference.right())));
+            }
+            if (ast instanceof AstIntersection intersection) {
+                return asStringSet(compileComparand(intersection.left()))
+                        .intersection(asStringSet(compileComparand(intersection.right())));
+            }
+            if (ast instanceof AstTernary ternary) {
+                IrBoolExpr condition = compile(ternary.antecedent());
+                StringSet consequent = asStringSet(compileComparand(ternary.consequent()));
+                StringSet alternative = asStringSet(compileComparand(ternary.alternative()));
+                return consequent.guard(condition).union(alternative.guard(not(condition)));
             }
             if (ast instanceof AstJoinRef joinRef) {
                 AstRef ref = getCommonSupertype(joinRef.deref()).getClaferType().getRef();
@@ -2009,10 +2053,13 @@ public class AstCompiler {
                         }
                         return new StringSet(members, strings);
                     }
-                    return derefString(ref, $deref, joinRef);
+                    return StringSet.of(derefString(ref, $deref, joinRef));
                 }
             }
-            return compile(ast);
+            if (ast instanceof AstConstant constant && constant.value()[0].length == 0) {
+                return new StringSet(new IrBoolExpr[0], new IrStringExpr[0]);
+            }
+            return StringSet.of(asString(compile(ast)));
         }
 
         private StringSet asStringSet(Object comparand) {
