@@ -70,6 +70,7 @@ final class StringAlphabetWarnings {
             case AstNot e -> List.of(e.expr());
             case AstPrefix e -> List.of(e.prefix(), e.word());
             case AstProduct e -> List.of(e.set());
+            case AstFilteredAggregate e -> List.of(e.domain(), e.filter(), e.body());
             case AstQuantify e -> {
                 List<AstExpr> expressions = new ArrayList<>();
                 for (var decl : e.decls()) expressions.add(decl.getBody());

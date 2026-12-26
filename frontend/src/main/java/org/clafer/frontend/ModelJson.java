@@ -73,6 +73,8 @@ final class ModelJson {
             case Syntax.Constraint c -> out.add(constraint(true, c.exps().get(0)));
             case Syntax.Assertion a -> out.add(constraint(false, a.exps().get(0)));
             case Syntax.Goal g -> out.add(new TypedCore.Goal(maximizes(g), exported(g)));
+            case Syntax.ForLoop fl -> throw new IllegalStateException("Unexpanded for loop");
+            case Syntax.StaticIf si -> throw new IllegalStateException("Unexpanded static if");
         }
     }
 
@@ -185,6 +187,10 @@ final class ModelJson {
                             : tag(switch (i.bind()) { case LOCAL -> "LocalBind"; case CAPTURED -> "CapturedBind";
                                 default -> "GlobalBind"; }, "contents", i.bound()));
             case Fun f -> tag("IFunExp", "_op", f.op(), "_exps", f.args().stream().map(x -> expression(x, false, locals)).toList());
+            case FoldE a -> tag("IFilteredAggregate", "_product", a.product(), "_local", a.local(),
+                    "_domain", expression(a.domain(), false, locals),
+                    "_filter", expression(a.filter(), false, extend(locals, List.of(a.local()))),
+                    "_body", expression(a.body(), false, extend(locals, List.of(a.local()))));
             case LetE l -> tag("ILet", "_letName", l.local(), "_letValue", expression(l.value(), false, locals),
                     "_letBody", expression(l.body(), false, extend(locals, List.of(l.local()))));
             case Q q -> {
@@ -200,6 +206,8 @@ final class ModelJson {
                         "_oDecls", declarations, "_bpexp", expression(q.body(), false, scope));
             }
             case IntE i -> tag("IInt", "_iint", i.value());
+            case BigIntE i -> tag("IInt", "_iint", i.value().toString());
+            case BitVecE b -> tag("IBitVec", "_width", b.width(), "_hex", BitVec.formatHex(b.value(), b.width()));
             case DoubleE d -> tag("IDouble", "_idouble", Double.isFinite(d.value()) ? d.value() : null);
             case DecimalE d -> tag("IDecimal", "_idecimal", d.text());
             case StrE s -> tag("IStr", "_istr", s.text());
@@ -212,6 +220,7 @@ final class ModelJson {
             case Id i -> originalIds.add(i);
             case Fun f -> f.args().forEach(this::rememberIds);
             case Q q -> { q.decls().forEach(d -> rememberIds(d.body())); rememberIds(q.body()); }
+            case FoldE a -> { rememberIds(a.domain()); rememberIds(a.filter()); rememberIds(a.body()); }
             case LetE l -> { rememberIds(l.value()); rememberIds(l.body()); }
             default -> {}
         }
@@ -225,6 +234,7 @@ final class ModelJson {
         if (t == null) return null;
         return switch (t) {
             case Prim p -> tag(p.name());
+            case TBitVec b -> tag("TBitVec", "_width", b.width());
             case TClafer c -> tag("TClafer", "_hi", hierarchy && c.hi().size() == 1 ? hierarchy(c.hi()) : c.hi());
             case TMap m -> tag("TMap", "_so", type(m.so(), hierarchy), "_ta", type(m.ta(), hierarchy));
             case TUnion u -> tag("TUnion", "_un", u.un().stream().map(x -> type(x, hierarchy)).toList());

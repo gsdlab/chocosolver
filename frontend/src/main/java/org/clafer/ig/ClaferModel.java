@@ -107,6 +107,22 @@ public record ClaferModel(List<Clafer> topLevel) {
     }
 
     /**
+     * A fixed-width bitvector value, normalized to unsigned {@code [0, 2^width - 1]}.
+     */
+    public record BitVecValue(int width, BigInteger value) implements Value {
+        public BitVecValue {
+            if (width < 1 || width > org.clafer.frontend.BitVec.MAX_WIDTH) {
+                throw new IllegalArgumentException("Invalid bitvector width: " + width);
+            }
+            value = org.clafer.frontend.BitVec.normalizeUnsigned(Objects.requireNonNull(value), width);
+        }
+
+        public String hex() {
+            return org.clafer.frontend.BitVec.formatHex(value, width);
+        }
+    }
+
+    /**
      * An instance of a clafer: its name, the UID of its clafer, its value
      * (or null) and its children.
      */
@@ -172,6 +188,7 @@ public record ClaferModel(List<Clafer> topLevel) {
             case RealValue r -> " -> " + r.text();
             case DoubleValue d -> " -> " + d.value();
             case StringValue s -> " -> " + s.value();
+            case BitVecValue bv -> " -> " + bv.hex();
         };
     }
 }

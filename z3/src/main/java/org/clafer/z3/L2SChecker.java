@@ -1,11 +1,16 @@
 package org.clafer.z3;
 
 import com.microsoft.z3.*;
+import com.microsoft.z3.enumerations.Z3_decl_kind;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.*;
 import org.clafer.frontend.*;
 import org.clafer.ig.*;
+import org.clafer.z3.CandidateInvariantSynthesizer.LemmaTemplate;
+import org.clafer.z3.CandidateInvariantSynthesizer.SlotState;
+import org.clafer.z3.SafetyAssertionCompiler.CompiledAssertion;
+import org.clafer.z3.SafetyAssertionCompiler.Monitor;
 import org.clafer.z3.SlotAllocator.Kind;
 import org.clafer.z3.SlotAllocator.Slot;
 import org.clafer.z3.TemporalTester.FramePair;
@@ -50,6 +55,49 @@ final class L2SChecker {
         }
     }
 
+    /**
+     * Proved 1-inductive (or explicitly configured) observable-state-invariant numeric range
+     * {@code alive(slotIdx) => lower <= ref(slotIdx) <= upper} for an {@code INTEGER} or
+     * {@code DECIMAL} slot. Preserves {@code FairObsCongruence} because dead slots are never
+     * constrained.
+     */
+    record SlotBound(int slotIdx, BigInteger lower, BigInteger upper, boolean explicitOnCur)
+            implements LemmaTemplate {
+        @Override
+        public BoolExpr instantiate(Context ctx, SlotState state) {
+            BoolExpr alive = state.alive(slotIdx);
+            IntExpr ref = (IntExpr) state.reference(slotIdx);
+            BoolExpr loExpr = lower == null ? null : ctx.mkGe(ref, ctx.mkInt(lower.toString()));
+            BoolExpr hiExpr = upper == null ? null : ctx.mkLe(ref, ctx.mkInt(upper.toString()));
+            if (loExpr == null && hiExpr == null) return ctx.mkTrue();
+            BoolExpr body = loExpr == null ? hiExpr
+                    : (hiExpr == null ? loExpr : ctx.mkAnd(loExpr, hiExpr));
+            return ctx.mkImplies(alive, body);
+        }
+    }
+
+    /**
+     * Optional invariant/lemma provider supplying verified state-local invariants (Houdini
+     * 1-inductive {@link LemmaTemplate}s and already-proved state-local safety assertions)
+     * for {@code l2sSystemStrengthened} ({@code clafer-semantics} {@code TransitionSystem} /
+     * {@code ModelVerification}).
+     */
+    interface StrengtheningProvider {
+        StrengtheningProvider NONE = new StrengtheningProvider() {
+            @Override public List<LemmaTemplate> currentHoudiniLemmas() { return List.of(); }
+            @Override public List<LemmaTemplate> synthesizeHoudiniIfNeeded() { return List.of(); }
+            @Override public boolean houdiniHasRun() { return true; }
+            @Override public List<Ir.Assertion> provedDefined() { return List.of(); }
+            @Override public List<Ir.Assertion> provedTruth() { return List.of(); }
+        };
+
+        List<LemmaTemplate> currentHoudiniLemmas();
+        List<LemmaTemplate> synthesizeHoudiniIfNeeded();
+        boolean houdiniHasRun();
+        List<Ir.Assertion> provedDefined();
+        List<Ir.Assertion> provedTruth();
+    }
+
     private static final int PRE_SPACER_K_CAP = 6;
 
     private final ToIr.Result source;
@@ -59,12 +107,20 @@ final class L2SChecker {
     private final BigInteger low;
     private final BigInteger high;
     private final Sugarer.Naming naming;
+    private final StrengtheningProvider strengthening;
     private Boolean cachedFiniteState;
+    private List<SlotBound> cachedProvedSlotBounds = List.of();
     private FeasibilityResult cachedModelFeasibility;
     private int cachedModelFeasibilityDepth = -1;
 
     L2SChecker(ToIr.Result source, Ir.Model core, GuardedLowering lowering,
             Z3Options options, BigInteger low, BigInteger high, Sugarer.Naming naming) {
+        this(source, core, lowering, options, low, high, naming, StrengtheningProvider.NONE);
+    }
+
+    L2SChecker(ToIr.Result source, Ir.Model core, GuardedLowering lowering,
+            Z3Options options, BigInteger low, BigInteger high, Sugarer.Naming naming,
+            StrengtheningProvider strengthening) {
         this.source = source;
         this.core = core;
         this.lowering = lowering;
@@ -72,6 +128,17 @@ final class L2SChecker {
         this.low = low;
         this.high = high;
         this.naming = naming;
+        this.strengthening = strengthening == null ? StrengtheningProvider.NONE : strengthening;
+    }
+
+    /**
+     * Returns the proved 1-inductive (and explicit {@code low}/{@code high}) observable-state
+     * bounds discovered by {@link #isProvablyFiniteState()}, empty if the model is not provably
+     * finite-state or has no numeric slots.
+     */
+    List<SlotBound> provedSlotBounds() {
+        isProvablyFiniteState();
+        return cachedProvedSlotBounds;
     }
 
     /**
@@ -98,21 +165,31 @@ final class L2SChecker {
             TemporalTester probe = new TemporalTester(ctx, source, core, lowering, numeric, options, 0, true, low, high);
             SlotAllocator f0 = probe.frames.getFirst();
 
+            List<Integer> explicitIntSlots = new ArrayList<>();
             List<Integer> unboundedIntSlots = new ArrayList<>();
             List<Integer> decimalSlots = new ArrayList<>();
             for (int i = 0; i < f0.slots.size(); i++) {
                 Slot s = f0.slots.get(i);
                 if (s.reference() == null) continue;
                 switch (s.kind()) {
-                    case OBJECT, BOOLEAN -> { /* finite candidate pool */ }
+                    case OBJECT, BOOLEAN, BITVEC -> { /* finite candidate pool / fixed-width bitvector */ }
                     case INTEGER -> {
                         if (low == null || high == null) unboundedIntSlots.add(i);
+                        else explicitIntSlots.add(i);
                     }
                     case DECIMAL -> decimalSlots.add(i);
-                    case REAL, DOUBLE, STRING -> { return false; }
+                    case REAL, DOUBLE, STRING -> {
+                        cachedProvedSlotBounds = List.of();
+                        return false;
+                    }
                 }
             }
-            if (unboundedIntSlots.isEmpty() && decimalSlots.isEmpty()) return true;
+            List<SlotBound> explicitBounds = new ArrayList<>(explicitIntSlots.size());
+            for (int idx : explicitIntSlots) explicitBounds.add(new SlotBound(idx, low, high, true));
+            if (unboundedIntSlots.isEmpty() && decimalSlots.isEmpty()) {
+                cachedProvedSlotBounds = List.copyOf(explicitBounds);
+                return true;
+            }
 
             // Collect concrete literal bounds ONLY from model declarations and constraints
             // (never from assertions or objectives, so unrelated assertions cannot affect
@@ -131,13 +208,30 @@ final class L2SChecker {
 
             // Fast path: verify the simultaneous global box bound holds at Base(0) AND is 1-inductive at Step(1).
             if (verifyGlobalBox(ctx, probe, numeric, unboundedIntSlots, intLo, intHi, decimalSlots, decLo, decHi)) {
+                List<SlotBound> proved = new ArrayList<>(explicitBounds.size()
+                        + unboundedIntSlots.size() + decimalSlots.size());
+                proved.addAll(explicitBounds);
+                for (int idx : unboundedIntSlots) proved.add(new SlotBound(idx, intLo, intHi, false));
+                for (int idx : decimalSlots) proved.add(new SlotBound(idx, decLo, decHi, false));
+                cachedProvedSlotBounds = List.copyOf(proved);
                 return true;
             }
 
             // Fallback: per-slot 1-inductive Houdini bound tightening over model literals, so one variable's
             // larger model constant (e.g. `limit := 10`) does not break another bounded counter (`0..3`).
-            return verifyPerSlotBounds(ctx, probe, numeric, unboundedIntSlots, intLits, decimalSlots, decLits);
+            List<SlotBound> perSlot = verifyPerSlotBounds(ctx, probe, numeric,
+                    unboundedIntSlots, intLits, decimalSlots, decLits);
+            if (perSlot != null) {
+                List<SlotBound> proved = new ArrayList<>(explicitBounds.size() + perSlot.size());
+                proved.addAll(explicitBounds);
+                proved.addAll(perSlot);
+                cachedProvedSlotBounds = List.copyOf(proved);
+                return true;
+            }
+            cachedProvedSlotBounds = List.of();
+            return false;
         } catch (UnsupportedModel | Z3Backend.Inconclusive | Z3Exception e) {
+            cachedProvedSlotBounds = List.of();
             return false;
         }
     }
@@ -170,12 +264,12 @@ final class L2SChecker {
         }
     }
 
-    private boolean verifyPerSlotBounds(Context ctx, TemporalTester probe, NumericEncoding numeric,
+    private List<SlotBound> verifyPerSlotBounds(Context ctx, TemporalTester probe, NumericEncoding numeric,
             List<Integer> unboundedIntSlots, TreeSet<BigInteger> intLits,
             List<Integer> decimalSlots, TreeSet<BigInteger> decLits) {
         final int maxSlots = 16;
         final int maxLits = 16;
-        if (unboundedIntSlots.size() + decimalSlots.size() > maxSlots) return false;
+        if (unboundedIntSlots.size() + decimalSlots.size() > maxSlots) return null;
         List<BigInteger> intValues = boundedDistinct(intLits, maxLits);
         List<BigInteger> decValues = boundedDistinct(decLits, maxLits);
 
@@ -190,7 +284,7 @@ final class L2SChecker {
                 candidates.add(new SlotBoundCandidate(idx, false, v));
             }
         }
-        if (candidates.isEmpty()) return false;
+        if (candidates.isEmpty()) return null;
 
         // Prune at Base(0).
         List<SlotBoundCandidate> active = new ArrayList<>(candidates);
@@ -221,14 +315,14 @@ final class L2SChecker {
                         removed++;
                     }
                 }
-                if (removed == 0) return false;
+                if (removed == 0) return null;
                 active = nextActive;
                 exprs = nextExprs;
             } finally {
                 initSolver.pop();
             }
         }
-        if (!allSlotsBounded(active, unboundedIntSlots, decimalSlots)) return false;
+        if (!allSlotsBounded(active, unboundedIntSlots, decimalSlots)) return null;
 
         // Houdini Step(1) fixpoint.
         TemporalTester step = new TemporalTester(ctx, source, core, lowering, numeric, options, 1, false, low, high);
@@ -266,16 +360,38 @@ final class L2SChecker {
                         removed++;
                     }
                 }
-                if (removed == 0) return false;
+                if (removed == 0) return null;
                 active = nextActive;
                 exprs0 = next0;
                 exprs1 = next1;
-                if (!allSlotsBounded(active, unboundedIntSlots, decimalSlots)) return false;
+                if (!allSlotsBounded(active, unboundedIntSlots, decimalSlots)) return null;
             } finally {
                 stepSolver.pop();
             }
         }
-        return allSlotsBounded(active, unboundedIntSlots, decimalSlots);
+        if (!allSlotsBounded(active, unboundedIntSlots, decimalSlots)) return null;
+
+        // Extract tightest surviving 1-inductive [max(lower), min(upper)] per bounded slot.
+        Map<Integer, BigInteger> maxLower = new HashMap<>();
+        Map<Integer, BigInteger> minUpper = new HashMap<>();
+        for (SlotBoundCandidate c : active) {
+            if (c.isLower()) maxLower.merge(c.slotIdx(), c.value(), BigInteger::max);
+            else minUpper.merge(c.slotIdx(), c.value(), BigInteger::min);
+        }
+        List<SlotBound> proved = new ArrayList<>(unboundedIntSlots.size() + decimalSlots.size());
+        for (int idx : unboundedIntSlots) {
+            BigInteger lo = low != null ? low : maxLower.get(idx);
+            BigInteger hi = high != null ? high : minUpper.get(idx);
+            if (lo == null || hi == null) return null;
+            proved.add(new SlotBound(idx, lo, hi, false));
+        }
+        for (int idx : decimalSlots) {
+            BigInteger lo = maxLower.get(idx);
+            BigInteger hi = minUpper.get(idx);
+            if (lo == null || hi == null) return null;
+            proved.add(new SlotBound(idx, lo, hi, false));
+        }
+        return proved;
     }
 
     private boolean allSlotsBounded(List<SlotBoundCandidate> active,
@@ -387,11 +503,13 @@ final class L2SChecker {
     }
 
     /**
-     * Finite-state only: uses Z3 Spacer CHC on the model-only {@code l2s} product to prove
-     * that no infinite run exists even beyond bounded {@code NoInitPath} depth.
+     * Finite-state only: uses Z3 Spacer CHC on the strengthened model-only {@code l2s} product
+     * to prove that no infinite run exists even beyond bounded {@code NoInitPath} depth.
      */
     boolean tryProveNoModelRunBySpacer() {
-        return isProvablyFiniteState() && tryProveBySpacer(null, false);
+        if (!isProvablyFiniteState()) return false;
+        if (!strengthening.houdiniHasRun()) strengthening.synthesizeHoudiniIfNeeded();
+        return tryProveBySpacer(null, false);
     }
 
     /**
@@ -410,7 +528,7 @@ final class L2SChecker {
         try {
             // 1. Check NoInitPath(0) before entering l2s loop.
             try (Context ctx = new Context()) {
-                L2SProduct p0 = buildProduct(ctx, assertion, checkDefined, 0, true);
+                L2SProduct p0 = buildProduct(ctx, assertion, checkDefined, 0, true, false, false);
                 Solver s0 = TemporalTester.newSolver(ctx, options);
                 p0.assertInto(s0);
                 if (!TemporalTester.checkSat(s0, options)) {
@@ -420,13 +538,13 @@ final class L2SChecker {
             }
 
             // 2. Iteratively run l2s Base(k) (always sound for certifying fair lassos) and,
-            //    only on provably finite-state models, l2s SimplePath Step(k) + Spacer CHC.
+            //    only on provably finite-state models, strengthened l2s SimplePath Step(k) + Spacer CHC.
             for (int k = 1; k <= maxDepth; k++) {
                 EncodingBudget.check();
 
                 // 2a. Base(k): check NoInitPath(k) and search for a fair violating lasso of length <= k.
                 try (Context ctx = new Context()) {
-                    L2SProduct base = buildProduct(ctx, assertion, checkDefined, k, true);
+                    L2SProduct base = buildProduct(ctx, assertion, checkDefined, k, true, false, false);
                     Solver solver = TemporalTester.newSolver(ctx, options);
                     base.assertInto(solver);
                     if (!TemporalTester.checkSat(solver, options)) {
@@ -449,25 +567,31 @@ final class L2SChecker {
                     }
                 }
 
-                // 2b. Finite-state only: l2s Step(k) with SimplePath.
+                // 2b. Finite-state only: strengthened l2s Step(k) with SimplePath.
                 if (finite) {
-                    try (Context ctx = new Context()) {
-                        L2SProduct step = buildProduct(ctx, assertion, checkDefined, k, false);
-                        Solver solver = TemporalTester.newSolver(ctx, options);
-                        step.assertInto(solver);
-                        solver.add(step.simplePath(k));
-                        for (int t = 0; t < k; t++) solver.add(step.tester.not1(step.badLasso[t]));
-                        solver.add(step.badLasso[k]);
-                        if (!TemporalTester.checkSat(solver, options)) {
-                            return new Result(Outcome.PROVED, k, null,
-                                    "proved by finite-state l2s k-induction (k=" + k + ")");
+                    if (tryStep(assertion, checkDefined, k)) {
+                        return new Result(Outcome.PROVED, k, null,
+                                "proved by finite-state l2s k-induction (k=" + k + ")");
+                    }
+
+                    // Lazy Houdini 1-inductive invariant synthesis right after k = 1 fails
+                    // so pure-liveness models and models whose safety assertions proved at k = 1
+                    // still benefit in Step(k) and Spacer CHC.
+                    if (k == 1 && !strengthening.houdiniHasRun()) {
+                        List<LemmaTemplate> synthesized = strengthening.synthesizeHoudiniIfNeeded();
+                        if (!synthesized.isEmpty() && tryStep(assertion, checkDefined, 1)) {
+                            return new Result(Outcome.PROVED, 1, null,
+                                    "proved by finite-state l2s k-induction (k=1)");
                         }
                     }
 
-                    // 2c. Finite-state only: escalate to Spacer CHC on l2s product at spacerTriggerK.
-                    if (k == spacerTriggerK && tryProveBySpacer(assertion, checkDefined)) {
-                        return new Result(Outcome.PROVED, k, null,
-                                "proved by finite-state l2s Z3 Spacer CHC (IC3/PDR)");
+                    // 2c. Finite-state only: escalate to Spacer CHC on strengthened l2s product at spacerTriggerK.
+                    if (k == spacerTriggerK) {
+                        if (!strengthening.houdiniHasRun()) strengthening.synthesizeHoudiniIfNeeded();
+                        if (tryProveBySpacer(assertion, checkDefined)) {
+                            return new Result(Outcome.PROVED, k, null,
+                                    "proved by finite-state l2s Z3 Spacer CHC (IC3/PDR)");
+                        }
                     }
                 }
             }
@@ -489,33 +613,57 @@ final class L2SChecker {
         }
     }
 
+    private boolean tryStep(Ir.Assertion assertion, boolean checkDefined, int k) {
+        try (Context ctx = new Context()) {
+            L2SProduct step = buildProduct(ctx, assertion, checkDefined, k, false, true, false);
+            Solver solver = TemporalTester.newSolver(ctx, options);
+            step.assertInto(solver);
+            solver.add(step.simplePath(k));
+            for (int t = 0; t < k; t++) solver.add(step.tester.not1(step.badLasso[t]));
+            solver.add(step.badLasso[k]);
+            return !TemporalTester.checkSat(solver, options);
+        }
+    }
+
     /**
-     * Finite-state only: encodes {@link L2SProduct} at {@code horizon = 1, anchoredAtInit = false}
-     * via the shared {@link SpacerChcChecker#solveReachability} engine.
+     * Finite-state only: encodes strengthened {@link L2SProduct} at {@code horizon = 1,
+     * anchoredAtInit = false} via the shared {@link SpacerChcChecker#solveReachability} engine.
      */
     private boolean tryProveBySpacer(Ir.Assertion assertion, boolean checkDefined) {
         EncodingBudget.check();
         try (Context ctx = new Context()) {
-            L2SProduct prod = buildProduct(ctx, assertion, checkDefined, 1, false);
+            L2SProduct prod = buildProduct(ctx, assertion, checkDefined, 1, false, true, true);
             List<Expr<?>> l2sVars0 = new ArrayList<>();
             List<Expr<?>> l2sVars1 = new ArrayList<>();
             prod.appendL2SStateVars(l2sVars0, l2sVars1);
             List<BoolExpr> l2sTrans = new ArrayList<>(prod.l2sStateClauses.size() + prod.l2sStepClauses.size());
             l2sTrans.addAll(prod.l2sStateClauses);
             l2sTrans.addAll(prod.l2sStepClauses);
+            BoolExpr bad0 = prod.l2sStrengthenedAt0.isEmpty()
+                    ? prod.badLasso[0]
+                    : prod.tester.and2(prod.badLasso[0], prod.tester.all(prod.l2sStrengthenedAt0));
             return SpacerChcChecker.solveReachability(
                     prod.tester, l2sVars0, l2sVars1, prod.l2sInitClauses, l2sTrans,
-                    prod.badLasso[0], null, "l2s_", options);
+                    bad0, null, "l2s_", options);
         } catch (Z3Exception | UnsupportedModel e) {
             return false;
         }
     }
 
     private L2SProduct buildProduct(Context ctx, Ir.Assertion assertion, boolean checkDefined,
-            int horizon, boolean anchoredAtInit) {
+            int horizon, boolean anchoredAtInit, boolean strengthen, boolean forSpacer) {
         NumericEncoding numeric = new NumericEncoding(ctx, source.scopes().orElseThrow().decimalDigits());
         TemporalTester tester = new TemporalTester(ctx, source, core, lowering, numeric, options, horizon, anchoredAtInit, low, high);
-        return new L2SProduct(tester, assertion, checkDefined);
+        if (!strengthen) {
+            return new L2SProduct(tester, assertion, checkDefined,
+                    List.of(), List.of(), List.of(), List.of(), false, false);
+        }
+        return new L2SProduct(tester, assertion, checkDefined,
+                cachedProvedSlotBounds,
+                strengthening.currentHoudiniLemmas(),
+                strengthening.provedDefined(),
+                strengthening.provedTruth(),
+                true, forSpacer);
     }
 
     private static int earliestTrue(Model model, BoolExpr[] arr, int from, int to) {
@@ -544,13 +692,18 @@ final class L2SChecker {
         final BoolExpr[] saveHasPrev;
         final BoolExpr[][] savePrevAlive;
         final Expr<?>[][] savePrevRef;
+        final int[] slotToDyn;
 
         final List<BoolExpr> l2sInitClauses = new ArrayList<>();
         final List<BoolExpr> l2sStateClauses = new ArrayList<>();
+        final List<BoolExpr> l2sStrengthenedAt0 = new ArrayList<>();
         final List<BoolExpr> l2sStepClauses = new ArrayList<>();
         final BoolExpr[] badLasso;
 
-        L2SProduct(TemporalTester tester, Ir.Assertion assertion, boolean checkDefined) {
+        L2SProduct(TemporalTester tester, Ir.Assertion assertion, boolean checkDefined,
+                List<SlotBound> slotBounds, List<LemmaTemplate> houdiniLemmas,
+                List<Ir.Assertion> provedDefined, List<Ir.Assertion> provedTruth,
+                boolean strengthen, boolean forSpacer) {
             this.tester = tester;
             this.ctx = tester.ctx;
             this.horizon = tester.horizon;
@@ -585,9 +738,14 @@ final class L2SChecker {
             if (hasCapturedPrev && !tester.anchoredAtInit) tester.ensurePrevFrame0();
 
             // Identify non-static slots (static slots are already constant across all frames).
+            slotToDyn = new int[first.slots.size()];
+            Arrays.fill(slotToDyn, -1);
             for (int i = 0; i < first.slots.size(); i++) {
                 Slot s = first.slots.get(i);
-                if (!first.staticIds.contains(s.id())) dynamicSlotIndices.add(i);
+                if (!first.staticIds.contains(s.id())) {
+                    slotToDyn[i] = dynamicSlotIndices.size();
+                    dynamicSlotIndices.add(i);
+                }
             }
 
             List<BoolExpr[]> baseLatches = tester.allLatches();
@@ -641,7 +799,7 @@ final class L2SChecker {
                     Slot s = first.slots.get(dynamicSlotIndices.get(d));
                     l2sStateClauses.add(ctx.mkImplies(notSaved, tester.not1(saveAlive[d][t])));
                     if (saveRef[d] != null) {
-                        Expr<?> def = defaultValue(ctx, s.kind());
+                        Expr<?> def = defaultValue(ctx, s);
                         l2sStateClauses.add(ctx.mkImplies(tester.not1(saveAlive[d][t]), ctx.mkEq(saveRef[d][t], def)));
                     }
                 }
@@ -654,7 +812,7 @@ final class L2SChecker {
                         Slot s = first.slots.get(dynamicSlotIndices.get(d));
                         l2sStateClauses.add(ctx.mkImplies(noPrevSaved, tester.not1(savePrevAlive[d][t])));
                         if (savePrevRef[d] != null) {
-                            Expr<?> def = defaultValue(ctx, s.kind());
+                            Expr<?> def = defaultValue(ctx, s);
                             l2sStateClauses.add(ctx.mkImplies(tester.not1(savePrevAlive[d][t]), ctx.mkEq(savePrevRef[d][t], def)));
                         }
                     }
@@ -752,6 +910,304 @@ final class L2SChecker {
                 }
                 badLasso[t] = tester.all(parts);
             }
+
+            if (strengthen) {
+                applyStrengthening(first, assertion, checkDefined,
+                        slotBounds, houdiniLemmas, provedDefined, provedTruth, forSpacer);
+            }
+        }
+
+        /**
+         * Implements {@code l2sSystemStrengthened} ({@code clafer-semantics}
+         * {@code TransitionSystem} / {@code ModelVerification}): constrains BOTH {@code cur}
+         * states ({@code ts.restrict L}) AND frozen loop-entry snapshots ({@code l2sSavedOk},
+         * guarded by {@code saved[t]}), plus captured-previous frames when active, using only
+         * observable-state-invariant ({@code FairObsCongruence}-preserving) state-local lemmas.
+         */
+        private void applyStrengthening(SlotAllocator first, Ir.Assertion targetAssertion,
+                boolean checkDefined, List<SlotBound> slotBounds, List<LemmaTemplate> houdiniLemmas,
+                List<Ir.Assertion> provedDefined, List<Ir.Assertion> provedTruth, boolean forSpacer) {
+            int numDyn = dynamicSlotIndices.size();
+            SlotState[] curStates = new SlotState[horizon + 1];
+            SlotState[] savedStates = new SlotState[horizon + 1];
+            SlotState[] savePrevStates = hasCapturedPrev ? new SlotState[horizon + 1] : null;
+            for (int t = 0; t <= horizon; t++) {
+                curStates[t] = SlotState.of(tester.frames.get(t));
+                savedStates[t] = savedSlotState(t);
+                if (hasCapturedPrev) savePrevStates[t] = savePrevSlotState(t);
+            }
+            SlotState prev0State = (hasCapturedPrev && !tester.anchoredAtInit)
+                    ? SlotState.of(tester.ensurePrevFrame0()) : null;
+            BoolExpr hp0 = (hasCapturedPrev && !tester.anchoredAtInit) ? tester.ensureHasPrev0() : null;
+
+            // 1. Structural live target-extent invariant for OBJECT reference slots on `saved` / `savePrev`
+            //    (StructuralEncoder already constrains `cur` and `prevFrame0`; dead references stay unguarded).
+            for (int i = 0; i < first.slots.size(); i++) {
+                Slot s = first.slots.get(i);
+                if (s.reference() == null || s.kind() != Kind.OBJECT) continue;
+                Ir.RefDecl refDecl = first.reference(s.declaration());
+                if (refDecl == null) continue;
+                Ir.ClaferDecl targetDecl = first.declarations.get(refDecl.target().text());
+                if (targetDecl == null) continue;
+                List<Slot> targets = first.extent(targetDecl);
+                if (slotToDyn[i] < 0) {
+                    boolean anyDynTarget = false;
+                    for (Slot target : targets) {
+                        if (slotToDyn[target.id() - 1] >= 0) { anyDynTarget = true; break; }
+                    }
+                    if (!anyDynTarget) continue;
+                }
+                for (int t = 0; t <= horizon; t++) {
+                    BoolExpr sAlive = savedStates[t].alive(i);
+                    Expr<?> sRef = savedStates[t].reference(i);
+                    List<BoolExpr> choices = new ArrayList<>(targets.size());
+                    for (Slot target : targets) {
+                        choices.add(tester.and2(savedStates[t].alive(target.id() - 1),
+                                ctx.mkEq(sRef, ctx.mkInt(target.id()))));
+                    }
+                    addStateInvariant(t, ctx.mkImplies(tester.and2(saved[t], sAlive), tester.any(choices)));
+                    if (hasCapturedPrev) {
+                        BoolExpr spAlive = savePrevStates[t].alive(i);
+                        Expr<?> spRef = savePrevStates[t].reference(i);
+                        List<BoolExpr> prevChoices = new ArrayList<>(targets.size());
+                        for (Slot target : targets) {
+                            prevChoices.add(tester.and2(savePrevStates[t].alive(target.id() - 1),
+                                    ctx.mkEq(spRef, ctx.mkInt(target.id()))));
+                        }
+                        addStateInvariant(t, ctx.mkImplies(
+                                tester.and2(saveHasPrev[t], spAlive), tester.any(prevChoices)));
+                    }
+                }
+            }
+
+            // 2. Proved 1-inductive (and explicit low/high) per-slot numeric bounds on `cur` AND `saved`.
+            for (SlotBound bound : slotBounds) {
+                boolean isDyn = slotToDyn[bound.slotIdx()] >= 0;
+                if (!isDyn) {
+                    BoolExpr cur0 = bound.instantiate(ctx, curStates[0]);
+                    if (!bound.explicitOnCur()) {
+                        addStateInvariant(0, cur0);
+                    } else if (!cur0.isTrue()) {
+                        l2sStrengthenedAt0.add(cur0);
+                    }
+                    continue;
+                }
+                for (int t = 0; t <= horizon; t++) {
+                    BoolExpr curExpr = bound.instantiate(ctx, curStates[t]);
+                    if (!bound.explicitOnCur()) {
+                        addStateInvariant(t, curExpr);
+                    } else if (t == 0 && !curExpr.isTrue()) {
+                        l2sStrengthenedAt0.add(curExpr);
+                    }
+                    addStateInvariant(t, ctx.mkImplies(saved[t], bound.instantiate(ctx, savedStates[t])));
+                }
+                if (hasCapturedPrev) {
+                    if (prev0State != null) {
+                        BoolExpr prevExpr = ctx.mkImplies(hp0, bound.instantiate(ctx, prev0State));
+                        if (!bound.explicitOnCur()) {
+                            addStateInvariant(0, prevExpr);
+                        } else if (!prevExpr.isTrue()) {
+                            l2sStrengthenedAt0.add(prevExpr);
+                        }
+                    }
+                    for (int t = 0; t <= horizon; t++) {
+                        addStateInvariant(t, ctx.mkImplies(saveHasPrev[t], bound.instantiate(ctx, savePrevStates[t])));
+                    }
+                }
+            }
+
+            // 3. Houdini 1-inductive state-local LemmaTemplates (live-guarded / presence-only) on `cur` AND `saved`.
+            for (LemmaTemplate lemma : houdiniLemmas) {
+                BoolExpr cur0 = lemma.instantiate(ctx, curStates[0]);
+                if (cur0.isTrue()) continue;
+                if (forSpacer && !SpacerChcChecker.isFormulaEligible(cur0)) continue;
+                BoolExpr saved0 = lemma.instantiate(ctx, savedStates[0]);
+                if (saved0.equals(cur0)) {
+                    addStateInvariant(0, cur0);
+                    continue;
+                }
+                for (int t = 0; t <= horizon; t++) {
+                    BoolExpr curT = t == 0 ? cur0 : lemma.instantiate(ctx, curStates[t]);
+                    BoolExpr savedT = t == 0 ? saved0 : lemma.instantiate(ctx, savedStates[t]);
+                    addStateInvariant(t, curT);
+                    addStateInvariant(t, ctx.mkImplies(saved[t], savedT));
+                }
+                if (hasCapturedPrev) {
+                    if (prev0State != null) {
+                        addStateInvariant(0, ctx.mkImplies(hp0, lemma.instantiate(ctx, prev0State)));
+                    }
+                    for (int t = 0; t <= horizon; t++) {
+                        addStateInvariant(t, ctx.mkImplies(saveHasPrev[t], lemma.instantiate(ctx, savePrevStates[t])));
+                    }
+                }
+            }
+
+            // 4. Already-proved purely state-local safety assertions (definedness and truth),
+            //    verified stateless (zero latches, not 1-step edge) and over frame-0 observable slots only.
+            boolean hasAssertions = !provedDefined.isEmpty() || (!checkDefined && !provedTruth.isEmpty());
+            if (!hasAssertions) return;
+
+            Set<Expr<?>> frame0SlotVars = new HashSet<>(first.slots.size() * 2);
+            for (Slot s : first.slots) {
+                frame0SlotVars.add(s.alive());
+                if (s.reference() != null) frame0SlotVars.add(s.reference());
+            }
+
+            List<Expr<?>> dynFromList = new ArrayList<>(numDyn * 2);
+            for (int d = 0; d < numDyn; d++) {
+                Slot s = first.slots.get(dynamicSlotIndices.get(d));
+                dynFromList.add(s.alive());
+                if (s.reference() != null) dynFromList.add(s.reference());
+            }
+            Expr<?>[] dynFrom = dynFromList.toArray(Expr<?>[]::new);
+            Expr<?>[][] savedTo = new Expr<?>[horizon + 1][dynFrom.length];
+            Expr<?>[][] savePrevTo = hasCapturedPrev ? new Expr<?>[horizon + 1][dynFrom.length] : null;
+            for (int t = 0; t <= horizon; t++) {
+                int pos = 0;
+                for (int d = 0; d < numDyn; d++) {
+                    savedTo[t][pos] = saveAlive[d][t];
+                    if (hasCapturedPrev) savePrevTo[t][pos] = savePrevAlive[d][t];
+                    pos++;
+                    if (saveRef[d] != null) {
+                        savedTo[t][pos] = saveRef[d][t];
+                        if (hasCapturedPrev) savePrevTo[t][pos] = savePrevRef[d][t];
+                        pos++;
+                    }
+                }
+            }
+            Expr<?>[] prev0To = null;
+            if (prev0State != null) {
+                SlotAllocator prev0 = tester.ensurePrevFrame0();
+                prev0To = new Expr<?>[dynFrom.length];
+                int pos = 0;
+                for (int d = 0; d < numDyn; d++) {
+                    Slot ps = prev0.slots.get(dynamicSlotIndices.get(d));
+                    prev0To[pos++] = ps.alive();
+                    if (saveRef[d] != null) prev0To[pos++] = ps.reference();
+                }
+            }
+
+            SafetyAssertionCompiler compiler = new SafetyAssertionCompiler(tester);
+            Map<Ir.Assertion, CompiledAssertion> cache = new IdentityHashMap<>();
+            List<Monitor> stateLocalMonitors = new ArrayList<>();
+            for (Ir.Assertion a : provedDefined) {
+                if (checkDefined && a == targetAssertion) continue;
+                CompiledAssertion ca = compileSafe(compiler, cache, a);
+                if (ca != null && isStatelessMonitor(ca.defined())) stateLocalMonitors.add(ca.defined());
+            }
+            if (!checkDefined) {
+                for (Ir.Assertion a : provedTruth) {
+                    if (a == targetAssertion) continue;
+                    CompiledAssertion ca = compileSafe(compiler, cache, a);
+                    if (ca != null && isStatelessMonitor(ca.truth())) stateLocalMonitors.add(ca.truth());
+                }
+            }
+
+            Set<BoolExpr> seenH0 = new HashSet<>(stateLocalMonitors.size());
+            for (Monitor m : stateLocalMonitors) {
+                BoolExpr h0 = m.holds()[0];
+                if (h0.isTrue() || !seenH0.add(h0)) continue;
+                if (!usesOnlyAllowedConsts(h0, frame0SlotVars)) continue;
+                if (forSpacer && !SpacerChcChecker.isFormulaEligible(h0)) continue;
+
+                BoolExpr saved0 = dynFrom.length > 0 ? (BoolExpr) h0.substitute(dynFrom, savedTo[0]) : h0;
+                if (saved0.equals(h0)) {
+                    addStateInvariant(0, h0);
+                    continue;
+                }
+                for (int t = 0; t <= horizon; t++) {
+                    addStateInvariant(t, m.holds()[t]);
+                    BoolExpr savedH = t == 0 ? saved0 : (BoolExpr) h0.substitute(dynFrom, savedTo[t]);
+                    addStateInvariant(t, ctx.mkImplies(saved[t], savedH));
+                }
+                if (hasCapturedPrev) {
+                    if (prev0To != null) {
+                        BoolExpr prevH = (BoolExpr) h0.substitute(dynFrom, prev0To);
+                        addStateInvariant(0, ctx.mkImplies(hp0, prevH));
+                    }
+                    for (int t = 0; t <= horizon; t++) {
+                        BoolExpr savePrevH = (BoolExpr) h0.substitute(dynFrom, savePrevTo[t]);
+                        addStateInvariant(t, ctx.mkImplies(saveHasPrev[t], savePrevH));
+                    }
+                }
+            }
+        }
+
+        private void addStateInvariant(int t, BoolExpr clause) {
+            if (clause.isTrue()) return;
+            l2sStateClauses.add(clause);
+            if (t == 0) l2sStrengthenedAt0.add(clause);
+        }
+
+        private SlotState savedSlotState(int t) {
+            SlotAllocator first = tester.frames.getFirst();
+            return new SlotState() {
+                @Override public BoolExpr alive(int slotIndex) {
+                    int d = slotToDyn[slotIndex];
+                    return d >= 0 ? saveAlive[d][t] : first.slots.get(slotIndex).alive();
+                }
+                @Override public Expr<?> reference(int slotIndex) {
+                    int d = slotToDyn[slotIndex];
+                    if (d >= 0) return saveRef[d] == null ? null : saveRef[d][t];
+                    return first.slots.get(slotIndex).reference();
+                }
+            };
+        }
+
+        private SlotState savePrevSlotState(int t) {
+            SlotAllocator first = tester.frames.getFirst();
+            return new SlotState() {
+                @Override public BoolExpr alive(int slotIndex) {
+                    int d = slotToDyn[slotIndex];
+                    return d >= 0 ? savePrevAlive[d][t] : first.slots.get(slotIndex).alive();
+                }
+                @Override public Expr<?> reference(int slotIndex) {
+                    int d = slotToDyn[slotIndex];
+                    if (d >= 0) return savePrevRef[d] == null ? null : savePrevRef[d][t];
+                    return first.slots.get(slotIndex).reference();
+                }
+            };
+        }
+
+        private static CompiledAssertion compileSafe(SafetyAssertionCompiler compiler,
+                Map<Ir.Assertion, CompiledAssertion> cache, Ir.Assertion a) {
+            if (cache.containsKey(a)) return cache.get(a);
+            try {
+                CompiledAssertion compiled = compiler.compile(a);
+                cache.put(a, compiled);
+                return compiled;
+            } catch (UnsupportedModel e) {
+                cache.put(a, null);
+                return null;
+            }
+        }
+
+        private static boolean isStatelessMonitor(Monitor m) {
+            return m != null
+                    && m.latches().isEmpty()
+                    && !m.oneStepEdge()
+                    && m.initClauses().isEmpty()
+                    && m.stateClauses().isEmpty()
+                    && m.stepClauses().isEmpty();
+        }
+
+        private static boolean usesOnlyAllowedConsts(Expr<?> root, Set<Expr<?>> allowedConsts) {
+            Set<Expr<?>> visited = new HashSet<>();
+            Deque<Expr<?>> stack = new ArrayDeque<>();
+            stack.push(root);
+            while (!stack.isEmpty()) {
+                Expr<?> e = stack.pop();
+                if (!visited.add(e)) continue;
+                if (e.isQuantifier()) return false;
+                if (e.isApp()) {
+                    FuncDecl<?> decl = e.getFuncDecl();
+                    if (decl.getDeclKind() == Z3_decl_kind.Z3_OP_UNINTERPRETED) {
+                        if (e.getNumArgs() > 0 || !allowedConsts.contains(e)) return false;
+                    }
+                    for (Expr<?> arg : e.getArgs()) stack.push(arg);
+                }
+            }
+            return true;
         }
 
         void assertInto(Solver solver) {
@@ -844,12 +1300,13 @@ final class L2SChecker {
             return arr;
         }
 
-        private static Expr<?> defaultValue(Context ctx, Kind kind) {
-            return switch (kind) {
+        private static Expr<?> defaultValue(Context ctx, Slot s) {
+            return switch (s.kind()) {
                 case INTEGER, DECIMAL, OBJECT -> ctx.mkInt(0);
                 case REAL -> ctx.mkReal(0);
                 case DOUBLE -> ctx.mkFP(0.0, ctx.mkFPSort64());
                 case STRING -> ctx.mkString("");
+                case BITVEC -> ctx.mkBV(0, s.bitWidth());
                 case BOOLEAN -> ctx.mkFalse();
             };
         }
