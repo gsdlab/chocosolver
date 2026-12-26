@@ -911,7 +911,7 @@ final class ExpressionEncoder {
      * reference and each operand of a union, and those of a name bound by let as captured there.
      * A difference or an intersection is a set, with equal values once.
      */
-    private Value occurrences(Exp exp, Environment env) {
+    Value occurrences(Exp exp, Environment env) {
         return switch (exp) {
             case Dref d -> referenced(evaluate(d.left(), env), d);
             case Binary b when b.op() == BinaryOp.UNION -> {
@@ -956,8 +956,8 @@ final class ExpressionEncoder {
         return single(kind, bitWidth, result.value(), values.defined());
     }
     /** The local name of the occurrences of a name bound by let; no name in a model has a space. */
-    private static String occurrencesOf(String name) { return "occurrences of " + name; }
-    private static boolean aggregates(Node node) {
+    static String occurrencesOf(String name) { return "occurrences of " + name; }
+    static boolean aggregates(Node node) {
         return node instanceof Unary u && Set.of(UnaryOp.SUM, UnaryOp.PRODUCT, UnaryOp.SUM_VALUES, UnaryOp.PRODUCT_VALUES).contains(u.op())
                 || Core.children(node).stream().anyMatch(ExpressionEncoder::aggregates);
     }
