@@ -459,6 +459,7 @@ final class KInductionChecker {
         try {
             for (int k = 1; k <= certDepth; k++) {
                 EncodingBudget.check();
+                boolean fallbackToL2s = false;
                 try (Context ctx = new Context()) {
                     TemporalTester tester = buildTester(ctx, k, true);
                     if (!tester.exactSafetyModel) {
@@ -466,33 +467,37 @@ final class KInductionChecker {
                             return FeasibilityResult.unknown(k,
                                     "model contains liveness/fairness constraints");
                         }
-                        L2SChecker l2s = existingL2s != null ? existingL2s
-                                : new L2SChecker(source, core, lowering, options, low, high, naming, l2sStrengthening);
-                        return l2s.checkModelFeasibility(maxDepth, certDepth);
-                    }
-                    Solver solver = newSolver(ctx);
-                    tester.assertModelUpTo(solver, k - 1);
+                        fallbackToL2s = true;
+                    } else {
+                        Solver solver = newSolver(ctx);
+                        tester.assertModelUpTo(solver, k - 1);
 
-                    List<BoolExpr> loopChoices = new ArrayList<>(k);
-                    for (int loop = 0; loop < k; loop++) {
-                        loopChoices.add(tester.sameObservableState(k, loop, List.of()));
-                    }
-                    BoolExpr anyLoop = tester.any(loopChoices);
-                    if (!anyLoop.isFalse()) {
-                        solver.push();
-                        solver.add(anyLoop);
-                        if (checkSat(solver)) {
-                            return FeasibilityResult.hasRun(k - 1, null,
-                                    "certified infinite model lasso (cycle closed at step " + k + ")");
+                        List<BoolExpr> loopChoices = new ArrayList<>(k);
+                        for (int loop = 0; loop < k; loop++) {
+                            loopChoices.add(tester.sameObservableState(k, loop, List.of()));
                         }
-                        solver.pop();
-                    }
+                        BoolExpr anyLoop = tester.any(loopChoices);
+                        if (!anyLoop.isFalse()) {
+                            solver.push();
+                            solver.add(anyLoop);
+                            if (checkSat(solver)) {
+                                return FeasibilityResult.hasRun(k - 1, null,
+                                        "certified infinite model lasso (cycle closed at step " + k + ")");
+                            }
+                            solver.pop();
+                        }
 
-                    for (BoolExpr c : tester.outClauses(k)) solver.add(c);
-                    if (!checkSat(solver)) {
-                        return FeasibilityResult.noRun(k,
-                                "model has no infinite trace (NoInitPath at horizon " + k + ")");
+                        for (BoolExpr c : tester.outClauses(k)) solver.add(c);
+                        if (!checkSat(solver)) {
+                            return FeasibilityResult.noRun(k,
+                                    "model has no infinite trace (NoInitPath at horizon " + k + ")");
+                        }
                     }
+                }
+                if (fallbackToL2s) {
+                    L2SChecker l2s = existingL2s != null ? existingL2s
+                            : new L2SChecker(source, core, lowering, options, low, high, naming, l2sStrengthening);
+                    return l2s.checkModelFeasibility(maxDepth, certDepth);
                 }
             }
             if (strengtheningEnabled) {
@@ -650,6 +655,9 @@ final class KInductionChecker {
     private PhaseResult checkBase(Ir.Assertion assertion, boolean checkDefined, int k,
             int[] lookahead, int idx, int maxSuffixLength) {
         int baseHorizon = k + lookahead[idx];
+        int failStep;
+        List<ClaferModel> prefix;
+        boolean exactSafety;
         try (Context ctx = new Context()) {
             TemporalTester tester = buildTester(ctx, baseHorizon, true);
             CompiledAssertion compiled = new SafetyAssertionCompiler(tester).compile(assertion);
@@ -677,38 +685,38 @@ final class KInductionChecker {
             }
 
             Model witnessModel = solver.getModel();
-            int failStep = earliestFailure(witnessModel, monitor.holds(), 0, k);
-            List<ClaferModel> prefix = Sugarer.sugarStates(naming, tester.decodePrefix(witnessModel, failStep));
-            boolean exactSafety = tester.exactSafetyModel;
+            failStep = earliestFailure(witnessModel, monitor.holds(), 0, k);
+            prefix = Sugarer.sugarStates(naming, tester.decodePrefix(witnessModel, failStep));
+            exactSafety = tester.exactSafetyModel;
             solver.pop();
-
-            // Try to certify an infinite lasso suffix when the model is IsPositiveSafety.
-            if (exactSafety) {
-                Solution.Trace certified = tryCertifyLasso(assertion, checkDefined, failStep, maxSuffixLength);
-                if (certified != null) {
-                    return new PhaseResult(PhaseOutcome.CERTIFIED_FAIL, failStep, certified, List.of(),
-                            "certified infinite lasso counterexample violating property at step " + failStep);
-                }
-            }
-
-            // Check whether the failing prefix is actually a dead end that cannot extend forward.
-            int deadEndLookahead = findDeadEndLookahead(assertion, checkDefined, k, lookahead[idx], maxSuffixLength);
-            if (deadEndLookahead >= 0) {
-                lookahead[idx] = deadEndLookahead;
-                if (isNoInitPath(k + lookahead[idx])) {
-                    return new PhaseResult(PhaseOutcome.VACUOUS_NO_RUN, k + lookahead[idx], null, List.of(),
-                            "model has no infinite trace (NoInitPath at horizon " + (k + lookahead[idx]) + ")");
-                }
-                return null;
-            }
-
-            String reason = exactSafety
-                    ? "violated at step " + failStep + "; no lasso suffix found within "
-                            + maxSuffixLength + " step(s) to certify an infinite extension"
-                    : "violated at step " + failStep
-                            + " in safety over-approximation (model contains liveness/fairness constraints)";
-            return new PhaseResult(PhaseOutcome.UNCONFIRMED_FAIL, failStep, null, prefix, reason);
         }
+
+        // Release the Base(k) Z3 context before opening fresh contexts for suffix certification or lookahead.
+        if (exactSafety) {
+            Solution.Trace certified = tryCertifyLasso(assertion, checkDefined, failStep, maxSuffixLength);
+            if (certified != null) {
+                return new PhaseResult(PhaseOutcome.CERTIFIED_FAIL, failStep, certified, List.of(),
+                        "certified infinite lasso counterexample violating property at step " + failStep);
+            }
+        }
+
+        // Check whether the failing prefix is actually a dead end that cannot extend forward.
+        int deadEndLookahead = findDeadEndLookahead(assertion, checkDefined, k, lookahead[idx], maxSuffixLength);
+        if (deadEndLookahead >= 0) {
+            lookahead[idx] = deadEndLookahead;
+            if (isNoInitPath(k + lookahead[idx])) {
+                return new PhaseResult(PhaseOutcome.VACUOUS_NO_RUN, k + lookahead[idx], null, List.of(),
+                        "model has no infinite trace (NoInitPath at horizon " + (k + lookahead[idx]) + ")");
+            }
+            return null;
+        }
+
+        String reason = exactSafety
+                ? "violated at step " + failStep + "; no lasso suffix found within "
+                        + maxSuffixLength + " step(s) to certify an infinite extension"
+                : "violated at step " + failStep
+                        + " in safety over-approximation (model contains liveness/fairness constraints)";
+        return new PhaseResult(PhaseOutcome.UNCONFIRMED_FAIL, failStep, null, prefix, reason);
     }
 
     /**
