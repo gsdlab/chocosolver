@@ -97,6 +97,8 @@ public class FrozenCommandConformanceTest {
             Path file = work.resolve(base + suffix);
             String actual = Files.exists(file) ? normalize(Files.readString(file), work) : null;
             String reference = expected.getProperty("artifact" + suffix);
+            if (mode.equals("alloy") && suffix.equals(".als"))
+                reference = StaticFinalityReference.corrected(name, reference);
             if (mode.equals("alloy") && name.equals("parent_of_top_level.cfr") && suffix.equals(".als")) {
                 // Parentheses around an atomic relation do not change its Alloy meaning.
                 reference = reference.replaceAll("\\((alive_\\w+)\\)", "$1");

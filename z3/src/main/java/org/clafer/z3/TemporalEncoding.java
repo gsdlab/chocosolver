@@ -22,6 +22,7 @@ final class TemporalEncoding {
     private Model last;
     private final Map<Integer, InstanceIsomorphism> traces = new HashMap<>();
     private final boolean fixedIdentities;
+    private final StaticFinality finality;
 
     TemporalEncoding(SolverSession session, ToIr.Result source, Ir.Model core, GuardedLowering lowering,
             NumericEncoding numeric, Z3Options options, int length, BigInteger low, BigInteger high) {
@@ -39,6 +40,7 @@ final class TemporalEncoding {
             decoders.add(new ModelDecoder(ctx, slots, numeric));
         }
         SlotAllocator first = frames.getFirst();
+        finality = new StaticFinality(first);
         // Scopes bound distinct identities across the complete trace, including all parent partitions.
         for (Ir.ClaferDecl declaration : first.declarations.values()) {
             List<Slot> extent = first.extent(declaration);
@@ -55,7 +57,7 @@ final class TemporalEncoding {
         loopAt = new BoolExpr[length];
         for (int k = 0; k < length; k++) loopAt[k] = ctx.mkBoolConst("loopAt!" + k);
         session.track(ctx.mkAnd(ctx.mkOr(loopAt), ctx.mkAtMost(loopAt, 1)), core.span(), Optional.empty(), "lasso loop");
-        int depth = TemporalFormula.pastDepth(core, lowering);
+        int depth = finality.pastDepth(core, lowering);
         for (int k = 0; k < length; k++) formulas.add(new TemporalFormula(ctx, frames, numeric, lowering, k, depth));
         constraints(core.elements(), null);
         for (Ir.Assertion assertion : core.assertions()) {
@@ -110,7 +112,7 @@ final class TemporalEncoding {
         for (Ir.Element element : elements) switch (element) {
             case Ir.ClaferDecl d -> constraints(d.elements(), d.name().text());
             case Ir.Constraint c -> {
-                BoolExpr[] pair = interpret(c.exp(), attachment);
+                BoolExpr[] pair = interpret(c.exp(), finality.contexts(c, attachment));
                 session.track(ctx.mkAnd(pair), c.span(), c.origin(), "temporal constraint");
             }
             case Ir.RootBlock r -> constraints(new ArrayList<Ir.Element>(r.constraints()), null);
@@ -119,9 +121,11 @@ final class TemporalEncoding {
     }
 
     private BoolExpr[] interpret(Ir.Exp expression, String attachment) {
+        return interpret(expression, finality.contexts(attachment));
+    }
+
+    private BoolExpr[] interpret(Ir.Exp expression, List<Slot> contexts) {
         List<BoolExpr> domains = new ArrayList<>(), truths = new ArrayList<>();
-        SlotAllocator first = frames.getFirst();
-        List<Slot> contexts = attachment == null ? List.of(first.root) : first.extent(first.declarations.get(attachment));
         for (int k = 0; k < formulas.size(); k++) {
             TemporalFormula evaluator = formulas.get(k);
             for (int t = 0; t < evaluator.length; t++) for (Slot self : contexts) {
