@@ -43,9 +43,11 @@ PLACEHOLDER_PATTERN = re.compile(
 )
 HTML_COMMENT_PATTERN = re.compile(r'<!--.*?-->', re.DOTALL)
 VERSION_HEADING_PATTERN = re.compile(r'^#\s+chocosolver\s+version\s+([^\s,]+)\s*,\s*(.+?)\s*$')
-TRAILING_PAREN_PATTERN = re.compile(r'^(?P<prefix>.*?)\s*\((?P<inner>[^()]+)\)(?P<punct>[.!?]?)$')
+TRAILING_PAREN_PATTERN = re.compile(
+    r'^(?P<prefix>.*?)\s*\((?P<inner>(?:[^()]|\([^()]*\))+)\)(?P<punct>[.!?]?)$'
+)
 ISSUE_REF_TOKEN_PATTERN = re.compile(
-    r'^(?:(?:fixes|closes|resolves)\s+)?(?:\[#\d+\]\([^)]+\)|\[[^\]]+#\d+\]\([^)]+\)|(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#\d+)$',
+    r'^(?:(?:fixes|closes|resolves|addresses)\s+)?(?:\[#\d+\]\([^)]+\)|\[[^\]]+#\d+\]\([^)]+\)|(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#\d+)$',
     re.IGNORECASE,
 )
 
@@ -574,7 +576,7 @@ def check_pr(root, base=None, head=None, base_ref=None, head_ref=None, labels=()
             'Fix:\n'
             f'  1. Move your entry into a new file `{FRAGMENTS_DIR}/<slug>.<category>.md`\n'
             f"     Valid categories: {', '.join(CATEGORY_NAMES)}\n"
-            f'  2. Restore {CHANGES_FILE}: `git checkout {base_display} -- {CHANGES_FILE}`\n'
+            f'  2. Restore {CHANGES_FILE}: `git checkout $(git merge-base HEAD {base_display}) -- {CHANGES_FILE}`\n'
             f'  3. Verify locally: `python3 release/changelog.py check --base {base_display}`\n'
             '  (If this is a release-preparation PR, add the `release` label.)'
         )

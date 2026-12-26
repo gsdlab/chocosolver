@@ -104,14 +104,63 @@ class FormattingAndAssemblyTests(unittest.TestCase):
             'gsdlab/clafer#148).',
             changelog.format_entry('* Preserve parent navigation (gsdlab/clafer#148).', pr_number=173),
         )
+        # Merge PR link into existing parenthesized markdown-link refs and `addresses #N` refs.
+        self.assertEqual(
+            '* Fix Alloy scope check ([#264](https://github.com/gsdlab/chocosolver/pull/264), '
+            '[#244](https://github.com/gsdlab/chocosolver/issues/244)).',
+            changelog.format_entry(
+                '* Fix Alloy scope check ([#244](https://github.com/gsdlab/chocosolver/issues/244)).',
+                pr_number=264,
+            ),
+        )
+        self.assertEqual(
+            '* Fix Alloy scope check ([#264](https://github.com/gsdlab/chocosolver/pull/264), '
+            'fixes [#244](https://github.com/gsdlab/chocosolver/issues/244)).',
+            changelog.format_entry(
+                '* Fix Alloy scope check (fixes [#244](https://github.com/gsdlab/chocosolver/issues/244)).',
+                pr_number=264,
+            ),
+        )
+        self.assertEqual(
+            '* Preserve parent navigation ([#173](https://github.com/gsdlab/chocosolver/pull/173), '
+            '[gsdlab/clafer#148](https://github.com/gsdlab/clafer/issues/148)).',
+            changelog.format_entry(
+                '* Preserve parent navigation ([gsdlab/clafer#148](https://github.com/gsdlab/clafer/issues/148)).',
+                pr_number=173,
+            ),
+        )
+        self.assertEqual(
+            '* Add k-induction invariant synthesis (multi-slot) '
+            '([#258](https://github.com/gsdlab/chocosolver/pull/258), '
+            'fixes [#244](https://github.com/gsdlab/chocosolver/issues/244), '
+            'addresses [#218](https://github.com/gsdlab/chocosolver/issues/218)).',
+            changelog.format_entry(
+                'Add k-induction invariant synthesis (multi-slot) '
+                '(fixes [#244](https://github.com/gsdlab/chocosolver/issues/244), addresses #218).',
+                pr_number=258,
+            ),
+        )
         # Do not duplicate when the PR link is already present.
         already = '* Improve Z3 diagnostics ([#219](https://github.com/gsdlab/chocosolver/pull/219)).'
         self.assertEqual(already, changelog.format_entry(already, pr_number=219))
-        # Do not touch Clafer cardinality `#this.A` or parenthetical prose.
+        # Do not touch Clafer cardinality `#this.A`, parenthetical prose (even with inner parens),
+        # or a bare trailing markdown link not wrapped in ref parentheses.
         clafer = '* Fix `#this.A` lowering (when optional).'
         self.assertEqual(
             '* Fix `#this.A` lowering (when optional) ([#250](https://github.com/gsdlab/chocosolver/pull/250)).',
             changelog.format_entry(clafer, pr_number=250),
+        )
+        self.assertEqual(
+            '* Fix lowering (e.g., foo(bar)) ([#250](https://github.com/gsdlab/chocosolver/pull/250)).',
+            changelog.format_entry('* Fix lowering (e.g., foo(bar)).', pr_number=250),
+        )
+        self.assertEqual(
+            '* Fix [#244](https://github.com/gsdlab/chocosolver/issues/244) '
+            '([#264](https://github.com/gsdlab/chocosolver/pull/264)).',
+            changelog.format_entry(
+                '* Fix [#244](https://github.com/gsdlab/chocosolver/issues/244).',
+                pr_number=264,
+            ),
         )
 
     def test_format_entry_preserves_sub_bullets(self):
@@ -228,6 +277,10 @@ class GitWorkflowTests(unittest.TestCase):
         ok, errors, _ = changelog.check_pr(self.repo, base='release-0-6-2', head='HEAD')
         self.assertFalse(ok)
         self.assertTrue(any('Do not edit CHANGES.md directly' in e for e in errors))
+        self.assertTrue(
+            any('git checkout $(git merge-base HEAD release-0-6-2) -- CHANGES.md' in e for e in errors),
+            errors,
+        )
 
     def test_regular_pr_with_no_changelog_label_passes(self):
         run_git(self.repo, 'checkout', '-b', 'chore/refactor')
