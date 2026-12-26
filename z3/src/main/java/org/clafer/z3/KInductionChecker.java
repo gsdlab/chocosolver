@@ -47,6 +47,11 @@ import org.clafer.z3.Z3Backend.InductionStatus;
 final class KInductionChecker {
     private enum PhaseOutcome { PROVED, VACUOUS_NO_RUN, CERTIFIED_FAIL, UNCONFIRMED_FAIL, INCONCLUSIVE }
 
+    private record SafetyProbeResult(
+            FeasibilityResult feasibility,
+            int checkedThrough,
+            boolean timedOutAtFullTimeout) {}
+
     private record PhaseResult(
             PhaseOutcome outcome,
             int depth,
@@ -198,12 +203,16 @@ final class KInductionChecker {
                 };
 
                 // Quick upfront bounded trace-existence probe (NoInitPath + short lasso only, no Step/Spacer):
+                // capped to a short budget so it cannot consume --z3-encoding-timeout before proofs run,
                 // certifies common satisfiable models before proofs stream so each proof prints once without
                 // the trace-existence qualifier, and short-circuits immediately on shallow NoInitPath.
-                int safetyCheckedThrough = 0;
+                int safetyCheckedThrough = -1;
+                boolean safetyTimedOutAtFullTimeout = false;
                 if (modelExactSafety) {
-                    modelFeasibility[0] = checkSafetyModelFeasibilityBounded(1, upfrontDepth);
-                    safetyCheckedThrough = upfrontDepth;
+                    SafetyProbeResult probe = checkSafetyModelFeasibilityBounded(upfrontDepth);
+                    modelFeasibility[0] = probe.feasibility();
+                    safetyCheckedThrough = probe.checkedThrough();
+                    safetyTimedOutAtFullTimeout = probe.timedOutAtFullTimeout();
                 } else if (strengtheningEnabled) {
                     l2s = new L2SChecker(source, core, lowering, options, low, high, naming, l2sStrengthening);
                     modelFeasibility[0] = l2s.checkModelFeasibilityBounded(upfrontDepth);
@@ -297,7 +306,8 @@ final class KInductionChecker {
                             modelFeasibility[0] = existing;
                         } else if (modelExactSafety) {
                             modelFeasibility[0] = checkSafetyModelFeasibility(
-                                    safetyCheckedThrough + 1, maxDepth, certDepth, l2s, l2sStrengthening);
+                                    Math.max(1, safetyCheckedThrough + 1), safetyTimedOutAtFullTimeout,
+                                    maxDepth, certDepth, l2s, l2sStrengthening);
                         } else if (strengtheningEnabled) {
                             if (l2s == null) l2s = new L2SChecker(source, core, lowering, options, low, high, naming, l2sStrengthening);
                             modelFeasibility[0] = l2s.checkModelFeasibility(maxDepth, certDepth);
@@ -463,20 +473,71 @@ final class KInductionChecker {
     }
 
     /**
-     * Bounded upfront safety-model feasibility probe: checks only {@code NoInitPath} and lasso
-     * closure for {@code k = startK .. endK} without invoking {@code l2s} or Spacer CHC.
+     * Bounded upfront safety-model feasibility probe: checks only {@code NoInitPath(0)} and
+     * {@code NoInitPath} + lasso closure for {@code k = 1 .. endK} under a short total and
+     * per-query time cap, without invoking {@code l2s} or Spacer CHC. Stops at the first
+     * {@link Z3Backend.Inconclusive} and reports the last depth that completed cleanly.
      */
-    private FeasibilityResult checkSafetyModelFeasibilityBounded(int startK, int endK) {
-        try {
-            for (int k = startK; k <= endK; k++) {
+    private SafetyProbeResult checkSafetyModelFeasibilityBounded(int endK) {
+        int probeBudgetMs = TemporalTester.upfrontProbeBudgetMillis();
+        if (probeBudgetMs <= 0) {
+            return new SafetyProbeResult(
+                    FeasibilityResult.unknown(0, "upfront feasibility probe skipped (tight encoding budget)"),
+                    -1, false);
+        }
+        int fullTimeout = TemporalTester.effectiveTimeoutMillis(
+                options, TemporalTester.DEFAULT_KINDUCTION_TIMEOUT_MS, 0);
+        int checkedThrough = -1;
+        boolean inFullTimeoutQuery = false;
+        try (var probeBudget = EncodingBudget.start(probeBudgetMs)) {
+            // Check NoInitPath(0) first so impossible initial states report at horizon 0.
+            EncodingBudget.check();
+            try (Context ctx = new Context()) {
+                TemporalTester tester = buildTester(ctx, 0, true);
+                if (!tester.exactSafetyModel) {
+                    return new SafetyProbeResult(
+                            FeasibilityResult.unknown(0, "model contains liveness/fairness constraints"),
+                            checkedThrough, false);
+                }
+                int qTimeout = TemporalTester.upfrontProbeQueryTimeoutMillis(fullTimeout);
+                if (qTimeout <= 0) {
+                    return new SafetyProbeResult(
+                            FeasibilityResult.unknown(0, "upfront feasibility probe budget reached"),
+                            checkedThrough, false);
+                }
+                Solver solver = TemporalTester.newSolver(
+                        ctx, options, TemporalTester.DEFAULT_KINDUCTION_TIMEOUT_MS, qTimeout);
+                tester.assertModel(solver);
+                inFullTimeoutQuery = qTimeout >= fullTimeout;
+                boolean hasInit = TemporalTester.checkSat(
+                        solver, options, TemporalTester.DEFAULT_KINDUCTION_TIMEOUT_MS, qTimeout);
+                inFullTimeoutQuery = false;
+                if (!hasInit) {
+                    return new SafetyProbeResult(
+                            FeasibilityResult.noRun(0,
+                                    "model has no infinite trace (NoInitPath at horizon 0)"),
+                            0, false);
+                }
+                checkedThrough = 0;
+            }
+
+            for (int k = 1; k <= endK; k++) {
                 EncodingBudget.check();
                 try (Context ctx = new Context()) {
                     TemporalTester tester = buildTester(ctx, k, true);
                     if (!tester.exactSafetyModel) {
-                        return FeasibilityResult.unknown(k,
-                                "model contains liveness/fairness constraints");
+                        return new SafetyProbeResult(
+                                FeasibilityResult.unknown(k, "model contains liveness/fairness constraints"),
+                                checkedThrough, false);
                     }
-                    Solver solver = newSolver(ctx);
+                    int qTimeout = TemporalTester.upfrontProbeQueryTimeoutMillis(fullTimeout);
+                    if (qTimeout <= 0) {
+                        return new SafetyProbeResult(
+                                FeasibilityResult.unknown(checkedThrough, "upfront feasibility probe budget reached"),
+                                checkedThrough, false);
+                    }
+                    Solver solver = TemporalTester.newSolver(
+                            ctx, options, TemporalTester.DEFAULT_KINDUCTION_TIMEOUT_MS, qTimeout);
                     tester.assertModelUpTo(solver, k - 1);
 
                     List<BoolExpr> loopChoices = new ArrayList<>(k);
@@ -485,78 +546,122 @@ final class KInductionChecker {
                     }
                     BoolExpr anyLoop = tester.any(loopChoices);
                     if (!anyLoop.isFalse()) {
+                        qTimeout = TemporalTester.upfrontProbeQueryTimeoutMillis(fullTimeout);
+                        if (qTimeout <= 0) {
+                            return new SafetyProbeResult(
+                                    FeasibilityResult.unknown(checkedThrough,
+                                            "upfront feasibility probe budget reached"),
+                                    checkedThrough, false);
+                        }
+                        TemporalTester.configureSolver(
+                                ctx, solver, options, TemporalTester.DEFAULT_KINDUCTION_TIMEOUT_MS, qTimeout);
                         solver.push();
                         solver.add(anyLoop);
-                        if (checkSat(solver)) {
-                            return FeasibilityResult.hasRun(k - 1, null,
-                                    "certified infinite model lasso (cycle closed at step " + k + ")");
+                        inFullTimeoutQuery = qTimeout >= fullTimeout;
+                        boolean hasLasso = TemporalTester.checkSat(
+                                solver, options, TemporalTester.DEFAULT_KINDUCTION_TIMEOUT_MS, qTimeout);
+                        inFullTimeoutQuery = false;
+                        if (hasLasso) {
+                            return new SafetyProbeResult(
+                                    FeasibilityResult.hasRun(k - 1, null,
+                                            "certified infinite model lasso (cycle closed at step " + k + ")"),
+                                    k, false);
                         }
                         solver.pop();
                     }
 
-                    for (BoolExpr c : tester.outClauses(k)) solver.add(c);
-                    if (!checkSat(solver)) {
-                        return FeasibilityResult.noRun(k,
-                                "model has no infinite trace (NoInitPath at horizon " + k + ")");
+                    qTimeout = TemporalTester.upfrontProbeQueryTimeoutMillis(fullTimeout);
+                    if (qTimeout <= 0) {
+                        return new SafetyProbeResult(
+                                FeasibilityResult.unknown(checkedThrough, "upfront feasibility probe budget reached"),
+                                checkedThrough, false);
                     }
+                    TemporalTester.configureSolver(
+                            ctx, solver, options, TemporalTester.DEFAULT_KINDUCTION_TIMEOUT_MS, qTimeout);
+                    for (BoolExpr c : tester.outClauses(k)) solver.add(c);
+                    inFullTimeoutQuery = qTimeout >= fullTimeout;
+                    boolean hasPath = TemporalTester.checkSat(
+                            solver, options, TemporalTester.DEFAULT_KINDUCTION_TIMEOUT_MS, qTimeout);
+                    inFullTimeoutQuery = false;
+                    if (!hasPath) {
+                        return new SafetyProbeResult(
+                                FeasibilityResult.noRun(k,
+                                        "model has no infinite trace (NoInitPath at horizon " + k + ")"),
+                                k, false);
+                    }
+                    checkedThrough = k;
                 }
             }
-            return FeasibilityResult.unknown(endK,
-                    "no certified model lasso found within depth " + endK);
-        } catch (Z3Backend.Inconclusive | UnsupportedModel e) {
-            return FeasibilityResult.unknown(0, e.getMessage());
+            return new SafetyProbeResult(
+                    FeasibilityResult.unknown(endK,
+                            "no certified model lasso found within depth " + endK),
+                    checkedThrough, false);
+        } catch (Z3Backend.Inconclusive e) {
+            if (Thread.currentThread().isInterrupted()) throw e;
+            return new SafetyProbeResult(
+                    FeasibilityResult.unknown(Math.max(0, checkedThrough), e.getMessage()),
+                    checkedThrough, inFullTimeoutQuery);
+        } catch (UnsupportedModel e) {
+            return new SafetyProbeResult(
+                    FeasibilityResult.unknown(Math.max(0, checkedThrough), e.getMessage()),
+                    checkedThrough, false);
         }
     }
 
     /**
      * Checks trace existence for an {@code IsPositiveSafety} model ({@code exactSafetyModel == true}):
      * searches for a certified infinite model lasso or {@code NoInitPath} from {@code startK} up to
-     * {@code certDepth}, falling back to finite-state {@code l2s} for emptiness with proof depth
+     * {@code certDepth} (skipped when the upfront probe already timed out at the full per-query
+     * timeout), falling back to finite-state {@code l2s} for emptiness with proof depth
      * {@code maxDepth}. Any timeout or unsupported construct yields {@link ModelFeasibility#UNKNOWN}
      * without discarding already-proved assertions.
      */
-    private FeasibilityResult checkSafetyModelFeasibility(int startK, int maxDepth, int certDepth,
-            L2SChecker existingL2s, L2SChecker.StrengtheningProvider l2sStrengthening) {
+    private FeasibilityResult checkSafetyModelFeasibility(int startK, boolean skipLassoLoop,
+            int maxDepth, int certDepth, L2SChecker existingL2s,
+            L2SChecker.StrengtheningProvider l2sStrengthening) {
         try {
-            for (int k = startK; k <= certDepth; k++) {
-                EncodingBudget.check();
-                try (Context ctx = new Context()) {
-                    TemporalTester tester = buildTester(ctx, k, true);
-                    if (!tester.exactSafetyModel) {
-                        if (!strengtheningEnabled) {
-                            return FeasibilityResult.unknown(k,
-                                    "model contains liveness/fairness constraints");
+            if (!skipLassoLoop) {
+                for (int k = startK; k <= certDepth; k++) {
+                    EncodingBudget.check();
+                    try (Context ctx = new Context()) {
+                        TemporalTester tester = buildTester(ctx, k, true);
+                        if (!tester.exactSafetyModel) {
+                            if (!strengtheningEnabled) {
+                                return FeasibilityResult.unknown(k,
+                                        "model contains liveness/fairness constraints");
+                            }
+                            L2SChecker l2s = existingL2s != null ? existingL2s
+                                    : new L2SChecker(source, core, lowering, options, low, high, naming, l2sStrengthening);
+                            return l2s.checkModelFeasibility(maxDepth, certDepth);
                         }
-                        L2SChecker l2s = existingL2s != null ? existingL2s
-                                : new L2SChecker(source, core, lowering, options, low, high, naming, l2sStrengthening);
-                        return l2s.checkModelFeasibility(maxDepth, certDepth);
-                    }
-                    Solver solver = newSolver(ctx);
-                    tester.assertModelUpTo(solver, k - 1);
+                        Solver solver = newSolver(ctx);
+                        tester.assertModelUpTo(solver, k - 1);
 
-                    List<BoolExpr> loopChoices = new ArrayList<>(k);
-                    for (int loop = 0; loop < k; loop++) {
-                        loopChoices.add(tester.sameObservableState(k, loop, List.of()));
-                    }
-                    BoolExpr anyLoop = tester.any(loopChoices);
-                    if (!anyLoop.isFalse()) {
-                        solver.push();
-                        solver.add(anyLoop);
-                        if (checkSat(solver)) {
-                            return FeasibilityResult.hasRun(k - 1, null,
-                                    "certified infinite model lasso (cycle closed at step " + k + ")");
+                        List<BoolExpr> loopChoices = new ArrayList<>(k);
+                        for (int loop = 0; loop < k; loop++) {
+                            loopChoices.add(tester.sameObservableState(k, loop, List.of()));
                         }
-                        solver.pop();
-                    }
+                        BoolExpr anyLoop = tester.any(loopChoices);
+                        if (!anyLoop.isFalse()) {
+                            solver.push();
+                            solver.add(anyLoop);
+                            if (checkSat(solver)) {
+                                return FeasibilityResult.hasRun(k - 1, null,
+                                        "certified infinite model lasso (cycle closed at step " + k + ")");
+                            }
+                            solver.pop();
+                        }
 
-                    for (BoolExpr c : tester.outClauses(k)) solver.add(c);
-                    if (!checkSat(solver)) {
-                        return FeasibilityResult.noRun(k,
-                                "model has no infinite trace (NoInitPath at horizon " + k + ")");
+                        for (BoolExpr c : tester.outClauses(k)) solver.add(c);
+                        if (!checkSat(solver)) {
+                            return FeasibilityResult.noRun(k,
+                                    "model has no infinite trace (NoInitPath at horizon " + k + ")");
+                        }
                     }
                 }
             }
             if (strengtheningEnabled) {
+                EncodingBudget.check();
                 L2SChecker l2s = existingL2s != null ? existingL2s
                         : new L2SChecker(source, core, lowering, options, low, high, naming, l2sStrengthening);
                 if (l2s.tryProveNoModelRunBySpacer()) {

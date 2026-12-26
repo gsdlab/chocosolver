@@ -168,6 +168,47 @@ public class Z3MainTest {
         fileTlRun.contains("certified infinite-trace counterexample");
     }
 
+    @Test public void kInductionUpfrontProbePreservesBudgetSmallerThanPerQueryTimeout() throws Exception {
+        Path hardSafety = model("""
+                abstract Engine
+                gas : Engine
+                electric : Engine
+                abstract Car
+                    abstract engine -> Engine
+                    xor gear
+                        initial park --> drive
+                        drive
+                tesla : Car
+                    final motor : engine
+                leaf : Car
+                    finalref motor2 : engine
+                bolt : Car
+                    finaltarget motor3 : engine
+                mini : Car
+                    motor4 : engine
+                volt : Car
+                    finalref finaltarget motor5 : engine
+                prius : Car
+                    finaltarget finalref motor6 -> Engine
+                garage
+                    spare : Engine
+                corolla : Car
+                    finalref motor7 -> garage.spare ++ gas
+
+                assert [ tesla.motor = gas => G tesla.motor = gas ]
+                assert [ leaf.motor2 = gas => G leaf.motor2 = gas ]
+                assert [ bolt.motor3 = gas => G bolt.motor3 = gas ]
+                assert [ volt.motor5 = gas => G volt.motor5 = gas ]
+                assert [ prius.motor6 = gas => G prius.motor6 = gas ]
+                assert [ corolla.motor7.dref = gas => G corolla.motor7.dref = gas ]
+                """);
+        Run run = z3(hardSafety, "--tl", "2", "-v", "--z3-k-induction", "5",
+                "--timeout", "10000", "--z3-encoding-timeout", "8000", "--exit-code").success();
+        long proved = run.output().lines()
+                .filter(l -> l.contains("Assertion proved for all infinite traces")).count();
+        assertEquals(run.output(), 6, proved);
+    }
+
     @Test public void kInductionIssue186ModelsAndValidationExitCodes() throws Exception {
         // --exit-code requires -v.
         Path next = model("""

@@ -421,10 +421,15 @@ The verifier follows the soundness contract formalized in
   assertion as it is decided, so later slow assertions do not hide earlier results.
   Result lines are printed in **decision order** (not source order). A quick
   bounded trace-existence probe (up to depth 4, `NoInitPath` and short lassos
-  only) runs up front so ordinary satisfiable models print each proof once without
-  the trace-existence qualifier. When that upfront probe is inconclusive, early
-  proofs carry the qualifier above, and later evidence of a trace or model
-  emptiness produces an `Updated result:` diagnostic at the same source location.
+  only) runs up front under a short time cap (at most 1,000 ms, and at most a
+  quarter of any remaining `--z3-encoding-timeout` budget; skipped when that
+  share is below 50 ms) so ordinary satisfiable models print each proof once
+  without the trace-existence qualifier while leaving budget for assertion
+  checking. The upfront probe counts toward `--z3-encoding-timeout`. When the
+  upfront probe is inconclusive, early proofs carry the qualifier above, and
+  later evidence of a trace or model emptiness produces an `Updated result:`
+  diagnostic at the same source location (final feasibility resumes from the
+  first unchecked depth rather than repeating completed probe steps).
   Unconfirmed failures and inconclusive outcomes are printed when checking
   finishes. The API overload `checkAssertionsByKInduction(maxDepth, maxSuffixLength, listener)`
   sends the same updates synchronously; the latest notification for an assertion
@@ -435,8 +440,8 @@ The verifier follows the soundness contract formalized in
     K-induction defaults to 10,000 ms per query (Spacer CHC to 5,000 ms).
   - `--z3-encoding-timeout MS` sets a cooperative Z3 encoding timeout normally,
     and under `--z3-k-induction` acts as a cooperative total elapsed-time budget
-    for the k-induction call, shared across assertions, phases and the final
-    feasibility check (default: unlimited). Elapsed solver time counts toward this
+    for the k-induction call, shared across the upfront feasibility probe,
+    assertions, phases, and the final feasibility check (default: unlimited). Elapsed solver time counts toward this
     budget, but expiration is checked between queries and during encoding: it does
     not interrupt an active Z3 query. Pair it with `--timeout` to bound query
     overruns. Completed results are preserved; unfinished assertions become

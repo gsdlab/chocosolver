@@ -1527,6 +1527,89 @@ public class Z3KInductionTest {
         }
     }
 
+    @Test public void upfrontProbeDoesNotExhaustBudgetSmallerThanPerQueryTimeout() throws Exception {
+        // Reproducer from PR #248 review (tmp_final_inherited_reference.cfr): short-lasso feasibility
+        // at k=2 exceeds the 10s per-query timeout, while all 6 assertions prove quickly at k=1.
+        // With an encoding budget smaller than one per-query timeout (8s < 10s), the time-capped
+        // upfront probe must stop early so Stage A/B still prove every assertion.
+        String model = """
+                abstract Engine
+                gas : Engine
+                electric : Engine
+                abstract Car
+                    abstract engine -> Engine
+                    xor gear
+                        initial park --> drive
+                        drive
+                tesla : Car
+                    final motor : engine
+                leaf : Car
+                    finalref motor2 : engine
+                bolt : Car
+                    finaltarget motor3 : engine
+                mini : Car
+                    motor4 : engine
+                volt : Car
+                    finalref finaltarget motor5 : engine
+                prius : Car
+                    finaltarget finalref motor6 -> Engine
+                garage
+                    spare : Engine
+                corolla : Car
+                    finalref motor7 -> garage.spare ++ gas
+
+                assert [ tesla.motor = gas => G tesla.motor = gas ]
+                assert [ leaf.motor2 = gas => G leaf.motor2 = gas ]
+                assert [ bolt.motor3 = gas => G bolt.motor3 = gas ]
+                assert [ volt.motor5 = gas => G volt.motor5 = gas ]
+                assert [ prius.motor6 = gas => G prius.motor6 = gas ]
+                assert [ corolla.motor7.dref = gas => G corolla.motor7.dref = gas ]
+                """;
+        var input = ToIr.toIr(model, ToIr.LetMode.CAPTURE);
+        assertEquals(input.messages().toString(), List.of(), input.messages());
+        Z3Options opts = new Z3Options(Map.of(), null, null, 10000, 0, 10000, true, false, 256, 2)
+                .withEncodingTimeoutMillis(8000);
+        try (var b = new Z3Backend(input, opts)) {
+            List<InductionResult> results = b.checkAssertionsByKInduction(5, 10);
+            assertEquals(6, results.size());
+            for (InductionResult r : results) {
+                assertEquals(r.toString(), InductionStatus.PROVED, r.status());
+            }
+        }
+    }
+
+    @Test public void safetyNoInitPathReportsHorizonZeroAndListenerExceptionAborts() throws Exception {
+        String emptyInit = """
+                a ?
+                [ no a ]
+                [ some a ]
+                assert [ G some a ]
+                """;
+        try (var b = backend(emptyInit)) {
+            InductionResult r = b.checkAssertionsByKInduction(4, 4).getFirst();
+            assertEquals(r.toString(), InductionStatus.VACUOUS, r.status());
+            assertEquals(0, r.depth());
+            assertTrue(r.detail(), r.detail().contains("NoInitPath at horizon 0"));
+        }
+
+        String toggle = """
+                a ?
+                [ G (some a => X no a) ]
+                [ G (no a => X some a) ]
+                assert [ G (some a || no a) ]
+                assert [ G F (some a) ]
+                """;
+        try (var b = backend(toggle)) {
+            IllegalStateException boom = new IllegalStateException("stop listener");
+            try {
+                b.checkAssertionsByKInduction(5, 5, r -> { throw boom; });
+                fail("Expected listener exception to abort checking");
+            } catch (IllegalStateException expected) {
+                assertSame(boom, expected);
+            }
+        }
+    }
+
     @Test public void undecidedFairModelTraceExistenceWarnsWhileCertifiedLassoAndVacuousStayExact() throws Exception {
         // Issue #185 reproducer: `b` must occur and must never occur (no trace exists), while `x`
         // counts up so the model is not provably finite-state. Proof is sound, but trace existence

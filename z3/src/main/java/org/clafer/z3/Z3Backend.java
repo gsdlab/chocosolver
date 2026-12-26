@@ -309,7 +309,9 @@ public final class Z3Backend implements Backend, AutoCloseable {
      * may be reported again if subsequent model-feasibility evidence establishes a trace or
      * vacuity; use the latest result for that assertion. Unresolved outcomes are reported at
      * completion. The returned immutable list always contains final results in source order.
-     * A null listener disables notifications.
+     * An exception thrown by the listener aborts checking, and time spent in the listener
+     * counts toward {@link Z3Options#encodingTimeoutMillis()}. A null listener disables
+     * notifications.
      */
     public List<InductionResult> checkAssertionsByKInduction(int maxDepth, int maxSuffixLength,
             Consumer<InductionResult> listener) {
