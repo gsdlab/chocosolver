@@ -21,7 +21,8 @@ import org.clafer.z3.SlotAllocator.Slot;
  * are conservative extensions shared with both {@code enumeration} and {@code base}.
  * Redundant set-reference indicator cardinalities, exact disjoint-partition covers, and
  * constant-pinned monotonic lookup rewrites are applied only to static {@code enumeration}
- * search, keeping assertion checks and unsat cores on the unmodified domain.
+ * search. Reference-domain lowering relies on tracked live-reference constraints;
+ * unsat cores lazily re-encode affected clauses without that assumption.
  */
 @SuppressWarnings({"rawtypes", "unchecked"})
 final class FiniteSetEncoding {
@@ -49,6 +50,8 @@ final class FiniteSetEncoding {
 
     private Consumer<BoolExpr> definitions;
     private boolean defining;
+    private boolean referenceDomains = true;
+    private boolean usedReferenceDomain;
     private int nextAuxId;
 
     private final Map<IndicatorKey, IndicatorSet> indicatorCache = new HashMap<>();
@@ -76,9 +79,15 @@ final class FiniteSetEncoding {
     }
 
     void beginConstraint() {
+        usedReferenceDomain = false;
         constraintDisjointEdges.clear();
         searchRewrites.clear();
     }
+
+    boolean usedReferenceDomain() { return usedReferenceDomain; }
+
+    /** Core clauses must not assume the separately tracked live-reference constraints. */
+    void disableReferenceDomains() { referenceDomains = false; }
 
     boolean isDefining() { return defining; }
     void setDefining(boolean value) { defining = value && definitions != null && !slots.temporal; }
@@ -416,7 +425,8 @@ final class FiniteSetEncoding {
             List<IntNum> keys = distinctIntNums(b);
             if (keys.size() <= MAX_DOMAIN_SIZE) return keys;
         }
-        if (commonType.kind() != Kind.OBJECT || commonType.objectType() == null || commonType.objectType().isEmpty())
+        if (!referenceDomains || commonType.kind() != Kind.OBJECT
+                || commonType.objectType() == null || commonType.objectType().isEmpty())
             return null;
         if (a.terms().size() <= 1 && b.terms().size() <= 1) return null;
         List<Slot> pool = encoder.pool(commonType);
@@ -429,9 +439,11 @@ final class FiniteSetEncoding {
             keySet.add(id);
         }
         if (!allTermsInDomain(a, keySet) || !allTermsInDomain(b, keySet)) return null;
+        usedReferenceDomain = true;
         return keys;
     }
 
+    /** Coverage holds under the structural live-reference clauses, not for arbitrary slot values. */
     private boolean allTermsInDomain(Value value, Set<IntNum> domainIds) {
         for (Term t : value.terms()) {
             if (t.active().isFalse()) continue;

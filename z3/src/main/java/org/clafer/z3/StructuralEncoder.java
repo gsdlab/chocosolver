@@ -232,15 +232,21 @@ final class StructuralEncoder {
                     List<Slot> contexts = attachment == null ? List.of(slots.root) : slots.extent(attachment);
                     for (Slot self : contexts) {
                         expressions.beginConstraint(c, self);
-                        var value = expressions.evaluate(c.exp(), new ExpressionEncoder.Environment(self, Map.of()));
-                        if (!value.defined().isTrue()) session.track(guard(self.alive(), value.defined()),
-                                c.span(), c.origin(), expressions.definednessDescription());
-                        java.util.function.Supplier<BoolExpr> coreCondition = expressions.usedNonWeakeningPruning()
-                                ? () -> guard(self.alive(), expressions.truth(expressions.evaluateWithoutFixedRefPruning(
-                                        c.exp(), new ExpressionEncoder.Environment(self, Map.of()))))
-                                : null;
+                        var env = new ExpressionEncoder.Environment(self, Map.of());
+                        var value = expressions.evaluate(c.exp(), env);
+                        boolean usedRefDomain = expressions.finiteSets.usedReferenceDomain();
+                        var coreValue = usedRefDomain || expressions.usedNonWeakeningPruning()
+                                ? expressions.coreValue(c.exp(), env) : null;
+                        if (!value.defined().isTrue() || usedRefDomain) {
+                            BoolExpr defined = guard(self.alive(), value.defined());
+                            session.track(defined, defined,
+                                    coreValue == null ? null : () -> guard(self.alive(), coreValue.get().defined()),
+                                    c.span(), c.origin(), expressions.definednessDescription());
+                        }
                         session.track(guard(self.alive(), expressions.truth(value)),
-                                expressions.searchConstraint(value, self.alive()), coreCondition, c.span(), c.origin(), "constraint");
+                                expressions.searchConstraint(value, self.alive()),
+                                coreValue == null ? null : () -> guard(self.alive(), expressions.truth(coreValue.get())),
+                                c.span(), c.origin(), "constraint");
                     }
                 }
                 case Ir.RootBlock r -> constraints(new ArrayList<Ir.Element>(r.constraints()), null);

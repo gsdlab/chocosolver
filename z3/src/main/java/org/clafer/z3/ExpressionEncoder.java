@@ -6,6 +6,7 @@ import java.math.BigInteger;
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.clafer.frontend.BitVec;
 import org.clafer.frontend.Core;
 import org.clafer.frontend.Lexer;
@@ -233,6 +234,22 @@ final class ExpressionEncoder {
         if (bi.signum() < 0 || bi.bitLength() > 31) return null;
         int id = bi.intValue();
         return id < slotIdExprs.length ? slotIdExprs[id] : null;
+    }
+
+    /** Lazily re-encode with no structural domain assumptions or shared finite-set caches. */
+    Supplier<Value> coreValue(Exp exp, Environment env) {
+        return new Supplier<>() {
+            private Value value;
+            @Override public Value get() {
+                if (value == null) {
+                    ExpressionEncoder encoder = new ExpressionEncoder(ctx, slots, numbers, lowering);
+                    encoder.allowFixedRefPruning = false;
+                    encoder.finiteSets.disableReferenceDomains();
+                    value = encoder.evaluate(exp, env);
+                }
+                return value;
+            }
+        };
     }
 
     Value single(Kind kind, Expr<?> value, BoolExpr defined) {

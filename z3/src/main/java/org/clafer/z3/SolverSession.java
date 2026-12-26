@@ -77,13 +77,13 @@ final class SolverSession implements AutoCloseable {
     }
 
     /**
-     * Tracks a clause with an optional lazy unpruned condition used only when extracting unsat cores
-     * after a non-weakening constant-reference simplification.
+     * Tracks a clause with an optional lazy core condition restoring assumptions that are tracked
+     * separately in the model (e.g. non-weakening constant-reference pruning or finite-set reference domains).
      */
     void track(BoolExpr condition, BoolExpr searchCondition, Supplier<BoolExpr> coreCondition,
             SourceSpan span, Optional<Ir.Origin> origin, String description) {
         EncodingBudget.check();
-        if (condition.isTrue()) return;
+        if (condition.isTrue() && coreCondition == null) return;
         String name = "constraint!" + sources.size();
         sources.put(name, new Z3Backend.CoreItem(span, origin, description));
         tracked.add(new Tracked(name, condition, coreCondition));
@@ -180,12 +180,18 @@ final class SolverSession implements AutoCloseable {
         if (sat(b)) return List.of();
         Solver coreSolver = b;
         if (hasLazyCoreConditions) {
-            coreSolver = context.mkSolver();
-            coreSolver.setParameters(solverParameters());
-            for (Tracked t : tracked)
-                coreSolver.assertAndTrack(t.coreCondition() != null ? t.coreCondition().get() : t.condition(),
-                        context.mkBoolConst(t.name()));
-            for (BoolExpr def : definitions) coreSolver.add(def);
+            // Rebuild only for core extraction; assertions and search retain the fast encoding.
+            try (var budget = EncodingBudget.start(options.encodingTimeoutMillis())) {
+                coreSolver = context.mkSolver();
+                coreSolver.setParameters(solverParameters());
+                for (Tracked t : tracked) {
+                    EncodingBudget.check();
+                    coreSolver.assertAndTrack(t.coreCondition() == null ? t.condition() : t.coreCondition().get(),
+                            context.mkBoolConst(t.name()));
+                }
+                for (BoolExpr def : definitions) coreSolver.add(def);
+                EncodingBudget.check();
+            }
             if (sat(coreSolver)) return List.of();
         }
         List<Z3Backend.CoreItem> out = new ArrayList<>();
