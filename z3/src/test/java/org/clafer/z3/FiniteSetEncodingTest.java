@@ -298,6 +298,72 @@ public class FiniteSetEncodingTest {
         }
     }
 
+    @Test public void unsatCoreRetainsLiveReferenceTargetsForBagIntersections() throws Exception {
+        String declarations = "abstract T\nt1 : T\nA ->> T 2\nB ->> T 2\n";
+        // Two bag heads may repeat the sole target. Only the tracked reference-domain
+        // clauses rule out two distinct targets in their dereferenced intersection.
+        for (String constraint : List.of(
+                "#(A.dref ** B.dref) = 2",
+                "#(A.dref ** B.dref) >= 2",
+                "#(A.dref ** B.dref) > 1",
+                "2 <= #(A.dref ** B.dref)",
+                "!(#(A.dref ** B.dref) != 2)",
+                "!(lone (A.dref ** B.dref))",
+                "let s = A.dref ** B.dref in #s = 2",
+                "#((A.dref ** B.dref) ** A.dref) = 2")) {
+            try (var b = backend(declarations + "[ " + constraint + " ]\n")) {
+                assertNull(constraint, b.nextInstance());
+                // Repeated extraction must preserve the original source mapping.
+                for (int attempt = 0; attempt < 2; attempt++) {
+                    var core = b.unsatCore();
+                    assertTrue(constraint + ": " + core, core.stream().anyMatch(c ->
+                            c.description().equals("constraint") && c.span().line() == 5));
+                    assertTrue(constraint + ": " + core, core.stream().anyMatch(c ->
+                            c.description().equals("live reference target")
+                                    && (c.span().line() == 3 || c.span().line() == 4)));
+                }
+            }
+        }
+    }
+
+    @Test public void bagIntersectionCoreChecksLeaveEnumerationAndAssertionsIndependent() throws Exception {
+        String source = """
+                abstract T
+                t1 : T
+                A ->> T 2
+                B ->> T 2
+                [ #(A.dref ** B.dref) = 1 ]
+                assert [ #(A.dref ** B.dref) <= 1 ]
+                assert [ #(A.dref ** B.dref) = 2 ]
+                """;
+        try (var b = backend(source)) {
+            assertTrue(b.unsatCore().isEmpty());
+            assertNotNull(b.nextInstance());
+            assertNull(b.nextInstance());
+            assertTrue("exhausted enumeration is not an unsatisfiable model", b.unsatCore().isEmpty());
+            assertEquals(List.of(Z3Backend.AssertionStatus.HOLDS, Z3Backend.AssertionStatus.COUNTEREXAMPLE),
+                    b.checkAssertions().stream().map(Z3Backend.AssertionResult::status).toList());
+        }
+    }
+
+    @Test public void bagIntersectionDefinednessCoreRetainsReferenceTargets() throws Exception {
+        try (var b = backend("""
+                abstract T
+                t1 : T
+                A ->> T 2
+                B ->> T 2
+                [ 0 / (#(A.dref ** B.dref) - 1) = 0 ]
+                """)) {
+            assertNull(b.nextInstance());
+            var core = b.unsatCore();
+            assertTrue(core.toString(), core.stream().anyMatch(c ->
+                    c.description().startsWith("definedness of constraint") && c.span().line() == 5));
+            assertTrue(core.toString(), core.stream().anyMatch(c ->
+                    c.description().equals("live reference target")
+                            && (c.span().line() == 3 || c.span().line() == 4)));
+        }
+    }
+
     @Test public void unsatCoreRetainsParentPresenceProvenanceForOptionalAndMandatoryParents() throws Exception {
         // Optional parent P ? with subtype R: [ some R ] forces r alive, so UNSAT against
         // [ no (P.r.dref ** Q.q.dref) ] strictly requires r's tracked "parent presence" axiom
