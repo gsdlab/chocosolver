@@ -24,6 +24,7 @@ import org.clafer.alloy.Mirror.PExp;
 import org.clafer.alloy.Mirror.TClafer;
 import org.clafer.alloy.Mirror.TMap;
 import org.clafer.alloy.Mirror.TPrim;
+import org.clafer.frontend.BitVec;
 import org.clafer.frontend.Ir;
 import org.clafer.frontend.Ir.Assertion;
 import org.clafer.frontend.Ir.Binary;
@@ -211,6 +212,8 @@ final class AlloyInput {
             case Binary x -> new Binary(x.span(), x.op(), x.operands().stream().map(t).toList());
             case Ir.IfThenElse x -> new Ir.IfThenElse(x.span(), t.apply(x.condition()), t.apply(x.then()),
                     t.apply(x.otherwise()));
+            case Ir.FilteredAggregate a -> new Ir.FilteredAggregate(a.span(), a.product(), a.local(),
+                    t.apply(a.domain()), t.apply(a.filter()), t.apply(a.body()));
             case Quantified x -> new Quantified(x.span(), x.quantifier(), x.decls().stream()
                     .map(d -> new Ir.Decl(d.span(), d.disjoint(), d.locals(), t.apply(d.set()))).toList(),
                     t.apply(x.body()));
@@ -249,10 +252,15 @@ final class AlloyInput {
                 case RootBlock b -> b.constraints().forEach(k -> exps.add(k.exp()));
                 case ClaferDecl c -> {
                     c.ref().ifPresent(r -> {
-                        switch (r.target().text()) {
+                        String target = r.target().text();
+                        switch (target) {
                             case "real", "double", "decimal" -> throw new Unsupported("a reference to a "
-                                    + r.target().text(), r.target().span());
+                                    + target, r.target().span());
                             default -> {
+                                if (BitVec.isTypeName(target)) {
+                                    throw new Unsupported("a reference to bitvector type " + target
+                                            + "; use --backend z3", r.target().span());
+                                }
                             }
                         }
                     });
@@ -269,6 +277,9 @@ final class AlloyInput {
         switch (e) {
             case Ir.DecimalLit x -> throw new Unsupported("a decimal literal", x.span());
             case Ir.DoubleLit x -> throw new Unsupported("a real or double literal", x.span());
+            case Ir.BitVecLit x -> throw new Unsupported("a bitvector literal; use --backend z3", x.span());
+            case Ir.Call x when BitVec.isIrCall(x.function()) -> throw new Unsupported(
+                    "the bitvector operation " + x.function() + "; use --backend z3", x.span());
             case Ir.Unary u when u.op() == Ir.UnaryOp.PRODUCT -> throw new Unsupported("the product operator", u.span());
             default -> mapChildren(e, x -> {
                 unavailable(x);
@@ -622,6 +633,12 @@ final class AlloyInput {
         if (e instanceof Join j) {
             return new Join(j.span(), rootJoins(j.left(), locals), j.right());
         }
+        if (e instanceof Ir.FilteredAggregate a) {
+            Set<String> inner = new HashSet<>(locals);
+            inner.add(a.local().text());
+            return new Ir.FilteredAggregate(a.span(), a.product(), a.local(), rootJoins(a.domain(), locals),
+                    rootJoins(a.filter(), inner), rootJoins(a.body(), inner));
+        }
         if (e instanceof Quantified q) {
             Set<String> inner = new HashSet<>(locals);
             List<Ir.Decl> ds = new ArrayList<>();
@@ -707,7 +724,12 @@ final class AlloyInput {
                     case "int", "integer" -> TPrim.TInteger;
                     case "string" -> TPrim.TInteger;
                     case "real", "double", "decimal" -> throw new Unsupported("a reference to " + t);
-                    default -> clafer(r(t));
+                    default -> {
+                        if (BitVec.isTypeName(t)) {
+                            throw new Unsupported("a reference to bitvector type " + t + "; use --backend z3");
+                        }
+                        yield clafer(r(t));
+                    }
                 };
             }
             uid = c.superName().map(Ir.Name::text).orElse(null);
@@ -816,6 +838,14 @@ final class AlloyInput {
                 IType t = a.type() == TPrim.TBoolean ? TPrim.TBoolean : a.type();
                 yield new PExp(t, x, s, new IFunExp("ifthenelse", List.of(c, a, b)));
             }
+            case Ir.FilteredAggregate a -> {
+                PExp domain = conv(a.domain(), ctx, locals);
+                Map<String, IType> inner = new HashMap<>(locals);
+                inner.put(a.local().text(), domain.type());
+                PExp local = new PExp(domain.type(), a, s, new IClaferId(a.local().text(), false, true));
+                yield new PExp(TPrim.TInteger, a, s, new IFunExp(a.product() ? "$filteredProduct" : "$filteredSum",
+                        List.of(local, domain, conv(a.filter(), ctx, inner), conv(a.body(), ctx, inner))));
+            }
             case Quantified x -> {
                 Map<String, IType> inner = new HashMap<>(locals);
                 List<IDecl> ds = new ArrayList<>();
@@ -833,8 +863,12 @@ final class AlloyInput {
                     x.args().stream().map(a -> conv(a, ctx, locals)).toList()));
             case Ir.DecimalLit x -> throw new Unsupported("a decimal literal", x.span());
             case Ir.DoubleLit x -> throw new Unsupported("a real or double literal", x.span());
+            case Ir.BitVecLit x -> throw new Unsupported("a bitvector literal; use --backend z3", x.span());
             case Ir.Call x -> {
                 if (lowering.markers.contains(x.function())) yield conv(x.args().getFirst(), ctx, locals);
+                if (BitVec.isIrCall(x.function())) {
+                    throw new Unsupported("the bitvector operation " + x.function() + "; use --backend z3", x.span());
+                }
                 if (!x.isLet()) throw new Unsupported("the function " + x.function());
                 String name = ((NameExp) x.args().getFirst()).name();
                 PExp value = conv(x.args().get(1), ctx, locals);

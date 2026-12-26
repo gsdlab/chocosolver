@@ -147,7 +147,12 @@ final class ScopeAnalysis {
     }
 
     private Cl findIClafer(String uid) {
-        return uidClaferMap.get(uid);
+        Cl cl = uidClaferMap.get(uid);
+        if (cl == null && BitVec.isTypeName(uid)) {
+            cl = new Cl(uid, false, Interval.One, 0, null, false, false, List.of());
+            uidClaferMap.put(uid, cl);
+        }
+        return cl;
     }
 
     private static List<String> getSuper(Cl c) {

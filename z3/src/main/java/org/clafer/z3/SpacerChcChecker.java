@@ -231,6 +231,16 @@ final class SpacerChcChecker {
         Params params = ctx.mkParams();
         params.add("engine", "spacer");
         params.add("spacer.global", true);
+        if (hasUnsafeSpacerGlobalSubphases()) {
+            // Work around Z3 < 5.4.1 (z3-turnkey 5.3.3) Spacer global-guidance bugs under timeout/rlimit:
+            // - Z3 #11633 (PR #11635): spacer.gg.subsume hits UNREACHABLE() at spacer_global_generalizer.cpp:337
+            //   and ignores a failed find_model() call, dereferencing a null model_ref;
+            // - Z3 #11486 (PR #11487): spacer.gg.concretize passes a null model_ref to pob_concretizer
+            //   (SIGSEGV in model_evaluator::operator()(expr*)).
+            // Keeping spacer.global=true retains spacer.gg.conjecture, which is purely syntactic.
+            params.add("spacer.gg.subsume", false);
+            params.add("spacer.gg.concretize", false);
+        }
         params.add("timeout", TemporalTester.effectiveTimeoutMillis(options, TemporalTester.DEFAULT_SPACER_TIMEOUT_MS, 0));
         if (options.resourceLimit() > 0) params.add("rlimit", options.resourceLimit());
         fp.setParameters(params);
@@ -257,12 +267,29 @@ final class SpacerChcChecker {
         }
     }
 
+    private static final class VersionGuard {
+        static final boolean UNSAFE_SPACER_GLOBAL_SUBPHASES =
+                isAffectedSpacerGlobalVersion(Version.getMajor(), Version.getMinor(), Version.getBuild());
+    }
+
+    private static boolean hasUnsafeSpacerGlobalSubphases() {
+        return VersionGuard.UNSAFE_SPACER_GLOBAL_SUBPHASES;
+    }
+
+    static boolean isAffectedSpacerGlobalVersion(int major, int minor, int build) {
+        return major < 5 || (major == 5 && (minor < 4 || (minor == 4 && build < 1)));
+    }
+
     private static boolean slotsEligibleForSpacer(SlotAllocator f0) {
         for (Slot s : f0.slots) {
             if (s.reference() == null) continue;
             if (s.kind() == Kind.DOUBLE || s.kind() == Kind.STRING) return false;
         }
         return true;
+    }
+
+    static boolean isFormulaEligible(Expr<?> root) {
+        return checkFormulaEligible(root, new HashSet<>());
     }
 
     private static boolean checkFormulaEligible(Expr<?> root, Set<Expr<?>> visited) {
@@ -273,7 +300,8 @@ final class SpacerChcChecker {
             if (!visited.add(e)) continue;
             if (e.isQuantifier()) return false;
             Sort sort = e.getSort();
-            if (!(sort instanceof BoolSort || sort instanceof IntSort || sort instanceof RealSort)) return false;
+            if (!(sort instanceof BoolSort || sort instanceof IntSort || sort instanceof RealSort
+                    || sort instanceof BitVecSort)) return false;
             if (e.isApp()) {
                 FuncDecl<?> decl = e.getFuncDecl();
                 if (decl.getDeclKind() == Z3_decl_kind.Z3_OP_UNINTERPRETED && e.getNumArgs() > 0) return false;

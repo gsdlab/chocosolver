@@ -111,13 +111,17 @@ final class ModelChecks {
         return sb.toString();
     }
 
+    static boolean isKeywordIdent(String name) {
+        return KeywordIdents.contains(name) || BitVec.isTypeName(name);
+    }
+
     /**
      * @return the error of the clafers named after keywords, e.g.,
      * {@code integer}, which has no position: the positions are in the
      * message
      */
     static Optional<String> keywordNames(Syntax.Model model) {
-        List<SourceSpan> spans = clafers(model).stream().filter(c -> KeywordIdents.contains(c.name()))
+        List<SourceSpan> spans = clafers(model).stream().filter(c -> isKeywordIdent(c.name()))
                 .map(Named::span).toList();
         return spans.isEmpty() ? Optional.empty()
                 : Optional.of("The model contains clafers with keywords as names in the following places:\n"
@@ -187,6 +191,8 @@ final class ModelChecks {
             case Syntax.CardSymbol s -> s.symbol().equals("*");
             case Syntax.NCard n -> n.high().isEmpty() && Long.parseLong(n.low()) == 0;
             case Syntax.CardNum n -> false;
+            case Syntax.CardExp e -> false;
+            case Syntax.NCardExp n -> false;
         };
     }
 
@@ -197,7 +203,10 @@ final class ModelChecks {
         return switch (card) {
             case Syntax.CardSymbol s -> s.symbol();
             case Syntax.CardNum n -> n.number();
+            case Syntax.CardExp e -> SyntaxPrinter.print(e.exp()).trim();
             case Syntax.NCard n -> n.low() + ".." + n.high().orElse("*");
+            case Syntax.NCardExp n -> SyntaxPrinter.print(n.low()).trim() + ".."
+                    + n.high().map(h -> SyntaxPrinter.print(h).trim()).orElse("*");
         };
     }
 

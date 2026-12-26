@@ -86,6 +86,17 @@ public class NavigationTest {
     }
 
     @Test
+    public void filteredAggregateLocalScopesCoverFilterAndBody() throws Exception {
+        String source = "A 2\n  n -> integer\n[ sum a : A where a.n > 0 | a.n = 2 ]\n";
+        h.open(Uri, source);
+        assertEquals(List.of(), h.nextDiagnostics(Uri).getDiagnostics());
+        assertEquals(List.of(at(Uri, 2, 6, 7)), h.definition(Uri, 2, 18));
+        assertEquals(List.of(at(Uri, 2, 6, 7)), h.definition(Uri, 2, 28));
+        assertEquals(List.of(at(Uri, 2, 6, 7), at(Uri, 2, 18, 19), at(Uri, 2, 28, 29)),
+                h.references(Uri, 2, 6, true));
+    }
+
+    @Test
     public void definitionOfLocals() throws Exception {
         openModel();
         assertEquals(List.of(at(Uri, 7, 8, 9)), h.definition(Uri, 7, 19));
