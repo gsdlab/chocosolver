@@ -367,11 +367,16 @@ The verifier follows the soundness contract formalized in
     immediately close, a 1-inductive template Houdini pass synthesizes sound
     state-local bounds, pairwise numeric relations, and mode-presence invariants
     (e.g., discovering `x >= 0` to prove `y >= 0` under `y' = y + x`).
-  - *Z3 Spacer CHC (IC3/PDR) fallback:* assertions over `Bool`/`Int`/`Decimal`/
-    `Real`/`BitVec` that pass BMC through `MAX_K` without a k-inductive proof escalate to
-    Z3's built-in `Fixedpoint` (`engine=spacer`, `spacer.global=true`) over the
-    same 1-step temporal-tester transition system, synthesizing linear
-    invariants (such as `y >= 2 * x` across mode switches).
+  - *Z3 Spacer CHC (IC3/PDR) fallback:* pre-Spacer safety `Step(k)` unrolling is
+    capped (`k <= 4`) to avoid quadratic `SimplePath` growth at large `MAX_K`,
+    while bounded `Base` checks still certify counterexamples up to `MAX_K`.
+    Assertions over `Bool`/`Int`/`Decimal`/`Real`/`BitVec` that pass `Base` without a
+    k-inductive proof escalate to Z3's built-in `Fixedpoint` (`engine=spacer`,
+    `spacer.global=true`) over the same 1-step temporal-tester transition system,
+    synthesizing linear invariants (such as `y >= 2 * x` across mode switches);
+    only Spacer-ineligible constructs (such as `double`/`string` or nonlinear
+    theories) and assertions with multi-step dead-end lookahead fall back to
+    deeper `Step(k)`.
 - **Full LTL & liveness-to-safety (`l2s`):**
   - Every future fixpoint temporal tester (`G`, `W`, `F`, `U`, plus strict
     `Defined` latches) emits its T2 parent-lifetime Büchi fairness signal.
@@ -382,11 +387,19 @@ The verifier follows the soundness contract formalized in
     `seenViol`), strengthens both `cur` and `saved` snapshots with
     observable-state-invariant (`FairObsCongruence`-preserving) 1-inductive
     slot bounds, Houdini `LemmaTemplate`s (synthesized lazily for pure-liveness
-    models too), and already-proved state-local safety assertions, and solves
-    `~BadLasso` via `l2s` k-induction and Z3 Spacer CHC.
-  - **Finite-state proof boundary (`finite_buchi_l2s_sound`):** `l2s` proofs
-    (`PROVED`) are gated to provably finite-state models (pure object/boolean
-    models, fixed-width `bv<N>` models, explicitly `--minint`/`--maxint`-bounded integers, or discrete
+    models too), and already-proved state-local safety assertions, runs bounded
+    `Base(0..MAX_K)` fair-lasso search ahead of capped `l2s` `Step(1..2)` and
+    Z3 Spacer CHC (falling back to deeper `Step(k)` only when Spacer reports an
+    unsupported theory), and deduplicates always-violated initial assertions
+    (such as `assert [ 1 = 0 ]`) against cached model emptiness.
+  - **Feasibility-first ordering & finite-state proof boundary (`finite_buchi_l2s_sound`):**
+    bounded `NoInitPath` and lasso `Base` feasibility run upfront so satisfiable
+    models cache `HAS_RUN` cheaply and `NoInitPath` models short-circuit
+    immediately; when bounded search finds no fair lasso on a provably
+    finite-state model, model emptiness is proved once via `l2s` Spacer before
+    per-assertion `l2s` escalation. `l2s` proofs (`PROVED` and `NO_RUN`) are
+    gated to provably finite-state models (pure object/boolean models,
+    fixed-width `bv<N>` models, explicitly `--minint`/`--maxint`-bounded integers, or discrete
     `integer`/`decimal` slots proved bounded by 1-induction from model
     declarations and constraints alone, independent of assertions; dense `real`,
     `double`, `string`, and unbounded integers are not treated as finite). On

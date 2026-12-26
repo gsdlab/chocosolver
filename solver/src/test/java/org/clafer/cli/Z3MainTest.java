@@ -76,8 +76,7 @@ public class Z3MainTest {
                 """);
         Run fairProved = z3(fairWithLasso, "--z3-k-induction", "10", "-v").success()
                 .contains("Assertion proved for all infinite traces within the scopes (k=1; definedness k=1, truth k=1).");
-        fairProved.contains("it was not established that the model has an infinite trace.")
-                .contains("Updated result: Assertion proved for all infinite traces");
+        assertFalse(fairProved.output(), fairProved.output().contains("it was not established"));
     }
 
     @Test public void kInductionPrintsProofWhileAnotherAssertionIsStillRunning() throws Exception {

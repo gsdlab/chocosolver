@@ -952,7 +952,7 @@ public class Z3KInductionTest {
             for (InductionResult result : certified) {
                 assertFairCycle(result.witness(), 8);
                 assertTrue(result.detail(), result.detail().contains("certified fair infinite lasso"));
-                assertTrue(result.toString(), result.depth() > 3);
+                assertTrue(result.toString(), result.witness().states().size() > 3);
             }
         }
     }
@@ -1433,15 +1433,18 @@ public class Z3KInductionTest {
     }
 
     @Test public void streamedProofIsRefinedWhenFairModelTraceIsCertified() throws Exception {
+        // Shortest fair lasso has length 3 (exceeding upfront feasibility depth 1 when maxSuffixLength = 0),
+        // so the assertion streams PROVED (traceEstablished=false) before final feasibility refines it.
         String model = """
-                a ?
-                b ?
-                [ initially (sometime b) ]
-                assert [ some a || no a ]
+                x -> integer
+                [ initially x = 0 ]
+                [ let o = x.dref in X (x = (if o < 2 then o + 1 else 2)) ]
+                [ initially (sometime (x = 2)) ]
+                assert [ x >= 0 ]
                 """;
         List<InductionResult> events = new ArrayList<>();
         try (var b = backend(model)) {
-            List<InductionResult> results = b.checkAssertionsByKInduction(3, 3, events::add);
+            List<InductionResult> results = b.checkAssertionsByKInduction(4, 0, events::add);
             assertEquals(2, events.size());
             assertEquals(InductionStatus.PROVED, events.getFirst().status());
             assertFalse(events.getFirst().traceEstablished());
