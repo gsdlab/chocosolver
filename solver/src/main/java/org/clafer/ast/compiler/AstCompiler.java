@@ -501,7 +501,10 @@ public class AstCompiler {
         Map<Assertion, IrBoolVar> assertionVars = new HashMap<>();
         Map<Assertion, AstBoolExpr> assertions = analysis.getAssertionExprs();
         for (Entry<Assertion, AstBoolExpr> assertion : assertions.entrySet()) {
-            IrBoolExpr assertionExpr = expressionCompiler.compile(assertion.getValue());
+            ExpressionCompiler assertionCompiler = new ExpressionCompiler(analysis.getModel().getRoot(), 0, true);
+            IrBoolExpr assertionExpr = assertionCompiler.compile(assertion.getValue());
+            // Counterexamples negate the complete property, including definedness.
+            assertionExpr = and(and(assertionCompiler.arithmeticDefinedness), assertionExpr);
             IrBoolVar assertionVar = bool("Assertion" + assertion.getKey());
             module.addConstraint(xor(assertionVar, assertionExpr));
             module.addVariable(assertionVar);
@@ -1495,14 +1498,21 @@ public class AstCompiler {
         private final int thisId;
         private final Map<AstLocal, IrIntExpr> locals = new HashMap<>();
         private IrBoolExpr evaluationGuard = True;
+        private final boolean reifyDefinedness;
+        private final List<IrBoolExpr> arithmeticDefinedness = new ArrayList<>();
 
         private IrBoolExpr currentGuard() {
             return and(memberships.get(thisType)[thisId], evaluationGuard);
         }
 
         private ExpressionCompiler(AstClafer thisType, int thisId) {
+            this(thisType, thisId, false);
+        }
+
+        private ExpressionCompiler(AstClafer thisType, int thisId, boolean reifyDefinedness) {
             this.thisType = thisType;
             this.thisId = thisId;
+            this.reifyDefinedness = reifyDefinedness;
         }
 
         private IrIntExpr guardDivisor(IrIntExpr divisor, IrIntExpr one) {
@@ -1513,7 +1523,15 @@ public class AstCompiler {
             // Boolean connectives and both branches of a conditional. Only an
             // absent context or quantified binding makes it vacuous.
             IrBoolExpr guard = currentGuard();
-            module.addConstraint(implies(guard, notEqual(divisor, Zero)));
+            IrBoolExpr nonzero = notEqual(divisor, Zero);
+            IrBoolExpr defined = implies(guard, nonzero);
+            if (reifyDefinedness) {
+                arithmeticDefinedness.add(defined);
+                // Keep undefined assertions evaluable so they yield counterexamples,
+                // rather than restricting this or other assertions' search space.
+                return ternary(and(guard, nonzero), divisor, one);
+            }
+            module.addConstraint(defined);
             return ternary(guard, divisor, one);
         }
 

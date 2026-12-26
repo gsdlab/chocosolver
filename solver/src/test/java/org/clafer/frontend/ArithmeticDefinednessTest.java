@@ -1,6 +1,8 @@
 package org.clafer.frontend;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.clafer.ast.ToAst;
 import org.clafer.compiler.ClaferCompiler;
 import org.clafer.compiler.ClaferOption;
@@ -100,5 +102,49 @@ public class ArithmeticDefinednessTest {
     @Test(timeout = 60000) public void decimalDivisionUsesTheSameQuantifierGuard() throws Exception {
         check("x -> decimal = 0.0\ny ?\n[ no y ]\n[ all a : y | 1.0 / x = 0.0 ]\n", 1);
         check("x -> decimal = 0.0\ny\n[ all a : y | 0.0 / x = 0.0 ]\n", 0);
+    }
+
+    private static void checkAssertions(String source, Set<Integer> expectedFailures) throws Exception {
+        var input = ToIr.toIr(source);
+        assertEquals(source, List.of(), input.messages());
+        var ast = ToAst.toAst(input.model());
+        assertEquals(source, List.of(), ast.diagnostics());
+        var scope = ScopeFile.parse(input.scopes().orElseThrow().scopeFile(), "assertions.cfr-scope")
+                .applyTo(Scope.defaultScope(2).toScope(), ast.model()).toBuilder()
+                .intLow(-2).intHigh(2);
+        var assertions = List.of(ast.assertions());
+        for (var option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = ClaferCompiler.compile(ast.model(), scope, ast.assertions(), option);
+            Set<Integer> failures = new HashSet<>();
+            while (solver.find()) {
+                for (var assertion : solver.failedAssertions()) {
+                    failures.add(assertions.indexOf(assertion));
+                }
+                assertTrue(source, solver.instanceCount() <= assertions.size());
+            }
+            assertEquals(source + "\n" + option, expectedFailures, failures);
+        }
+    }
+
+    @Test(timeout = 60000) public void undefinedAssertionsProduceCounterexamples() throws Exception {
+        for (String op : List.of("/", "%")) {
+            checkAssertions("assert [ 0 " + op + " 0 = 0 ]\n", Set.of(0));
+            checkAssertions("x -> integer = 0\nassert [ 0 " + op + " x = 0 ]\n", Set.of(0));
+            checkAssertions("x -> integer = 1\nassert [ 0 " + op + " x = 0 ]\n", Set.of());
+            checkAssertions("x -> integer = 0\nassert [ 0 " + op + " x = 1 ]\n"
+                    + "assert [ x = 1 ]\nassert [ x = 0 ]\n", Set.of(0, 1));
+            checkAssertions("a -> integer ?\n[ no a ]\nassert [ a " + op + " 0 = 0 ]\n", Set.of(0));
+        }
+        checkAssertions("x -> decimal = 0.0\nassert [ 0.0 / x = 0.0 ]\n", Set.of(0));
+    }
+
+    @Test(timeout = 60000) public void assertionsPreserveVacuityAndStrictConditionals() throws Exception {
+        for (String op : List.of("/", "%")) {
+            checkAssertions("x -> integer = 0\ny ?\n[ no y ]\n"
+                    + "assert [ all a : y | 1 " + op + " x = 0 ]\n", Set.of());
+            checkAssertions("x -> integer = 0\ny\nassert [ all a : y | 0 " + op + " x = 0 ]\n", Set.of(0));
+            checkAssertions("x -> integer = 0\ny\nassert [ if some y then 1 = 1 else 0 "
+                    + op + " x = 0 ]\n", Set.of(0));
+        }
     }
 }
