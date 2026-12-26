@@ -1,0 +1,1 @@
+Choco preserves string-set membership through difference, intersection, and conditionals in equality and membership comparisons. Empty string sets no longer crash, and an absent optional string selected by a conditional remains an empty set instead of becoming the value `""` (fixes #244).
