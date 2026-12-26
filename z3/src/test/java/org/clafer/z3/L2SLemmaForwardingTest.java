@@ -717,7 +717,9 @@ public class L2SLemmaForwardingTest {
                 assert [ tesla.motor = gas => G tesla.motor = gas ]
                 """;
         Prepared pHard = prepare(hardFair);
-        Z3Options shortFullTimeout = new Z3Options(Map.of(), null, null, 250, 0, 10000, true, false, 256, 2);
+        // Pin a tiny per-query timeout and deterministic Z3 rlimit so Base(k) reliably hits the
+        // full per-query limit even with tighter slot capacities (avoiding wall-clock flakiness).
+        Z3Options shortFullTimeout = new Z3Options(Map.of(), null, null, 10, 1, 10000, true, false, 256, 2);
         L2SChecker l2sHard = new L2SChecker(pHard.input, pHard.core, pHard.lowering,
                 shortFullTimeout, null, null, pHard.naming);
         L2SChecker.FeasibilityResult probeHard = l2sHard.checkModelFeasibilityBounded(4);
