@@ -396,6 +396,7 @@ final class StaticConstantAnalysis {
                 yield slots.declarations.containsKey(e.name()) ? new Type(Kind.OBJECT, e.name()) : null;
             }
             case IntLit ignored -> new Type(Kind.INTEGER, null);
+            case BitVecLit e -> new Type(Kind.BITVEC, null, e.width());
             case DecimalLit e -> parseDecimal(e.text(), false) != null ? new Type(Kind.DECIMAL, null) : null;
             case NoClafer ignored -> new Type(Kind.OBJECT, null);
             case DoubleLit ignored -> null; // Conservative: avoids DOUBLE scalar extraction / DOUBLE->REAL conversion.
@@ -529,7 +530,7 @@ final class StaticConstantAnalysis {
             names.addAll(List.of(b.objectType().split("\\|")));
             return new Type(Kind.OBJECT, String.join("|", names));
         }
-        if (a.kind() == b.kind()) return a;
+        if (a.kind() == b.kind()) return a.bitWidth() == b.bitWidth() ? a : null;
         if (isExactNumeric(a.kind()) && isExactNumeric(b.kind()))
             return new Type(numbers.common(a.kind(), b.kind()), null);
         return null;
@@ -579,7 +580,8 @@ final class StaticConstantAnalysis {
             if (r == null) return null;
             Kind kind = SlotAllocator.kind(r.target().text());
             if (kind == Kind.DOUBLE) return null; // Avoids DOUBLE scalar extraction or DOUBLE->REAL NaN/Inf guards.
-            Type t = new Type(kind, kind == Kind.OBJECT ? r.target().text() : null);
+            Type t = new Type(kind, kind == Kind.OBJECT ? r.target().text() : null,
+                    kind == Kind.BITVEC ? SlotAllocator.bitWidth(r.target().text()) : 0);
             target = target == null ? t : definedCommon(target, t);
             if (target == null) return null;
         }
@@ -628,6 +630,7 @@ final class StaticConstantAnalysis {
             case This ignored -> true;
             case NoClafer ignored -> true;
             case IntLit x -> x.value() == ((IntLit) b).value();
+            case BitVecLit x -> x.width() == ((BitVecLit) b).width() && x.value().equals(((BitVecLit) b).value());
             case DecimalLit x -> x.text().equals(((DecimalLit) b).text());
             case DoubleLit x -> x.text().equals(((DoubleLit) b).text());
             case StringLit x -> x.text().equals(((StringLit) b).text());

@@ -1,5 +1,6 @@
 package org.clafer.frontend;
 
+import java.math.BigInteger;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -372,7 +373,7 @@ public final class Ir {
      * An expression. The explicit languages parenthesize every operand that is
      * not an atom or a navigation, so the tree has no precedence to keep.
      */
-    public sealed interface Exp extends Node permits This, NameExp, IntLit, DecimalLit, DoubleLit, StringLit,
+    public sealed interface Exp extends Node permits This, NameExp, IntLit, BitVecLit, DecimalLit, DoubleLit, StringLit,
             NoClafer, Join, Dref, ParentOf, Unary, Binary, IfThenElse, Quantified, QuantifiedSet, Call, RelationOf, Cast,
             Connected, ConstantSet, Temporal, Anchor, Pattern, Transition {
     }
@@ -397,6 +398,21 @@ public final class Ir {
      * An integer, {@code -3} with its sign.
      */
     public record IntLit(SourceSpan span, long value) implements Exp {
+    }
+
+    /**
+     * A fixed-width bitvector literal, e.g., {@code bv64(0x961c69ff0aefd7e4)}.
+     * The value is normalized to its unsigned two's-complement integer in
+     * {@code [0, 2^width - 1]}.
+     */
+    public record BitVecLit(SourceSpan span, int width, BigInteger value) implements Exp {
+
+        public BitVecLit {
+            if (width < 1 || width > BitVec.MAX_WIDTH) {
+                throw new IllegalArgumentException("Invalid bitvector width: " + width);
+            }
+            value = BitVec.normalizeUnsigned(java.util.Objects.requireNonNull(value), width);
+        }
     }
 
     /**

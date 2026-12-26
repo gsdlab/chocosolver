@@ -743,6 +743,7 @@ final class Index {
                 }
                 case Syntax.Unary u -> exp(u.exp());
                 case Syntax.QuantExp q -> exp(q.exp());
+                case Syntax.Call c -> c.args().forEach(this::exp);
                 case Syntax.Literal l -> {
                 }
             }

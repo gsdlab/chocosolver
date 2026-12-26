@@ -910,7 +910,7 @@ public final class ExplicitParser {
     private boolean isCall(int end) {
         Token t = at(end);
         return t.kind() == TokenKind.WORD && pos + 1 < end && tokens.get(pos + 1).isSymbol("(")
-                && Calls.contains(t.text());
+                && (Calls.contains(t.text()) || BitVec.isIrCall(t.text()));
     }
 
     private Exp parsePrimary(int end) {
@@ -972,9 +972,12 @@ public final class ExplicitParser {
             case DOUBLE -> new DoubleLit(span, (negative ? "-" : "") + t.text());
             case INT -> {
                 try {
-                    long value = Long.parseLong(t.text());
-                    yield new IntLit(span, negative ? -value : value);
-                } catch (NumberFormatException e) {
+                    java.math.BigInteger value = BitVec.parseIntegerLiteral(t.text());
+                    if (negative) {
+                        value = value.negate();
+                    }
+                    yield new IntLit(span, value.longValueExact());
+                } catch (ArithmeticException | NumberFormatException e) {
                     throw error(t, "The number " + t.text() + " is too large");
                 }
             }
@@ -1074,11 +1077,41 @@ public final class ExplicitParser {
                 return new Connected(from(name), nodes, relation, directed.isWord("directed"));
             }
             default -> {
-                Exp first = parseExpr(end);
-                expect(end, ",");
-                Exp second = parseExpr(end);
+                OptionalInt bvWidth = BitVec.parseWidth(name.text());
+                if (bvWidth.isPresent()) {
+                    // Constant bitvector literal bv<N>(0x...) or bv<N>(-1), supporting widths > 63 bits.
+                    int saved = pos;
+                    boolean neg = false;
+                    if (at(end).isSymbol("-")) {
+                        pos++;
+                        neg = true;
+                    }
+                    if (at(end).kind() == TokenKind.INT && pos + 1 < end && tokens.get(pos + 1).isSymbol(")")) {
+                        Token lit = take(end);
+                        expect(end, ")");
+                        java.math.BigInteger value = BitVec.parseIntegerLiteral(lit.text());
+                        if (neg) {
+                            value = value.negate();
+                        }
+                        int w = bvWidth.getAsInt();
+                        if (!BitVec.fits(value, w)) {
+                            throw error(lit, "The bitvector literal " + (neg ? "-" : "") + lit.text()
+                                    + " does not fit in " + BitVec.typeName(w));
+                        }
+                        return new BitVecLit(from(name), w, value);
+                    }
+                    pos = saved;
+                }
+                List<Exp> args = new ArrayList<>();
+                if (!at(end).isSymbol(")")) {
+                    args.add(parseExpr(end));
+                    while (at(end).isSymbol(",")) {
+                        pos++;
+                        args.add(parseExpr(end));
+                    }
+                }
                 expect(end, ")");
-                result = new Call(from(name), name.text(), List.of(first, second));
+                result = new Call(from(name), name.text(), args);
             }
         }
         return result;

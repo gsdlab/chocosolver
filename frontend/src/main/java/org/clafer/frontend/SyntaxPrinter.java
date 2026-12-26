@@ -18,6 +18,8 @@ import org.clafer.frontend.Syntax.*;
 public final class SyntaxPrinter {
 
     private final List<String> docs = new ArrayList<>();
+    private boolean inGoal = false;
+    private boolean inCallArg = false;
 
     private SyntaxPrinter() {
     }
@@ -85,11 +87,11 @@ public final class SyntaxPrinter {
                 doc(c.name().text());
                 c.superClafer().ifPresent(s -> {
                     doc(":");
-                    exp(26, s.exp());
+                    exp(260, s.exp());
                 });
                 c.reference().ifPresent(r -> {
                     doc(r.bag() ? "->>" : "->");
-                    exp(23, r.exp());
+                    exp(230, r.exp());
                 });
                 card(c.card());
                 c.init().ifPresent(i -> {
@@ -133,7 +135,10 @@ public final class SyntaxPrinter {
             case Goal g -> {
                 doc("<<");
                 doc(g.kind().syntax());
+                boolean prevGoal = inGoal;
+                inGoal = true;
                 exps(g.exps());
+                inGoal = prevGoal;
                 doc(">>");
             }
         }
@@ -174,7 +179,7 @@ public final class SyntaxPrinter {
     private void arrow(TransArrow a) {
         if (a.guard().isPresent()) {
             doc("-[");
-            exp(1, a.guard().get());
+            exp(10, a.guard().get());
             doc(a.sync() ? "]->>" : "]->");
         } else {
             doc(a.sync() ? "-->>" : "-->");
@@ -186,13 +191,19 @@ public final class SyntaxPrinter {
      * {@code i} ({@code prPrec}).
      */
     private void exp(int i, Exp e) {
-        boolean parens = e.level() < i;
+        boolean parens = e.level() < i
+                || (inGoal && e instanceof Binary b && b.op() == BinaryOp.AShr)
+                || (inCallArg && e instanceof Binary b && b.op() == BinaryOp.UnionCom);
+        boolean prevGoal = inGoal;
+        boolean prevCallArg = inCallArg;
         if (parens) {
             doc("(");
+            inGoal = false;
+            inCallArg = false;
         }
         switch (e) {
             case TransitionExp t -> {
-                exp(1, t.from());
+                exp(10, t.from());
                 arrow(t.arrow());
                 exp(0, t.to());
             }
@@ -203,25 +214,25 @@ public final class SyntaxPrinter {
                 }
                 separated(q.decl().locals(), ";");
                 doc(":");
-                exp(21, q.decl().exp());
+                exp(210, q.decl().exp());
                 doc("|");
-                exp(1, q.body());
+                exp(10, q.body());
             }
             case IfThenElse ite -> {
                 doc("if");
-                exp(1, ite.condition());
+                exp(10, ite.condition());
                 doc("then");
-                exp(1, ite.then());
+                exp(10, ite.then());
                 doc("else");
-                exp(1, ite.otherwise());
+                exp(10, ite.otherwise());
             }
             case Let l -> {
                 doc("let");
                 doc(l.local().text());
                 doc("=");
-                exp(16, l.value());
+                exp(160, l.value());
                 doc("in");
-                exp(1, l.body());
+                exp(10, l.body());
             }
             case Pattern p -> {
                 switch (p.kind()) {
@@ -232,13 +243,13 @@ public final class SyntaxPrinter {
                             case LessOrOnce -> "lonce";
                             default -> "always";
                         });
-                        exp(3, p.exps().get(0));
+                        exp(30, p.exps().get(0));
                     }
                     case Precede, Follow -> {
-                        exp(3, p.exps().get(0));
+                        exp(30, p.exps().get(0));
                         doc("must");
                         doc(p.kind() == PatternKind.Precede ? "precede" : "follow");
-                        exp(3, p.exps().get(1));
+                        exp(30, p.exps().get(1));
                     }
                 }
                 p.scope().ifPresent(s -> {
@@ -247,16 +258,16 @@ public final class SyntaxPrinter {
                         case After, AfterUntil -> doc("after");
                         case BetweenAnd -> doc("between");
                     }
-                    exp(11, s.exps().get(0));
+                    exp(110, s.exps().get(0));
                     if (s.kind() == ScopeKind.BetweenAnd || s.kind() == ScopeKind.AfterUntil) {
                         doc(s.kind() == ScopeKind.BetweenAnd ? "and" : "until");
-                        exp(11, s.exps().get(1));
+                        exp(110, s.exps().get(1));
                     }
                 });
             }
             case Anchor a -> {
                 doc(a.initially() ? "initially" : "finally");
-                exp(3, a.exp());
+                exp(30, a.exp());
             }
             case Binary b -> {
                 exp(b.op().level(), b.left());
@@ -274,12 +285,30 @@ public final class SyntaxPrinter {
             }
             case QuantExp q -> {
                 doc(q.quant().syntax());
-                exp(20, q.exp());
+                exp(200, q.exp());
             }
             case ClaferId c -> name(c.name());
             case Literal l -> doc(l.text());
+            case Call c -> {
+                doc(c.function().text() + "(");
+                boolean savedGoal = inGoal;
+                boolean savedCallArg = inCallArg;
+                inGoal = false;
+                inCallArg = true;
+                for (int k = 0; k < c.args().size(); k++) {
+                    if (k > 0) {
+                        doc(",");
+                    }
+                    exp(0, c.args().get(k));
+                }
+                inGoal = savedGoal;
+                inCallArg = savedCallArg;
+                doc(")");
+            }
         }
         if (parens) {
+            inGoal = prevGoal;
+            inCallArg = prevCallArg;
             doc(")");
         }
     }
@@ -306,6 +335,10 @@ public final class SyntaxPrinter {
             switch (t) {
                 case "[", "(" -> {
                     steps.add(new Step(0, t, i));
+                    k++;
+                }
+                case String s when s.endsWith("(") -> {
+                    steps.add(new Step(0, s, i));
                     k++;
                 }
                 case "{" -> {

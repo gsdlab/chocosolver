@@ -289,6 +289,35 @@ public class QuantifierPruningTest {
         }
     }
 
+    @Test public void bitVectorOperandsKeepDefinednessAndPruning() throws Exception {
+        String base = """
+                abstract M
+                m0 : M
+                m1 : M
+                abstract Op
+                  machine -> M
+                  x -> bv8
+                a : Op
+                  [ machine = m0 && x = 1 ]
+                b : Op
+                  [ machine = m1 && x = 0 ]
+                """;
+        // Bitvector operations may be undefined, so a dead branch containing them must not be skipped.
+        for (String body : List.of("p.x / q.x = 1", "p.x % q.x = 1", "sdiv(p.x, q.x) = 1")) {
+            String formula = "all disj p; q : Op | p.machine = q.machine => " + body;
+            unsat(base + "[ " + formula + " ]\n");
+            try (var b = backend(base + "assert [ " + formula + " ]\n")) {
+                assertEquals(formula, Z3Backend.AssertionStatus.UNDEFINED,
+                        b.checkAssertions().getFirst().status());
+            }
+        }
+        // Equality of bitvector references and literals is total: the dead branches are pruned.
+        String equal = base + "[ all disj p; q : Op | p.machine = q.machine => (p.x = q.x || p.x = 7) ]\n";
+        assertEquals(0, countQuantifiedConjuncts(equal));
+        sat(equal);
+        unsat(base + "[ some disj p; q : Op | p.machine != q.machine && p.x = q.x ]\n");
+    }
+
     @Test public void optionalTargetsAndOptionalReferencesAreNotUnsoundlyPruned() throws Exception {
         // When both targets m0, m1 and references machine are optional and absent,
         // a.machine = b.machine evaluates to (empty = empty) = true!

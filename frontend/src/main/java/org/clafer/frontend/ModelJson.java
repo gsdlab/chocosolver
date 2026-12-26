@@ -200,6 +200,8 @@ final class ModelJson {
                         "_oDecls", declarations, "_bpexp", expression(q.body(), false, scope));
             }
             case IntE i -> tag("IInt", "_iint", i.value());
+            case BigIntE i -> tag("IInt", "_iint", i.value().toString());
+            case BitVecE b -> tag("IBitVec", "_width", b.width(), "_hex", BitVec.formatHex(b.value(), b.width()));
             case DoubleE d -> tag("IDouble", "_idouble", Double.isFinite(d.value()) ? d.value() : null);
             case DecimalE d -> tag("IDecimal", "_idecimal", d.text());
             case StrE s -> tag("IStr", "_istr", s.text());
@@ -225,6 +227,7 @@ final class ModelJson {
         if (t == null) return null;
         return switch (t) {
             case Prim p -> tag(p.name());
+            case TBitVec b -> tag("TBitVec", "_width", b.width());
             case TClafer c -> tag("TClafer", "_hi", hierarchy && c.hi().size() == 1 ? hierarchy(c.hi()) : c.hi());
             case TMap m -> tag("TMap", "_so", type(m.so(), hierarchy), "_ta", type(m.ta(), hierarchy));
             case TUnion u -> tag("TUnion", "_un", u.un().stream().map(x -> type(x, hierarchy)).toList());

@@ -111,13 +111,17 @@ final class ModelChecks {
         return sb.toString();
     }
 
+    static boolean isKeywordIdent(String name) {
+        return KeywordIdents.contains(name) || BitVec.isTypeName(name);
+    }
+
     /**
      * @return the error of the clafers named after keywords, e.g.,
      * {@code integer}, which has no position: the positions are in the
      * message
      */
     static Optional<String> keywordNames(Syntax.Model model) {
-        List<SourceSpan> spans = clafers(model).stream().filter(c -> KeywordIdents.contains(c.name()))
+        List<SourceSpan> spans = clafers(model).stream().filter(c -> isKeywordIdent(c.name()))
                 .map(Named::span).toList();
         return spans.isEmpty() ? Optional.empty()
                 : Optional.of("The model contains clafers with keywords as names in the following places:\n"

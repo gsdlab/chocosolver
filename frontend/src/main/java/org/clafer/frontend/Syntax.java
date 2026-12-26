@@ -398,11 +398,11 @@ public final class Syntax {
      * An expression.
      */
     public sealed interface Exp extends Node permits TransitionExp, Quantified, IfThenElse, Let, Pattern, Anchor,
-            Binary, Unary, QuantExp, ClaferId, Literal {
+            Binary, Unary, QuantExp, ClaferId, Literal, Call {
 
         /**
-         * @return the level of the expression in {@code clafer.cf}, from 0
-         * (a transition) to 27 (a name or a literal)
+         * @return the precedence level of the expression (scaled by 10 from
+         * {@code clafer.cf}, 0 to 270)
          */
         int level();
     }
@@ -457,7 +457,7 @@ public final class Syntax {
 
         @Override
         public int level() {
-            return 1;
+            return 10;
         }
     }
 
@@ -473,7 +473,7 @@ public final class Syntax {
 
         @Override
         public int level() {
-            return 1;
+            return 10;
         }
     }
 
@@ -489,7 +489,7 @@ public final class Syntax {
 
         @Override
         public int level() {
-            return 1;
+            return 10;
         }
     }
 
@@ -518,7 +518,7 @@ public final class Syntax {
 
         @Override
         public int level() {
-            return 2;
+            return 20;
         }
     }
 
@@ -533,7 +533,7 @@ public final class Syntax {
 
         @Override
         public int level() {
-            return 2;
+            return 20;
         }
     }
 
@@ -542,14 +542,16 @@ public final class Syntax {
      * associative: its right operand is one level higher.
      */
     public enum BinaryOp {
-        Iff("<=>", 3), Implies("=>", 4), Or("||", 5), Xor("xor", 6), And("&&", 7),
-        LtlU("U", 8), Until("until", 8), Since("since", 8), Triggered("triggered", 8),
-        LtlW("W", 9), WeakUntil("weakuntil", 9),
-        Lt("<", 15), Gt(">", 15), Eq("=", 15), Lte("<=", 15), Gte(">=", 15), Neq("!=", 15), In("in", 15),
-        NotIn("not in", 15),
-        Add("+", 17), Sub("-", 17), Mul("*", 18), Div("/", 18), Rem("%", 18),
-        Domain("<:", 21), Range(":>", 22), Union("++", 23), UnionCom(",", 23), Difference("--", 24),
-        Intersection("**", 25), IntersectionDeprecated("&", 26), Join(".", 26);
+        Iff("<=>", 30), Implies("=>", 40), Or("||", 50), Xor("xor", 60), And("&&", 70),
+        LtlU("U", 80), Until("until", 80), Since("since", 80), Triggered("triggered", 80),
+        LtlW("W", 90), WeakUntil("weakuntil", 90),
+        Lt("<", 150), Gt(">", 150), Eq("=", 150), Lte("<=", 150), Gte(">=", 150), Neq("!=", 150), In("in", 150),
+        NotIn("not in", 150),
+        BitOr("|", 162), BitXor("^", 164), BitAnd("&", 166),
+        Shl("<<", 168), AShr(">>", 168), LShr(">>>", 168),
+        Add("+", 170), Sub("-", 170), Mul("*", 180), Div("/", 180), Rem("%", 180),
+        Domain("<:", 210), Range(":>", 220), Union("++", 230), UnionCom(",", 230), Difference("--", 240),
+        Intersection("**", 250), IntersectionDeprecated("&", 260), Join(".", 260);
 
         private final String syntax;
         private final int level;
@@ -595,12 +597,13 @@ public final class Syntax {
      * their operands.
      */
     public enum UnaryOp {
-        LtlF("F", 10, 10), Eventually("eventually", 10, 10), LtlG("G", 10, 10), Globally("globally", 10, 10),
-        LtlX("X", 10, 10), Next("next", 10, 10), Previous("previous", 10, 10), Once("once", 10, 10),
-        Historically("historically", 10, 10),
-        Neg("!", 11, 11),
-        GMax("max", 19, 20), GMin("min", 19, 20),
-        Sum("sum", 20, 21), Product("product", 20, 21), Card("#", 20, 21), Minus("-", 20, 21);
+        LtlF("F", 100, 100), Eventually("eventually", 100, 100), LtlG("G", 100, 100), Globally("globally", 100, 100),
+        LtlX("X", 100, 100), Next("next", 100, 100), Previous("previous", 100, 100), Once("once", 100, 100),
+        Historically("historically", 100, 100),
+        Neg("!", 110, 110),
+        GMax("max", 190, 200), GMin("min", 190, 200),
+        Sum("sum", 200, 210), Product("product", 200, 210), Card("#", 200, 210), Minus("-", 200, 205),
+        BitNot("~", 205, 205);
 
         private final String syntax;
         private final int level;
@@ -660,7 +663,7 @@ public final class Syntax {
 
         @Override
         public int level() {
-            return 16;
+            return 160;
         }
     }
 
@@ -674,7 +677,7 @@ public final class Syntax {
 
         @Override
         public int level() {
-            return 27;
+            return 270;
         }
     }
 
@@ -697,7 +700,27 @@ public final class Syntax {
 
         @Override
         public int level() {
-            return 27;
+            return 270;
+        }
+    }
+
+    /**
+     * A built-in function call, e.g., {@code bv64(0x1234)}, {@code rotl(x, 7)},
+     * {@code extract(x, 31, 0)}, {@code zext(x, 65)}.
+     *
+     * @param span where it is
+     * @param function the function name
+     * @param args its argument expressions
+     */
+    public record Call(SourceSpan span, Ident function, List<Exp> args) implements Exp {
+
+        public Call {
+            args = List.copyOf(args);
+        }
+
+        @Override
+        public int level() {
+            return 270;
         }
     }
 }

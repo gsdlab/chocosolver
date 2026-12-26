@@ -1,6 +1,7 @@
 package org.clafer.frontend;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -8,6 +9,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import org.clafer.frontend.Symbols.ClaferSymbol;
@@ -39,11 +41,14 @@ final class Resolver {
     // ======================================================================
     // Types (TypeSystem.hs)
     // ======================================================================
-    sealed interface Type permits Prim, TClafer, TMap, TUnion {
+    sealed interface Type permits Prim, TBitVec, TClafer, TMap, TUnion {
     }
 
     enum Prim implements Type {
         TBoolean, TString, TInteger, TReal, TDouble, TDecimal
+    }
+
+    record TBitVec(int width) implements Type {
     }
 
     record TClafer(List<String> hi) implements Type {
@@ -72,6 +77,10 @@ final class Resolver {
 
     private static final Set<String> SpecialNames = Set.of("this", "parent", "dref", "root", "children", "noclafer");
     private static final Set<String> PrimitiveTypes = Set.of("string", "int", "integer", "decimal", "double", "real");
+
+    private static boolean isPrimitiveType(String name) {
+        return PrimitiveTypes.contains(name) || BitVec.isTypeName(name);
+    }
     private static final Set<String> LogBinOps = Set.of("<=>", "=>", "||", "xor", "&&", "U", "W", "since", "triggered");
     private static final Set<String> LtlBinOps = Set.of("W", "U", "since", "triggered");
     private static final Set<String> LtlUnOps = Set.of("X", "G", "F", "initially", "finally", "previous", "once",
@@ -103,10 +112,30 @@ final class Resolver {
     static String show(Type t) {
         return switch (t) {
             case Prim p -> p.name();
+            case TBitVec b -> BitVec.typeName(b.width());
             case TClafer c -> "TClafer {_hi = [" + String.join(",", c.hi().stream().map(s -> "\"" + s + "\"").toList())
                     + "]}";
             case TMap m -> "TMap {_so = " + show(m.so()) + ", _ta = " + show(m.ta()) + "}";
             case TUnion u -> "TUnion {_un = [" + String.join(",", u.un().stream().map(Resolver::show).toList()) + "]}";
+        };
+    }
+
+    private static TBitVec unwrapBitVec(Type t) {
+        return switch (t) {
+            case TBitVec b -> b;
+            case TMap m -> unwrapBitVec(m.ta());
+            case TUnion u -> {
+                TBitVec common = null;
+                for (Type member : u.un()) {
+                    TBitVec b = unwrapBitVec(member);
+                    if (b == null || (common != null && common.width() != b.width())) {
+                        yield null;
+                    }
+                    common = b;
+                }
+                yield common;
+            }
+            default -> null;
         };
     }
 
@@ -154,6 +183,7 @@ final class Resolver {
                 case TInteger -> "integer";
                 case TBoolean -> "boolean";
             });
+            case TBitVec b -> List.of(BitVec.typeName(b.width()));
             case TClafer c -> c.hi();
             case TUnion u -> u.un().stream().flatMap(x -> unionType(x).stream()).toList();
             case TMap m -> unionType(m.ta());
@@ -163,7 +193,12 @@ final class Resolver {
     private static Type fromUnionType(List<String> u) {
         List<String> n = nub(u);
         if (n.size() == 1) {
-            switch (n.get(0)) {
+            String single = n.get(0);
+            OptionalInt bvWidth = BitVec.parseWidth(single);
+            if (bvWidth.isPresent()) {
+                return new TBitVec(bvWidth.getAsInt());
+            }
+            switch (single) {
                 case "string":
                     return Prim.TString;
                 case "integer", "int":
@@ -203,6 +238,9 @@ final class Resolver {
             if (numeric(p1) && numeric(p2)) {
                 return primMeet(p1, p2);
             }
+        }
+        if (t1 instanceof TBitVec b1 && t2 instanceof TBitVec b2 && b1.width() == b2.width()) {
+            return t1;
         }
         if (t1 instanceof TClafer c1 && t2 instanceof TClafer c2) {
             if (t1.equals(t2)) {
@@ -270,6 +308,9 @@ final class Resolver {
         if (t1 instanceof Prim a && t2 instanceof Prim b) {
             return Optional.ofNullable(primMeet(a, b));
         }
+        if (t1 instanceof TBitVec a && t2 instanceof TBitVec b) {
+            return a.width() == b.width() ? Optional.of(a) : Optional.empty();
+        }
         if (t2.equals(ClaferT)) {
             return Optional.of(t1);
         }
@@ -329,6 +370,9 @@ final class Resolver {
     private Optional<Type> ifThenElseType(Type t1, Type t2) {
         if (t1 instanceof Prim a && t2 instanceof Prim b) {
             return Optional.ofNullable(primMeet(a, b));
+        }
+        if (t1 instanceof TBitVec a && t2 instanceof TBitVec b) {
+            return a.width() == b.width() ? Optional.of(a) : Optional.empty();
         }
         if (t1.equals(NoClaferT) && (t2 instanceof TClafer || t2 instanceof TUnion)) {
             return Optional.of(t2);
@@ -589,7 +633,11 @@ final class Resolver {
     }
 
     C find(String uid) {
-        return uidMap.get(uid);
+        C c = uidMap.get(uid);
+        if (c == null && BitVec.isTypeName(uid)) {
+            c = prim(uid, null);
+        }
+        return c;
     }
 
     private List<String> getSuper(C c) {
@@ -673,7 +721,7 @@ final class Resolver {
         }
     }
 
-    sealed interface E permits Id, Fun, Q, LetE, IntE, DoubleE, DecimalE, StrE {
+    sealed interface E permits Id, Fun, Q, LetE, IntE, BigIntE, BitVecE, DoubleE, DecimalE, StrE {
     }
 
     record Id(String mod, String id, boolean top, Bind bind, String bound) implements E {
@@ -705,6 +753,12 @@ final class Resolver {
     }
 
     record IntE(long value) implements E {
+    }
+
+    record BigIntE(BigInteger value) implements E {
+    }
+
+    record BitVecE(int width, BigInteger value) implements E {
     }
 
     record DoubleE(double value) implements E {
@@ -765,6 +819,8 @@ final class Resolver {
             case LetE l -> "let " + l.local();
             case Q q -> "IDeclPExp {_quant = " + q.quant() + "}";
             case IntE i -> "IInt " + i.value();
+            case BigIntE i -> "IInt " + i.value();
+            case BitVecE b -> BitVec.typeName(b.width()) + "(" + BitVec.formatHex(b.value(), b.width()) + ")";
             case DoubleE d -> "IDouble " + d.value();
             case DecimalE d -> "IDecimal \"" + d.text() + "\"";
             case StrE s -> "IStr " + s.text();
@@ -794,13 +850,21 @@ final class Resolver {
             case Syntax.Anchor a -> dop(a.initially() ? "initially" : "finally", List.of(a.exp()));
             case Syntax.QuantExp q -> new Q(quant(q.quant()), List.of(), desugarExp(q.exp()));
             case Syntax.ClaferId c -> desugarName(c.name());
+            case Syntax.Call c -> new Fun(BitVec.canonicalCall(c.function().text()),
+                    c.args().stream().map(this::desugarExp).toList());
             case Syntax.Literal l -> switch (l.kind()) {
                 case Int -> {
+                    BigInteger v;
                     try {
-                        yield new IntE(Long.parseLong(l.text()));
+                        v = BitVec.parseIntegerLiteral(l.text());
                     } catch (NumberFormatException e) {
-                        throw new Abort(l.span(), "The number " + l.text() + " is too large");
+                        throw new Abort(l.span(), "Invalid integer literal: " + l.text());
                     }
+                    if (v.compareTo(BigInteger.valueOf(Long.MIN_VALUE)) >= 0
+                            && v.compareTo(BigInteger.valueOf(Long.MAX_VALUE)) <= 0) {
+                        yield new IntE(v.longValueExact());
+                    }
+                    yield new BigIntE(v);
                 }
                 case Double -> new DoubleE(Double.parseDouble(l.text()));
                 case Real -> new DecimalE(l.text());
@@ -1027,6 +1091,7 @@ final class Resolver {
             case Syntax.Binary b -> new Syntax.Binary(b.span(), b.op(), f.apply(b.left()), f.apply(b.right()));
             case Syntax.Unary u -> new Syntax.Unary(u.span(), u.op(), f.apply(u.exp()));
             case Syntax.QuantExp q -> new Syntax.QuantExp(q.span(), q.quant(), f.apply(q.exp()));
+            case Syntax.Call c -> new Syntax.Call(c.span(), c.function(), c.args().stream().map(f).toList());
             case Syntax.ClaferId c -> c;
             case Syntax.Literal l -> l;
         };
@@ -1552,7 +1617,7 @@ final class Resolver {
         if (SpecialNames.contains(id)) {
             return new Resolution(How.Special, id, env.resPath());
         }
-        if (PrimitiveTypes.contains(id)) {
+        if (isPrimitiveType(id)) {
             return new Resolution(How.TypeSpecial, id, List.of());
         }
         return null;
@@ -1929,6 +1994,10 @@ final class Resolver {
                 return out;
             }
             default -> {
+                OptionalInt bvWidth = BitVec.parseWidth(i.id());
+                if (bvWidth.isPresent()) {
+                    return List.of(Alt.ok(p.withType(new TBitVec(bvWidth.getAsInt()))));
+                }
                 if (cx.curPath() != null) {
                     boolean child = false;
                     try {
@@ -2007,6 +2076,12 @@ final class Resolver {
             case IntE x -> {
                 return List.of(typed(p, Prim.TInteger, e));
             }
+            case BigIntE x -> {
+                return List.of(typed(p, Prim.TInteger, e));
+            }
+            case BitVecE x -> {
+                return List.of(typed(p, new TBitVec(x.width()), e));
+            }
             case DoubleE x -> {
                 return List.of(typed(p, Prim.TDouble, e));
             }
@@ -2028,6 +2103,9 @@ final class Resolver {
                 }
                 return out;
             }
+            case Fun f when BitVec.isIrCall(f.op()) -> {
+                return resolveBitVecCall(cx, p, f);
+            }
             case Fun f when f.args().size() == 1 -> {
                 return unary(cx, p, f);
             }
@@ -2044,10 +2122,29 @@ final class Resolver {
                     return List.of(Alt.err(pos, "Set union requires non-Boolean operands"));
                 }
                 List<Alt> unions = new ArrayList<>();
+                List<Alt> bvErrors = new ArrayList<>();
                 for (P a1 : left) {
                     for (P a2 : right) {
+                        TBitVec bv1 = unwrapBitVec(a1.type());
+                        TBitVec bv2 = unwrapBitVec(a2.type());
+                        if (bv1 != null || bv2 != null) {
+                            int w = bv1 != null ? bv1.width() : bv2.width();
+                            Coerced c1 = coerceToBitVec(a1, w, "++");
+                            Coerced c2 = coerceToBitVec(a2, w, "++");
+                            if (c1.error() != null) {
+                                bvErrors.add(Alt.err(a1.span(), c1.error()));
+                            } else if (c2.error() != null) {
+                                bvErrors.add(Alt.err(a2.span(), c2.error()));
+                            } else {
+                                unions.add(typed(p, new TBitVec(w), new Fun("++", List.of(c1.expr(), c2.expr()))));
+                            }
+                            continue;
+                        }
                         unions.add(typed(p, union(a1.type(), a2.type()), new Fun("++", List.of(a1, a2))));
                     }
+                }
+                if (unions.isEmpty() && !bvErrors.isEmpty()) {
+                    return prioritizeBvErrors(bvErrors);
                 }
                 List<Alt> sorted = new ArrayList<>(unions);
                 sorted.sort(java.util.Comparator.comparing((Alt a) -> isTBoolean(a.ok().type()))
@@ -2059,6 +2156,7 @@ final class Resolver {
             }
             case Fun f when f.op().equals("ifthenelse") && f.args().size() == 3 -> {
                 List<Alt> out = new ArrayList<>();
+                List<Alt> bvErrors = new ArrayList<>();
                 for (List<P> args : product(cx, f.args())) {
                     P a1 = args.get(0);
                     P a2 = args.get(1);
@@ -2066,6 +2164,21 @@ final class Resolver {
                     if (!isTBoolean(a1.type())) {
                         out.add(Alt.err(pos, "The type of condition in 'if/then/else' must be 'TBoolean', insted it is "
                                 + showType(a1)));
+                        continue;
+                    }
+                    TBitVec bv2 = unwrapBitVec(a2.type());
+                    TBitVec bv3 = unwrapBitVec(a3.type());
+                    if (bv2 != null || bv3 != null) {
+                        int w = bv2 != null ? bv2.width() : bv3.width();
+                        Coerced c2 = coerceToBitVec(a2, w, "if/then/else");
+                        Coerced c3 = coerceToBitVec(a3, w, "if/then/else");
+                        if (c2.error() != null) {
+                            bvErrors.add(Alt.err(a2.span(), c2.error()));
+                        } else if (c3.error() != null) {
+                            bvErrors.add(Alt.err(a3.span(), c3.error()));
+                        } else {
+                            out.add(typed(p, new TBitVec(w), new Fun(f.op(), List.of(a1, c2.expr(), c3.expr()))));
+                        }
                         continue;
                     }
                     Optional<Type> it;
@@ -2080,6 +2193,9 @@ final class Resolver {
                         continue;
                     }
                     out.add(typed(p, it.get(), new Fun(f.op(), args)));
+                }
+                if (out.stream().noneMatch(a -> a.ok() != null) && !bvErrors.isEmpty()) {
+                    return prioritizeBvErrors(bvErrors);
                 }
                 return out;
             }
@@ -2157,18 +2273,341 @@ final class Resolver {
         return h.get(h.size() - 1).uid;
     }
 
+    private static List<Alt> prioritizeBvErrors(List<Alt> bvErrors) {
+        List<Alt> sorted = new ArrayList<>(bvErrors);
+        sorted.sort(java.util.Comparator.comparingInt(a -> {
+            String m = a.err().diagnostic.message();
+            if (m.contains("width mismatch") || m.contains("does not fit") || m.contains("Cannot mix bitvector")
+                    || m.contains("out of bounds") || m.contains("target width")
+                    || m.contains("must be nonnegative")) {
+                return 0;
+            }
+            return 1;
+        }));
+        return sorted;
+    }
+
+    private record Coerced(P expr, String error) {
+    }
+
+    private static BigInteger extractIntLiteral(P p) {
+        if (p.exp() instanceof IntE i) {
+            return BigInteger.valueOf(i.value());
+        }
+        if (p.exp() instanceof BigIntE b) {
+            return b.value();
+        }
+        if (p.exp() instanceof Fun f && f.op().equals("-") && f.args().size() == 1) {
+            BigInteger inner = extractIntLiteral(f.args().get(0));
+            return inner == null ? null : inner.negate();
+        }
+        return null;
+    }
+
+    private static Coerced coerceToBitVec(P arg, int width, String op) {
+        TBitVec bv = unwrapBitVec(arg.type());
+        if (bv != null) {
+            if (bv.width() == width) {
+                return new Coerced(arg, null);
+            }
+            return new Coerced(null, "Bitvector width mismatch in '" + op + "': cannot combine "
+                    + BitVec.typeName(width) + " and " + BitVec.typeName(bv.width())
+                    + "; use zext, sext, or extract to match widths");
+        }
+        BigInteger literal = extractIntLiteral(arg);
+        if (literal != null) {
+            if (!BitVec.fits(literal, width)) {
+                BigInteger minSigned = BigInteger.ONE.shiftLeft(width - 1).negate();
+                BigInteger maxUnsigned = BigInteger.ONE.shiftLeft(width).subtract(BigInteger.ONE);
+                return new Coerced(null, "Literal " + literal + " does not fit in " + BitVec.typeName(width)
+                        + " (valid range " + minSigned + ".." + maxUnsigned + ")");
+            }
+            return new Coerced(new P(new TBitVec(width), arg.span(),
+                    new BitVecE(width, BitVec.normalizeUnsigned(literal, width))), null);
+        }
+        if (arg.exp() instanceof Fun f && f.op().equals("++") && f.args().size() == 2) {
+            Coerced left = coerceToBitVec(f.args().get(0), width, op);
+            if (left.error() != null) {
+                return left;
+            }
+            Coerced right = coerceToBitVec(f.args().get(1), width, op);
+            if (right.error() != null) {
+                return right;
+            }
+            return new Coerced(new P(new TBitVec(width), arg.span(),
+                    new Fun("++", List.of(left.expr(), right.expr()))), null);
+        }
+        if (is(arg.type(), Prim.TInteger)) {
+            return new Coerced(null, "Cannot mix bitvector " + BitVec.typeName(width) + " with integer in '" + op
+                    + "'; use " + BitVec.typeName(width) + "(...) or toUInt(...)/toSInt(...)");
+        }
+        return new Coerced(null, "Function '" + op + "' expected " + BitVec.typeName(width)
+                + " but got " + showType(arg));
+    }
+
+    private static final Set<String> BvShiftOrRotateOps = Set.of(
+            "bvshl", "bvlshr", "bvashr", "rotl", "rotr", "<<", ">>", ">>>");
+
+    private static Coerced coerceShiftOrRotateAmount(P arg, int width, String op) {
+        BigInteger literal = extractIntLiteral(arg);
+        if (literal != null) {
+            BigInteger maxUnsigned = BigInteger.ONE.shiftLeft(width).subtract(BigInteger.ONE);
+            String kind = (op.equals("rotl") || op.equals("rotr")) ? "Rotate" : "Shift";
+            if (literal.signum() < 0) {
+                return new Coerced(null, kind + " amount " + literal + " in '" + op
+                        + "' must be nonnegative (0.." + maxUnsigned + ")");
+            }
+            if (literal.compareTo(maxUnsigned) > 0) {
+                return new Coerced(null, kind + " amount " + literal + " does not fit in "
+                        + BitVec.typeName(width) + " (valid range 0.." + maxUnsigned + ")");
+            }
+        }
+        return coerceToBitVec(arg, width, op);
+    }
+
+    private static final Set<String> BvBinaryValueOps = Set.of(
+            "bvand", "bvor", "bvxor", "bvshl", "bvlshr", "bvashr", "rotl", "rotr",
+            "bvudiv", "bvurem", "bvsdiv", "bvsrem");
+    private static final Set<String> BvBinaryCmpOps = Set.of(
+            "bvult", "bvule", "bvugt", "bvuge", "bvslt", "bvsle", "bvsgt", "bvsge");
+
+    private List<Alt> resolveBitVecCall(Ctx cx, P p, Fun f) {
+        SourceSpan pos = p.span();
+        String op = f.op();
+        int arity = f.args().size();
+        OptionalInt targetWidth = BitVec.parseWidth(op);
+        if (targetWidth.isPresent()) {
+            if (arity != 1) {
+                return List.of(Alt.err(pos, "'" + op + "' requires 1 argument, got " + arity));
+            }
+            int w = targetWidth.getAsInt();
+            List<Alt> out = new ArrayList<>();
+            List<Alt> specificErrors = new ArrayList<>();
+            for (P arg : resolveTPExp(cx, f.args().get(0))) {
+                BigInteger lit = extractIntLiteral(arg);
+                if (lit != null) {
+                    if (!BitVec.fits(lit, w)) {
+                        BigInteger minSigned = BigInteger.ONE.shiftLeft(w - 1).negate();
+                        BigInteger maxUnsigned = BigInteger.ONE.shiftLeft(w).subtract(BigInteger.ONE);
+                        specificErrors.add(Alt.err(arg.span(), "Literal " + lit + " does not fit in " + op
+                                + " (valid range " + minSigned + ".." + maxUnsigned + ")"));
+                    } else {
+                        out.add(typed(p, new TBitVec(w), new BitVecE(w, BitVec.normalizeUnsigned(lit, w))));
+                    }
+                    continue;
+                }
+                TBitVec bv = unwrapBitVec(arg.type());
+                if (bv != null) {
+                    if (bv.width() == w) {
+                        out.add(Alt.ok(arg));
+                    } else {
+                        specificErrors.add(Alt.err(arg.span(), "Cannot convert " + BitVec.typeName(bv.width())
+                                + " to " + op + "; use zext, sext, or extract to change bitvector width"));
+                    }
+                    continue;
+                }
+                if (is(arg.type(), Prim.TInteger)) {
+                    out.add(typed(p, new TBitVec(w), new Fun(op, List.of(arg))));
+                } else {
+                    out.add(Alt.err(pos, "'" + op + "' requires an integer or " + op + " argument, got " + showType(arg)));
+                }
+            }
+            if (out.stream().noneMatch(a -> a.ok() != null) && !specificErrors.isEmpty()) {
+                return prioritizeBvErrors(specificErrors);
+            }
+            return out;
+        }
+        if (op.equals("bvnot") || op.equals("toUInt") || op.equals("toSInt")) {
+            if (arity != 1) {
+                return List.of(Alt.err(pos, "'" + op + "' requires 1 argument, got " + arity));
+            }
+            List<Alt> out = new ArrayList<>();
+            for (P arg : resolveTPExp(cx, f.args().get(0))) {
+                TBitVec bv = unwrapBitVec(arg.type());
+                if (bv == null) {
+                    out.add(Alt.err(pos, "'" + op + "' requires a bitvector argument, got " + showType(arg)));
+                } else {
+                    Type res = op.equals("bvnot") ? bv : Prim.TInteger;
+                    out.add(typed(p, res, new Fun(op, List.of(arg))));
+                }
+            }
+            return out;
+        }
+        if (BvBinaryValueOps.contains(op) || BvBinaryCmpOps.contains(op)) {
+            if (arity != 2) {
+                return List.of(Alt.err(pos, "'" + op + "' requires 2 arguments, got " + arity));
+            }
+            boolean cmp = BvBinaryCmpOps.contains(op);
+            List<Alt> out = new ArrayList<>();
+            List<Alt> specificErrors = new ArrayList<>();
+            for (P a1 : resolveTPExp(cx, f.args().get(0))) {
+                for (P a2 : resolveTPExp(cx, f.args().get(1))) {
+                    TBitVec bv1 = unwrapBitVec(a1.type());
+                    TBitVec bv2 = unwrapBitVec(a2.type());
+                    if (bv1 == null && bv2 == null) {
+                        out.add(Alt.err(pos, "'" + op + "' requires bitvector operands, got "
+                                + showType(a1) + " and " + showType(a2)));
+                        continue;
+                    }
+                    int w = bv1 != null ? bv1.width() : bv2.width();
+                    Coerced c1 = coerceToBitVec(a1, w, op);
+                    Coerced c2 = BvShiftOrRotateOps.contains(op)
+                            ? coerceShiftOrRotateAmount(a2, w, op)
+                            : coerceToBitVec(a2, w, op);
+                    if (c1.error() != null) {
+                        specificErrors.add(Alt.err(a1.span(), c1.error()));
+                    } else if (c2.error() != null) {
+                        specificErrors.add(Alt.err(a2.span(), c2.error()));
+                    } else {
+                        out.add(typed(p, cmp ? Prim.TBoolean : new TBitVec(w),
+                                new Fun(op, List.of(c1.expr(), c2.expr()))));
+                    }
+                }
+            }
+            if (out.stream().noneMatch(a -> a.ok() != null) && !specificErrors.isEmpty()) {
+                return prioritizeBvErrors(specificErrors);
+            }
+            return out;
+        }
+        if (op.equals("extract")) {
+            if (arity != 3) {
+                return List.of(Alt.err(pos, "'extract' requires 3 arguments (bv, hi, lo), got " + arity));
+            }
+            List<Alt> out = new ArrayList<>();
+            List<Alt> specificErrors = new ArrayList<>();
+            for (List<P> args : product(cx, f.args())) {
+                P src = args.get(0), hiArg = args.get(1), loArg = args.get(2);
+                TBitVec bv = unwrapBitVec(src.type());
+                if (bv == null) {
+                    out.add(Alt.err(src.span(), "'extract' requires a bitvector first argument, got " + showType(src)));
+                    continue;
+                }
+                BigInteger hi = extractIntLiteral(hiArg);
+                BigInteger lo = extractIntLiteral(loArg);
+                if (hi == null || lo == null) {
+                    specificErrors.add(Alt.err(pos, "'extract' bit indices hi and lo must be constant integer literals"));
+                    continue;
+                }
+                if (lo.signum() < 0 || hi.compareTo(lo) < 0 || hi.compareTo(BigInteger.valueOf(bv.width())) >= 0) {
+                    specificErrors.add(Alt.err(pos, "'extract' range [" + hi + ".." + lo
+                            + "] is out of bounds for " + BitVec.typeName(bv.width())
+                            + " (expected 0 <= lo <= hi < " + bv.width() + ")"));
+                    continue;
+                }
+                int hiInt = hi.intValueExact();
+                int loInt = lo.intValueExact();
+                int outWidth = hiInt - loInt + 1;
+                out.add(typed(p, new TBitVec(outWidth), new Fun("extract", List.of(src,
+                        new P(Prim.TInteger, hiArg.span(), new IntE(hiInt)),
+                        new P(Prim.TInteger, loArg.span(), new IntE(loInt))))));
+            }
+            if (out.stream().noneMatch(a -> a.ok() != null) && !specificErrors.isEmpty()) {
+                return prioritizeBvErrors(specificErrors);
+            }
+            return out;
+        }
+        if (op.equals("zext") || op.equals("sext")) {
+            if (arity != 2) {
+                return List.of(Alt.err(pos, "'" + op + "' requires 2 arguments (bv, targetWidth), got " + arity));
+            }
+            List<Alt> out = new ArrayList<>();
+            List<Alt> specificErrors = new ArrayList<>();
+            for (List<P> args : product(cx, f.args())) {
+                P src = args.get(0), widthArg = args.get(1);
+                TBitVec bv = unwrapBitVec(src.type());
+                if (bv == null) {
+                    out.add(Alt.err(src.span(), "'" + op + "' requires a bitvector first argument, got " + showType(src)));
+                    continue;
+                }
+                BigInteger wBig = extractIntLiteral(widthArg);
+                if (wBig == null) {
+                    specificErrors.add(Alt.err(widthArg.span(), "'" + op + "' target width must be a constant integer literal"));
+                    continue;
+                }
+                if (wBig.compareTo(BigInteger.valueOf(bv.width())) < 0
+                        || wBig.compareTo(BigInteger.valueOf(BitVec.MAX_WIDTH)) > 0) {
+                    specificErrors.add(Alt.err(widthArg.span(), "'" + op + "' target width " + wBig
+                            + " must be between operand width " + bv.width() + " and " + BitVec.MAX_WIDTH
+                            + (wBig.compareTo(BigInteger.valueOf(bv.width())) < 0
+                                    ? "; use extract(x, hi, lo) to truncate" : "")));
+                    continue;
+                }
+                int w = wBig.intValueExact();
+                out.add(typed(p, new TBitVec(w), new Fun(op, List.of(src,
+                        new P(Prim.TInteger, widthArg.span(), new IntE(w))))));
+            }
+            if (out.stream().noneMatch(a -> a.ok() != null) && !specificErrors.isEmpty()) {
+                return prioritizeBvErrors(specificErrors);
+            }
+            return out;
+        }
+        if (op.equals("bvconcat")) {
+            if (arity < 2) {
+                return List.of(Alt.err(pos, "'bvconcat' requires at least 2 bitvector arguments, got " + arity));
+            }
+            List<Alt> out = new ArrayList<>();
+            List<Alt> specificErrors = new ArrayList<>();
+            for (List<P> args : product(cx, f.args())) {
+                int total = 0;
+                String err = null;
+                SourceSpan errSpan = pos;
+                for (P arg : args) {
+                    TBitVec bv = unwrapBitVec(arg.type());
+                    if (bv == null) {
+                        err = "'bvconcat' operands must have explicit bitvector types (e.g. bv8(0x01)), got "
+                                + showType(arg);
+                        errSpan = arg.span();
+                        break;
+                    }
+                    total += bv.width();
+                    if (total > BitVec.MAX_WIDTH) {
+                        err = "'bvconcat' result width exceeds maximum " + BitVec.MAX_WIDTH;
+                        break;
+                    }
+                }
+                if (err != null) {
+                    specificErrors.add(Alt.err(errSpan, err));
+                    continue;
+                }
+                // Left-fold into binary bvconcat nodes with intermediate TBitVec widths.
+                P acc = args.get(0);
+                int accWidth = unwrapBitVec(acc.type()).width();
+                for (int i = 1; i < args.size(); i++) {
+                    P next = args.get(i);
+                    accWidth += unwrapBitVec(next.type()).width();
+                    acc = new P(new TBitVec(accWidth), pos, new Fun("bvconcat", List.of(acc, next)));
+                }
+                out.add(Alt.ok(acc));
+            }
+            if (out.stream().noneMatch(a -> a.ok() != null) && !specificErrors.isEmpty()) {
+                return prioritizeBvErrors(specificErrors);
+            }
+            return out;
+        }
+        return List.of(Alt.err(pos, "Unknown bitvector function '" + op + "'"));
+    }
+
     private List<Alt> unary(Ctx cx, P p, Fun f) {
         SourceSpan pos = p.span();
         String op = f.op();
         List<Alt> out = new ArrayList<>();
         for (P arg : resolveTPExp(cx, f.args().get(0))) {
             Type t = arg.type();
+            TBitVec bv = unwrapBitVec(t);
             String msg = "Function '" + op + "' cannot be performed on " + op + " '" + showType(arg) + "'";
             Type result;
             boolean ok;
+            String actualOp = op;
             if (op.equals("!") || LtlUnOps.contains(op)) {
                 ok = isTBoolean(t);
                 result = Prim.TBoolean;
+            } else if (op.equals("~")) {
+                ok = bv != null;
+                result = bv;
+                actualOp = "bvnot";
+                if (!ok) {
+                    msg = "Bitwise '~' requires a bitvector operand (e.g. ~bv32(0)), got '" + showType(arg) + "'";
+                }
             } else if (op.equals("#")) {
                 // Counting a clafer must not also count its implicit presence
                 // test. Keeping that invalid alternative duplicates every
@@ -2176,15 +2615,30 @@ final class Resolver {
                 ok = !isTBoolean(t);
                 result = Prim.TInteger;
             } else if (op.equals("sum")) {
-                ok = is(t, Prim.TInteger) || is(t, Prim.TDecimal) || is(t, Prim.TDouble) || is(t, Prim.TReal);
-                result = is(t, Prim.TReal) ? Prim.TReal : is(t, Prim.TDouble) ? Prim.TDouble
-                        : is(t, Prim.TDecimal) ? Prim.TDecimal : Prim.TInteger;
+                if (bv != null) {
+                    ok = true;
+                    result = bv;
+                } else {
+                    ok = is(t, Prim.TInteger) || is(t, Prim.TDecimal) || is(t, Prim.TDouble) || is(t, Prim.TReal);
+                    result = is(t, Prim.TReal) ? Prim.TReal : is(t, Prim.TDouble) ? Prim.TDouble
+                            : is(t, Prim.TDecimal) ? Prim.TDecimal : Prim.TInteger;
+                }
             } else if (op.equals("product")) {
-                ok = is(t, Prim.TInteger) || is(t, Prim.TDouble) || is(t, Prim.TReal);
-                result = is(t, Prim.TReal) ? Prim.TReal : is(t, Prim.TDouble) ? Prim.TDouble : Prim.TInteger;
+                if (bv != null) {
+                    ok = true;
+                    result = bv;
+                } else {
+                    ok = is(t, Prim.TInteger) || is(t, Prim.TDouble) || is(t, Prim.TReal);
+                    result = is(t, Prim.TReal) ? Prim.TReal : is(t, Prim.TDouble) ? Prim.TDouble : Prim.TInteger;
+                }
             } else if (Set.of("-", "min", "max", "minimize", "maximize").contains(op)) {
-                ok = numeric(t);
-                result = t;
+                if (bv != null) {
+                    ok = true;
+                    result = bv;
+                } else {
+                    ok = numeric(t);
+                    result = t;
+                }
             } else {
                 continue;
             }
@@ -2192,7 +2646,7 @@ final class Resolver {
                 out.add(Alt.err(pos, msg));
                 continue;
             }
-            out.add(typed(p, result, splitUnion(result, new Fun(op, List.of(arg)))));
+            out.add(typed(p, result, splitUnion(result, new Fun(actualOp, List.of(arg)))));
         }
         return out;
     }
@@ -2210,7 +2664,7 @@ final class Resolver {
     }
 
     private static P part(Type t, String op, P a) {
-        if (a.exp() instanceof IntE || a.exp() instanceof DecimalE) {
+        if (a.exp() instanceof IntE || a.exp() instanceof DecimalE || a.exp() instanceof BitVecE) {
             return a;
         }
         return new P(t, a.span(), splitUnion(t, new Fun(op, List.of(a))));
@@ -2218,19 +2672,79 @@ final class Resolver {
 
     private static final Set<String> Comparisons = Set.of("<", ">", "<=", ">=");
     private static final Set<String> Arithmetic = Set.of("-", "*", "/", "%");
+    private static final Map<String, String> BitwiseInfix = Map.of(
+            "|", "bvor", "^", "bvxor", "<<", "bvshl", ">>", "bvashr", ">>>", "bvlshr");
     private static final Set<String> IntersectOps = Set.of("=", "!=", "in", "not in", "--", "**", "<:", ":>");
 
     private List<Alt> binary(Ctx cx, P p, Fun f) {
         SourceSpan pos = p.span();
         String op = f.op();
         List<Alt> out = new ArrayList<>();
+        List<Alt> bvErrors = new ArrayList<>();
         Alt hintedErr = null;
         for (P a1 : resolveTPExp(cx, f.args().get(0))) {
             for (P a2 : resolveTPExp(cx, f.args().get(1))) {
                 Type t1 = a1.type();
                 Type t2 = a2.type();
+                TBitVec bv1 = unwrapBitVec(t1);
+                TBitVec bv2 = unwrapBitVec(t2);
                 String msg = "Function '" + op + "' cannot be performed on\n" + showType(a1) + "\n" + op + "\n" + showType(a2);
                 Alt err = Alt.err(pos, msg);
+                if (BitwiseInfix.containsKey(op)) {
+                    if (bv1 == null && bv2 == null) {
+                        out.add(err);
+                        continue;
+                    }
+                    int w = bv1 != null ? bv1.width() : bv2.width();
+                    Coerced c1 = coerceToBitVec(a1, w, op);
+                    Coerced c2 = BvShiftOrRotateOps.contains(op)
+                            ? coerceShiftOrRotateAmount(a2, w, op)
+                            : coerceToBitVec(a2, w, op);
+                    if (c1.error() != null) {
+                        bvErrors.add(Alt.err(a1.span(), c1.error()));
+                    } else if (c2.error() != null) {
+                        bvErrors.add(Alt.err(a2.span(), c2.error()));
+                    } else {
+                        out.add(typed(p, new TBitVec(w), new Fun(BitwiseInfix.get(op), List.of(c1.expr(), c2.expr()))));
+                    }
+                    continue;
+                }
+                if (op.equals("&")) {
+                    if (bv1 != null || bv2 != null) {
+                        int w = bv1 != null ? bv1.width() : bv2.width();
+                        Coerced c1 = coerceToBitVec(a1, w, "&");
+                        Coerced c2 = coerceToBitVec(a2, w, "&");
+                        if (c1.error() != null) {
+                            bvErrors.add(Alt.err(a1.span(), c1.error()));
+                        } else if (c2.error() != null) {
+                            bvErrors.add(Alt.err(a2.span(), c2.error()));
+                        } else {
+                            out.add(typed(p, new TBitVec(w), new Fun("bvand", List.of(c1.expr(), c2.expr()))));
+                        }
+                        continue;
+                    }
+                    // Backwards-compatible deprecated set intersection (`&` as `**`) on non-bitvectors.
+                    Type inter = testIntersect(t1, t2);
+                    out.add(inter == null ? err : typed(p, inter, new Fun("**", List.of(a1, a2))));
+                    continue;
+                }
+                if ((bv1 != null || bv2 != null) && (Arithmetic.contains(op) || op.equals("+")
+                        || Comparisons.contains(op) || op.equals("=") || op.equals("!=")
+                        || op.equals("in") || op.equals("not in") || op.equals("--") || op.equals("**"))) {
+                    int w = bv1 != null ? bv1.width() : bv2.width();
+                    Coerced c1 = coerceToBitVec(a1, w, op);
+                    Coerced c2 = coerceToBitVec(a2, w, op);
+                    if (c1.error() != null) {
+                        bvErrors.add(Alt.err(a1.span(), c1.error()));
+                    } else if (c2.error() != null) {
+                        bvErrors.add(Alt.err(a2.span(), c2.error()));
+                    } else {
+                        Type res = (Comparisons.contains(op) || op.equals("=") || op.equals("!=")
+                                || op.equals("in") || op.equals("not in")) ? Prim.TBoolean : new TBitVec(w);
+                        out.add(typed(p, res, new Fun(op, List.of(c1.expr(), c2.expr()))));
+                    }
+                    continue;
+                }
                 Type result;
                 try {
                     if (LogBinOps.contains(op) || LtlBinOps.contains(op)) {
@@ -2269,6 +2783,9 @@ final class Resolver {
                     out.add(typed(p, result, new Fun(op, List.of(a1, a2))));
                 }
             }
+        }
+        if (out.stream().noneMatch(a -> a.ok() != null) && !bvErrors.isEmpty()) {
+            return prioritizeBvErrors(bvErrors);
         }
         if (hintedErr != null && out.stream().noneMatch(a -> a.ok() != null)) {
             return List.of(hintedErr);
@@ -2659,6 +3176,8 @@ final class Resolver {
         return switch (p.exp()) {
             case LetE l -> atMostOne(scopeExpression(p));
             case IntE i -> true;
+            case BigIntE i -> true;
+            case BitVecE b -> true;
             case DecimalE d -> true;
             case DoubleE d -> true;
             case StrE s -> true;
@@ -2667,9 +3186,10 @@ final class Resolver {
                 C c = i.bound() == null ? null : find(i.bound());
                 yield c != null && c.isTopLevel() && single(c);
             }
+            case Fun f when BitVec.isIrCall(f.op()) -> f.args().stream().allMatch(this::atMostOne);
             case Fun f when f.args().size() == 1 -> switch (f.op()) {
                 case "#", "sum", "product", "max", "min" -> true;
-                case "-" -> atMostOne(f.args().get(0));
+                case "-", "~" -> atMostOne(f.args().get(0));
                 default -> false;
             };
             case Fun f when f.args().size() == 2 -> {
@@ -2738,9 +3258,14 @@ final class Resolver {
                 yield new Syntax.ClaferId(s, new Syntax.Name(s, path));
             }
             case IntE i -> new Syntax.Literal(s, Syntax.LiteralKind.Int, Long.toString(i.value()));
+            case BigIntE i -> new Syntax.Literal(s, Syntax.LiteralKind.Int, i.value().toString());
+            case BitVecE b -> new Syntax.Call(s, new Syntax.Ident(s, BitVec.typeName(b.width())),
+                    List.of(new Syntax.Literal(s, Syntax.LiteralKind.Int, BitVec.formatHex(b.value(), b.width()))));
             case DoubleE d -> new Syntax.Literal(s, Syntax.LiteralKind.Double, Double.toString(d.value()));
             case DecimalE d -> new Syntax.Literal(s, Syntax.LiteralKind.Real, d.text());
             case StrE t -> new Syntax.Literal(s, Syntax.LiteralKind.Str, t.text());
+            case Fun f when BitVec.isIrCall(f.op()) -> new Syntax.Call(s, new Syntax.Ident(s, f.op()),
+                    f.args().stream().map(Resolver::sugar).toList());
             case Fun f when f.op().equals("ifthenelse") && f.args().size() == 3 ->
                 new Syntax.IfThenElse(s, sugar(f.args().get(0)), sugar(f.args().get(1)), sugar(f.args().get(2)));
             case Fun f when f.args().size() == 1 -> {
@@ -2838,7 +3363,7 @@ final class Resolver {
         try {
             SourceSpan span = ref.span();
             Ir.Exp dref = new Ir.Dref(span, new Ir.This(span));
-            if (getRefIds(ref).stream().anyMatch(PrimitiveTypes::contains)) {
+            if (getRefIds(ref).stream().anyMatch(Resolver::isPrimitiveType)) {
                 Member m = member(ref, dref);
                 if (m.formula != null) {
                     return List.of(m.formula);
@@ -2863,6 +3388,8 @@ final class Resolver {
                 yield l;
             }
             case IntE i -> List.of("integer");
+            case BigIntE i -> List.of("integer");
+            case BitVecE b -> List.of(BitVec.typeName(b.width()));
             case DoubleE d -> List.of("double");
             case DecimalE d -> List.of("decimal");
             case StrE s -> List.of("string");
@@ -2885,7 +3412,7 @@ final class Resolver {
                 default -> and(span, a, not(span, b));
             };
         }
-        if (e.exp() instanceof Id i && PrimitiveTypes.contains(i.id())) {
+        if (e.exp() instanceof Id i && isPrimitiveType(i.id())) {
             return new Member(null, true);
         }
         return new Member(new Ir.Binary(span, Ir.BinaryOp.EQ, List.of(dref, gen(e))), false);
@@ -3430,9 +3957,22 @@ final class Resolver {
             }
             return p1;
         }
-        if (p1.exp() instanceof Fun f && f.op().equals("-") && f.args().size() == 1
-                && f.args().get(0).exp() instanceof IntE i) {
-            return p1.withExp(new IntE(-i.value()));
+        if (p1.exp() instanceof Fun f && f.op().equals("-") && f.args().size() == 1) {
+            E arg = f.args().get(0).exp();
+            if (arg instanceof IntE i) {
+                return p1.withExp(new IntE(-i.value()));
+            }
+            if (arg instanceof BigIntE i) {
+                BigInteger neg = i.value().negate();
+                if (neg.compareTo(BigInteger.valueOf(Long.MIN_VALUE)) >= 0
+                        && neg.compareTo(BigInteger.valueOf(Long.MAX_VALUE)) <= 0) {
+                    return p1.withExp(new IntE(neg.longValueExact()));
+                }
+                return p1.withExp(new BigIntE(neg));
+            }
+            if (arg instanceof BitVecE b) {
+                return p1.withExp(new BitVecE(b.width(), BitVec.normalizeUnsigned(b.value().negate(), b.width())));
+            }
         }
         return p1;
     }
@@ -3489,6 +4029,15 @@ final class Resolver {
             case Id i when i.id().equals("this") -> new Ir.This(span);
             case Id i -> new Ir.NameExp(span, i.id());
             case IntE i -> new Ir.IntLit(span, i.value());
+            case BigIntE i -> {
+                if (i.value().compareTo(BigInteger.valueOf(Long.MIN_VALUE)) >= 0
+                        && i.value().compareTo(BigInteger.valueOf(Long.MAX_VALUE)) <= 0) {
+                    yield new Ir.IntLit(span, i.value().longValueExact());
+                }
+                throw new Abort(span, "The number " + i.value()
+                        + " is too large for int; use a fixed-width bitvector type such as bv64 or bv128");
+            }
+            case BitVecE b -> new Ir.BitVecLit(span, b.width(), b.value());
             case StrE s -> new Ir.StringLit(span, s.text());
             case DoubleE d -> new Ir.DoubleLit(span, showEFloat(d.value()));
             case DecimalE d -> new Ir.DecimalLit(span, genDecimal(d.text()));
@@ -3527,6 +4076,9 @@ final class Resolver {
         String op = f.op();
         List<Ir.Exp> args = f.args().stream().map(a -> isId(a, NoClaferIdent) ? (Ir.Exp) new Ir.NoClafer(a.span())
                 : gen(a)).toList();
+        if (BitVec.isIrCall(op)) {
+            return new Ir.Call(span, op, args);
+        }
         Ir.BinaryOp bin = switch (op) {
             case "<=>" -> Ir.BinaryOp.IFF;
             case "=>" -> Ir.BinaryOp.IMPLIES;
