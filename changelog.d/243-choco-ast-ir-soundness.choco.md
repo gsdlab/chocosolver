@@ -1,0 +1,1 @@
+Choco's AST/IR compiler selects the correct children for constant parent joins, requires references to point to existing targets under basic symmetry breaking, and preserves binary-relation inequality across function and set representations (fixes #243).
