@@ -49,8 +49,8 @@ public class AlloyNativeLibsTest {
 
         Map<String, String> props = new LinkedHashMap<>();
         AlloyNativeLibs.configureForLocation(jar, "Linux", "amd64", props::get, props::put);
-        assertEquals(minisat.toAbsolutePath().normalize().toString(), props.get("alloy.native.lib.minisat"));
-        assertEquals(prover.toAbsolutePath().normalize().toString(), props.get("alloy.native.lib.minisatprover"));
+        assertEquals(minisat.toRealPath().toString(), props.get("alloy.native.lib.minisat"));
+        assertEquals(prover.toRealPath().toString(), props.get("alloy.native.lib.minisatprover"));
 
         // Windows arm64 ships only minisatprover.dll; missing minisat.dll must not set a property.
         Path winArmLib = Files.createDirectories(bundle.resolve("lib/windows-arm64"));
@@ -58,7 +58,7 @@ public class AlloyNativeLibsTest {
         Map<String, String> winProps = new LinkedHashMap<>();
         AlloyNativeLibs.configureForLocation(jar, "Windows 11", "aarch64", winProps::get, winProps::put);
         assertNull(winProps.get("alloy.native.lib.minisat"));
-        assertEquals(winProver.toAbsolutePath().normalize().toString(), winProps.get("alloy.native.lib.minisatprover"));
+        assertEquals(winProver.toRealPath().toString(), winProps.get("alloy.native.lib.minisatprover"));
     }
 
     @Test
