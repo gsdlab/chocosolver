@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.clafer.ast.Asts;
 import org.clafer.ast.ToAst;
 import org.clafer.compiler.ClaferCompiler;
 import org.clafer.compiler.ClaferOption;
@@ -104,6 +105,33 @@ public class NestedConstraintGuardTest {
             assertEquals(Set.of(), result.getFst());
             assertEquals(0, result.getSnd().getTopClafers().length);
             assertEquals(Set.of(), ClaferCompiler.compileUnsat(ast.model(), scope).unsatCore());
+        }
+    }
+
+    @Test(timeout = 60000)
+    public void unsatAnalysisCombinesPresentAndAbsentInheritedOwners() {
+        for (boolean membership : List.of(false, true)) {
+            var model = Asts.newModel();
+            var owner = model.addAbstract("A");
+            var bad = owner.addConstraint(membership
+                    ? Asts.notIn(Asts.$this(), Asts.$this())
+                    : Asts.notEqual(Asts.$this(), Asts.$this()));
+            var present = model.addChild("Present").extending(owner).withCard(1, 1);
+            var parent = model.addChild("P").withCard(1, 1).withGroupCard(1, 1);
+            var absent = parent.addChild("Absent").extending(owner).withCard(0, 1);
+            var other = parent.addChild("Other").withCard(1, 1);
+            var scope = Scope.defaultScope(2);
+            for (var option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+                assertFalse(ClaferCompiler.compile(model, scope, option).find());
+                var result = ClaferCompiler.compileUnsat(model, scope, option).minUnsat();
+                assertNotNull(result);
+                assertEquals(Set.of(bad), result.getFst());
+                assertEquals(1, result.getSnd().getTopClafers(present).length);
+                var instanceParent = result.getSnd().getTopClafer(parent);
+                assertEquals(0, instanceParent.getChildren(absent).length);
+                assertEquals(1, instanceParent.getChildren(other).length);
+                assertEquals(Set.of(bad), ClaferCompiler.compileUnsat(model, scope, option).unsatCore());
+            }
         }
     }
 }

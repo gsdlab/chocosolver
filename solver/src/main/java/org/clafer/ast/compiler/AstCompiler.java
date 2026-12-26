@@ -366,13 +366,16 @@ public class AstCompiler {
             } else {
                 IrBoolVar softVar = bool(constraint.toString());
                 softVars.put(constraint, softVar);
+                IrBoolExpr[] guardedInstances = new IrBoolExpr[scope];
                 for (int j = 0; j < scope; j++) {
                     ExpressionCompiler expressionCompiler = new ExpressionCompiler(clafer, j);
                     IrBoolExpr thisConstraint = expressionCompiler.compile(expr);
-                    IrBoolExpr conditionalConstraint =
+                    guardedInstances[j] =
                             simplifyConditional(memberships.get(clafer)[j], thisConstraint);
-                    module.addConstraint(ifOnlyIf(softVar, conditionalConstraint));
                 }
+                // Satisfaction covers all live instances; an absent slot must
+                // not force a constraint violated by another slot to be true.
+                module.addConstraint(ifOnlyIf(softVar, and(guardedInstances)));
                 module.addVariable(softVar);
             }
         }
