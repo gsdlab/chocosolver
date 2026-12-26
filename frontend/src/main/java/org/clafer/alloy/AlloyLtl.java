@@ -544,7 +544,7 @@ final class AlloyLtl {
             facts.addAll(childCards(c2));
         }
         for (IElement e : c.elements) {
-            if (e instanceof IConstraint k && k.isHard() && !finalityOfLiteral(c, k.origin())) {
+            if (e instanceof IConstraint k && k.isHard() && !redundantFinality(c, k)) {
                 facts.add(new Fact(new IrPExp(k.pexp().pid()), genPExp(List.of(c.uid), k.pexp())));
             }
         }
@@ -552,9 +552,24 @@ final class AlloyLtl {
                 cs(" }"))).toList();
     }
 
-    private boolean finalityOfLiteral(IClafer c, Optional<Ir.Origin> o) {
-        return isEnumLiteral(c) && o.map(x -> List.of("final", "finalref", "finaltarget").contains(x.construct()))
-                .orElse(false);
+    private boolean redundantFinality(IClafer c, IConstraint constraint) {
+        String origin = constraint.origin().map(Ir.Origin::construct).orElse("");
+        if (!origin.equals("final") && !origin.equals("finalref")) return false;
+        // Static containment fixes presence, but an inherited reference can still be mutable.
+        // finaltarget constrains target lifetime and must survive even for a static reference.
+        return isStatic(c) && (!containsDref(constraint.pexp())
+                || c.reference != null && staticRefs.contains(c.uid));
+    }
+
+    private static boolean containsDref(PExp p) {
+        return switch (p.exp()) {
+            case IClaferId id -> !id.local() && id.sident().equals("dref");
+            case IFunExp f -> f.exps().stream().anyMatch(AlloyLtl::containsDref);
+            case IDeclPExp q -> containsDref(q.bpexp())
+                    || q.oDecls().stream().anyMatch(d -> containsDref(d.body()));
+            case ILet l -> containsDref(l.value()) || containsDref(l.body());
+            case IInt i -> false;
+        };
     }
 
     private static List<Fact> childCards(IClafer c) {
