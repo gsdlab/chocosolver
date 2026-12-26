@@ -97,10 +97,21 @@ public class FrozenCommandConformanceTest {
             Path file = work.resolve(base + suffix);
             String actual = Files.exists(file) ? normalize(Files.readString(file), work) : null;
             String reference = expected.getProperty("artifact" + suffix);
+            if (mode.equals("alloy") && suffix.equals(".als"))
+                reference = StaticFinalityReference.corrected(name, reference);
             if (mode.equals("alloy") && name.equals("parent_of_top_level.cfr") && suffix.equals(".als")) {
                 // Parentheses around an atomic relation do not change its Alloy meaning.
                 reference = reference.replaceAll("\\((alive_\\w+)\\)", "$1");
                 actual = actual.replaceAll("\\((alive_\\w+)\\)", "$1");
+            }
+            if (mode.equals("alloy") && name.equals("let_binding.cfr") && suffix.equals(".als")) {
+                // #201: native Alloy let shares same-state expressions. The original
+                // Haskell capture remains intact; this intentional difference has
+                // cross-backend semantic coverage in LetBackendConformanceTest.
+                try (var golden = getClass().getResourceAsStream("/alloy-let/let_binding.als")) {
+                    assertNotNull("Missing optimized let golden", golden);
+                    reference = new String(golden.readAllBytes(), StandardCharsets.UTF_8);
+                }
             }
             assertEquals(suffix, ParentNavigationTest.correctedReference(name, reference), actual);
         }

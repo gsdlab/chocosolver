@@ -67,4 +67,45 @@ public class LetCaptureTest {
         assertEquals(Long.valueOf(1), temporal.scopes().orElseThrow().clafers().get("A"));
     }
 
+    private static String alloy(String source) throws Exception {
+        var input = ToIr.toIr(source);
+        assertEquals(source, List.of(), input.messages());
+        return AlloyGenerator.generate(input.model(), input.scopes().orElseThrow().clafers(), 3, true, false);
+    }
+
+    @Test public void singletonCapturesNeedNoPaddingOrEqualityGuard() throws Exception {
+        for (String source : List.of(
+                "v -> integer\n[ let old = v.dref in X (old = 1) ]\n",
+                "P 2\n  v -> integer\n  [ let old = v.dref in X (old = 1) ]\n",
+                "v -> integer ?\n[ let old = v + 1 in X (old = 1) ]\n",
+                "a -> integer\nb -> integer\n[ let old = (if some a then a.dref else b.dref) in X (old = 1) ]\n",
+                "P\n  C\n  [ let old = C.parent in X (some old) ]\n")) {
+            String code = alloy(source);
+            assertTrue(code, code.contains("some  capture_"));
+            assertFalse(code, code.contains(" + root") || code.contains(" - root") || code.contains(" & Int"));
+        }
+    }
+
+    @Test public void optionalAndMultivaluedCapturesKeepPadding() throws Exception {
+        for (String source : List.of(
+                "v -> integer ?\n[ let old = v.dref in X no old ]\n",
+                "v -> integer 2\n[ let old = v.dref in X (#old = 2) ]\n",
+                "P ?\n  v -> integer\n[ let old = P.v.dref in X no old ]\n")) {
+            String code = alloy(source);
+            assertTrue(code, code.contains(" + root") && code.contains(" - root"));
+        }
+    }
+
+    @Test public void nativeAliasesShareArithmeticAndRetainMutableDependencies() throws Exception {
+        String code = alloy("v -> integer\n[ let old = v.dref in X "
+                + "(let adjusted = old + 1 in (if adjusted > 2 then adjusted = 3 else adjusted = 2)) ]\n");
+        assertTrue(code, code.contains("(let capture_"));
+        assertEquals(code, 1, code.split("\\.plus\\[", -1).length - 1);
+        String sameState = alloy("v -> integer ?\n[ let old = v.dref in no old || X some v ]\n");
+        assertTrue(sameState, sameState.contains("(let capture_"));
+        assertFalse(sameState, sameState.contains(" + root"));
+        String nested = alloy("v -> integer\n[ let a = v.dref in let b = a in X (b = 1) ]\n");
+        assertTrue(nested, nested.contains("(let capture_") && nested.contains("some  capture_"));
+    }
+
 }

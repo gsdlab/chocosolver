@@ -66,6 +66,7 @@ final class TemporalTester {
     private final BigInteger low;
     private final BigInteger high;
     private final Set<String> statics = new HashSet<>();
+    private final StaticFinality finality;
 
     private final List<BoolExpr> initClauses = new ArrayList<>();
     private final List<BoolExpr> stateClauses = new ArrayList<>();
@@ -114,6 +115,7 @@ final class TemporalTester {
             new StructuralEncoder(ctx, slots, eval, stateClauses::add).encode(core, low, high);
             decoders.add(new ModelDecoder(ctx, slots, numeric(numbers)));
         }
+        finality = new StaticFinality(frames.getFirst());
         encodeEverAliveScopes();
         compileModelConstraints(core.elements(), null);
     }
@@ -150,18 +152,15 @@ final class TemporalTester {
     private void compileModelConstraints(List<Ir.Element> elements, String attachment) {
         for (Ir.Element element : elements) switch (element) {
             case Ir.ClaferDecl d -> compileModelConstraints(d.elements(), d.name().text());
-            case Ir.Constraint c -> compileConstraint(c.exp(), attachment);
+            case Ir.Constraint c -> compileConstraint(c, attachment);
             case Ir.RootBlock r -> compileModelConstraints(new ArrayList<Ir.Element>(r.constraints()), null);
             case Ir.EnumDecl e -> throw new IllegalStateException("Unlowered enumeration");
         }
     }
 
-    private void compileConstraint(Ir.Exp exp, String attachment) {
-        SlotAllocator first = frames.getFirst();
-        List<Slot> contexts = attachment == null ? List.of(first.root)
-                : first.extent(first.declarations.get(attachment));
-        for (Slot self : contexts) {
-            FramePair pair = compileFormula(exp, self.id(), Map.of(), true, false);
+    private void compileConstraint(Ir.Constraint constraint, String attachment) {
+        for (Slot self : finality.contexts(constraint, attachment)) {
+            FramePair pair = compileFormula(constraint.exp(), self.id(), Map.of(), true, false);
             for (int t = 0; t <= horizon; t++) {
                 BoolExpr present = slotAlive(self.id(), t);
                 BoolExpr both = and2(pair.defined()[t], pair.truth()[t]);
