@@ -10,6 +10,7 @@ import org.clafer.ast.ToAst;
 import org.clafer.common.UnsatisfiableException;
 import org.clafer.compiler.ClaferCompiler;
 import org.clafer.compiler.ClaferOption;
+import org.clafer.domain.Domains;
 import org.clafer.frontend.ToIr;
 import org.clafer.ir.IrBoolExpr;
 import org.clafer.ir.IrIntVar;
@@ -79,8 +80,10 @@ public class LinearEquationOptimizerTest {
                         vars[i] = Irs.boundInt("v" + i, -140000000, 140000000);
                     }
                     for (int i = 0; i < vars.length - 1; i++) {
-                        var doubled = Irs.add(vars[i + 1], vars[i + 1]);
-                        var right = Irs.add(sign < 0 ? Irs.minus(doubled) : doubled, offset);
+                        // Keep signed coefficients in the optimizer's supported linear fragment.
+                        var scaled = Irs.mul(sign * 2, vars[i + 1],
+                                Domains.boundDomain(-280000000, 280000000));
+                        var right = Irs.add(scaled, offset);
                         module.addConstraint(equality ? Irs.equal(vars[i], right)
                                 : sign < 0 && i % 2 == 1 ? Irs.greaterThanEqual(vars[i], right)
                                 : Irs.lessThanEqual(vars[i], right));
