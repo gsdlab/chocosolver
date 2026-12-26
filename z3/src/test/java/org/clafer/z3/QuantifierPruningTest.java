@@ -639,6 +639,46 @@ public class QuantifierPruningTest {
         }
     }
 
+    @Test public void subtypeParentsPreserveEmptyDoubleScalarDefinedness() throws Exception {
+        String source = """
+                0..* P -> int 1..1 { abstract 0..* Base 0..* {} }
+                0..* Q -> double 1..1 { 0..* x : Base 0..1 {} }
+                0..* a -> int 1..1 { [this.dref = 1] }
+                [no x]
+                assert [(a.dref = 2) => ((Base.parent.dref) < 1)]
+                """;
+        assertExplicitUndefined(source, Map.of("P", 1L, "Q", 1L, "Base", 1L, "x", 1L, "a", 1L));
+    }
+
+    @Test public void subtypeParentsPreserveDoubleToRealDefinedness() throws Exception {
+        String source = """
+                0..* P -> decimal 1..1 {
+                  [this.dref = 1.0]
+                  abstract 0..* Base 0..* {}
+                  0..* a : Base 1..1 {}
+                }
+                0..* Q -> double 1..1 { 0..* b : Base 0..1 {} }
+                [no b]
+                assert [all x : Base | ((x.parent.dref = 2.0) => (1 = 0))]
+                """;
+        assertExplicitUndefined(source, Map.of("P", 1L, "Q", 1L, "Base", 2L, "a", 1L, "b", 1L));
+    }
+
+    private void assertExplicitUndefined(String source, Map<String, Long> scopes) throws Exception {
+        var parsed = ExplicitParser.parse(source);
+        assertEquals(List.of(), parsed.diagnostics());
+        try (var b = new Z3Backend(new ToIr.Result(parsed.model(), List.of(), List.of(),
+                Optional.of(new Scopes(scopes, -128, 127, 16, 1)),
+                ModelFiles.of("", source), Names.None))) {
+            assertNotNull("the model must have an admissible instance", b.nextInstance());
+        }
+        try (var b = new Z3Backend(new ToIr.Result(parsed.model(), List.of(), List.of(),
+                Optional.of(new Scopes(scopes, -128, 127, 16, 1)),
+                ModelFiles.of("", source), Names.None))) {
+            assertEquals(Z3Backend.AssertionStatus.UNDEFINED, b.checkAssertions().getFirst().status());
+        }
+    }
+
     @Test public void parentGuardUnionDrefDefinednessAndDecimalProductOrderAreSound() throws Exception {
         // 1. `(some child.parent) => (a = m0)` must NOT extract a fixed ref for `a` because
         // `a.alive()` does not imply `child.alive()` (when `child` is absent, `a` is unconstrained).

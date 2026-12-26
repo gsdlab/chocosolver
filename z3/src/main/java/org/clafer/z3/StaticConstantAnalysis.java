@@ -537,6 +537,21 @@ final class StaticConstantAnalysis {
 
     Type declaredParentType(Type source) {
         Type target = null;
+        // A subtype may be contained under a different declaration than its abstract supertype.
+        // Match buildParentRelation's candidate parents before falling back to declared parents:
+        // missing a DOUBLE parent could incorrectly certify a skipped expression as total.
+        if (source.objectType() != null) for (String uid : source.objectType().split("\\|")) {
+            ClaferDecl d = slots.declarations.get(uid);
+            if (d == null) continue;
+            for (Slot s : slots.extent(d)) {
+                Slot parent = s.parent();
+                Type t = new Type(Kind.OBJECT,
+                        parent == slots.root ? "root" : parent.declaration().name().text());
+                target = target == null ? t : definedCommon(target, t);
+                if (target == null) return null;
+            }
+        }
+        if (target != null) return target;
         if (source.objectType() != null) for (String uid : source.objectType().split("\\|")) {
             String parent = slots.parents.get(uid);
             Type t = new Type(Kind.OBJECT, parent == null ? "root" : parent);
