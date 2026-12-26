@@ -76,8 +76,8 @@ public class Z3MainTest {
                 """);
         Run fairProved = z3(fairWithLasso, "--z3-k-induction", "10", "-v").success()
                 .contains("Assertion proved for all infinite traces within the scopes (k=1; definedness k=1, truth k=1).");
-        fairProved.contains("it was not established that the model has an infinite trace.")
-                .contains("Updated result: Assertion proved for all infinite traces");
+        assertFalse(fairProved.output(), fairProved.output().contains("it was not established"));
+        assertFalse(fairProved.output(), fairProved.output().contains("Updated result:"));
     }
 
     @Test public void kInductionPrintsProofWhileAnotherAssertionIsStillRunning() throws Exception {
@@ -123,8 +123,8 @@ public class Z3MainTest {
 
     @Test public void kInductionEncodingBudgetHelpAndVacuityUpdate() throws Exception {
         String help = run("", "--help").success().output().replaceAll("\\s+", " ");
-        assertTrue(help, help.contains("Cooperative total Z3 encoding/checking budget"));
-        assertTrue(help, help.contains("k-induction preserves decided results"));
+        assertTrue(help, help.contains("Cooperative Z3 encoding timeout in milliseconds"));
+        assertTrue(help, help.contains("total encoding/checking budget that preserves decided results"));
         assertTrue(help, help.contains("Does not interrupt an active solver query"));
         Path file = model("""
                 a ?
@@ -136,6 +136,36 @@ public class Z3MainTest {
         z3(file, "-v", "--z3-k-induction", "3", "--exit-code").success()
                 .contains("it was not established that the model has an infinite trace.")
                 .contains("Updated result: Assertion holds vacuously");
+    }
+
+    @Test public void kInductionTogglePrintsOnceAndHonorsModelFileTraceLength() throws Exception {
+        Path toggle = model("""
+                a ?
+                [ G (some a => X no a) ]
+                [ G (no a => X some a) ]
+                assert [ G (some a || no a) ]
+                assert [ G F (some a) ]
+                assert [ G (some a => X no a) ]
+                """);
+        Run toggleOut = z3(toggle, "-v", "--z3-k-induction", "5", "--exit-code").success();
+        long proofLines = toggleOut.output().lines()
+                .filter(l -> l.contains("Assertion proved for all infinite traces")).count();
+        assertEquals(toggleOut.output(), 3, proofLines);
+        assertFalse(toggleOut.output(), toggleOut.output().contains("it was not established"));
+        assertFalse(toggleOut.output(), toggleOut.output().contains("Updated result:"));
+
+        StringBuilder cycle = new StringBuilder("//# OPTIONS --tl 14\nxor Phase\n");
+        for (int i = 0; i < 12; i++) cycle.append("    s").append(i).append('\n');
+        cycle.append("[ initially some Phase.s0 ]\n");
+        for (int i = 0; i < 12; i++) {
+            cycle.append("[ some Phase.s").append(i).append(" => X some Phase.s").append((i + 1) % 12).append(" ]\n");
+        }
+        cycle.append("[ some Phase.s0 -->> some Phase.s1 ]\n");
+        cycle.append("r -> real\n[ r = 0.0 ]\nassert [ no Phase.s0 ]\n");
+        Path fileTl = model(cycle.toString());
+        Run fileTlRun = z3(fileTl, "-v", "--z3-k-induction", "3", "--exit-code");
+        assertEquals(fileTlRun.output(), 2, fileTlRun.status());
+        fileTlRun.contains("certified infinite-trace counterexample");
     }
 
     @Test public void kInductionIssue186ModelsAndValidationExitCodes() throws Exception {

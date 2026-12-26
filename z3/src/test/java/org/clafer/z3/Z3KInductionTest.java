@@ -1417,21 +1417,62 @@ public class Z3KInductionTest {
     }
 
     @Test public void streamedProofIsRefinedWhenFairModelTraceIsCertified() throws Exception {
+        // Length-3 fair lasso exceeds the upfront depth=1 probe when maxSuffixLength=0,
+        // so the safety proof streams first as qualified and is refined once final feasibility certifies the trace.
         String model = """
-                a ?
-                b ?
-                [ initially (sometime b) ]
-                assert [ some a || no a ]
+                x -> integer
+                [ initially x = 0 ]
+                [ let old = x.dref in (if old < 2 then X (x = old + 1) else X (x = 2)) ]
+                [ initially (sometime x = 2) ]
+                assert [ x >= 0 ]
                 """;
         List<InductionResult> events = new ArrayList<>();
         try (var b = backend(model)) {
-            List<InductionResult> results = b.checkAssertionsByKInduction(3, 3, events::add);
+            List<InductionResult> results = b.checkAssertionsByKInduction(4, 0, events::add);
             assertEquals(2, events.size());
             assertEquals(InductionStatus.PROVED, events.getFirst().status());
             assertFalse(events.getFirst().traceEstablished());
             assertEquals(InductionStatus.PROVED, events.getLast().status());
             assertTrue(events.getLast().traceEstablished());
             assertEquals(results, List.of(events.getLast()));
+        }
+    }
+
+    @Test public void toggleModelStreamsEachProofOnceWithoutDuplicateUpdates() throws Exception {
+        String model = """
+                a ?
+                [ G (some a => X no a) ]
+                [ G (no a => X some a) ]
+                assert [ G (some a || no a) ]
+                assert [ G F (some a) ]
+                assert [ G (some a => X no a) ]
+                """;
+        List<InductionResult> events = new ArrayList<>();
+        try (var b = backend(model)) {
+            List<InductionResult> results = b.checkAssertionsByKInduction(5, 5, events::add);
+            assertEquals(3, results.size());
+            assertEquals("Common satisfiable toggle model must emit one event per assertion", 3, events.size());
+            for (InductionResult r : events) {
+                assertEquals(r.toString(), InductionStatus.PROVED, r.status());
+                assertTrue(r.toString(), r.traceEstablished());
+            }
+        }
+    }
+
+    @Test public void modelFileTraceLengthOptionRaisesCertificationHorizon() throws Exception {
+        // Reproducer for #249 follow-up: //# OPTIONS --tl 14 in the model file must raise
+        // fair-lasso certification depth even when --tl is not passed on the command line.
+        String model = "//# OPTIONS --tl 14\n" + fairCycle(12)
+                + "r -> real\n[ r = 0.0 ]\nassert [ no Phase.s0 ]\n";
+        var input = ToIr.toIr(model, ToIr.LetMode.CAPTURE);
+        assertEquals(input.messages().toString(), List.of(), input.messages());
+        try (var b = new Z3Backend(input, Z3Options.DEFAULT.withKInductionDepth(3))) {
+            InductionResult configured = b.checkAssertionsByKInduction().getFirst();
+            assertEquals(configured.toString(), InductionStatus.COUNTEREXAMPLE, configured.status());
+            assertFairCycle(configured.witness(), 12);
+            InductionResult explicitDepth = b.checkAssertionsByKInduction(3).getFirst();
+            assertEquals(explicitDepth.toString(), InductionStatus.COUNTEREXAMPLE, explicitDepth.status());
+            assertFairCycle(explicitDepth.witness(), 12);
         }
     }
 

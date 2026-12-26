@@ -484,6 +484,68 @@ final class L2SChecker {
      *       model without a fair lasso, or a finite-state model whose emptiness check timed out).</li>
      * </ul>
      */
+    /**
+     * Bounded upfront fair-model feasibility probe: checks only {@code NoInitPath(0)} and
+     * fair-lasso {@code Base(1..maxDepth)} without running {@code Step(k)} or Spacer CHC.
+     * Caches definitive {@code HAS_RUN} / {@code NO_RUN} verdicts for reuse.
+     */
+    FeasibilityResult checkModelFeasibilityBounded(int maxDepth) {
+        if (maxDepth < 1) return FeasibilityResult.unknown(0, "upfront feasibility skipped");
+        if (cachedModelFeasibility != null && cachedModelFeasibility.status() != ModelFeasibility.UNKNOWN) {
+            return cachedModelFeasibility;
+        }
+        try {
+            try (Context ctx = new Context()) {
+                L2SProduct p0 = buildProduct(ctx, null, false, 0, true, false, false);
+                Solver s0 = TemporalTester.newSolver(ctx, options);
+                p0.assertInto(s0);
+                if (!TemporalTester.checkSat(s0, options)) {
+                    FeasibilityResult noRun = FeasibilityResult.noRun(0,
+                            "model has no infinite trace (NoInitPath at horizon 0)");
+                    cachedModelFeasibility = noRun;
+                    cachedModelFeasibilityDepth = maxDepth;
+                    cachedModelFeasibilityCertDepth = maxDepth;
+                    return noRun;
+                }
+            }
+            for (int k = 1; k <= maxDepth; k++) {
+                EncodingBudget.check();
+                try (Context ctx = new Context()) {
+                    L2SProduct base = buildProduct(ctx, null, false, k, true, false, false);
+                    Solver solver = TemporalTester.newSolver(ctx, options);
+                    base.assertInto(solver);
+                    if (!TemporalTester.checkSat(solver, options)) {
+                        FeasibilityResult noRun = FeasibilityResult.noRun(k,
+                                "model has no infinite trace (NoInitPath at horizon " + k + ")");
+                        cachedModelFeasibility = noRun;
+                        cachedModelFeasibilityDepth = maxDepth;
+                        cachedModelFeasibilityCertDepth = maxDepth;
+                        return noRun;
+                    }
+                    List<BoolExpr> hits = new ArrayList<>(k);
+                    for (int m = 1; m <= k; m++) hits.add(base.badLasso[m]);
+                    solver.add(base.tester.any(hits));
+                    if (TemporalTester.checkSat(solver, options)) {
+                        Model model = solver.getModel();
+                        int hitStep = earliestTrue(model, base.badLasso, 1, k);
+                        Solution.Trace certified = base.decodeFairLasso(model, hitStep, naming);
+                        FeasibilityResult hasRun = FeasibilityResult.hasRun(hitStep - 1, certified,
+                                "certified fair infinite lasso (l2s, cycle closed at step "
+                                        + hitStep + ", loop=" + certified.loopState() + ")");
+                        cachedModelFeasibility = hasRun;
+                        cachedModelFeasibilityDepth = maxDepth;
+                        cachedModelFeasibilityCertDepth = maxDepth;
+                        return hasRun;
+                    }
+                }
+            }
+            return FeasibilityResult.unknown(maxDepth,
+                    "no certified fair model lasso found within upfront depth " + maxDepth);
+        } catch (Z3Backend.Inconclusive | UnsupportedModel e) {
+            return FeasibilityResult.unknown(0, e.getMessage());
+        }
+    }
+
     FeasibilityResult checkModelFeasibility(int maxDepth, int certDepth) {
         if (cachedModelFeasibility != null
                 && (cachedModelFeasibility.status() != ModelFeasibility.UNKNOWN

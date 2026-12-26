@@ -419,24 +419,28 @@ The verifier follows the soundness contract formalized in
     encoding timeout occurs later in a multi-assertion run.
 - **Streaming results:** the CLI and REPL print and flush each proved or certified
   assertion as it is decided, so later slow assertions do not hide earlier results.
-  Until an infinite model trace is certified, proofs carry the trace-existence
-  qualifier above. Later evidence of a trace or model emptiness produces an
-  `Updated result:` diagnostic at the same source location. Unconfirmed failures
-  and inconclusive outcomes are printed when checking finishes. The API overload
-  `checkAssertionsByKInduction(maxDepth, maxSuffixLength, listener)` sends the same
-  updates synchronously; the latest notification for an assertion is authoritative.
-  Its returned list retains final results in source order, regardless of notification
-  order. Validation exit codes use these final results.
+  Result lines are printed in **decision order** (not source order). A quick
+  bounded trace-existence probe (up to depth 4, `NoInitPath` and short lassos
+  only) runs up front so ordinary satisfiable models print each proof once without
+  the trace-existence qualifier. When that upfront probe is inconclusive, early
+  proofs carry the qualifier above, and later evidence of a trace or model
+  emptiness produces an `Updated result:` diagnostic at the same source location.
+  Unconfirmed failures and inconclusive outcomes are printed when checking
+  finishes. The API overload `checkAssertionsByKInduction(maxDepth, maxSuffixLength, listener)`
+  sends the same updates synchronously; the latest notification for an assertion
+  is authoritative. Its returned list retains final results in source order,
+  regardless of notification order. Validation exit codes use these final results.
 - **Timeouts and CI exit codes:**
   - `--timeout MS` limits each Z3 solver query separately, not the whole run.
     K-induction defaults to 10,000 ms per query (Spacer CHC to 5,000 ms).
-  - `--z3-encoding-timeout MS` sets a cooperative total elapsed-time budget for
-    one k-induction call, shared across assertions, phases and the final feasibility
-    check (default: unlimited). Elapsed solver time counts toward this budget,
-    but expiration is checked between queries and during encoding: it does not
-    interrupt an active Z3 query. Pair it with `--timeout` to bound query overruns.
-    Completed results are preserved; unfinished assertions become `INCONCLUSIVE`
-    unless model emptiness was proved. For example:
+  - `--z3-encoding-timeout MS` sets a cooperative Z3 encoding timeout normally,
+    and under `--z3-k-induction` acts as a cooperative total elapsed-time budget
+    for the k-induction call, shared across assertions, phases and the final
+    feasibility check (default: unlimited). Elapsed solver time counts toward this
+    budget, but expiration is checked between queries and during encoding: it does
+    not interrupt an active Z3 query. Pair it with `--timeout` to bound query
+    overruns. Completed results are preserved; unfinished assertions become
+    `INCONCLUSIVE` unless model emptiness was proved. For example:
     `clafersg --backend z3 --file model.cfr -v --z3-k-induction 20 --timeout 5000 --z3-encoding-timeout 60000`.
     An external process kill cannot produce those remaining diagnostics, although
     already-flushed results remain available.

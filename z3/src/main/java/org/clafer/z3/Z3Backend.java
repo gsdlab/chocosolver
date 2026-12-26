@@ -283,15 +283,17 @@ public final class Z3Backend implements Backend, AutoCloseable {
      */
     public List<InductionResult> checkAssertionsByKInduction() {
         int depth = options.kInductionDepth() > 0 ? options.kInductionDepth() : 20;
-        return checkAssertionsByKInduction(depth, certificationDepth(depth));
+        return checkAssertionsByKInduction(depth);
     }
 
     public List<InductionResult> checkAssertionsByKInduction(int maxDepth) {
-        return checkAssertionsByKInduction(maxDepth, certificationDepth(maxDepth));
+        open();
+        return checkAssertionsByKInduction(null, maxDepth, certificationDepth(maxDepth), null);
     }
 
     private int certificationDepth(int maxDepth) {
-        return Math.max(Math.max(10, options.traceLength()), maxDepth);
+        int resolvedTraceLength = core.options().traceLength().orElse(options.traceLength());
+        return Math.max(Math.max(10, resolvedTraceLength), maxDepth);
     }
 
     /**
@@ -439,6 +441,7 @@ public final class Z3Backend implements Backend, AutoCloseable {
     }
 
     private int checkKInduction(Repl.Io io, Integer line, int maxDepth, Repl.Displayer display) {
+        open();
         Set<Ir.Assertion> reported = Collections.newSetFromMap(new IdentityHashMap<>());
         List<InductionResult> results = checkAssertionsByKInduction(line, maxDepth, certificationDepth(maxDepth), result -> {
             boolean update = !reported.add(result.assertion());
