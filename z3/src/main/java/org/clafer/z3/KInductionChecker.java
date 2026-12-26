@@ -45,6 +45,18 @@ import org.clafer.z3.Z3Backend.InductionStatus;
  * </ul>
  */
 final class KInductionChecker {
+    static final int UPFRONT_FEASIBILITY_DEPTH_CAP = 20;
+    static final int SAFETY_PRE_SPACER_STEP_CAP = 4;
+    static final int SAFETY_PRE_SPACER_BASE_CAP = 20;
+
+    record Stats(
+            int safetyStepMaxK,
+            int safetySpacerCalls,
+            int l2sBaseCalls,
+            int l2sStepCalls,
+            int l2sSpacerCalls,
+            int l2sAssertionChecks) {}
+
     private enum PhaseOutcome { PROVED, VACUOUS_NO_RUN, CERTIFIED_FAIL, UNCONFIRMED_FAIL, INCONCLUSIVE }
 
     private record PhaseResult(
@@ -53,6 +65,62 @@ final class KInductionChecker {
             Solution.Trace certifiedTrace,
             List<ClaferModel> prefixStates,
             String detail) {}
+
+    private static final class RunState {
+        final boolean modelExactSafety;
+        final int maxDepth;
+        final int certDepth;
+        final int upfrontDepth;
+        final L2SChecker.StrengtheningProvider l2sStrengthening;
+        FeasibilityResult modelFeasibility = FeasibilityResult.unknown(0,
+                "model trace existence was not established");
+        int safetyFeasibilityBaseChecked = -1;
+        boolean fullFeasibilityChecked;
+        L2SChecker l2s;
+        int safetyStepMaxK;
+        int safetySpacerCalls;
+        int l2sAssertionChecks;
+
+        RunState(boolean modelExactSafety, int maxDepth, int certDepth, int upfrontDepth,
+                L2SChecker.StrengtheningProvider l2sStrengthening) {
+            this.modelExactSafety = modelExactSafety;
+            this.maxDepth = maxDepth;
+            this.certDepth = certDepth;
+            this.upfrontDepth = upfrontDepth;
+            this.l2sStrengthening = l2sStrengthening;
+        }
+
+        boolean knownHasRun() {
+            return modelFeasibility.status() == FeasibilityStatus.HAS_RUN;
+        }
+
+        boolean knownNoRun() {
+            return modelFeasibility.status() == FeasibilityStatus.NO_RUN;
+        }
+
+        int knownInitPathDepth() {
+            int l2sChecked = l2s != null ? l2s.checkedModelBaseDepth() : -1;
+            return Math.max(safetyFeasibilityBaseChecked, l2sChecked);
+        }
+
+        void recordHasRun(FeasibilityResult hasRun) {
+            if (hasRun != null && hasRun.status() == FeasibilityStatus.HAS_RUN
+                    && modelFeasibility.status() == FeasibilityStatus.UNKNOWN) {
+                modelFeasibility = hasRun;
+                fullFeasibilityChecked = true;
+            }
+            if (l2s != null && modelFeasibility.status() == FeasibilityStatus.HAS_RUN) {
+                l2s.recordKnownHasRun(modelFeasibility);
+            }
+        }
+
+        void recordNoRun(FeasibilityResult noRun) {
+            if (noRun != null && noRun.status() == FeasibilityStatus.NO_RUN) {
+                modelFeasibility = noRun;
+                fullFeasibilityChecked = true;
+            }
+        }
+    }
 
     private final class HoudiniCache {
         private List<LemmaTemplate> lemmas;
@@ -76,6 +144,9 @@ final class KInductionChecker {
     private final BigInteger high;
     private final Sugarer.Naming naming;
     private final boolean strengtheningEnabled;
+    private Stats lastStats;
+
+    Stats lastStats() { return lastStats; }
 
     KInductionChecker(ToIr.Result source, Ir.Model core, GuardedLowering lowering,
             Z3Options options, BigInteger low, BigInteger high, Sugarer.Naming naming) {
@@ -133,7 +204,8 @@ final class KInductionChecker {
                 @Override public List<Ir.Assertion> provedDefined() { return List.of(); }
                 @Override public List<Ir.Assertion> provedTruth() { return List.of(); }
             };
-            return checkSafetyModelFeasibility(maxDepth, maxDepth, null, l2sStrengthening, true);
+            RunState state = new RunState(true, maxDepth, maxDepth, maxDepth, l2sStrengthening);
+            return checkDirectModelFeasibility(state);
         }
     }
 
@@ -163,22 +235,16 @@ final class KInductionChecker {
         String[] truthUnsupported = new String[n];
         boolean[] defEdge = new boolean[n];
         boolean[] truthEdge = new boolean[n];
+        boolean[] alwaysViolatedDefAtInit = new boolean[n];
+        boolean[] alwaysViolatedTruthAtInit = new boolean[n];
         boolean modelExactSafety = true;
         PhaseResult[] defResults = new PhaseResult[n];
         PhaseResult[] truthResults = new PhaseResult[n];
         String[] l2sInconclusiveNote = new String[n];
         String budgetError = null;
-        FeasibilityResult modelFeasibility = FeasibilityResult.unknown(0,
-                "model trace existence was not established");
+        int upfrontDepth = computeUpfrontFeasibilityDepth(certDepth, maxSuffixLength);
+        RunState state = null;
         InductionResult[] reported = new InductionResult[n];
-        Runnable progress = () -> {
-            if (listener == null) return;
-            FeasibilityResult feasibility = inferFeasibilityFromPhases(defResults, truthResults);
-            if (feasibility == null) feasibility = FeasibilityResult.unknown(0,
-                    "model trace existence was not established");
-            reportResults(assembleResults(assertions, defResults, truthResults, defUnsupported,
-                    truthUnsupported, l2sInconclusiveNote, null, feasibility), reported, listener, false);
-        };
 
         try (var budget = EncodingBudget.start(options.encodingTimeoutMillis())) {
             try {
@@ -195,6 +261,7 @@ final class KInductionChecker {
                         truthEdge[i] = compiled.truth() != null && compiled.truth().oneStepEdge();
                     }
                 } catch (UnsupportedModel u) {
+                    lastStats = new Stats(0, 0, 0, 0, 0, 0);
                     List<InductionResult> out = new ArrayList<>(n);
                     String msg = "unsupported construct for k-induction: " + u.getMessage();
                     for (Ir.Assertion a : assertions)
@@ -204,7 +271,6 @@ final class KInductionChecker {
                 }
 
                 HoudiniCache houdiniCache = new HoudiniCache();
-                L2SChecker l2s = null;
                 List<Ir.Assertion> provedDefined = new ArrayList<>();
                 List<Ir.Assertion> provedTruth = new ArrayList<>();
                 L2SChecker.StrengtheningProvider l2sStrengthening = new L2SChecker.StrengtheningProvider() {
@@ -214,102 +280,175 @@ final class KInductionChecker {
                     @Override public List<Ir.Assertion> provedDefined() { return provedDefined; }
                     @Override public List<Ir.Assertion> provedTruth() { return provedTruth; }
                 };
+                RunState runState = new RunState(modelExactSafety, maxDepth, certDepth, upfrontDepth, l2sStrengthening);
+                state = runState;
+                Runnable progress = () -> {
+                    if (listener == null) return;
+                    FeasibilityResult feasibility = runState.modelFeasibility;
+                    if (feasibility.status() == FeasibilityStatus.UNKNOWN) {
+                        FeasibilityResult inferred = inferFeasibilityFromPhases(defResults, truthResults);
+                        if (inferred != null) feasibility = inferred;
+                    }
+                    reportResults(assembleResults(assertions, defResults, truthResults, defUnsupported,
+                            truthUnsupported, l2sInconclusiveNote, null, feasibility), reported, listener, false);
+                };
+
+                // Phase 0: Fast bounded feasibility (NoInitPath + lasso Base search, no Step/Spacer).
+                // Establishes HAS_RUN cheaply on satisfiable models (caching a certified witness and
+                // letting later Base loops skip redundant NoInitPath checks) and short-circuits
+                // immediately on NoInitPath models.
+                runBoundedFeasibilityUpfront(state);
+                if (state.knownNoRun()) progress.run();
 
                 // Stage A: Strict Definedness across all supported assertions.
-                List<Integer> activeDef = new ArrayList<>();
-                for (int i = 0; i < n; i++) if (defUnsupported[i] == null) activeDef.add(i);
-                runPhase(assertions, activeDef, true, defEdge, provedDefined, provedTruth,
-                        houdiniCache, maxDepth, maxSuffixLength, defResults, progress);
+                if (!state.knownNoRun()) {
+                    List<Integer> activeDef = new ArrayList<>();
+                    for (int i = 0; i < n; i++) if (defUnsupported[i] == null) activeDef.add(i);
+                    runPhase(assertions, activeDef, true, defEdge, provedDefined, provedTruth,
+                            houdiniCache, maxDepth, maxSuffixLength, state, defResults, alwaysViolatedDefAtInit, progress);
+                    syncFeasibilityFromPhases(state, defResults, truthResults);
+                }
 
                 // Stage A l2s escalation: handle definedness for assertions outside deterministic safety
                 // duality or unconfirmed/inconclusive definedness under models with dropped fairness.
-                if (strengtheningEnabled) {
+                if (strengtheningEnabled && !state.knownNoRun()) {
+                    List<Integer> l2sDefIndices = new ArrayList<>();
                     for (int i = 0; i < n; i++) {
-                        EncodingBudget.check();
                         boolean needsL2sDef = defUnsupported[i] != null
                                 || (!modelExactSafety && defResults[i] != null
                                     && (defResults[i].outcome() == PhaseOutcome.UNCONFIRMED_FAIL
                                         || defResults[i].outcome() == PhaseOutcome.INCONCLUSIVE));
-                        if (!needsL2sDef) continue;
-                        if (l2s == null) l2s = new L2SChecker(source, core, lowering, options, low, high, naming, l2sStrengthening);
-                        L2SChecker.Result lr = l2s.check(assertions.get(i), true, maxDepth, certDepth);
-                        if (lr.outcome() == L2SChecker.Outcome.PROVED) {
-                            defResults[i] = new PhaseResult(PhaseOutcome.PROVED, lr.depth(), null, List.of(), lr.detail());
-                            defUnsupported[i] = null;
-                            provedDefined.add(assertions.get(i));
-                        } else if (lr.outcome() == L2SChecker.Outcome.VACUOUS_NO_RUN) {
-                            defResults[i] = new PhaseResult(PhaseOutcome.VACUOUS_NO_RUN, lr.depth(), null, List.of(), lr.detail());
-                            defUnsupported[i] = null;
-                        } else if (lr.outcome() == L2SChecker.Outcome.CERTIFIED_FAIL) {
-                            defResults[i] = new PhaseResult(PhaseOutcome.CERTIFIED_FAIL, lr.depth(),
-                                    lr.certifiedTrace(), List.of(), lr.detail());
-                            defUnsupported[i] = null;
-                        }
+                        if (needsL2sDef) l2sDefIndices.add(i);
+                    }
+                    if (!l2sDefIndices.isEmpty()) {
+                        // Establish full model feasibility (including 1 finite-state l2s emptiness
+                        // Spacer query when bounded search found no lasso) ONCE before escalating
+                        // individual assertions to l2s Spacer.
+                        ensureFullFeasibility(state, defResults, truthResults);
                         progress.run();
+                        if (!state.knownNoRun()) {
+                            L2SChecker l2s = ensureL2s(state);
+                            for (int i : l2sDefIndices) {
+                                EncodingBudget.check();
+                                if (alwaysViolatedDefAtInit[i]) {
+                                    if (state.knownHasRun() && state.modelFeasibility.witness() != null) {
+                                        defResults[i] = new PhaseResult(PhaseOutcome.CERTIFIED_FAIL, 0,
+                                                state.modelFeasibility.witness(), List.of(),
+                                                "certified infinite lasso witness where assertion is undefined at step 0 ("
+                                                        + state.modelFeasibility.detail() + ")");
+                                        defUnsupported[i] = null;
+                                        progress.run();
+                                        continue;
+                                    }
+                                    if (state.fullFeasibilityChecked) {
+                                        // Emptiness-equivalent to checkModelFeasibility(maxDepth, certDepth)
+                                        // which already ran and returned UNKNOWN.
+                                        continue;
+                                    }
+                                }
+                                state.l2sAssertionChecks++;
+                                L2SChecker.Result lr = l2s.check(assertions.get(i), true, maxDepth, certDepth);
+                                if (lr.outcome() == L2SChecker.Outcome.PROVED) {
+                                    defResults[i] = new PhaseResult(PhaseOutcome.PROVED, lr.depth(), null, List.of(), lr.detail());
+                                    defUnsupported[i] = null;
+                                    provedDefined.add(assertions.get(i));
+                                } else if (lr.outcome() == L2SChecker.Outcome.VACUOUS_NO_RUN) {
+                                    defResults[i] = new PhaseResult(PhaseOutcome.VACUOUS_NO_RUN, lr.depth(), null, List.of(), lr.detail());
+                                    defUnsupported[i] = null;
+                                    state.recordNoRun(FeasibilityResult.noRun(lr.depth(), lr.detail()));
+                                    progress.run();
+                                    break;
+                                } else if (lr.outcome() == L2SChecker.Outcome.CERTIFIED_FAIL) {
+                                    defResults[i] = new PhaseResult(PhaseOutcome.CERTIFIED_FAIL, lr.depth(),
+                                            lr.certifiedTrace(), List.of(), lr.detail());
+                                    defUnsupported[i] = null;
+                                    state.recordHasRun(FeasibilityResult.hasRun(lr.depth(), lr.certifiedTrace(), lr.detail()));
+                                }
+                                progress.run();
+                            }
+                        }
                     }
                 }
 
                 // Stage B: Signed Truth across all assertions whose Definedness was proved.
-                List<Integer> activeTruth = new ArrayList<>();
-                for (int i = 0; i < n; i++) {
-                    if (defResults[i] != null && defResults[i].outcome() == PhaseOutcome.PROVED
-                            && truthUnsupported[i] == null) {
-                        activeTruth.add(i);
+                if (!state.knownNoRun()) {
+                    List<Integer> activeTruth = new ArrayList<>();
+                    for (int i = 0; i < n; i++) {
+                        if (defResults[i] != null && defResults[i].outcome() == PhaseOutcome.PROVED
+                                && truthUnsupported[i] == null) {
+                            activeTruth.add(i);
+                        }
                     }
+                    runPhase(assertions, activeTruth, false, truthEdge, provedDefined, provedTruth,
+                            houdiniCache, maxDepth, maxSuffixLength, state, truthResults, alwaysViolatedTruthAtInit, progress);
+                    syncFeasibilityFromPhases(state, defResults, truthResults);
                 }
-                runPhase(assertions, activeTruth, false, truthEdge, provedDefined, provedTruth,
-                        houdiniCache, maxDepth, maxSuffixLength, truthResults, progress);
 
                 // Stage B l2s escalation: full LTL / liveness assertions (F, U, G F, F G, -->>)
                 // and fairness-dependent safety properties when the model contains dropped Büchi fairness.
-                if (strengtheningEnabled) {
+                if (strengtheningEnabled && !state.knownNoRun()) {
+                    List<Integer> l2sTruthIndices = new ArrayList<>();
                     for (int i = 0; i < n; i++) {
-                        EncodingBudget.check();
                         if (defResults[i] == null || defResults[i].outcome() != PhaseOutcome.PROVED) continue;
                         boolean needsL2sTruth = truthUnsupported[i] != null
                                 || (!modelExactSafety && truthResults[i] != null
                                     && (truthResults[i].outcome() == PhaseOutcome.UNCONFIRMED_FAIL
                                         || truthResults[i].outcome() == PhaseOutcome.INCONCLUSIVE));
-                        if (!needsL2sTruth) continue;
-                        if (l2s == null) l2s = new L2SChecker(source, core, lowering, options, low, high, naming, l2sStrengthening);
-                        L2SChecker.Result lr = l2s.check(assertions.get(i), false, maxDepth, certDepth);
-                        switch (lr.outcome()) {
-                            case PROVED -> {
-                                truthResults[i] = new PhaseResult(PhaseOutcome.PROVED, lr.depth(), null, List.of(), lr.detail());
-                                truthUnsupported[i] = null;
-                                provedTruth.add(assertions.get(i));
-                            }
-                            case VACUOUS_NO_RUN -> {
-                                truthResults[i] = new PhaseResult(PhaseOutcome.VACUOUS_NO_RUN, lr.depth(), null, List.of(), lr.detail());
-                                truthUnsupported[i] = null;
-                            }
-                            case CERTIFIED_FAIL -> {
-                                truthResults[i] = new PhaseResult(PhaseOutcome.CERTIFIED_FAIL, lr.depth(),
-                                        lr.certifiedTrace(), List.of(), lr.detail());
-                                truthUnsupported[i] = null;
-                            }
-                            case INCONCLUSIVE -> l2sInconclusiveNote[i] = lr.detail();
-                        }
+                        if (needsL2sTruth) l2sTruthIndices.add(i);
+                    }
+                    if (!l2sTruthIndices.isEmpty()) {
+                        ensureFullFeasibility(state, defResults, truthResults);
                         progress.run();
+                        if (!state.knownNoRun()) {
+                            L2SChecker l2s = ensureL2s(state);
+                            for (int i : l2sTruthIndices) {
+                                EncodingBudget.check();
+                                if (alwaysViolatedTruthAtInit[i]) {
+                                    if (state.knownHasRun() && state.modelFeasibility.witness() != null) {
+                                        truthResults[i] = new PhaseResult(PhaseOutcome.CERTIFIED_FAIL, 0,
+                                                state.modelFeasibility.witness(), List.of(),
+                                                "certified infinite lasso counterexample violating property at step 0 ("
+                                                        + state.modelFeasibility.detail() + ")");
+                                        truthUnsupported[i] = null;
+                                        progress.run();
+                                        continue;
+                                    }
+                                    if (state.fullFeasibilityChecked) {
+                                        continue;
+                                    }
+                                }
+                                state.l2sAssertionChecks++;
+                                L2SChecker.Result lr = l2s.check(assertions.get(i), false, maxDepth, certDepth);
+                                switch (lr.outcome()) {
+                                    case PROVED -> {
+                                        truthResults[i] = new PhaseResult(PhaseOutcome.PROVED, lr.depth(), null, List.of(), lr.detail());
+                                        truthUnsupported[i] = null;
+                                        provedTruth.add(assertions.get(i));
+                                    }
+                                    case VACUOUS_NO_RUN -> {
+                                        truthResults[i] = new PhaseResult(PhaseOutcome.VACUOUS_NO_RUN, lr.depth(), null, List.of(), lr.detail());
+                                        truthUnsupported[i] = null;
+                                        state.recordNoRun(FeasibilityResult.noRun(lr.depth(), lr.detail()));
+                                    }
+                                    case CERTIFIED_FAIL -> {
+                                        truthResults[i] = new PhaseResult(PhaseOutcome.CERTIFIED_FAIL, lr.depth(),
+                                                lr.certifiedTrace(), List.of(), lr.detail());
+                                        truthUnsupported[i] = null;
+                                        state.recordHasRun(FeasibilityResult.hasRun(lr.depth(), lr.certifiedTrace(), lr.detail()));
+                                    }
+                                    case INCONCLUSIVE -> l2sInconclusiveNote[i] = lr.detail();
+                                }
+                                progress.run();
+                                if (state.knownNoRun()) break;
+                            }
+                        }
                     }
                 }
 
-                // Determine whether the model itself has an infinite trace whenever no assertion
-                // already established emptiness (NoInitPath) or a certified trace. Running this
-                // even when no assertion was proved keeps VACUOUS outcomes independent of which
-                // other assertions are in the file and distinguishes certified non-vacuity from
-                // undecided trace existence.
-                FeasibilityResult existing = inferFeasibilityFromPhases(defResults, truthResults);
-                if (existing != null) {
-                    modelFeasibility = existing;
-                } else {
-                    if (modelExactSafety) {
-                        modelFeasibility = checkSafetyModelFeasibility(maxDepth, certDepth, l2s, l2sStrengthening, false);
-                    } else if (strengtheningEnabled) {
-                        if (l2s == null) l2s = new L2SChecker(source, core, lowering, options, low, high, naming, l2sStrengthening);
-                        modelFeasibility = l2s.checkModelFeasibility(maxDepth, certDepth);
-                    }
-                }
+                // Finalize model feasibility if neither earlier phases nor pre-l2s feasibility
+                // already completed the full feasibility check (e.g., all assertions proved via
+                // safety k-induction without entering l2s).
+                ensureFullFeasibility(state, defResults, truthResults);
             } catch (Z3Backend.Inconclusive inc) {
                 // Preserve every assertion already decided before the timeout; only undecided entries
                 // fall back to INCONCLUSIVE below.
@@ -317,10 +456,45 @@ final class KInductionChecker {
             }
         }
 
+        FeasibilityResult modelFeasibility = state != null
+                ? state.modelFeasibility
+                : FeasibilityResult.unknown(0, "model trace existence was not established");
         if (modelFeasibility.status() == FeasibilityStatus.UNKNOWN) {
             FeasibilityResult existing = inferFeasibilityFromPhases(defResults, truthResults);
             if (existing != null) modelFeasibility = existing;
         }
+        lastStats = state == null
+                ? new Stats(0, 0, 0, 0, 0, 0)
+                : new Stats(
+                        state.safetyStepMaxK,
+                        state.safetySpacerCalls,
+                        state.l2s != null ? state.l2s.baseCalls() : 0,
+                        state.l2s != null ? state.l2s.stepCalls() : 0,
+                        state.l2s != null ? state.l2s.spacerCalls() : 0,
+                        state.l2sAssertionChecks);
+
+        // If a later assertion or final feasibility check established a certified model witness
+        // after an earlier always-violated-at-init assertion stayed UNCONFIRMED_FAIL, upgrade it
+        // consistently with that witness (`not_possible_empty_iff_asserts_false`).
+        if (modelFeasibility.status() == FeasibilityStatus.HAS_RUN && modelFeasibility.witness() != null) {
+            for (int i = 0; i < n; i++) {
+                if (alwaysViolatedDefAtInit[i] && defResults[i] != null
+                        && defResults[i].outcome() == PhaseOutcome.UNCONFIRMED_FAIL) {
+                    defResults[i] = new PhaseResult(PhaseOutcome.CERTIFIED_FAIL, 0,
+                            modelFeasibility.witness(), List.of(),
+                            "certified infinite lasso witness where assertion is undefined at step 0 ("
+                                    + modelFeasibility.detail() + ")");
+                }
+                if (alwaysViolatedTruthAtInit[i] && truthResults[i] != null
+                        && truthResults[i].outcome() == PhaseOutcome.UNCONFIRMED_FAIL) {
+                    truthResults[i] = new PhaseResult(PhaseOutcome.CERTIFIED_FAIL, 0,
+                            modelFeasibility.witness(), List.of(),
+                            "certified infinite lasso counterexample violating property at step 0 ("
+                                    + modelFeasibility.detail() + ")");
+                }
+            }
+        }
+
         List<InductionResult> results = assembleResults(assertions, defResults, truthResults,
                 defUnsupported, truthUnsupported, l2sInconclusiveNote, budgetError, modelFeasibility);
         reportResults(results, reported, listener, true);
@@ -468,18 +642,37 @@ final class KInductionChecker {
                 : FeasibilityResult.hasRun(certified.depth(), certified.certifiedTrace(), certified.detail());
     }
 
+    private static int computeUpfrontFeasibilityDepth(int feasibilityDepth, int maxSuffixLength) {
+        if (maxSuffixLength == 0) return 1;
+        return Math.max(1, Math.min(Math.min(feasibilityDepth, maxSuffixLength), UPFRONT_FEASIBILITY_DEPTH_CAP));
+    }
+
+    private L2SChecker ensureL2s(RunState state) {
+        if (state.l2s == null) {
+            state.l2s = new L2SChecker(source, core, lowering, options, low, high, naming, state.l2sStrengthening);
+        }
+        if (state.knownHasRun()) {
+            state.l2s.recordKnownHasRun(state.modelFeasibility);
+        }
+        return state.l2s;
+    }
+
+    private void syncFeasibilityFromPhases(RunState state, PhaseResult[] defResults, PhaseResult[] truthResults) {
+        FeasibilityResult existing = inferFeasibilityFromPhases(defResults, truthResults);
+        if (existing == null) return;
+        if (existing.status() == FeasibilityStatus.NO_RUN) {
+            state.recordNoRun(existing);
+        } else if (existing.status() == FeasibilityStatus.HAS_RUN) {
+            state.recordHasRun(existing);
+        }
+    }
+
     /**
-     * Checks trace existence for a temporal model: checks {@code NoInitPath(0)} first, then
-     * for {@code IsPositiveSafety} models ({@code exactSafetyModel == true}) searches for a
-     * certified infinite model lasso (with decoded {@link Solution.Trace} witness when requested)
-     * or {@code NoInitPath(k)} up to {@code certDepth}, falling back to finite-state {@code l2s}
-     * Spacer CHC for emptiness beyond {@code certDepth}. Models with liveness/fairness constraints
-     * ({@code exactSafetyModel == false}) delegate to {@link L2SChecker#checkModelFeasibility}
-     * with proof depth {@code maxDepth} and certification horizon {@code certDepth}.
-     * Any timeout or unsupported construct yields {@link FeasibilityStatus#UNKNOWN}.
+     * Direct unbounded model-feasibility entry point (without compiling or checking assertions):
+     * checks {@code NoInitPath(0)} first, then delegates fair models to {@link L2SChecker} and
+     * runs bounded safety lasso search + finite-state {@code l2s} emptiness Spacer for pure-safety models.
      */
-    private FeasibilityResult checkSafetyModelFeasibility(int maxDepth, int certDepth, L2SChecker existingL2s,
-            L2SChecker.StrengtheningProvider l2sStrengthening, boolean decodeWitness) {
+    private FeasibilityResult checkDirectModelFeasibility(RunState state) {
         int currentDepth = 0;
         try {
             EncodingBudget.check();
@@ -494,17 +687,148 @@ final class KInductionChecker {
                             "model has no infinite trace (NoInitPath at horizon 0)");
                 }
             }
+            state.safetyFeasibilityBaseChecked = 0;
             if (!exactAt0) {
                 if (!strengtheningEnabled) {
                     return FeasibilityResult.unknown(0,
                             "model contains liveness/fairness constraints");
                 }
-                L2SChecker l2s = existingL2s != null ? existingL2s
-                        : new L2SChecker(source, core, lowering, options, low, high, naming, l2sStrengthening);
-                return l2s.checkModelFeasibility(maxDepth, certDepth, true);
+                return ensureL2s(state).checkModelFeasibility(state.maxDepth, state.certDepth, true);
             }
 
-            for (int k = 1; k <= certDepth; k++) {
+            FeasibilityResult bounded = checkSafetyModelFeasibilityBounded(state, state.certDepth, true);
+            if (bounded.status() != FeasibilityStatus.UNKNOWN) return bounded;
+            if (state.safetyFeasibilityBaseChecked < state.certDepth) return bounded;
+            currentDepth = state.certDepth;
+            if (strengtheningEnabled) {
+                L2SChecker l2s = ensureL2s(state);
+                if (l2s.tryProveNoModelRunBySpacer()) {
+                    return FeasibilityResult.noRun(state.certDepth,
+                            "model has no infinite trace (proved by finite-state l2s)");
+                }
+                if (!l2s.isProvablyFiniteState()) {
+                    return FeasibilityResult.unknown(state.certDepth,
+                            "no certified model lasso found within depth " + state.certDepth
+                                    + "; unbounded emptiness proof beyond NoInitPath requires a provably finite-state model");
+                }
+                return FeasibilityResult.unknown(state.certDepth,
+                        "no certified model lasso or emptiness proof found within depth " + state.certDepth);
+            }
+            return FeasibilityResult.unknown(state.certDepth,
+                    "no certified model lasso found within depth " + state.certDepth);
+        } catch (UnsupportedModel u) {
+            return FeasibilityResult.unknown(currentDepth,
+                    "unsupported construct for k-induction: " + u.getMessage());
+        } catch (Z3Backend.Inconclusive inc) {
+            return FeasibilityResult.unknown(currentDepth, inc.getMessage());
+        }
+    }
+
+    /**
+     * Runs only bounded feasibility ({@code NoInitPath} + lasso {@code Base} search up to
+     * {@code state.upfrontDepth}) without invoking {@code Step} or Spacer CHC. When a global
+     * {@code encodingTimeoutMillis} budget is active, caps this upfront probe to a 20% fractional
+     * sub-budget so Phase 0 cannot starve fast {@code k = 1} safety proofs; any remaining depth
+     * resumes incrementally in {@link #ensureFullFeasibility}.
+     */
+    private void runBoundedFeasibilityUpfront(RunState state) {
+        int upfrontCapMs = options.encodingTimeoutMillis() > 0
+                ? Math.max(1, options.encodingTimeoutMillis() / 5) : 0;
+        try {
+            try (var upfrontBudget = upfrontCapMs > 0 ? EncodingBudget.start(upfrontCapMs) : null) {
+                if (state.modelExactSafety) {
+                    FeasibilityResult res = checkSafetyModelFeasibilityBounded(state, state.upfrontDepth, false);
+                    if (res.status() == FeasibilityStatus.HAS_RUN) state.recordHasRun(res);
+                    else if (res.status() == FeasibilityStatus.NO_RUN) state.recordNoRun(res);
+                } else if (strengtheningEnabled) {
+                    L2SChecker l2s = ensureL2s(state);
+                    FeasibilityResult res = l2s.checkModelFeasibilityBounded(state.upfrontDepth);
+                    if (res.status() == FeasibilityStatus.HAS_RUN) state.recordHasRun(res);
+                    else if (res.status() == FeasibilityStatus.NO_RUN) state.recordNoRun(res);
+                }
+            }
+        } catch (Z3Backend.Inconclusive inc) {
+            // Re-throw only if the outer encoding budget itself expired; if only the upfront
+            // sub-budget elapsed, preserve incremental Base progress and proceed to Stage A/B.
+            if (EncodingBudget.isExpired()) throw inc;
+        }
+    }
+
+    /**
+     * Completes unbounded model feasibility checking up to {@code state.certDepth}
+     * (including at most one finite-state {@code l2s} emptiness Spacer call when bounded search
+     * found neither a lasso nor {@code NoInitPath}). Subsequent calls are a cached no-op.
+     */
+    private void ensureFullFeasibility(RunState state, PhaseResult[] defResults, PhaseResult[] truthResults) {
+        syncFeasibilityFromPhases(state, defResults, truthResults);
+        if (state.fullFeasibilityChecked || state.knownHasRun() || state.knownNoRun()) {
+            state.fullFeasibilityChecked = true;
+            return;
+        }
+        if (state.modelExactSafety) {
+            FeasibilityResult bounded = checkSafetyModelFeasibilityBounded(state, state.certDepth, false);
+            if (bounded.status() == FeasibilityStatus.HAS_RUN) {
+                state.recordHasRun(bounded);
+                return;
+            }
+            if (bounded.status() == FeasibilityStatus.NO_RUN) {
+                state.recordNoRun(bounded);
+                return;
+            }
+            if (strengtheningEnabled) {
+                L2SChecker l2s = ensureL2s(state);
+                if (l2s.tryProveNoModelRunBySpacer()) {
+                    state.recordNoRun(FeasibilityResult.noRun(state.certDepth,
+                            "model has no infinite trace (proved by finite-state l2s)"));
+                    return;
+                }
+            }
+            state.modelFeasibility = bounded;
+            state.fullFeasibilityChecked = true;
+        } else if (strengtheningEnabled) {
+            L2SChecker l2s = ensureL2s(state);
+            FeasibilityResult res = l2s.checkModelFeasibility(state.maxDepth, state.certDepth);
+            if (res.status() == FeasibilityStatus.HAS_RUN) state.recordHasRun(res);
+            else if (res.status() == FeasibilityStatus.NO_RUN) state.recordNoRun(res);
+            else {
+                state.modelFeasibility = res;
+                state.fullFeasibilityChecked = true;
+            }
+        } else {
+            state.fullFeasibilityChecked = true;
+        }
+    }
+
+    /**
+     * Bounded trace-existence search for an {@code IsPositiveSafety} model
+     * ({@code exactSafetyModel == true}): checks {@code NoInitPath(0..maxDepth)} and searches for
+     * a certified infinite model lasso up to {@code maxDepth}, resuming incrementally from
+     * {@code state.safetyFeasibilityBaseChecked + 1}. Never invokes Spacer CHC unless
+     * {@code fullL2sOnFairFallback} is set for direct feasibility checking on fair models.
+     */
+    private FeasibilityResult checkSafetyModelFeasibilityBounded(RunState state, int maxDepth,
+            boolean fullL2sOnFairFallback) {
+        if (state.safetyFeasibilityBaseChecked >= maxDepth) {
+            return FeasibilityResult.unknown(maxDepth,
+                    "no certified model lasso found within depth " + maxDepth);
+        }
+        int currentDepth = Math.max(0, state.safetyFeasibilityBaseChecked);
+        try {
+            if (state.safetyFeasibilityBaseChecked < 0) {
+                EncodingBudget.check();
+                try (Context ctx = new Context()) {
+                    TemporalTester t0 = buildTester(ctx, 0, true);
+                    Solver s0 = newSolver(ctx);
+                    t0.assertModel(s0);
+                    if (!checkSat(s0)) {
+                        return FeasibilityResult.noRun(0,
+                                "model has no infinite trace (NoInitPath at horizon 0)");
+                    }
+                }
+                state.safetyFeasibilityBaseChecked = 0;
+            }
+
+            for (int k = state.safetyFeasibilityBaseChecked + 1; k <= maxDepth; k++) {
                 currentDepth = k;
                 EncodingBudget.check();
                 boolean fallbackToL2s = false;
@@ -520,52 +844,36 @@ final class KInductionChecker {
                         Solver solver = newSolver(ctx);
                         tester.assertModelUpTo(solver, k - 1);
 
-                        List<BoolExpr> backEdges = new ArrayList<>(k);
-                        boolean hasPossibleLoop = false;
+                        List<BoolExpr> loopChoices = new ArrayList<>(k);
+                        BoolExpr[] loopVars = new BoolExpr[k];
+                        List<BoolExpr> loopImplications = new ArrayList<>(k);
                         for (int loop = 0; loop < k; loop++) {
                             BoolExpr backEdge = tester.sameObservableState(k, loop, List.of());
-                            backEdges.add(backEdge);
-                            if (!backEdge.isFalse()) hasPossibleLoop = true;
+                            if (backEdge.isFalse()) continue;
+                            loopVars[loop] = ctx.mkBoolConst("feasLoop!" + loop);
+                            loopImplications.add(ctx.mkImplies(loopVars[loop], backEdge));
+                            loopChoices.add(loopVars[loop]);
                         }
-                        if (hasPossibleLoop) {
+                        BoolExpr anyLoop = tester.any(loopChoices);
+                        if (!anyLoop.isFalse()) {
                             solver.push();
                             try {
-                                if (!decodeWitness) {
-                                    solver.add(tester.any(backEdges));
-                                    if (checkSat(solver)) {
-                                        return FeasibilityResult.hasRun(k - 1, null,
-                                                "certified infinite model lasso (cycle closed at step " + k + ")");
-                                    }
-                                } else {
-                                    List<BoolExpr> loopChoices = new ArrayList<>(k);
-                                    BoolExpr[] loopVars = new BoolExpr[k];
+                                for (BoolExpr imp : loopImplications) solver.add(imp);
+                                solver.add(anyLoop);
+                                if (checkSat(solver)) {
+                                    Model model = solver.getModel();
+                                    int chosenLoop = 0;
                                     for (int loop = 0; loop < k; loop++) {
-                                        BoolExpr backEdge = backEdges.get(loop);
-                                        if (!backEdge.isFalse()) {
-                                            loopVars[loop] = ctx.mkBoolConst("feasLoop!" + loop);
-                                            solver.add(ctx.mkImplies(loopVars[loop], backEdge));
-                                            loopChoices.add(loopVars[loop]);
+                                        if (loopVars[loop] != null && model.eval(loopVars[loop], true).isTrue()) {
+                                            chosenLoop = loop;
+                                            break;
                                         }
                                     }
-                                    solver.add(tester.any(loopChoices));
-                                    if (checkSat(solver)) {
-                                        Model model = solver.getModel();
-                                        int chosenLoop = -1;
-                                        for (int loop = 0; loop < k; loop++) {
-                                            if (loopVars[loop] != null && model.eval(loopVars[loop], true).isTrue()) {
-                                                chosenLoop = loop;
-                                                break;
-                                            }
-                                        }
-                                        if (chosenLoop < 0) {
-                                            throw new IllegalStateException("Certified lasso model did not select a loop target");
-                                        }
-                                        List<ClaferModel> rawStates = tester.decodePrefix(model, k - 1);
-                                        Solution.Trace witness = new Solution.Trace(Sugarer.sugarStates(naming, rawStates), chosenLoop);
-                                        return FeasibilityResult.hasRun(k - 1, witness,
-                                                "certified infinite model lasso (cycle closed at step " + k
-                                                        + ", loop=" + chosenLoop + ")");
-                                    }
+                                    Solution.Trace witness = new Solution.Trace(
+                                            Sugarer.sugarStates(naming, tester.decodePrefix(model, k - 1)), chosenLoop);
+                                    return FeasibilityResult.hasRun(k - 1, witness,
+                                            "certified infinite model lasso (cycle closed at step " + k
+                                                    + ", loop=" + chosenLoop + ")");
                                 }
                             } finally {
                                 solver.pop();
@@ -580,33 +888,21 @@ final class KInductionChecker {
                     }
                 }
                 if (fallbackToL2s) {
-                    L2SChecker l2s = existingL2s != null ? existingL2s
-                            : new L2SChecker(source, core, lowering, options, low, high, naming, l2sStrengthening);
-                    return l2s.checkModelFeasibility(maxDepth, certDepth, true);
+                    L2SChecker l2s = ensureL2s(state);
+                    return fullL2sOnFairFallback
+                            ? l2s.checkModelFeasibility(state.maxDepth, maxDepth, true)
+                            : l2s.checkModelFeasibilityBounded(maxDepth);
                 }
+                state.safetyFeasibilityBaseChecked = k;
             }
-            if (strengtheningEnabled) {
-                L2SChecker l2s = existingL2s != null ? existingL2s
-                        : new L2SChecker(source, core, lowering, options, low, high, naming, l2sStrengthening);
-                if (l2s.tryProveNoModelRunBySpacer()) {
-                    return FeasibilityResult.noRun(certDepth,
-                            "model has no infinite trace (proved by finite-state l2s)");
-                }
-                if (!l2s.isProvablyFiniteState()) {
-                    return FeasibilityResult.unknown(certDepth,
-                            "no certified model lasso found within depth " + certDepth
-                                    + "; unbounded emptiness proof beyond NoInitPath requires a provably finite-state model");
-                }
-                return FeasibilityResult.unknown(certDepth,
-                        "no certified model lasso or emptiness proof found within depth " + certDepth);
-            }
-            return FeasibilityResult.unknown(certDepth,
-                    "no certified model lasso found within depth " + certDepth);
+            return FeasibilityResult.unknown(maxDepth,
+                    "no certified model lasso found within depth " + maxDepth);
+        } catch (Z3Backend.Inconclusive e) {
+            if (EncodingBudget.isExpired()) throw e;
+            return FeasibilityResult.unknown(currentDepth, e.getMessage());
         } catch (UnsupportedModel u) {
             return FeasibilityResult.unknown(currentDepth,
                     "unsupported construct for k-induction: " + u.getMessage());
-        } catch (Z3Backend.Inconclusive inc) {
-            return FeasibilityResult.unknown(currentDepth, inc.getMessage());
         }
     }
 
@@ -620,13 +916,22 @@ final class KInductionChecker {
             HoudiniCache houdiniCache,
             int maxDepth,
             int maxSuffixLength,
+            RunState state,
             PhaseResult[] outResults,
+            boolean[] alwaysViolatedAtInit,
             Runnable onProgress) {
         if (activeIndices.isEmpty()) return;
 
         List<Integer> pending = new ArrayList<>(activeIndices);
         int[] lookahead = new int[assertions.size()];
         String[] inconclusiveDetail = new String[assertions.size()];
+
+        int stepCap = strengtheningEnabled ? Math.min(maxDepth, SAFETY_PRE_SPACER_STEP_CAP) : maxDepth;
+        int spacerTriggerK = strengtheningEnabled ? Math.min(maxDepth, SAFETY_PRE_SPACER_BASE_CAP) : -1;
+        boolean spacerAttempted = false;
+        boolean[] allowDeepStep = new boolean[assertions.size()];
+        boolean[] lookaheadRaisedAfterStepCap = new boolean[assertions.size()];
+        Arrays.fill(allowDeepStep, !strengtheningEnabled);
 
         for (int k = 0; k <= maxDepth && !pending.isEmpty(); k++) {
             EncodingBudget.check();
@@ -636,12 +941,19 @@ final class KInductionChecker {
             while (it.hasNext()) {
                 int idx = it.next();
                 if (k == 0 && isOneStepEdge[idx]) continue;
+                int prevLookahead = lookahead[idx];
                 try {
-                    PhaseResult baseOutcome = checkBase(assertions.get(idx), checkDefined, k, lookahead, idx, maxSuffixLength);
+                    PhaseResult baseOutcome = checkBase(assertions.get(idx), checkDefined, k, lookahead, idx,
+                            maxSuffixLength, state, alwaysViolatedAtInit);
+                    if (lookahead[idx] > prevLookahead) {
+                        allowDeepStep[idx] = true;
+                        if (k > stepCap) lookaheadRaisedAfterStepCap[idx] = true;
+                    }
                     if (baseOutcome != null) {
                         outResults[idx] = baseOutcome;
                         it.remove();
                         if (baseOutcome.outcome() == PhaseOutcome.VACUOUS_NO_RUN) {
+                            state.recordNoRun(FeasibilityResult.noRun(baseOutcome.depth(), baseOutcome.detail()));
                             // NoInitPath proves no infinite trace exists for the model as a whole.
                             while (it.hasNext()) {
                                 int rem = it.next();
@@ -653,8 +965,13 @@ final class KInductionChecker {
                             onProgress.run();
                             return;
                         }
+                        if (baseOutcome.outcome() == PhaseOutcome.CERTIFIED_FAIL) {
+                            state.recordHasRun(FeasibilityResult.hasRun(
+                                    baseOutcome.depth(), baseOutcome.certifiedTrace(), baseOutcome.detail()));
+                        }
                     }
                 } catch (Z3Backend.Inconclusive inc) {
+                    if (EncodingBudget.isExpired()) throw inc;
                     outResults[idx] = new PhaseResult(PhaseOutcome.INCONCLUSIVE, k, null, List.of(), inc.getMessage());
                     it.remove();
                 }
@@ -663,12 +980,26 @@ final class KInductionChecker {
 
             if (k == 0 || pending.isEmpty()) continue;
 
-            // 2. Simultaneous Step(k) with Houdini subset shrinking.
-            List<Integer> provedAtK = runSimultaneousStep(assertions, pending, checkDefined, isOneStepEdge,
-                    lookahead, k, provedDefined, provedTruth, houdiniCache.current(), inconclusiveDetail);
-            recordProved(assertions, pending, provedAtK, checkDefined, lookahead, k,
-                    provedDefined, provedTruth, houdiniCache.current().size(), provedAtK.size() > 1, outResults);
-            onProgress.run();
+            // 2. Simultaneous Step(k) with Houdini subset shrinking, capped at SAFETY_PRE_SPACER_STEP_CAP
+            //    before Spacer CHC escalation to avoid quadratic SimplePath unrolling on large maxDepth.
+            List<Integer> stepCandidates;
+            if (k <= stepCap) {
+                stepCandidates = pending;
+            } else if (spacerAttempted) {
+                stepCandidates = new ArrayList<>(pending.size());
+                for (int idx : pending) if (allowDeepStep[idx]) stepCandidates.add(idx);
+            } else {
+                stepCandidates = List.of();
+            }
+
+            if (!stepCandidates.isEmpty()) {
+                if (k > state.safetyStepMaxK) state.safetyStepMaxK = k;
+                List<Integer> provedAtK = runSimultaneousStep(assertions, stepCandidates, checkDefined, isOneStepEdge,
+                        lookahead, k, provedDefined, provedTruth, houdiniCache.current(), inconclusiveDetail);
+                recordProved(assertions, pending, provedAtK, checkDefined, lookahead, k,
+                        provedDefined, provedTruth, houdiniCache.current().size(), provedAtK.size() > 1, outResults);
+                onProgress.run();
+            }
 
             // 3. Lazy Houdini 1-inductive invariant synthesis right after k = 1 if anything stays pending.
             if (strengtheningEnabled && k == 1 && !pending.isEmpty() && !houdiniCache.hasRun()) {
@@ -681,27 +1012,65 @@ final class KInductionChecker {
                     onProgress.run();
                 }
             }
-        }
 
-        // 4. Spacer CHC (IC3/PDR) escalation for assertions that passed Base through maxDepth.
-        if (strengtheningEnabled && !pending.isEmpty()) {
-            SpacerChcChecker spacer = new SpacerChcChecker(source, core, lowering, options, low, high);
-            boolean progress = true;
-            while (progress && !pending.isEmpty()) {
-                progress = false;
-                Iterator<Integer> it = pending.iterator();
-                while (it.hasNext()) {
-                    int idx = it.next();
-                    EncodingBudget.check();
-                    Ir.Assertion a = assertions.get(idx);
-                    if (spacer.tryProve(a, checkDefined, provedDefined, provedTruth, houdiniCache.current())) {
-                        outResults[idx] = new PhaseResult(PhaseOutcome.PROVED, maxDepth, null, List.of(),
-                                "proved by Z3 Spacer CHC (IC3/PDR)");
-                        if (checkDefined) provedDefined.add(a);
-                        else provedTruth.add(a);
-                        it.remove();
-                        progress = true;
-                        onProgress.run();
+            // 4. Spacer CHC (IC3/PDR) escalation once Base reaches spacerTriggerK.
+            if (strengtheningEnabled && k == spacerTriggerK && !pending.isEmpty()) {
+                spacerAttempted = true;
+                SpacerChcChecker spacer = new SpacerChcChecker(source, core, lowering, options, low, high);
+                SpacerChcChecker.Outcome[] lastOutcome = new SpacerChcChecker.Outcome[assertions.size()];
+                boolean progress = true;
+                while (progress && !pending.isEmpty()) {
+                    progress = false;
+                    Iterator<Integer> sit = pending.iterator();
+                    while (sit.hasNext()) {
+                        int idx = sit.next();
+                        EncodingBudget.check();
+                        Ir.Assertion a = assertions.get(idx);
+                        state.safetySpacerCalls++;
+                        SpacerChcChecker.Outcome outcome = spacer.tryProveStatus(
+                                a, checkDefined, provedDefined, provedTruth, houdiniCache.current());
+                        if (outcome == SpacerChcChecker.Outcome.PROVED) {
+                            outResults[idx] = new PhaseResult(PhaseOutcome.PROVED, k, null, List.of(),
+                                    "proved by Z3 Spacer CHC (IC3/PDR)");
+                            if (checkDefined) provedDefined.add(a);
+                            else provedTruth.add(a);
+                            sit.remove();
+                            progress = true;
+                            onProgress.run();
+                        } else {
+                            lastOutcome[idx] = outcome;
+                        }
+                    }
+                }
+
+                // Only fall back to deep SimplePath Step for assertions outside Spacer's fragment
+                // (e.g. Double/String or non-timeout UNKNOWN) or with dead-end lookahead > 0
+                // (since Spacer encodes 1-step forward viability, not multi-step lookahead).
+                List<Integer> fallbackStep = new ArrayList<>();
+                boolean anyLookaheadRaised = false;
+                for (int idx : pending) {
+                    SpacerChcChecker.Outcome outcome = lastOutcome[idx];
+                    if (outcome == SpacerChcChecker.Outcome.UNSUPPORTED || lookahead[idx] > 0) {
+                        allowDeepStep[idx] = true;
+                        fallbackStep.add(idx);
+                        if (lookaheadRaisedAfterStepCap[idx]) anyLookaheadRaised = true;
+                    }
+                }
+                int fallbackStartK = anyLookaheadRaised ? 1 : stepCap + 1;
+                if (fallbackStartK <= k && !fallbackStep.isEmpty()) {
+                    for (int stepK = fallbackStartK; stepK <= k && !fallbackStep.isEmpty(); stepK++) {
+                        EncodingBudget.check();
+                        if (stepK > state.safetyStepMaxK) state.safetyStepMaxK = stepK;
+                        List<Integer> provedFallback = runSimultaneousStep(assertions, fallbackStep, checkDefined,
+                                isOneStepEdge, lookahead, stepK, provedDefined, provedTruth,
+                                houdiniCache.current(), inconclusiveDetail);
+                        if (!provedFallback.isEmpty()) {
+                            recordProved(assertions, pending, provedFallback, checkDefined, lookahead, stepK,
+                                    provedDefined, provedTruth, houdiniCache.current().size(),
+                                    provedFallback.size() > 1, outResults);
+                            fallbackStep.removeAll(provedFallback);
+                            onProgress.run();
+                        }
                     }
                 }
             }
@@ -748,11 +1117,13 @@ final class KInductionChecker {
      * on {@code VACUOUS_NO_RUN}, {@code CERTIFIED_FAIL}, or {@code UNCONFIRMED_FAIL}.
      */
     private PhaseResult checkBase(Ir.Assertion assertion, boolean checkDefined, int k,
-            int[] lookahead, int idx, int maxSuffixLength) {
+            int[] lookahead, int idx, int maxSuffixLength, RunState state, boolean[] alwaysViolatedAtInit) {
         int baseHorizon = k + lookahead[idx];
+        boolean knownHasRun = state.knownHasRun();
         int failStep;
         List<ClaferModel> prefix;
         boolean exactSafety;
+        boolean alwaysViol0 = false;
         try (Context ctx = new Context()) {
             TemporalTester tester = buildTester(ctx, baseHorizon, true);
             CompiledAssertion compiled = new SafetyAssertionCompiler(tester).compile(assertion);
@@ -762,8 +1133,10 @@ final class KInductionChecker {
             tester.assertModel(solver);
             monitor.assertInto(solver, true);
 
-            // First verify at least one initial path of length baseHorizon exists (NoInitPath).
-            if (!checkSat(solver)) {
+            // Verify at least one initial path of length baseHorizon exists (NoInitPath),
+            // unless HAS_RUN was already certified or bounded feasibility already verified an
+            // initial path through baseHorizon (deterministic monitors extend every model path).
+            if (!knownHasRun && state.knownInitPathDepth() < baseHorizon && !checkSat(solver)) {
                 return new PhaseResult(PhaseOutcome.VACUOUS_NO_RUN, baseHorizon, null, List.of(),
                         "model has no infinite trace (NoInitPath at horizon " + baseHorizon + ")");
             }
@@ -771,8 +1144,11 @@ final class KInductionChecker {
             // Base obligation: check whether any step m in [0 .. k] violates monitor.holds[m].
             List<BoolExpr> violations = new ArrayList<>();
             for (int m = 0; m <= k; m++) violations.add(tester.not1(monitor.holds()[m]));
+            BoolExpr anyViolation = tester.any(violations);
+            if (anyViolation.isFalse()) return null;
+
             solver.push();
-            solver.add(tester.any(violations));
+            solver.add(anyViolation);
             boolean baseFailed = checkSat(solver);
             if (!baseFailed) {
                 solver.pop();
@@ -784,9 +1160,39 @@ final class KInductionChecker {
             prefix = Sugarer.sugarStates(naming, tester.decodePrefix(witnessModel, failStep));
             exactSafety = tester.exactSafetyModel;
             solver.pop();
+
+            // Check whether the assertion is violated at step 0 on EVERY initial state (e.g.
+            // `assert [ 1 = 0 ]` or a contradiction with initial constraints). By
+            // `not_possible_empty_iff_asserts_false` / `l2sSystem_reachable_bad_iff_emptiness_of_always_viol`,
+            // any certified model trace immediately certifies a step-0 counterexample/undefinedness,
+            // and emptiness checking covers the l2s proof without solving Spacer twice.
+            if (k == 0 && lookahead[idx] == 0 && !monitor.oneStepEdge()) {
+                if (monitor.holds()[0].isFalse() || monitor.holds()[0].simplify().isFalse()) {
+                    alwaysViol0 = true;
+                } else if (!exactSafety || knownHasRun) {
+                    solver.push();
+                    try {
+                        solver.add(monitor.holds()[0]);
+                        alwaysViol0 = !checkSat(solver);
+                    } catch (Z3Backend.Inconclusive inc) {
+                        if (EncodingBudget.isExpired()) throw inc;
+                    } finally {
+                        solver.pop();
+                    }
+                }
+                if (alwaysViol0) alwaysViolatedAtInit[idx] = true;
+            }
         }
 
         // Release the Base(k) Z3 context before opening fresh contexts for suffix certification or lookahead.
+        if (alwaysViol0 && knownHasRun && state.modelFeasibility.witness() != null) {
+            String label = checkDefined
+                    ? "certified infinite lasso witness where assertion is undefined at step 0"
+                    : "certified infinite lasso counterexample violating property at step 0";
+            return new PhaseResult(PhaseOutcome.CERTIFIED_FAIL, 0, state.modelFeasibility.witness(), List.of(),
+                    label + " (" + state.modelFeasibility.detail() + ")");
+        }
+
         if (exactSafety) {
             Solution.Trace certified = tryCertifyLasso(assertion, checkDefined, failStep, maxSuffixLength);
             if (certified != null) {
@@ -796,14 +1202,19 @@ final class KInductionChecker {
         }
 
         // Check whether the failing prefix is actually a dead end that cannot extend forward.
-        int deadEndLookahead = findDeadEndLookahead(assertion, checkDefined, k, lookahead[idx], maxSuffixLength);
-        if (deadEndLookahead >= 0) {
-            lookahead[idx] = deadEndLookahead;
-            if (isNoInitPath(k + lookahead[idx])) {
-                return new PhaseResult(PhaseOutcome.VACUOUS_NO_RUN, k + lookahead[idx], null, List.of(),
-                        "model has no infinite trace (NoInitPath at horizon " + (k + lookahead[idx]) + ")");
+        // If every initial state fails (`alwaysViol0`) and we already verified an initial path
+        // exists up through `maxSuffixLength`, dead-end lookahead cannot eliminate the violation.
+        int maxProbe = Math.max(1, maxSuffixLength);
+        if (!(alwaysViol0 && (knownHasRun || state.knownInitPathDepth() >= maxProbe))) {
+            int deadEndLookahead = findDeadEndLookahead(assertion, checkDefined, k, lookahead[idx], maxSuffixLength);
+            if (deadEndLookahead >= 0) {
+                lookahead[idx] = deadEndLookahead;
+                if (isNoInitPath(k + lookahead[idx])) {
+                    return new PhaseResult(PhaseOutcome.VACUOUS_NO_RUN, k + lookahead[idx], null, List.of(),
+                            "model has no infinite trace (NoInitPath at horizon " + (k + lookahead[idx]) + ")");
+                }
+                return null;
             }
-            return null;
         }
 
         String reason = exactSafety
@@ -901,11 +1312,14 @@ final class KInductionChecker {
                 // Check each candidate in `group` at step k.
                 for (int g = 0; g < group.size(); g++) {
                     int idx = group.get(g);
+                    BoolExpr negHolds = tester.not1(groupMonitors.get(g).holds()[k]);
+                    if (negHolds.isFalse()) continue;
                     solver.push();
                     try {
-                        solver.add(tester.not1(groupMonitors.get(g).holds()[k]));
+                        solver.add(negHolds);
                         if (checkSat(solver)) failed.add(idx);
                     } catch (Z3Backend.Inconclusive inc) {
+                        if (EncodingBudget.isExpired()) throw inc;
                         inconclusiveDetail[idx] = inc.getMessage();
                         failed.add(idx);
                     } finally {

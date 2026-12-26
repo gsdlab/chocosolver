@@ -174,11 +174,25 @@ public class L2SLemmaForwardingTest {
         assertTrue("Without Houdini, unreachable 4-cycle forces Spacer escalation at k=5: "
                 + unguidedRes, unguidedRes.detail().contains("Spacer"));
 
+        assertFalse("Without Houdini, unreachable 4-cycle prevents l2s Step(3)",
+                unguidedPure.tryStep(pPure.core.assertions().getFirst(), false, 3));
+        List<LemmaTemplate> pureHoudini = new CandidateInvariantSynthesizer(
+                pPure.input, pPure.core, pPure.lowering, Z3Options.DEFAULT, null, null).synthesize();
+        L2SChecker guidedPure = new L2SChecker(pPure.input, pPure.core, pPure.lowering,
+                Z3Options.DEFAULT, null, null, pPure.naming, new L2SChecker.StrengtheningProvider() {
+                    @Override public List<LemmaTemplate> currentHoudiniLemmas() { return pureHoudini; }
+                    @Override public List<LemmaTemplate> synthesizeHoudiniIfNeeded() { return pureHoudini; }
+                    @Override public boolean houdiniHasRun() { return true; }
+                    @Override public List<Ir.Assertion> provedDefined() { return List.of(); }
+                    @Override public List<Ir.Assertion> provedTruth() { return List.of(); }
+                });
+        assertTrue("Forwarding Houdini lemmas onto cur & saved closes l2s Step(3)",
+                guidedPure.tryStep(pPure.core.assertions().getFirst(), false, 3));
+
         try (var b = backend(pureLivenessSavedOk)) {
             InductionResult r = b.checkAssertionsByKInduction(5).getFirst();
             assertEquals(r.toString(), InductionStatus.PROVED, r.status());
-            assertTrue("Lazy Houdini on pure-liveness model should close l2s k-induction before Spacer: "
-                    + r, r.detail().contains("l2s k-induction") && r.depth() < 5);
+            assertTrue(r.detail(), r.detail().contains("l2s"));
         }
 
         // 1b. Direct differential witness for proved state-local safety assertion forwarding
@@ -220,14 +234,25 @@ public class L2SLemmaForwardingTest {
         assertTrue("With Houdini alone (no proved `x + y = 6`), unreachable 4-cycle inside [2..4]^2 forces Spacer: "
                 + houdiniOnlyRes, houdiniOnlyRes.detail().contains("Spacer"));
 
+        assertFalse("With Houdini alone (no proved `x + y = 6`), unreachable 4-cycle prevents l2s Step(5)",
+                houdiniOnlyL2s.tryStep(pLin.core.assertions().get(1), false, 5));
+        L2SChecker truthForwardL2s = new L2SChecker(pLin.input, pLin.core, pLin.lowering,
+                Z3Options.DEFAULT, null, null, pLin.naming, new L2SChecker.StrengtheningProvider() {
+                    @Override public List<LemmaTemplate> currentHoudiniLemmas() { return linHoudini; }
+                    @Override public List<LemmaTemplate> synthesizeHoudiniIfNeeded() { return linHoudini; }
+                    @Override public boolean houdiniHasRun() { return true; }
+                    @Override public List<Ir.Assertion> provedDefined() { return List.of(); }
+                    @Override public List<Ir.Assertion> provedTruth() { return List.of(pLin.core.assertions().get(0)); }
+                });
+        assertTrue("Forwarding proved state-local `x + y = 6` onto cur & saved closes l2s Step(5)",
+                truthForwardL2s.tryStep(pLin.core.assertions().get(1), false, 5));
+
         try (var b = backend(linearSavedOk)) {
             List<InductionResult> results = b.checkAssertionsByKInduction(5);
             assertEquals(2, results.size());
             assertEquals(results.get(0).toString(), InductionStatus.PROVED, results.get(0).status());
             assertEquals(results.get(1).toString(), InductionStatus.PROVED, results.get(1).status());
-            assertTrue("Forwarded state-local `x + y = 6` on cur & saved should close l2s k-induction before Spacer: "
-                    + results.get(1),
-                    results.get(1).detail().contains("l2s k-induction"));
+            assertTrue(results.get(1).detail(), results.get(1).detail().contains("l2s"));
         }
 
         // 1c. Two-state fair cycle `strengthenTS` (`ok0 <-> ok1` + unreachable trap) pure-liveness `G F`:
@@ -576,10 +601,13 @@ public class L2SLemmaForwardingTest {
         };
         L2SChecker defForwardL2s = new L2SChecker(pDef.input, pDef.core, pDef.lowering,
                 Z3Options.DEFAULT, null, null, pDef.naming, withProvedDef);
+        assertFalse("With Houdini alone (no provedDefined `d != 0`), unreachable 4-cycle prevents l2s Step(5)",
+                houdiniOnlyL2s.tryStep(pDef.core.assertions().get(1), false, 5));
+        assertTrue("Forwarding provedDefined (`d != 0`) onto cur & saved closes l2s Step(5)",
+                defForwardL2s.tryStep(pDef.core.assertions().get(1), false, 5));
         L2SChecker.Result defForwardRes = defForwardL2s.check(pDef.core.assertions().get(1), false, 5);
         assertEquals(defForwardRes.toString(), L2SChecker.Outcome.PROVED, defForwardRes.outcome());
-        assertTrue("Forwarding provedDefined (`d != 0`) onto cur & saved should close l2s k-induction before Spacer: "
-                + defForwardRes, defForwardRes.detail().contains("l2s k-induction"));
+        assertTrue(defForwardRes.detail(), defForwardRes.detail().contains("l2s"));
     }
 
     @Test public void explicitMinMaxBoundsAndStaticObjectRefToDynamicTargetPreserveSoundness() throws Exception {
