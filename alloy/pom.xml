@@ -27,9 +27,9 @@
             <version>6.2.0</version>
         </dependency>
         <!-- the native solvers: minisat, and minisat.prover for the unsat cores; the optimized builds of
-             both, when they are given in alloy.native.lib.minisat and alloy.native.lib.minisatprover (the
-             clafersg launchers pass lib/<os>-<arch>/ of the clafer-tools bundles), until
-             AlloyTools/org.alloytools.alloy#352 is fixed by #353 -->
+             both, when they are given in alloy.native.lib.minisat and alloy.native.lib.minisatprover (passed
+             by the clafersg launchers or auto-discovered by AlloyNativeLibs from lib/<os>-<arch>/ beside
+             clafersg.jar), until AlloyTools/org.alloytools.alloy#352 is fixed by #353 -->
         <dependency>
             <groupId>org.alloytools</groupId>
             <artifactId>org.alloytools.pardinus.native</artifactId>

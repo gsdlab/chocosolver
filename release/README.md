@@ -51,13 +51,19 @@ CI checks archives on Linux, Windows and Apple Silicon macOS. Intel macOS is a
 manual compatibility job. Native solver support follows the bundled Alloy and
 Z3 libraries; other CPU/OS combinations have not been certified by this job.
 
-`clafersg` (`clafersg.cmd` on Windows) uses optimized builds of MiniSat and of
-Alloy's MiniSat prover for the current OS and CPU, each if the bundle has it in
-`lib/<os>-<arch>/` (`linux-x86_64`, `linux-aarch64`, `macos-arm64`, `macos-x86_64`,
-`windows-x86_64` or `windows-arm64`), and Alloy's own build, where it has one,
-otherwise. MiniSat solves first, and the prover finds the unsat cores. The archive
-that chocosolver builds has none; the clafer-tools release adds them with `--add`
-(below).
+`clafersg` (`clafersg.cmd` on Windows, and direct `java -jar clafersg.jar`
+invocations) uses optimized builds of MiniSat and of Alloy's MiniSat prover for
+the current OS and CPU, each if the bundle has a loadable copy in
+`lib/<os>-<arch>/` (`linux-x86_64`, `linux-aarch64`, `macos-arm64`,
+`macos-x86_64`, `windows-x86_64` or `windows-arm64`), and Alloy's own build,
+where it has one, otherwise. Bundled libraries take precedence over
+`java.library.path`; explicit `-Dalloy.native.lib.<solver>=...` properties
+(including `NO`) take precedence over everything. When a bundled library fails
+to load on the host (for example, due to an older `glibc`/`libstdc++`), direct
+`java -jar` invocations print a one-line notice to `stderr` and fall back to
+Alloy's built-in MiniSat rather than dropping to SAT4J. MiniSat solves first,
+and the prover finds the unsat cores. The archive that chocosolver builds has
+none; the clafer-tools release adds them with `--add` (below).
 
 ## Build and check a release candidate
 
