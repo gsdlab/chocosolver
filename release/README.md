@@ -7,10 +7,10 @@ compiler or toolchain, and does not install a command named `clafer`.
 
 ## Release artifacts
 
-The Java release artifacts are `clafer-tools-java-0.6.1.tar.gz` and
-`clafer-tools-java-0.6.1.zip`, each with its checksum, `<archive>.sha256`. Both
+The Java release artifacts are `clafer-tools-java-0.6.2.tar.gz` and
+`clafer-tools-java-0.6.2.zip`, each with its checksum, `<archive>.sha256`. Both
 archives contain the same tools and dependencies, for Linux, macOS and Windows;
-their filenames do not select a CPU or OS. They unpack into `clafer-tools-0.6.1/`,
+their filenames do not select a CPU or OS. They unpack into `clafer-tools-0.6.2/`,
 the folder that the Haskell tools' bundle also unpacks into.
 
 ## Use an archive

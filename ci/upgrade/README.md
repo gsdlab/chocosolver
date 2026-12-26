@@ -18,7 +18,7 @@ The checks run on every pull request in the main `verify` job, on Linux, Windows
 Build/package the candidate, then, with Java 21+ and Python 3.11+:
 
 ```sh
-python3 ci/upgrade/verify.py --archive /path/to/clafer-tools-java-0.6.1.tar.gz \
+python3 ci/upgrade/verify.py --archive /path/to/clafer-tools-java-0.6.2.tar.gz \
   --sha256 THE_VERIFIED_ARCHIVE_SHA256 --report target/upgrade/report.json
 ```
 
