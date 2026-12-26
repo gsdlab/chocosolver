@@ -25,7 +25,8 @@ final class TemporalEncoding {
     private final StaticFinality finality;
 
     TemporalEncoding(SolverSession session, ToIr.Result source, Ir.Model core, GuardedLowering lowering,
-            NumericEncoding numeric, Z3Options options, int length, BigInteger low, BigInteger high) {
+            NumericEncoding numeric, Z3Options options, int length, BigInteger low, BigInteger high,
+            SlotAllocator.Metadata metadata) {
         if (length < 1) throw new IllegalArgumentException("Trace length must be positive");
         if (length > 1000) throw new UnsupportedModel(core.span(), "trace lengths above 1000");
         this.session = session; ctx = session.context;
@@ -34,7 +35,7 @@ final class TemporalEncoding {
         staticNames(source.model(), statics);
         for (int t = 0; t < length; t++) {
             SlotAllocator slots = new SlotAllocator(ctx, core, source.scopes().orElseThrow(), options,
-                    true, t, t == 0 ? null : frames.getFirst(), statics);
+                    true, t, t == 0 ? null : frames.getFirst(), statics, t == 0 ? metadata : null);
             frames.add(slots);
             new StructuralEncoder(session, slots, new ExpressionEncoder(ctx, slots, numeric, lowering)).encode(core, low, high);
             decoders.add(new ModelDecoder(ctx, slots, numeric));
