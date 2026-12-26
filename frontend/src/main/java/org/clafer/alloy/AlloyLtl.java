@@ -426,21 +426,18 @@ final class AlloyLtl {
 
     /**
      * The type of a field for the target of a reference: a union of targets
-     * is the union of their signatures, since a field declaration cannot name
-     * another signature's field.
+     * is the union of their signatures. Difference and intersection are bounded
+     * by their left operand; the generated membership constraint enforces the
+     * exact target in each state. Field declarations cannot use alive_ functions.
      */
     private String targetType(IClafer c, PExp pexp) {
         PExp target = getTarget(pexp);
         if (target.exp() instanceof IClaferId id) {
             return isPrimitive(id.sident()) ? "Int" : id.sident();
         }
-        // Empty slice targets lower to T -- T. A field bound cannot refer to
-        // the mutable alive_T relation used when evaluating ordinary formulas.
-        if (target.exp() instanceof IFunExp f && f.op().equals("--") && f.exps().size() == 2
-                && f.exps().get(0).exp() instanceof IClaferId left
-                && f.exps().get(1).exp() instanceof IClaferId right
-                && left.sident().equals(right.sident())) {
-            return "(" + targetType(c, f.exps().get(0)) + " - " + targetType(c, f.exps().get(1)) + ")";
+        if (target.exp() instanceof IFunExp f && f.exps().size() == 2
+                && (f.op().equals("--") || f.op().equals("**"))) {
+            return targetType(c, f.exps().getFirst());
         }
         // Field bounds cannot use the arithmetic function calls used in formulas.
         // In particular, genPExp rewrites a negative literal to -1.mul[abs(value)].
@@ -451,19 +448,8 @@ final class AlloyLtl {
                 && f.exps().size() == 1 && f.exps().getFirst().exp() instanceof IInt i) {
             return Long.toString(-i.value());
         }
-        if (target.exp() instanceof IFunExp f
-                && (f.op().equals("++") || (staticModel && (f.op().equals("--") || f.op().equals("**"))))) {
-            String op = switch (f.op()) {
-                case "++" -> " + ";
-                case "--" -> " - ";
-                default -> " & ";
-            };
-            return f.exps().stream().map(p -> {
-                String part = targetType(c, p);
-                boolean wrap = !f.op().equals("++") && p.exp() instanceof IFunExp child
-                        && (child.op().equals("++") || child.op().equals("--") || child.op().equals("**"));
-                return wrap ? "(" + part + ")" : part;
-            }).collect(Collectors.joining(op));
+        if (target.exp() instanceof IFunExp f && f.op().equals("++")) {
+            return f.exps().stream().map(p -> targetType(c, p)).collect(Collectors.joining(" + "));
         }
         return flatten(genPExp(List.of(c.uid), target));
     }
@@ -473,6 +459,12 @@ final class AlloyLtl {
             return f.exps().get(1);
         }
         return x;
+    }
+
+    private static boolean hasSetRestriction(PExp target) {
+        return target != null && target.exp() instanceof IFunExp f
+                && (f.op().equals("--") || f.op().equals("**")
+                || f.exps().stream().anyMatch(AlloyLtl::hasSetRestriction));
     }
 
     /**
@@ -510,7 +502,13 @@ final class AlloyLtl {
         if (c.reference != null) {
             refConsts.add(cs("one this.@" + genRefName(uid)));
             String target = refType(c);
-            if (!target.equals("Int") && findIClafer(target) != null) {
+            // AlloyInput consumes the frontend's target constraint to recover
+            // reference.ref(). The field bound is only an upper bound for --/**,
+            // so enforce the exact expression here, including temporal membership.
+            if (hasSetRestriction(c.reference.ref())) {
+                refConsts.add(cconcat(cs("this.@" + genRefName(uid) + " in ("),
+                        genPExp(List.of(c.uid), c.reference.ref()), cs(")")));
+            } else if (!target.equals("Int") && findIClafer(target) != null) {
                 refConsts.add(cs("this.@" + genRefName(uid) + " in " + aliveName(target)));
             }
             inheritedReference(c).ifPresent(s -> refConsts.add(

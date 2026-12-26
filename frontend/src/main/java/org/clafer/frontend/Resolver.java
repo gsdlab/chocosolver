@@ -3115,13 +3115,25 @@ final class Resolver {
             }
             Env env = new Env(c, null, null, List.of(), List.of(), null);
             P named = resolvePExp(env, target);
-            result = resolveTPExp(new Ctx(c, null, List.of()), named).get(0);
+            // Constraints prefer comparing referenced values. A reference target
+            // names the objects themselves, including inside -- and **, so prefer
+            // the alternative with the fewest inserted dereferences.
+            result = resolveTPExp(new Ctx(c, null, List.of()), named).stream()
+                    .min(java.util.Comparator.comparingInt(Resolver::dereferenceCount)).orElseThrow();
         } catch (Abort a) {
             diagnostics.add(a.diagnostic);
             result = null;
         }
         referenceExps.put(c, result);
         return result;
+    }
+
+    private static int dereferenceCount(P p) {
+        return switch (p.exp()) {
+            case Id i -> i.id().equals("dref") ? 1 : 0;
+            case Fun f -> f.args().stream().mapToInt(Resolver::dereferenceCount).sum();
+            default -> 0;
+        };
     }
 
     // ======================================================================

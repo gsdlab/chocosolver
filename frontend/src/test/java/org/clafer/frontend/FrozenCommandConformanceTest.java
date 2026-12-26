@@ -113,6 +113,9 @@ public class FrozenCommandConformanceTest {
                     reference = new String(golden.readAllBytes(), StandardCharsets.UTF_8);
                 }
             }
+            if (mode.equals("alloy") && name.equals("mergeExpAndSetExpAlloy.cfr") && suffix.equals(".als")) {
+                reference = ReferenceTargetTest.correctedAlloyReference(reference);
+            }
             assertEquals(suffix, ParentNavigationTest.correctedReference(name, reference), actual);
         }
     }
