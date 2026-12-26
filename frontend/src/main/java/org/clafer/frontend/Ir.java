@@ -244,7 +244,7 @@ public final class Ir {
     /**
      * An initializer, rich: {@code = value}, or {@code := each value} or
      * {@code := together value}, with its clock written out
-     * (kbak/clafer-semantics#194).
+     * (gsdlab/clafer-semantics#194).
      *
      * @param span from the operator to the end of the value
      * @param kind the operator and clock
