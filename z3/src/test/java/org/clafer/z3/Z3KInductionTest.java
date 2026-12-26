@@ -2141,7 +2141,7 @@ public class Z3KInductionTest {
                 System.out.println("RLIMIT=" + res.getFirst().status() + " (" + res.getFirst().detail() + ")");
             }
 
-            // 2. Timeout-bounded check verifying Spacer still proves with spacer.global=true (conjecture kept).
+            // 2. Timeout-bounded check verifying Spacer CHC proving still succeeds with spacer.global=true.
             var proofIr = ToIr.toIr(ISSUE_276_BASE_MODEL
                     + "assert [ F ((y = 1) => (y = 7)) ]\n"
                     + "assert [ G F (x = 5) ]\n", ToIr.LetMode.CAPTURE);
@@ -2171,15 +2171,27 @@ public class Z3KInductionTest {
                 "bin",
                 System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win") ? "java.exe" : "java"
         ).toString();
-        ProcessBuilder pb = new ProcessBuilder(
-                javaBin, "-cp", System.getProperty("java.class.path"), SpacerSubprocessProbe.class.getName());
-        pb.redirectErrorStream(true);
-        Process proc = pb.start();
+        java.nio.file.Path workDir = java.nio.file.Files.createTempDirectory("clafer-spacer-probe");
+        Process proc = null;
         String output;
-        try (var in = proc.getInputStream()) {
-            output = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        int exit;
+        try {
+            ProcessBuilder pb = new ProcessBuilder(
+                    javaBin, "-cp", System.getProperty("java.class.path"), SpacerSubprocessProbe.class.getName());
+            pb.directory(workDir.toFile());
+            pb.redirectErrorStream(true);
+            proc = pb.start();
+            try (var in = proc.getInputStream()) {
+                output = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            }
+            exit = proc.waitFor();
+        } finally {
+            if (proc != null) proc.destroyForcibly();
+            try (var entries = java.nio.file.Files.list(workDir)) {
+                for (java.nio.file.Path p : entries.toList()) java.nio.file.Files.deleteIfExists(p);
+            }
+            java.nio.file.Files.deleteIfExists(workDir);
         }
-        int exit = proc.waitFor();
         assertEquals("Subprocess crashed or failed:\n" + output, 0, exit);
         assertFalse("Native Z3 printed ASSERTION VIOLATION:\n" + output,
                 output.contains("ASSERTION VIOLATION")

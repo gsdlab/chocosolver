@@ -267,8 +267,13 @@ final class SpacerChcChecker {
         }
     }
 
+    private static final class VersionGuard {
+        static final boolean UNSAFE_SPACER_GLOBAL_SUBPHASES =
+                isAffectedSpacerGlobalVersion(Version.getMajor(), Version.getMinor(), Version.getBuild());
+    }
+
     private static boolean hasUnsafeSpacerGlobalSubphases() {
-        return isAffectedSpacerGlobalVersion(Version.getMajor(), Version.getMinor(), Version.getBuild());
+        return VersionGuard.UNSAFE_SPACER_GLOBAL_SUBPHASES;
     }
 
     static boolean isAffectedSpacerGlobalVersion(int major, int minor, int build) {
