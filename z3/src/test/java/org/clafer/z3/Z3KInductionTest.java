@@ -341,6 +341,120 @@ public class Z3KInductionTest {
         }
     }
 
+    @Test public void guardedOneStepCapturesProveOverUnboundedIntegersAndReals() throws Exception {
+        for (String type : List.of("integer", "real")) {
+            String model = """
+                    Ego
+                        speed -> %s
+                        mode
+                            mrmActive ?
+                    [ let old = Ego.speed.dref in X (Ego.speed = old - 1) ]
+                    assert [ let s = Ego.speed.dref in
+                        ((Ego.mode.mrmActive && s > 0) => X (Ego.speed < s)) ]
+                    assert [ let s = Ego.speed.dref in
+                        (if s > 0 then X (Ego.speed < s) else X (Ego.speed = s - 1)) ]
+                    assert [ let s = Ego.speed.dref in
+                        (s <= 0 || X (Ego.speed < s)) ]
+                    assert [ let s = Ego.speed.dref in
+                        !(s > 0 && X (Ego.speed >= s)) ]
+                    assert [ let s = Ego.speed.dref in
+                        (s = s && X (Ego.speed < s)) ]
+                    assert [ let s = Ego.speed.dref in
+                        ((s > 0 && X (Ego.speed < s)) <=> s > 0) ]
+                    assert [ let s = Ego.speed.dref in
+                        ((s > 0 && X (Ego.speed >= s)) xor X (Ego.speed < s)) ]
+                    assert [ let s = Ego.speed.dref in
+                        (if X (Ego.speed < s) then s = s else X (Ego.speed > s)) ]
+                    assert [ let s = Ego.speed.dref in
+                        !(if X (Ego.speed < s) then s != s else X (Ego.speed > s)) ]
+                    assert [ let s = Ego.speed.dref in let expected = s - 1 in
+                        ((s > 0 => X (Ego.speed = expected)) && X (Ego.speed < s)) ]
+                    assert [ all s : Ego.speed.dref | s > 0 => X (Ego.speed < s) ]
+                    assert [ all s : Ego.speed.dref | let expected = s - 1 in
+                        (if s > 0 then X (Ego.speed = expected) else X (Ego.speed < s)) ]
+                    assert [ all e : Ego | let s = e.speed.dref in
+                        (e.mode.mrmActive && s > 0 => X (e.speed < s)) ]
+                    assert [ let s = Ego.speed.dref in all v : s | let expected = v - 1 in
+                        (v > 0 => X (Ego.speed = expected)) ]
+                    assert [ let s = Ego.speed.dref in
+                        (let s = s - 1 in (s < 0 => X (Ego.speed = s))) && X (Ego.speed < s) ]
+                    assert [ let s = 1 in
+                        (if X (Ego.speed < 0) then s = 1 else s = 1) ]
+                    assert [ all e : Ego | (if X (e.speed < 0) then some e else some e) ]
+                    assert [ all s : Ego.speed.dref | all captured : s |
+                        (s > 0 => X (Ego.speed = captured - 1)) ]
+                    """.formatted(type);
+            try (var b = backend(model)) {
+                List<InductionResult> results = b.checkAssertionsByKInduction(1);
+                assertEquals(18, results.size());
+                for (InductionResult r : results) {
+                    assertEquals(type + ": " + r, InductionStatus.PROVED, r.status());
+                    assertEquals(r.toString(), 1, r.depth());
+                    assertFalse(r.detail(), r.detail().contains("l2s"));
+                }
+            }
+        }
+    }
+
+    @Test public void guardedOneStepCapturesKeepStrictDefinedness() throws Exception {
+        for (String assertion : List.of(
+                "let old = x.dref in (old = 1 => X (1 / old = 0))",
+                "let old = x.dref in (if old = 0 then X (x = 0) else X (1 / old = 0))",
+                "let old = x.dref in (old = 0 || (let bad = 1 / old in X (x = bad)))",
+                "all old : x.dref | old = 1 => X (1 / old = 0)",
+                "all old : x.dref | (if old = 0 then X (x = 0) else X (1 / old = 0))")) {
+            String model = "x -> integer\n[x = 0]\nassert [ " + assertion + " ]\n";
+            InductionResult r = plainCheck(model, 0, 2);
+            assertEquals(assertion + ": " + r, InductionStatus.UNDEFINED, r.status());
+            assertNotNull(r.witness());
+        }
+    }
+
+    @Test public void guardedOneStepCapturesUseSourceGuardsAndDomains() throws Exception {
+        String model = """
+                x -> integer
+                [ initially x = 0 ]
+                [ X (x = 1) ]
+                assert [ let old = x.dref in (old = 0 => X (x = old)) ]
+                assert [ all old : x.dref | old = 0 => X (x = old) ]
+                assert [ let old = x.dref in (if old = 0 then X (x = old) else X (x = 1)) ]
+                """;
+        for (int i = 0; i < 3; i++) {
+            InductionResult r = plainCheck(model, i, 2);
+            assertEquals(r.toString(), InductionStatus.COUNTEREXAMPLE, r.status());
+            assertNotNull(r.witness());
+        }
+    }
+
+    @Test public void guardedOneStepCapturesCancelOnlyNextLeavesAtParentDeath() throws Exception {
+        List<String> assertions = List.of(
+                "old = 0 && X (1 / old = 1)",
+                "old = 0 && !(X (1 / old = 1))",
+                "if X (this = old) then old = 1 else old = 1",
+                "!(if X (this = old) then old = 1 else old = 1)",
+                "old = 1 && X (this = old)",
+                "1 / old = 1 && X (this = old)",
+                "let bad = 1 / old in (old = 1 => X (this = bad))");
+        List<InductionStatus> statuses = List.of(
+                InductionStatus.PROVED, InductionStatus.PROVED,
+                InductionStatus.PROVED, InductionStatus.PROVED,
+                InductionStatus.COUNTEREXAMPLE, InductionStatus.UNDEFINED, InductionStatus.UNDEFINED);
+        for (int i = 0; i < assertions.size(); i++) {
+            for (String binder : List.of("let old = this.dref in", "all old : this.dref |")) {
+                String model = """
+                        Parent ?
+                            x -> integer
+                                assert [ %s (%s) ]
+                            [ x = 0 ]
+                        [ initially some Parent ]
+                        [ X no Parent ]
+                        """.formatted(binder, assertions.get(i));
+                InductionResult r = plainCheck(model, 0, 2);
+                assertEquals(binder + " " + assertions.get(i) + ": " + r, statuses.get(i), r.status());
+            }
+        }
+    }
+
     @Test public void oneStepRelationalAssertionCatchesInitialStepDefinednessFailure() throws Exception {
         // Division by zero occurs ONLY at t = 0 in the let RHS; t >= 1 has x = 1.
         String model = """
