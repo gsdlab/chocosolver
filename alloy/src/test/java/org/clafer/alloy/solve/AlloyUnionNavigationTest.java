@@ -14,8 +14,8 @@ import static org.junit.Assert.*;
 /**
  * Current navigation is relational image; captured heads keep their identities, while
  * inherited references use the nearest declared owner. Semantic contract:
- * https://github.com/kbak/clafer-semantics/blob/eb574e0285acff177ce0e30e5ec17bf24f3ded45/docs/behavioral-formulas.md#captured-values-and-current-navigation
- * https://github.com/kbak/clafer-semantics/blob/eb574e0285acff177ce0e30e5ec17bf24f3ded45/docs/spec.md#behavioral-inherited-reference-observation
+ * https://github.com/gsdlab/clafer-semantics/blob/eb574e0285acff177ce0e30e5ec17bf24f3ded45/docs/behavioral-formulas.md#captured-values-and-current-navigation
+ * https://github.com/gsdlab/clafer-semantics/blob/eb574e0285acff177ce0e30e5ec17bf24f3ded45/docs/spec.md#behavioral-inherited-reference-observation
  * These solver regressions check the Java implementation, not a formal refinement proof.
  */
 public class AlloyUnionNavigationTest {

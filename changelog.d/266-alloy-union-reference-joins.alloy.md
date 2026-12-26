@@ -1,0 +1,1 @@
+Alloy navigation preserves every branch of object unions and conditionals. Dereferencing uses all relevant inherited or refined reference fields, and parent navigation keeps the actual parent types for further navigation, preventing false SAT and UNSAT results from choosing only the first branch (fixes #266).
