@@ -85,12 +85,17 @@ Approvals stay valid after pushes, so before merging an approved PR compare the 
 gh api repos/gsdlab/chocosolver/pulls/<PR>/reviews \
   --jq '[.[] | select(.state=="APPROVED")] | last | {user: .user.login, commit_id}'
 
-# Verify non-changelog diff vs approved patch
-diff -u <(git diff <old-base>..<approved-sha> -- . ':!CHANGES.md' ':!changelog.d') \
-        <(git diff <new-base>..HEAD          -- . ':!CHANGES.md' ':!changelog.d')
+# Replay the approved commit onto <new-base> in memory and compare trees
+# (handles pure rebases cleanly without hunk-line/context false positives;
+# still produces a tree when only CHANGES.md conflicts):
+T=$(git merge-tree --write-tree <new-base> <approved-sha> | head -1)
+git diff --quiet "$T" HEAD -- . ':!CHANGES.md' ':!changelog.d' && echo fast-path || echo re-test
+
+# To inspect what changed on a rebased commit series:
+git range-diff <old-base>..<approved-sha> <new-base>..HEAD -- ':!CHANGES.md' ':!changelog.d'
 ```
 
-- **Fast path (merge directly):** No post-approval push was needed, **or** the refresh changed only `CHANGES.md` / `changelog.d/*` (empty diff above), **and** `verify (ubuntu-latest)` is green on the new head (plus full Linux/macOS/Windows matrix if flagged cross-platform) → squash-merge directly.
+- **Fast path (merge directly):** No post-approval push was needed, **or** the refresh changed only `CHANGES.md` / `changelog.d/*` (`fast-path` above), **and** `verify (ubuntu-latest)` is green on the new head (plus full Linux/macOS/Windows matrix if flagged cross-platform) → squash-merge directly.
 - **Re-test path (wait before merging):** Any post-approval push or rebase onto a moved base touches a non-changelog file → push, comment with the non-changelog delta since `<approved_sha>`, and wait for reviewer confirmation / automated re-test before merging.
 
 ## Build and Verification
