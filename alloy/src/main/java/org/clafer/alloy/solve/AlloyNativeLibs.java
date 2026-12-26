@@ -1,6 +1,7 @@
 package org.clafer.alloy.solve;
 
 import java.io.IOException;
+import java.io.PrintStream;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.file.Files;
@@ -10,14 +11,17 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
 /**
- * Auto-discovers optimized native MiniSat libraries bundled beside {@code clafersg.jar} in
- * {@code lib/<os>-<arch>/} (as assembled by {@code release/package.py --add lib=...}) and exposes
- * them to Alloy/Kodkod via {@code alloy.native.lib.<solver>} when those properties are not already
- * set. This lets direct {@code java -jar clafersg.jar} invocations match the {@code clafersg} and
- * {@code clafersg.cmd} launchers without duplicating OS/architecture detection in every caller.
+ * Auto-discovers optimized native MiniSat libraries bundled beside the jar or classes directory
+ * that holds {@link AlloySession} in {@code lib/<os>-<arch>/} (as assembled by
+ * {@code release/package.py --add lib=...}) and exposes them to Alloy/Kodkod via
+ * {@code alloy.native.lib.<solver>} when those properties are not already set. Each candidate is
+ * probed with {@link System#load(String)} first so an incompatible or corrupt bundled library
+ * (for example, a newer glibc/libstdc++ requirement) leaves the property unset and lets Kodkod
+ * fall back to Alloy's built-in MiniSat instead of silently dropping to SAT4J.
  */
 final class AlloyNativeLibs {
 
@@ -32,7 +36,9 @@ final class AlloyNativeLibs {
                 System.getProperty("os.name"),
                 System.getProperty("os.arch"),
                 System::getProperty,
-                System::setProperty));
+                System::setProperty,
+                System::load,
+                System.err));
     }
 
     static void configureForLocation(
@@ -41,6 +47,18 @@ final class AlloyNativeLibs {
             String osArch,
             UnaryOperator<String> propertyGetter,
             BiConsumer<String, String> propertySetter) {
+        configureForLocation(
+                codeLocation, osName, osArch, propertyGetter, propertySetter, System::load, System.err);
+    }
+
+    static void configureForLocation(
+            Path codeLocation,
+            String osName,
+            String osArch,
+            UnaryOperator<String> propertyGetter,
+            BiConsumer<String, String> propertySetter,
+            Consumer<String> libraryLoader,
+            PrintStream warningOut) {
         Optional<Platform> platform = Platform.detect(osName, osArch);
         if (platform.isEmpty() || codeLocation == null) {
             return;
@@ -58,10 +76,34 @@ final class AlloyNativeLibs {
             if (propertyGetter.apply(property) != null) {
                 continue;
             }
-            Path candidate = libDir.resolve(platform.get().libraryFileName(solver));
+            String fileName = platform.get().libraryFileName(solver);
+            Path candidate = libDir.resolve(fileName);
             if (Files.isRegularFile(candidate)) {
-                propertySetter.accept(property, candidate.toAbsolutePath().normalize().toString());
+                Path resolved = resolveCanonical(candidate);
+                String path = resolved.toString();
+                try {
+                    libraryLoader.accept(path);
+                    propertySetter.accept(property, path);
+                } catch (UnsatisfiedLinkError e) {
+                    if (warningOut != null) {
+                        String relPath = "lib/" + platform.get().directory() + "/" + fileName;
+                        String rawMessage = e.getMessage();
+                        String detail = rawMessage != null && !rawMessage.isBlank()
+                                ? rawMessage.replace('\r', ' ').replace('\n', ' ').trim()
+                                : e.getClass().getSimpleName();
+                        warningOut.println("clafersg: not using bundled " + relPath
+                                + " (" + detail + "); using Alloy's built-in MiniSat");
+                    }
+                }
             }
+        }
+    }
+
+    private static Path resolveCanonical(Path path) {
+        try {
+            return path.toRealPath();
+        } catch (IOException e) {
+            return path.toAbsolutePath().normalize();
         }
     }
 
@@ -79,12 +121,7 @@ final class AlloyNativeLibs {
     }
 
     private static Path resolveBaseDirectory(Path location) {
-        Path resolved;
-        try {
-            resolved = location.toRealPath();
-        } catch (IOException e) {
-            resolved = location.toAbsolutePath().normalize();
-        }
+        Path resolved = resolveCanonical(location);
         if (Files.isRegularFile(resolved)) {
             return resolved.getParent();
         }
