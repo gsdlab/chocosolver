@@ -1,0 +1,1 @@
+Alloy's REPL `loadScopes` refreshes numeric group-cardinality bitwidth and captured `let` values, then restarts solving with the loaded bounds. Symmetry breaking honors inherited signature scopes for direct Alloy callers, preserving valid instances when a parent's explicit scope exceeds the global default (fixes #238).
