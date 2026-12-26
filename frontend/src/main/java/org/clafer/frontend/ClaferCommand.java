@@ -519,7 +519,7 @@ public final class ClaferCommand {
             code = ExplicitPrinter.print(model, false);
         }
         if (!noStats) {
-            Syntax.Model source = ClaferParser.parse(files.text(), files.options()).model();
+            Syntax.Model source = StaticExpansion.expand(ClaferParser.parse(files.text(), files.options()).model()).model();
             out.print(Statistics.of(result) + Warnings.of(result, source, options.skipResolver()) + "\n");
         }
         String base = dropExtension(file.isEmpty() ? "" : ModelFiles.localName(file));
@@ -665,7 +665,8 @@ public final class ClaferCommand {
         String name = base.isEmpty() ? "model" : Path.of(base).getFileName().toString();
         String stats = Statistics.of(result)
                 + (modes.contains("alloy") ? largeScopes(result, files) : "")
-                + Warnings.of(result, ClaferParser.parse(files.text(), files.options()).model(), options.skipResolver());
+                + Warnings.of(result, StaticExpansion.expand(ClaferParser.parse(files.text(), files.options()).model()).model(),
+                        options.skipResolver());
         Map<String, String> outputs = new java.util.LinkedHashMap<>();
         Map<String, String> sidecars = new java.util.LinkedHashMap<>();
         try {
@@ -747,7 +748,7 @@ public final class ClaferCommand {
         }
         String stats = "";
         if (!noStats) {
-            Syntax.Model source = ClaferParser.parse(files.text(), files.options()).model();
+            Syntax.Model source = StaticExpansion.expand(ClaferParser.parse(files.text(), files.options()).model()).model();
             stats = Statistics.of(result) + largeScopes(result, files)
                     + Warnings.of(result, source, options.skipResolver());
             out.print(stats + "\n");
@@ -850,14 +851,17 @@ public final class ClaferCommand {
     }
 
     private static void clocklessValues(Syntax.Element e, Set<SourceSpan> spans) {
-        Optional<Syntax.Elements> elements = Optional.empty();
         if (e instanceof Syntax.Clafer c) {
             c.init().filter(i -> i.how() == Syntax.InitHow.Default).ifPresent(i -> spans.add(i.exp().span()));
-            elements = c.elements();
+            c.elements().ifPresent(es -> es.elements().forEach(x -> clocklessValues(x, spans)));
         } else if (e instanceof Syntax.ClaferUse u) {
-            elements = u.elements();
+            u.elements().ifPresent(es -> es.elements().forEach(x -> clocklessValues(x, spans)));
+        } else if (e instanceof Syntax.ForLoop f) {
+            f.elements().elements().forEach(x -> clocklessValues(x, spans));
+        } else if (e instanceof Syntax.StaticIf s) {
+            s.thenElements().elements().forEach(x -> clocklessValues(x, spans));
+            s.elseElements().ifPresent(es -> es.elements().forEach(x -> clocklessValues(x, spans)));
         }
-        elements.ifPresent(es -> es.elements().forEach(x -> clocklessValues(x, spans)));
     }
 
     /**

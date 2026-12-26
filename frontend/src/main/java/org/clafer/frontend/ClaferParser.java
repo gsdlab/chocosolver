@@ -1,7 +1,9 @@
 package org.clafer.frontend;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -94,6 +96,16 @@ public final class ClaferParser {
     // Parentheses are deliberately absent from Syntax. Remember them only while parsing.
     private final Set<Exp> parenthesized = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
     private final Map<Exp, SourceSpan> unionOperators = new java.util.IdentityHashMap<>();
+    // Enclosing template parameters and static for-loop variables in lexical scope.
+    private final Deque<Set<String>> activeParamScopes = new ArrayDeque<>();
+    // Disabled inside <arg1, arg2> template argument lists so ',' separates arguments instead of UnionCom.
+    private boolean allowCommaUnion = true;
+    // True when parsing a super clafer or reference target where '<' unambiguously starts template args.
+    private boolean inTypeContext = false;
+    // Nesting depth of '<...>' template argument lists for splitting '>>' in nested apps like Box<Word<8>>.
+    private int templateDepth = 0;
+    private Token pendingGt = null;
+    private Token lastSplitGt = null;
     // Inside << ... >> outside parentheses, '>>' closes the goal rather than starting an arithmetic shift.
     private boolean inGoal = false;
     // Inside a built-in call's argument list outside parentheses, ',' separates arguments rather than set union.
@@ -148,14 +160,26 @@ public final class ClaferParser {
     // Tokens
     // ------------------------------------------------------------------
     private Token peek() {
-        return tokens.get(pos);
+        return pendingGt != null ? pendingGt : tokens.get(pos);
     }
 
     private Token peek(int offset) {
+        if (pendingGt != null) {
+            if (offset == 0) {
+                return pendingGt;
+            }
+            return tokens.get(Math.min(pos + offset - 1, tokens.size() - 1));
+        }
         return tokens.get(Math.min(pos + offset, tokens.size() - 1));
     }
 
     private Token take() {
+        if (pendingGt != null) {
+            Token t = pendingGt;
+            pendingGt = null;
+            lastSplitGt = null;
+            return t;
+        }
         Token t = tokens.get(pos);
         if (t.kind() != TokenKind.EOF) {
             pos++;
@@ -176,10 +200,51 @@ public final class ClaferParser {
 
     private boolean accept(String text) {
         if (at(text)) {
-            pos++;
+            take();
             return true;
         }
         return false;
+    }
+
+    private boolean isActiveParam(String name) {
+        for (Set<String> scope : activeParamScopes) {
+            if (scope.contains(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isAdjacent(Token before, Token after) {
+        if (before.kind() == TokenKind.INDENT || before.kind() == TokenKind.DEDENT
+                || before.kind() == TokenKind.SEPARATOR || before.kind() == TokenKind.EOF) {
+            return false;
+        }
+        SourceSpan a = before.span();
+        SourceSpan b = after.span();
+        return a.endLine() == b.line() && a.endColumn() == b.column();
+    }
+
+    /** Takes the first '>' of a '>>' or '>>>' closing nested template arguments; the rest stays pending. */
+    private Token splitGt() {
+        Token t = take();
+        SourceSpan span = t.span();
+        Token first = new Token(TokenKind.SYMBOL, ">", new SourceSpan(span.line(), span.column(),
+                span.line(), span.column() + 1));
+        pendingGt = new Token(TokenKind.SYMBOL, t.text().substring(1), new SourceSpan(span.line(), span.column() + 1,
+                span.endLine(), span.endColumn()));
+        lastSplitGt = first;
+        return first;
+    }
+
+    private Token consumeGt() {
+        if (at(">")) {
+            return take();
+        }
+        if ((templateDepth >= 2 && at(">>")) || (templateDepth >= 3 && at(">>>"))) {
+            return splitGt();
+        }
+        throw error(peek(), "Expected '>' but found " + show(peek()));
     }
 
     private Token expect(String text) {
@@ -202,6 +267,9 @@ public final class ClaferParser {
      * inserted
      */
     private Token last() {
+        if (pendingGt != null && lastSplitGt != null) {
+            return lastSplitGt;
+        }
         for (int i = pos - 1; i > 0; i--) {
             TokenKind kind = tokens.get(i).kind();
             if (kind != TokenKind.INDENT && kind != TokenKind.DEDENT && kind != TokenKind.SEPARATOR) {
@@ -305,6 +373,8 @@ public final class ClaferParser {
      */
     private void recover(ParseError e, int before) {
         diagnostics.add(e.diagnostic);
+        pendingGt = null;
+        lastSplitGt = null;
         if (pos == before && peek().kind() != TokenKind.EOF) {
             Token t = take();
             if (isOpen(t)) {
@@ -350,15 +420,21 @@ public final class ClaferParser {
         return new EnumDecl(from(start), name, literals);
     }
 
-    private static boolean startsElement(Token t) {
+    private boolean startsElement(Token t) {
         return switch (t.kind()) {
             case WORD -> true;
             case INT -> true;
             case KEYWORD -> Set.of("abstract", "initial", "final", "finalref", "finaltarget", "xor", "or", "mux", "opt",
-                    "assert").contains(t.text());
-            case SYMBOL -> Set.of("`", "[", "<<").contains(t.text());
+                    "assert", "if").contains(t.text());
+            case SYMBOL -> Set.of("`", "[", "<<").contains(t.text())
+                    || (!activeParamScopes.isEmpty() && t.text().equals("("));
             default -> false;
         };
+    }
+
+    private boolean isForLoopStart() {
+        return peek().kind() == TokenKind.WORD && peek().text().equals("for")
+                && peek(1).kind() == TokenKind.WORD && is(peek(2), "in");
     }
 
     private Element element() {
@@ -390,7 +466,57 @@ public final class ClaferParser {
             Optional<Elements> elements = elements();
             return new ClaferUse(from(t), name, card, elements);
         }
+        if (isForLoopStart()) {
+            return forLoop();
+        }
+        if (is(t, "if")) {
+            return staticIf();
+        }
         return clafer();
+    }
+
+    private ForLoop forLoop() {
+        Token start = take(); // contextual 'for'
+        Ident var = ident("the name of a loop variable");
+        expect("in");
+        Exp low = exp1();
+        expect("..");
+        Exp high = exp1();
+        activeParamScopes.push(Set.of(var.text()));
+        Elements body;
+        try {
+            body = requiredElements("the body of 'for'");
+        } finally {
+            activeParamScopes.pop();
+        }
+        return new ForLoop(from(start), var, low, high, body);
+    }
+
+    private StaticIf staticIf() {
+        Token start = expect("if");
+        Exp cond = exp3();
+        Elements thenBody = requiredElements("the body of 'if'");
+        Optional<Elements> elseBody = Optional.empty();
+        int saved = pos;
+        if (peek().kind() == TokenKind.SEPARATOR && is(peek(1), "else")) {
+            pos++;
+        }
+        if (accept("else")) {
+            if (at("if")) {
+                StaticIf nested = staticIf();
+                elseBody = Optional.of(new Elements(nested.span(), List.of(nested)));
+            } else {
+                elseBody = Optional.of(requiredElements("the body of 'else'"));
+            }
+        } else {
+            pos = saved;
+        }
+        return new StaticIf(from(start), cond, thenBody, elseBody);
+    }
+
+    private Elements requiredElements(String what) {
+        return elements().orElseThrow(() -> error(peek(), "Expected " + what + " (indented block or '{ ... }')"
+                + " but found " + show(peek())));
     }
 
     private Constraint constraint() {
@@ -449,43 +575,105 @@ public final class ClaferParser {
             groupCard = Optional.of(new GroupKeyword(g.span(), g.text()));
         } else if (peek().kind() == TokenKind.INT) {
             groupCard = Optional.of(ncard());
+        } else if ((peek().kind() == TokenKind.WORD && isActiveParam(peek().text()) && is(peek(1), ".."))
+                || (!activeParamScopes.isEmpty() && is(peek(), "("))) {
+            groupCard = Optional.of(ncardExp());
         }
         Ident name = ident("the name of a clafer");
-        Optional<Super> superClafer = Optional.empty();
-        if (at(":")) {
-            Token s = take();
-            superClafer = Optional.of(new Super(from(s), exp26()));
+        List<Ident> typeParams = List.of();
+        if (at("<")) {
+            typeParams = typeParams();
         }
-        Optional<Reference> reference = Optional.empty();
-        if (at("->") || at("->>")) {
-            Token r = take();
-            Exp target = exp23();
-            reference = Optional.of(new Reference(from(r), r.text().equals("->>"), target));
+        boolean pushedParams = !typeParams.isEmpty();
+        if (pushedParams) {
+            Set<String> names = new java.util.HashSet<>();
+            typeParams.forEach(p -> names.add(p.text()));
+            activeParamScopes.push(names);
         }
-        Optional<Card> card = card();
-        Optional<Init> init = Optional.empty();
-        if (at("=") || at(":=")) {
-            Token i = take();
-            InitHow how = InitHow.Constant;
-            if (i.text().equals(":=")) {
-                how = accept("each") ? InitHow.Each : accept("together") ? InitHow.Together : InitHow.Default;
+        try {
+            List<Exp> dimensions = new ArrayList<>();
+            while (at("[") && isAdjacent(last(), peek())) {
+                take();
+                if (at("]")) {
+                    throw error(peek(), "Expected an indexed sequence size before ']' (add a space before '[' if you meant a constraint)");
+                }
+                boolean prevDelim = inDelimited;
+                inDelimited = true;
+                Exp dim;
+                try {
+                    dim = exp1();
+                } finally {
+                    inDelimited = prevDelim;
+                }
+                if (!accept("]")) {
+                    throw error(peek(), "Expected ']' after indexed sequence size but found " + show(peek())
+                            + "; add a space before '[' if you meant a constraint");
+                }
+                dimensions.add(dim);
             }
-            Exp value = exp();
-            init = Optional.of(new Init(from(i), how, value));
+            Optional<Super> superClafer = Optional.empty();
+            if (at(":")) {
+                Token s = take();
+                boolean prevType = inTypeContext;
+                inTypeContext = true;
+                try {
+                    superClafer = Optional.of(new Super(from(s), exp26()));
+                } finally {
+                    inTypeContext = prevType;
+                }
+            }
+            Optional<Reference> reference = Optional.empty();
+            if (at("->") || at("->>")) {
+                Token r = take();
+                boolean prevType = inTypeContext;
+                inTypeContext = true;
+                try {
+                    Exp target = exp23();
+                    reference = Optional.of(new Reference(from(r), r.text().equals("->>"), target));
+                } finally {
+                    inTypeContext = prevType;
+                }
+            }
+            Optional<Card> card = card();
+            Optional<Init> init = Optional.empty();
+            if (at("=") || at(":=")) {
+                Token i = take();
+                InitHow how = InitHow.Constant;
+                if (i.text().equals(":=")) {
+                    how = accept("each") ? InitHow.Each : accept("together") ? InitHow.Together : InitHow.Default;
+                }
+                Exp value = exp();
+                init = Optional.of(new Init(from(i), how, value));
+            }
+            Optional<ClaferTransition> transition = Optional.empty();
+            if (startsArrow()) {
+                Token t = peek();
+                TransArrow arrow = arrow();
+                Exp to = exp();
+                transition = Optional.of(new ClaferTransition(from(t), arrow, to));
+            }
+            Optional<Elements> elements = elements();
+            return new Clafer(from(start), isAbstract, modifiers, groupCard, name, typeParams, dimensions,
+                    superClafer, reference, card, init, transition, elements);
+        } finally {
+            if (pushedParams) {
+                activeParamScopes.pop();
+            }
         }
-        Optional<ClaferTransition> transition = Optional.empty();
-        if (startsArrow()) {
-            Token t = peek();
-            TransArrow arrow = arrow();
-            Exp to = exp();
-            transition = Optional.of(new ClaferTransition(from(t), arrow, to));
-        }
-        Optional<Elements> elements = elements();
-        return new Clafer(from(start), isAbstract, modifiers, groupCard, name, superClafer, reference, card, init,
-                transition, elements);
     }
 
-    private NCard ncard() {
+    private List<Ident> typeParams() {
+        expect("<");
+        List<Ident> params = new ArrayList<>();
+        params.add(ident("a parameter name"));
+        while (accept(",")) {
+            params.add(ident("a parameter name"));
+        }
+        expect(">");
+        return params;
+    }
+
+    private GCard ncard() {
         Token low = take();
         expect("..");
         Token high = peek();
@@ -493,25 +681,82 @@ public final class ClaferParser {
             pos++;
             return new NCard(from(low), low.text(), Optional.empty());
         }
-        if (high.kind() != TokenKind.INT) {
-            throw error(high, "Expected a number or '*' after '..' but found " + show(high));
+        if (high.kind() == TokenKind.INT) {
+            pos++;
+            return new NCard(from(low), low.text(), Optional.of(high.text()));
         }
-        pos++;
-        return new NCard(from(low), low.text(), Optional.of(high.text()));
+        if (high.kind() == TokenKind.WORD && isActiveParam(high.text()) || is(high, "(")) {
+            Exp highExp = cardBoundExp();
+            return new NCardExp(from(low), new Literal(low.span(), LiteralKind.Int, low.text()),
+                    Optional.of(highExp));
+        }
+        throw error(high, "Expected a number or '*' after '..' but found " + show(high));
+    }
+
+    private NCardExp ncardExp() {
+        Token start = peek();
+        Exp low = cardBoundExp();
+        expect("..");
+        if (accept("*")) {
+            return new NCardExp(from(start), low, Optional.empty());
+        }
+        Exp high = cardBoundExp();
+        return new NCardExp(from(start), low, Optional.of(high));
+    }
+
+    private Exp cardBoundExp() {
+        Token t = peek();
+        if (t.kind() == TokenKind.INT) {
+            take();
+            return new Literal(t.span(), LiteralKind.Int, t.text());
+        }
+        if (t.kind() == TokenKind.WORD) {
+            take();
+            return new ClaferId(t.span(), new Name(t.span(), List.of(new Ident(t.span(), t.text()))));
+        }
+        if (is(t, "(")) {
+            take();
+            Exp e = exp1();
+            expect(")");
+            parenthesized.add(e);
+            return e;
+        }
+        throw error(t, "Expected a cardinality bound expression but found " + show(t));
     }
 
     private Optional<Card> card() {
         Token t = peek();
         if (is(t, "?") || is(t, "+") || is(t, "*")) {
-            pos++;
+            take();
             return Optional.of(new CardSymbol(t.span(), t.text()));
         }
         if (t.kind() == TokenKind.INT) {
             if (is(peek(1), "..")) {
-                return Optional.of(ncard());
+                return Optional.of((Card) ncard());
             }
-            pos++;
+            take();
             return Optional.of(new CardNum(t.span(), t.text()));
+        }
+        if (t.kind() == TokenKind.WORD && isActiveParam(t.text()) && t.span().line() == last().span().line()) {
+            if (is(peek(1), "..")) {
+                return Optional.of(ncardExp());
+            }
+            if (!is(peek(1), ":") && !is(peek(1), "->") && !is(peek(1), "->>")) {
+                Exp e = cardBoundExp();
+                return Optional.of(new CardExp(e.span(), e));
+            }
+        }
+        if (!activeParamScopes.isEmpty() && is(t, "(") && t.span().line() == last().span().line()) {
+            Token start = t;
+            Exp e = cardBoundExp();
+            if (accept("..")) {
+                if (accept("*")) {
+                    return Optional.of(new NCardExp(from(start), e, Optional.empty()));
+                }
+                Exp high = cardBoundExp();
+                return Optional.of(new NCardExp(from(start), e, Optional.of(high)));
+            }
+            return Optional.of(new CardExp(from(start), e));
         }
         return Optional.empty();
     }
@@ -869,7 +1114,7 @@ public final class ClaferParser {
                 op = BinaryOp.NotIn;
             } else if ((t.kind() == TokenKind.SYMBOL || t.kind() == TokenKind.KEYWORD)
                     && Comparisons.containsKey(t.text())) {
-                pos++;
+                take();
                 op = Comparisons.get(t.text());
             } else {
                 return left;
@@ -942,7 +1187,7 @@ public final class ClaferParser {
         Exp left = exp17();
         while ((at("<<") && !startsGoalAhead()) || at(">>>") || (!inGoal && at(">>"))) {
             BinaryOp op = at("<<") ? BinaryOp.Shl : at(">>>") ? BinaryOp.LShr : BinaryOp.AShr;
-            pos++;
+            take();
             Exp right = exp17();
             left = new Binary(join(left, right), op, left, right);
         }
@@ -1042,7 +1287,7 @@ public final class ClaferParser {
 
     private Exp exp23() {
         Exp left = exp24();
-        while (at("++") || (!inCallArg && at(","))) {
+        while (at("++") || (allowCommaUnion && !inCallArg && at(","))) {
             BinaryOp op = at("++") ? BinaryOp.Union : BinaryOp.UnionCom;
             Token operator = take();
             Exp right = exp24();
@@ -1074,12 +1319,58 @@ public final class ClaferParser {
 
     private Exp exp26() {
         Exp left = exp27();
-        while (at(".")) {
-            pos++;
-            Exp right = exp27();
-            left = new Binary(join(left, right), BinaryOp.Join, left, right);
+        while (true) {
+            if (at(".")) {
+                pos++;
+                Exp right = exp27();
+                left = new Binary(join(left, right), BinaryOp.Join, left, right);
+            } else if (at("[") && isAdjacent(last(), peek())) {
+                take();
+                IndexArg arg;
+                if (at("]")) {
+                    throw error(peek(), "Expected an index expression before ']' (add a space before '[' if you meant a constraint)");
+                }
+                if (at("*") && is(peek(1), "]")) {
+                    Token star = take();
+                    arg = new IndexAll(star.span());
+                } else {
+                    boolean prevComma = allowCommaUnion;
+                    boolean prevType = inTypeContext;
+                    boolean prevCallArg = inCallArg;
+                    boolean prevGoal = inGoal;
+                    boolean prevDelim = inDelimited;
+                    allowCommaUnion = true;
+                    inTypeContext = false;
+                    inCallArg = false;
+                    inGoal = false;
+                    inDelimited = true;
+                    try {
+                        Exp first = exp1();
+                        if (accept("..")) {
+                            Exp second = exp1();
+                            arg = new IndexRange(join(first, second), first, second);
+                        } else {
+                            arg = new IndexSingle(first.span(), first);
+                        }
+                    } finally {
+                        allowCommaUnion = prevComma;
+                        inTypeContext = prevType;
+                        inCallArg = prevCallArg;
+                        inGoal = prevGoal;
+                        inDelimited = prevDelim;
+                    }
+                }
+                if (!at("]")) {
+                    throw error(peek(), "Expected ']' after subscript but found " + show(peek())
+                            + "; add a space before '[' if you meant a constraint");
+                }
+                Token close = take();
+                left = new IndexExp(new SourceSpan(left.span().line(), left.span().column(),
+                        close.span().endLine(), close.span().endColumn()), left, arg);
+            } else {
+                return left;
+            }
         }
-        return left;
     }
 
     private Exp exp27() {
@@ -1095,9 +1386,13 @@ public final class ClaferParser {
                     boolean prevCallArg = inCallArg;
                     boolean prevGoal = inGoal;
                     boolean prevDelim = inDelimited;
+                    boolean prevComma = allowCommaUnion;
+                    boolean prevType = inTypeContext;
                     inCallArg = true;
                     inGoal = false;
                     inDelimited = true;
+                    allowCommaUnion = true;
+                    inTypeContext = false;
                     List<Exp> args = new ArrayList<>();
                     try {
                         if (!at(")")) {
@@ -1110,11 +1405,19 @@ public final class ClaferParser {
                         inCallArg = prevCallArg;
                         inGoal = prevGoal;
                         inDelimited = prevDelim;
+                        allowCommaUnion = prevComma;
+                        inTypeContext = prevType;
                     }
                     expect(")");
                     return new Call(from(fn), new Ident(fn.span(), fn.text()), args);
                 }
                 Name name = name();
+                if (at("<") && (inTypeContext || isAdjacent(last(), peek()))) {
+                    Optional<TemplateApp> app = tryTemplateApp(name, inTypeContext);
+                    if (app.isPresent()) {
+                        return app.get();
+                    }
+                }
                 return new ClaferId(name.span(), name);
             }
             case INT -> {
@@ -1136,6 +1439,10 @@ public final class ClaferParser {
             default -> {
                 if (is(t, "(")) {
                     pos++;
+                    boolean prevComma = allowCommaUnion;
+                    boolean prevType = inTypeContext;
+                    allowCommaUnion = true;
+                    inTypeContext = false;
                     boolean prevCallArg = inCallArg;
                     boolean prevGoal = inGoal;
                     boolean prevDelim = inDelimited;
@@ -1146,6 +1453,8 @@ public final class ClaferParser {
                     try {
                         e = exp();
                     } finally {
+                        allowCommaUnion = prevComma;
+                        inTypeContext = prevType;
                         inCallArg = prevCallArg;
                         inGoal = prevGoal;
                         inDelimited = prevDelim;
@@ -1157,5 +1466,89 @@ public final class ClaferParser {
                 throw error(t, "Expected an expression but found " + show(t));
             }
         }
+    }
+
+    private Optional<TemplateApp> tryTemplateApp(Name name, boolean commit) {
+        int savedPos = pos;
+        int savedTemplateDepth = templateDepth;
+        Token savedPendingGt = pendingGt;
+        Token savedLastSplitGt = lastSplitGt;
+        boolean savedComma = allowCommaUnion;
+        boolean savedType = inTypeContext;
+        int savedDiagnostics = diagnostics.size();
+        int savedWarnings = warnings.size();
+        try {
+            expect("<");
+            templateDepth++;
+            allowCommaUnion = false;
+            inTypeContext = false;
+            List<Exp> args = new ArrayList<>();
+            args.add(templateArg());
+            while (accept(",")) {
+                args.add(templateArg());
+            }
+            Token close = consumeGt();
+            templateDepth--;
+            allowCommaUnion = savedComma;
+            inTypeContext = savedType;
+            SourceSpan span = new SourceSpan(name.span().line(), name.span().column(),
+                    close.span().endLine(), close.span().endColumn());
+            return Optional.of(new TemplateApp(span, name, args));
+        } catch (ParseError e) {
+            if (commit) {
+                templateDepth = savedTemplateDepth;
+                pendingGt = savedPendingGt;
+                lastSplitGt = savedLastSplitGt;
+                allowCommaUnion = savedComma;
+                inTypeContext = savedType;
+                throw e;
+            }
+            pos = savedPos;
+            templateDepth = savedTemplateDepth;
+            pendingGt = savedPendingGt;
+            lastSplitGt = savedLastSplitGt;
+            allowCommaUnion = savedComma;
+            inTypeContext = savedType;
+            while (diagnostics.size() > savedDiagnostics) {
+                diagnostics.remove(diagnostics.size() - 1);
+            }
+            while (warnings.size() > savedWarnings) {
+                warnings.remove(warnings.size() - 1);
+            }
+            return Optional.empty();
+        }
+    }
+
+    private Exp templateArg() {
+        if (at("if")) {
+            Token t = take();
+            boolean prevComma = allowCommaUnion;
+            boolean prevCallArg = inCallArg;
+            boolean prevGoal = inGoal;
+            allowCommaUnion = true;
+            inCallArg = false;
+            inGoal = false;
+            Exp cond;
+            try {
+                cond = exp3();
+            } finally {
+                allowCommaUnion = prevComma;
+                inCallArg = prevCallArg;
+                inGoal = prevGoal;
+            }
+            expect("then");
+            Exp thenExp = templateArg();
+            expect("else");
+            Exp elseExp = templateArg();
+            return new IfThenElse(from(t), cond, thenExp, elseExp);
+        }
+        // Shifts need parentheses here, since '>>' closes nested arguments.
+        Exp left = exp17();
+        while (at("&")) {
+            take();
+            Exp right = exp17();
+            left = new Binary(join(left, right), BinaryOp.BitAnd, left, right);
+        }
+        return left;
     }
 }

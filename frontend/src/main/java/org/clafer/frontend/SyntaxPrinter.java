@@ -3,6 +3,7 @@ package org.clafer.frontend;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import org.clafer.frontend.Syntax.*;
 
 /**
@@ -50,6 +51,33 @@ public final class SyntaxPrinter {
         docs.add(s);
     }
 
+    private void attach(String suffix) {
+        if (!docs.isEmpty()) {
+            int last = docs.size() - 1;
+            docs.set(last, docs.get(last) + suffix);
+        } else {
+            docs.add(suffix);
+        }
+    }
+
+    private static String printInlineExp(int level, Exp e) {
+        SyntaxPrinter sub = new SyntaxPrinter();
+        sub.exp(level, e);
+        return render(sub.docs);
+    }
+
+    private static String printTemplateArg(Exp e) {
+        if (e instanceof IfThenElse ite) {
+            return "if " + printInlineExp(10, ite.condition())
+                    + " then " + printTemplateArg(ite.then())
+                    + " else " + printTemplateArg(ite.otherwise());
+        }
+        boolean parens = (e instanceof Binary b && b.op() == BinaryOp.UnionCom)
+                || e.level() < 170;
+        String s = printInlineExp(0, e);
+        return parens ? "(" + s + ")" : s;
+    }
+
     private void declaration(Declaration d) {
         switch (d) {
             case EnumDecl e -> {
@@ -82,9 +110,17 @@ public final class SyntaxPrinter {
                     switch (g) {
                         case GroupKeyword k -> doc(k.keyword());
                         case NCard n -> ncard(n);
+                        case NCardExp n -> ncardExp(n);
                     }
                 });
                 doc(c.name().text());
+                if (!c.typeParams().isEmpty()) {
+                    attach("<" + c.typeParams().stream().map(Ident::text)
+                            .collect(Collectors.joining(", ")) + ">");
+                }
+                for (Exp dim : c.dimensions()) {
+                    attach("[" + printInlineExp(0, dim) + "]");
+                }
                 c.superClafer().ifPresent(s -> {
                     doc(":");
                     exp(260, s.exp());
@@ -141,6 +177,24 @@ public final class SyntaxPrinter {
                 inGoal = prevGoal;
                 doc(">>");
             }
+            case ForLoop f -> {
+                doc("for");
+                doc(f.var().text());
+                doc("in");
+                exp(0, f.low());
+                doc("..");
+                exp(0, f.high());
+                elements(Optional.of(f.elements()));
+            }
+            case StaticIf s -> {
+                doc("if");
+                exp(0, s.condition());
+                elements(Optional.of(s.thenElements()));
+                s.elseElements().ifPresent(el -> {
+                    doc("else");
+                    elements(Optional.of(el));
+                });
+            }
         }
     }
 
@@ -157,7 +211,9 @@ public final class SyntaxPrinter {
             switch (c) {
                 case CardSymbol s -> doc(s.symbol());
                 case CardNum n -> doc(n.number());
+                case CardExp e -> cardBound(e.exp());
                 case NCard n -> ncard(n);
+                case NCardExp n -> ncardExp(n);
             }
         });
     }
@@ -166,6 +222,26 @@ public final class SyntaxPrinter {
         doc(n.low());
         doc("..");
         doc(n.high().orElse("*"));
+    }
+
+    private void ncardExp(NCardExp n) {
+        cardBound(n.low());
+        doc("..");
+        if (n.high().isPresent()) {
+            cardBound(n.high().get());
+        } else {
+            doc("*");
+        }
+    }
+
+    private void cardBound(Exp e) {
+        if (e instanceof Literal || (e instanceof ClaferId id && id.name().path().size() == 1)) {
+            exp(0, e);
+        } else {
+            doc("(");
+            exp(0, e);
+            doc(")");
+        }
     }
 
     private void name(Name n) {
@@ -286,6 +362,27 @@ public final class SyntaxPrinter {
             case QuantExp q -> {
                 doc(q.quant().syntax());
                 exp(200, q.exp());
+            }
+            case IndexExp ix -> {
+                exp(260, ix.target());
+                String inner = switch (ix.arg()) {
+                    case IndexAll a -> "*";
+                    case IndexSingle s -> printInlineExp(0, s.index());
+                    case IndexRange r -> printInlineExp(0, r.low()) + " .. " + printInlineExp(0, r.high());
+                };
+                attach("[" + inner + "]");
+            }
+            case TemplateApp t -> {
+                name(t.name());
+                StringBuilder sb = new StringBuilder("<");
+                for (int k = 0; k < t.args().size(); k++) {
+                    if (k > 0) {
+                        sb.append(", ");
+                    }
+                    sb.append(printTemplateArg(t.args().get(k)));
+                }
+                sb.append('>');
+                attach(sb.toString());
             }
             case ClaferId c -> name(c.name());
             case Literal l -> doc(l.text());

@@ -24,7 +24,7 @@ public final class Syntax {
      * A node of the tree.
      */
     public sealed interface Node permits Model, Declaration, Ident, Name, TempModifier, GCard, Card, Super,
-            Reference, Init, ClaferTransition, Elements, TransArrow, PatternScope, Decl, Exp {
+            Reference, Init, ClaferTransition, Elements, TransArrow, PatternScope, Decl, IndexArg, Exp {
 
         /**
          * @return where the node is in the source
@@ -75,20 +75,25 @@ public final class Syntax {
     }
 
     /**
-     * An element: a clafer, a use of a clafer, a constraint, an objective
-     * or an assertion.
+     * An element: a clafer, a use of a clafer, a constraint, an objective,
+     * an assertion, a compile-time {@code for} loop, or a compile-time
+     * {@code if} block.
      */
-    public sealed interface Element extends Declaration permits Clafer, ClaferUse, Constraint, Goal, Assertion {
+    public sealed interface Element extends Declaration permits Clafer, ClaferUse, Constraint, Goal, Assertion,
+            ForLoop, StaticIf {
     }
 
     /**
-     * A clafer, e.g., {@code abstract xor A : B -> int ? = 3 { ... }}.
+     * A clafer, e.g., {@code abstract xor A<N> : B -> int ? = 3 { ... }} or
+     * {@code cell[9][9] : Cell}.
      *
      * @param span where it is
      * @param isAbstract whether it is written {@code abstract}
      * @param modifiers its temporal modifiers
      * @param groupCard its group cardinality, if written
      * @param name its name
+     * @param typeParams its compile-time parameters ({@code <N, M>}), if written
+     * @param dimensions its fixed-length array dimensions ({@code [9][9]}), if written
      * @param superClafer its super clafer, if written
      * @param reference its reference, if written
      * @param card its cardinality, if written
@@ -97,13 +102,47 @@ public final class Syntax {
      * @param elements its elements, if written, in braces or indented
      */
     public record Clafer(SourceSpan span, boolean isAbstract, List<TempModifier> modifiers, Optional<GCard> groupCard,
-            Ident name, Optional<Super> superClafer, Optional<Reference> reference, Optional<Card> card,
-            Optional<Init> init, Optional<ClaferTransition> transition, Optional<Elements> elements)
+            Ident name, List<Ident> typeParams, List<Exp> dimensions, Optional<Super> superClafer,
+            Optional<Reference> reference, Optional<Card> card, Optional<Init> init,
+            Optional<ClaferTransition> transition, Optional<Elements> elements)
             implements Element {
 
         public Clafer {
             modifiers = List.copyOf(modifiers);
+            typeParams = List.copyOf(typeParams);
+            dimensions = List.copyOf(dimensions);
         }
+
+        public Clafer(SourceSpan span, boolean isAbstract, List<TempModifier> modifiers, Optional<GCard> groupCard,
+                Ident name, Optional<Super> superClafer, Optional<Reference> reference, Optional<Card> card,
+                Optional<Init> init, Optional<ClaferTransition> transition, Optional<Elements> elements) {
+            this(span, isAbstract, modifiers, groupCard, name, List.of(), List.of(), superClafer, reference, card,
+                    init, transition, elements);
+        }
+    }
+
+    /**
+     * A compile-time indexed loop, {@code for i in lo..hi { ... }}.
+     *
+     * @param span where it is
+     * @param var the loop index variable
+     * @param low the inclusive lower bound expression
+     * @param high the inclusive upper bound expression
+     * @param elements the loop body elements
+     */
+    public record ForLoop(SourceSpan span, Ident var, Exp low, Exp high, Elements elements) implements Element {
+    }
+
+    /**
+     * A compile-time conditional block, {@code if cond { ... } [else { ... }]}.
+     *
+     * @param span where it is
+     * @param condition the compile-time boolean condition
+     * @param thenElements the elements emitted when the condition holds
+     * @param elseElements the elements emitted otherwise, if written
+     */
+    public record StaticIf(SourceSpan span, Exp condition, Elements thenElements, Optional<Elements> elseElements)
+            implements Element {
     }
 
     /**
@@ -223,7 +262,7 @@ public final class Syntax {
     /**
      * A group cardinality: a keyword or an interval.
      */
-    public sealed interface GCard extends Node permits GroupKeyword, NCard {
+    public sealed interface GCard extends Node permits GroupKeyword, NCard, NCardExp {
     }
 
     /**
@@ -237,10 +276,10 @@ public final class Syntax {
     }
 
     /**
-     * A cardinality: {@code ?}, {@code +}, {@code *}, a number or an
-     * interval.
+     * A cardinality: {@code ?}, {@code +}, {@code *}, a number, a
+     * compile-time integer expression, or an interval.
      */
-    public sealed interface Card extends Node permits CardSymbol, CardNum, NCard {
+    public sealed interface Card extends Node permits CardSymbol, CardNum, CardExp, NCard, NCardExp {
     }
 
     /**
@@ -262,6 +301,15 @@ public final class Syntax {
     }
 
     /**
+     * A cardinality written as a compile-time integer expression, e.g., {@code N} or {@code (N - 1)}.
+     *
+     * @param span where it is
+     * @param exp the expression
+     */
+    public record CardExp(SourceSpan span, Exp exp) implements Card {
+    }
+
+    /**
      * An interval, {@code 2..3} or {@code 2..*}, of a cardinality or of a
      * group cardinality.
      *
@@ -270,6 +318,16 @@ public final class Syntax {
      * @param high the upper bound as written, empty for {@code *}
      */
     public record NCard(SourceSpan span, String low, Optional<String> high) implements Card, GCard {
+    }
+
+    /**
+     * A parameterized interval, e.g., {@code 0..N}, {@code S..*}, or {@code 1..(N - 1)}.
+     *
+     * @param span where it is
+     * @param low the lower bound expression
+     * @param high the upper bound expression, empty for {@code *}
+     */
+    public record NCardExp(SourceSpan span, Exp low, Optional<Exp> high) implements Card, GCard {
     }
 
     /**
@@ -391,6 +449,31 @@ public final class Syntax {
         }
     }
 
+    /**
+     * A subscript argument inside {@code [...]}: a single index, an inclusive
+     * range slice {@code lo..hi}, or the wildcard {@code *}.
+     */
+    public sealed interface IndexArg extends Node permits IndexSingle, IndexRange, IndexAll {
+    }
+
+    /**
+     * A single index, {@code [i]}.
+     */
+    public record IndexSingle(SourceSpan span, Exp index) implements IndexArg {
+    }
+
+    /**
+     * An inclusive slice range, {@code [lo..hi]}.
+     */
+    public record IndexRange(SourceSpan span, Exp low, Exp high) implements IndexArg {
+    }
+
+    /**
+     * A full-dimension wildcard, {@code [*]}.
+     */
+    public record IndexAll(SourceSpan span) implements IndexArg {
+    }
+
     // ------------------------------------------------------------------
     // Expressions
     // ------------------------------------------------------------------
@@ -398,7 +481,7 @@ public final class Syntax {
      * An expression.
      */
     public sealed interface Exp extends Node permits TransitionExp, Quantified, IfThenElse, Let, Pattern, Anchor,
-            Binary, Unary, QuantExp, ClaferId, Literal, Call {
+            Binary, Unary, QuantExp, IndexExp, TemplateApp, ClaferId, Literal, Call {
 
         /**
          * @return the precedence level of the expression (scaled by 10 from
@@ -664,6 +747,42 @@ public final class Syntax {
         @Override
         public int level() {
             return 160;
+        }
+    }
+
+    /**
+     * A subscript or slice expression, e.g., {@code cell[r][c]}, {@code cell[r][0..8]},
+     * or {@code cell[*][c]}.
+     *
+     * @param span where it is
+     * @param target the subscripted expression
+     * @param arg the index, slice range, or wildcard
+     */
+    public record IndexExp(SourceSpan span, Exp target, IndexArg arg) implements Exp {
+
+        @Override
+        public int level() {
+            return 260;
+        }
+    }
+
+    /**
+     * A parameterized abstract clafer instantiation, e.g., {@code Word<8>} or
+     * {@code Grid<9, 9, Digit>}.
+     *
+     * @param span where it is
+     * @param name the template clafer name
+     * @param args its compile-time arguments
+     */
+    public record TemplateApp(SourceSpan span, Name name, List<Exp> args) implements Exp {
+
+        public TemplateApp {
+            args = List.copyOf(args);
+        }
+
+        @Override
+        public int level() {
+            return 270;
         }
     }
 

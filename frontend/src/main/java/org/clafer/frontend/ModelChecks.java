@@ -191,6 +191,8 @@ final class ModelChecks {
             case Syntax.CardSymbol s -> s.symbol().equals("*");
             case Syntax.NCard n -> n.high().isEmpty() && Long.parseLong(n.low()) == 0;
             case Syntax.CardNum n -> false;
+            case Syntax.CardExp e -> false;
+            case Syntax.NCardExp n -> false;
         };
     }
 
@@ -201,7 +203,10 @@ final class ModelChecks {
         return switch (card) {
             case Syntax.CardSymbol s -> s.symbol();
             case Syntax.CardNum n -> n.number();
+            case Syntax.CardExp e -> SyntaxPrinter.print(e.exp()).trim();
             case Syntax.NCard n -> n.low() + ".." + n.high().orElse("*");
+            case Syntax.NCardExp n -> SyntaxPrinter.print(n.low()).trim() + ".."
+                    + n.high().map(h -> SyntaxPrinter.print(h).trim()).orElse("*");
         };
     }
 

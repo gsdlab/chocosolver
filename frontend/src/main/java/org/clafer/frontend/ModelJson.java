@@ -73,6 +73,8 @@ final class ModelJson {
             case Syntax.Constraint c -> out.add(constraint(true, c.exps().get(0)));
             case Syntax.Assertion a -> out.add(constraint(false, a.exps().get(0)));
             case Syntax.Goal g -> out.add(new TypedCore.Goal(maximizes(g), exported(g)));
+            case Syntax.ForLoop fl -> throw new IllegalStateException("Unexpanded for loop");
+            case Syntax.StaticIf si -> throw new IllegalStateException("Unexpanded static if");
         }
     }
 

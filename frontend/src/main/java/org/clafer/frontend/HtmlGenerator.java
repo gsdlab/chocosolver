@@ -174,8 +174,17 @@ public final class HtmlGenerator {
                 c.groupCard().ifPresent(g -> out.append(switch (g) {
                     case GroupKeyword k -> keyword(k.keyword()) + " ";
                     case NCard n -> interval(n) + " ";
+                    case NCardExp n -> cardBoundHtml(n.low()) + ".."
+                            + n.high().map(this::cardBoundHtml).orElse("*") + " ";
                 }));
                 out.append(ident(c.name(), true));
+                if (!c.typeParams().isEmpty()) {
+                    out.append("&lt;").append(c.typeParams().stream().map(p -> escape(p.text()))
+                            .collect(Collectors.joining(", "))).append("&gt;");
+                }
+                for (Exp dim : c.dimensions()) {
+                    out.append('[').append(exp(dim, 0)).append(']');
+                }
                 c.superClafer().ifPresent(s -> out.append(keyword(" : ")).append(exp(s.exp(), 260)));
                 c.reference().ifPresent(r -> out.append(keyword(r.bag() ? " ->> " : " -> ")).append(exp(r.exp(), 230)));
                 out.append(card(c.card()));
@@ -214,6 +223,28 @@ public final class HtmlGenerator {
                 g.exps().forEach(e -> out.append(exp(e, 0, true, false)));
                 out.append("&gt;&gt;");
             }
+            case ForLoop fl -> {
+                out.append(keyword("for")).append(' ').append(escape(fl.var().text())).append(' ')
+                        .append(keyword("in")).append(' ').append(exp(fl.low(), 0))
+                        .append("..").append(exp(fl.high(), 0));
+                children = Optional.of(fl.elements());
+                headerLine = fl.var().span().line();
+            }
+            case StaticIf si -> {
+                out.append(keyword("if")).append(' ').append(exp(si.condition(), 0));
+                eventsBefore(si.condition().span().endLine(), Integer.MAX_VALUE);
+                out.append('\n');
+                si.thenElements().elements().forEach(e -> declaration(e, depth + 1));
+                si.elseElements().ifPresent(el -> {
+                    eventsBefore(el.span().line(), 0);
+                    out.append(keyword("else")).append('\n');
+                    el.elements().forEach(e -> declaration(e, depth + 1));
+                });
+                eventsBefore(d.span().endLine(), d.span().endColumn());
+                out.append("</div>\n");
+                containers.remove(containers.size() - 1);
+                return;
+            }
         }
         // A comment on a declaration's first line precedes its nested declarations.
         eventsBefore(headerLine, Integer.MAX_VALUE);
@@ -229,8 +260,31 @@ public final class HtmlGenerator {
         return c.map(x -> " " + switch (x) {
             case CardSymbol s -> s.symbol();
             case CardNum n -> n.number();
+            case CardExp e -> escape(cardBoundText(e.exp()));
             case NCard n -> interval(n);
+            case NCardExp n -> escape(cardBoundText(n.low()) + ".."
+                    + n.high().map(HtmlGenerator::cardBoundText).orElse("*"));
         }).orElse("");
+    }
+
+    private String cardBoundHtml(Exp e) {
+        String s = exp(e, 0);
+        return (e instanceof Literal || (e instanceof ClaferId id && id.name().path().size() == 1)) ? s : "(" + s + ")";
+    }
+
+    private String templateArgHtml(Exp e) {
+        if (e instanceof IfThenElse ite) {
+            return keyword("if") + " " + exp(ite.condition(), 10) + " " + keyword("then") + " "
+                    + templateArgHtml(ite.then()) + " " + keyword("else") + " " + templateArgHtml(ite.otherwise());
+        }
+        boolean parens = (e instanceof Binary b && b.op() == BinaryOp.UnionCom) || e.level() < 170;
+        String s = exp(e, 0);
+        return parens ? "(" + s + ")" : s;
+    }
+
+    private static String cardBoundText(Exp e) {
+        String s = SyntaxPrinter.print(e).trim();
+        return (e instanceof Literal || (e instanceof ClaferId id && id.name().path().size() == 1)) ? s : "(" + s + ")";
     }
 
     private String arrow(TransArrow a) {
@@ -274,6 +328,13 @@ public final class HtmlGenerator {
                 yield op + exp(u.exp(), u.op().operandLevel(), childGoal, childCallArg);
             }
             case QuantExp q -> keyword(q.quant().syntax()) + " " + exp(q.exp(), 200, childGoal, childCallArg);
+            case IndexExp ix -> exp(ix.target(), 260) + "[" + switch (ix.arg()) {
+                case IndexAll a -> "*";
+                case IndexSingle s -> exp(s.index(), 0);
+                case IndexRange r -> exp(r.low(), 0) + ".." + exp(r.high(), 0);
+            } + "]";
+            case TemplateApp t -> t.name().path().stream().map(x -> ident(x, false)).collect(Collectors.joining("\\"))
+                    + "&lt;" + t.args().stream().map(this::templateArgHtml).collect(Collectors.joining(", ")) + "&gt;";
             case Quantified q -> keyword(q.quant().syntax() + (q.disj() ? " disj" : "")) + " "
                     + q.decl().locals().stream().map(x -> escape(x.text())).collect(Collectors.joining("; "))
                     + keyword(" : ") + exp(q.decl().exp(), 210) + " | " + exp(q.body(), 10, childGoal, childCallArg);
