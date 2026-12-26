@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.util.List;
 import java.util.stream.IntStream;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 import org.junit.Test;
@@ -32,6 +33,56 @@ public class ResolverTest {
         assertEquals(List.of(), errors("a -> integer\nb -> integer\n[ 1 in (a ++ b) ]\n"));
         assertEquals(List.of(), errors("a -> integer\nb -> decimal\n[ 1.0 in (a ++ b) ]\n"));
         assertEquals(List.of(), errors("a ?\nb ?\n[ a ++ b ]\n"));
+    }
+
+    @Test
+    public void nestedReferenceUnionsPreserveObjectDomains() {
+        for (String union : List.of("a ++ b ++ c", "(a ++ b) ++ c", "a ++ (b ++ c)",
+                "c ++ b ++ a")) {
+            var result = ToIr.toIr("a -> integer = 1\nb -> integer = 1\nc -> integer = 1\n"
+                    + "[ all x : (" + union + ") | x.dref = 1 ]\n");
+            assertEquals(union, List.of(), result.messages());
+            String explicit = ExplicitPrinter.print(result.model(), false);
+            String domain = explicit.substring(explicit.indexOf("[all x"), explicit.indexOf(" |"));
+            assertTrue(explicit, !domain.contains(".dref"));
+        }
+    }
+
+    @Test
+    public void unionRejectsIncompatibleValuesButRetainsNumericAndObjectCoercions() {
+        for (String source : List.of("a\n[ some (a ++ 1) ]\n", "[ some (1 ++ \"x\") ]\n")) {
+            List<String> messages = errors(source);
+            assertTrue(source, !messages.isEmpty());
+            assertTrue(messages.toString(), messages.getFirst().contains("compatible"));
+        }
+        for (String source : List.of(
+                "a -> integer\nb -> integer\nc -> integer\n[ 1 in (a ++ b ++ c) ]\n",
+                "a -> integer\nb -> decimal\nc -> integer\n[ 1.0 in (a ++ b ++ c) ]\n",
+                "abstract Person\np : Person\nr -> Person\n[ r ++ p in Person ]\n",
+                "a -> integer\nb -> integer\n[ #(a.dref ++ b.dref) = 1 ]\n")) {
+            assertEquals(source, List.of(), errors(source));
+        }
+    }
+
+    @Test
+    public void bitVectorUnionsPreserveContextualCoercionsAndSpecificErrors() {
+        for (String source : List.of(
+                "[ bv8(2) in bv8(1) ++ (2 ++ 3) ]\n",
+                "[ bv8(2) in (1 ++ 2) ++ bv8(3) ]\n",
+                "[ bv8(2) in bv8(1) ++ bv8(2) ]\n")) {
+            assertEquals(source, List.of(), errors(source));
+        }
+        for (String expression : List.of("bv8(1) ++ bv16(2)", "bv16(2) ++ bv8(1)")) {
+            List<String> messages = errors("[ some (" + expression + ") ]\n");
+            assertFalse(messages.isEmpty());
+            assertTrue(messages.toString(), messages.getFirst().contains("width mismatch"));
+        }
+        List<String> overflow = errors("[ some (bv8(1) ++ 256) ]\n");
+        assertFalse(overflow.isEmpty());
+        assertTrue(overflow.toString(), overflow.getFirst().contains("does not fit in bv8"));
+        List<String> symbolic = errors("n -> integer\n[ some (bv8(1) ++ n) ]\n");
+        assertFalse(symbolic.isEmpty());
+        assertTrue(symbolic.toString(), symbolic.getFirst().contains("Cannot mix bitvector bv8 with integer"));
     }
 
     @Test

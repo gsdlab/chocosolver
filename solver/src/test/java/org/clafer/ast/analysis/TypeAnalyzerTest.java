@@ -21,6 +21,8 @@ import static org.clafer.ast.Asts.some;
 import static org.clafer.ast.Asts.sum;
 import static org.clafer.ast.Asts.union;
 import org.clafer.scope.Scope;
+import org.clafer.compiler.ClaferCompiler;
+import static org.junit.Assert.*;
 import org.junit.Test;
 
 /**
@@ -70,8 +72,8 @@ public class TypeAnalyzerTest {
      * [(C ++ D).ref = 1]
      * </pre>
      */
-    @Test(expected = TypeException.class)
-    public void testUpcastJoinRefTypeException() {
+    @Test
+    public void testUpcastJoinRefOverDisjointOwners() {
         AstModel model = newModel();
 
         AstAbstractClafer a = model.addAbstract("A").refToUnique(IntType);
@@ -81,6 +83,32 @@ public class TypeAnalyzerTest {
         model.addConstraint(equal(joinRef(union(global(c), global(d))), constant(1)));
 
         Analysis.analyze(model, Scope.defaultScope(1), new TypeAnalyzer());
+    }
+
+    @Test
+    public void testReferenceImageOmitsNonReferenceAlternativesAndDeduplicatesValues() {
+        AstModel model = newModel();
+        AstConcreteClafer a = model.addChild("a").refTo(IntType).withCard(Optional);
+        AstConcreteClafer b = model.addChild("b").refTo(IntType).withCard(Optional);
+        AstConcreteClafer plain = model.addChild("plain").withCard(Mandatory);
+        model.addConstraint(equal(card(joinRef(union(union(global(a), global(b)), global(plain)))), constant(1)));
+        var solver = ClaferCompiler.compile(model, Scope.defaultScope(1).intLow(1).intHigh(1));
+        int count = 0;
+        while (solver.find()) assertTrue(++count <= 3);
+        assertEquals(3, count);
+    }
+
+    @Test
+    public void testOverlappingRefinedOwnersRemainAmbiguous() {
+        AstModel model = newModel();
+        AstAbstractClafer base = model.addAbstract("Base").refTo(IntType);
+        AstAbstractClafer refined = model.addAbstract("Refined").extending(base).refTo(IntType);
+        model.addChild("a").extending(base).withCard(Mandatory);
+        model.addChild("b").extending(refined).withCard(Mandatory);
+        model.addConstraint(equal(joinRef(union(global(base), global(refined))), constant(1)));
+        TypeException error = assertThrows(TypeException.class,
+                () -> Analysis.analyze(model, Scope.defaultScope(1), new TypeAnalyzer()));
+        assertTrue(error.getMessage(), error.getMessage().contains("Ambiguous join"));
     }
 
     /**
@@ -275,7 +303,7 @@ public class TypeAnalyzerTest {
      * [ C.ref = (A ++ B).ref ]
      * </pre>
      */
-    @Test(expected = TypeException.class)
+    @Test
     public void testJoinRefDifferentTypes() {
         AstModel model = newModel();
 

@@ -278,6 +278,16 @@ final class Resolver {
         return t1.equals(t2) ? t1 : new TUnion(List.of(t1, t2));
     }
 
+    private static boolean compatibleUnion(Type left, Type right) {
+        if (left.equals(NoClaferT) || right.equals(NoClaferT)) return true;
+        if (left instanceof TMap map) return compatibleUnion(map.ta(), right);
+        if (right instanceof TMap map) return compatibleUnion(left, map.ta());
+        if (left instanceof TUnion union) return union.un().stream().allMatch(t -> compatibleUnion(t, right));
+        if (right instanceof TUnion union) return union.un().stream().allMatch(t -> compatibleUnion(left, t));
+        if (left instanceof TClafer && right instanceof TClafer) return true;
+        return left instanceof Prim a && right instanceof Prim b && (a == b || numeric(a) && numeric(b));
+    }
+
     private static Type collapse(TUnion u) {
         return u.un().size() == 1 ? u.un().get(0) : u;
     }
@@ -2182,11 +2192,18 @@ final class Resolver {
                             }
                             continue;
                         }
-                        unions.add(typed(p, union(a1.type(), a2.type()), new Fun("++", List.of(a1, a2))));
+                        // Coercion alternatives must agree on collection kind. A mixed
+                        // object/value union can otherwise hide a partial implicit dereference.
+                        if (compatibleUnion(a1.type(), a2.type())) {
+                            unions.add(typed(p, union(a1.type(), a2.type()), new Fun("++", List.of(a1, a2))));
+                        }
                     }
                 }
                 if (unions.isEmpty() && !bvErrors.isEmpty()) {
                     return prioritizeBvErrors(bvErrors);
+                }
+                if (unions.isEmpty()) {
+                    return List.of(Alt.err(pos, "Set union requires compatible object or primitive operands"));
                 }
                 List<Alt> sorted = new ArrayList<>(unions);
                 sorted.sort(java.util.Comparator.comparing((Alt a) -> isTBoolean(a.ok().type()))
