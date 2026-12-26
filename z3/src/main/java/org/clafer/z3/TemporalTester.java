@@ -50,7 +50,7 @@ final class TemporalTester {
     static final int MAX_HOUDINI_TIMEOUT_MS = 2000;
     static final int MAX_UPFRONT_PROBE_TIMEOUT_MS = 1000;
     private static final int MIN_UPFRONT_PROBE_BUDGET_MS = 50;
-    private record TesterKey(int expId, int selfId, Map<String, ConstBinding> locals, boolean positive) {}
+    private record TesterKey(int expId, int selfId, Map<String, ConstBinding> locals, boolean positive, boolean underBarrier) {}
     private record AnchorKey(boolean initially, int selfId) {}
 
     final Context ctx;
@@ -408,6 +408,7 @@ final class TemporalTester {
     // Compositional Pnueli–Zaks compiler for frame-constant environments
     // ------------------------------------------------------------------
 
+    /** Under a counting/value barrier, use Formula.raw at every descendant. */
     FramePair compileFormula(Exp exp, int selfId, Map<String, Value> constLocals,
             boolean positive, boolean underBarrier) {
         EncodingBudget.check();
@@ -415,13 +416,9 @@ final class TemporalTester {
             return compileFormula(c.args().getFirst(), selfId, constLocals, positive, underBarrier);
 
         Map<String, ConstBinding> keyLocals = constBindingKey(constLocals);
-        TesterKey key = new TesterKey(expIds.computeIfAbsent(exp, e -> expIds.size()), selfId, keyLocals, positive);
+        TesterKey key = new TesterKey(expIds.computeIfAbsent(exp, e -> expIds.size()), selfId, keyLocals, positive, underBarrier);
         FramePair cached = testerCache.get(key);
-        if (cached != null) {
-            // Even on cache hit, check barrier safety status if now reached under a counting barrier.
-            if (underBarrier && containsFutureFixpoint(exp)) exactSafetyModel = false;
-            return cached;
-        }
+        if (cached != null) return cached;
         FramePair built = compileFormulaUncached(exp, selfId, constLocals, positive, underBarrier);
         testerCache.put(key, built);
         return built;
@@ -429,6 +426,10 @@ final class TemporalTester {
 
     private FramePair compileFormulaUncached(Exp exp, int selfId, Map<String, Value> constLocals,
             boolean positive, boolean underBarrier) {
+        // Inside one/lone (Formula.raw), negative truth is the classical complement
+        // of the complete positive formula, never its signed temporal dual.
+        if (underBarrier && !positive)
+            return negatePair(compileFormula(exp, selfId, constLocals, true, true));
         switch (exp) {
             case Call c when c.isLet() -> {
                 if (containsTemporalX(c)) {
@@ -860,6 +861,10 @@ final class TemporalTester {
             return evaluators.get(t).bool(fp.truth()[t], fp.defined()[t]);
         }
 
+        if (underBarrier && !positive) {
+            Value value = evaluateSingle(exp, env, t, true, true, offset);
+            return boolVal(not1(truthOf(value)), value.defined());
+        }
         switch (exp) {
             case Call c when c.isLet() -> {
                 return withEvalContext(offset, () -> evaluatorAt(t).let(c, atEnv(env, t),
@@ -1095,6 +1100,13 @@ final class TemporalTester {
         };
     }
 
+    FramePair negatePair(FramePair value) {
+        if (value == null) return null;
+        BoolExpr[] truths = new BoolExpr[horizon + 1];
+        for (int t = 0; t <= horizon; t++) truths[t] = not1(value.truth()[t]);
+        return new FramePair(value.defined(), truths);
+    }
+
     private FramePair combinePairs(FramePair a, FramePair b, boolean conjunction) {
         BoolExpr[] defs = new BoolExpr[horizon + 1];
         BoolExpr[] truths = new BoolExpr[horizon + 1];
@@ -1161,10 +1173,4 @@ final class TemporalTester {
         return false;
     }
 
-    private static boolean containsFutureFixpoint(Ir.Node node) {
-        if (node instanceof Temporal t && (t.op() == TemporalOp.G || t.op() == TemporalOp.W
-                || t.op() == TemporalOp.F || t.op() == TemporalOp.U)) return true;
-        for (Ir.Node child : Core.children(node)) if (containsFutureFixpoint(child)) return true;
-        return false;
-    }
 }
