@@ -2,10 +2,12 @@ package org.clafer.z3;
 
 import com.microsoft.z3.*;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 import org.clafer.frontend.Ir;
 import org.clafer.frontend.SourceSpan;
@@ -145,33 +147,65 @@ final class SolverSession implements AutoCloseable {
             if (sources.get(t.name()).description().startsWith("definedness of constraint")) defs.add(t);
         }
         if (defs.isEmpty()) return false;
-        java.util.Set<Expr<?>> unitTrue = new java.util.HashSet<>();
+        // Definedness obligations must never be premises of their own redundancy proof.
+        List<BoolExpr> premises = new ArrayList<>(definitions);
         for (Tracked t : tracked) {
             if (!sources.get(t.name()).description().startsWith("definedness of constraint")) {
-                collectUnitTrue(t.condition(), unitTrue);
+                premises.add(t.condition());
             }
         }
+        Set<Expr<?>> unitTrue = new HashSet<>();
+        propagateUnitTrue(premises, unitTrue);
         for (Tracked d : defs) {
-            if (!isImpliedByUnitTrue(d.condition(), unitTrue)) return true;
+            if (!isImpliedByUnitTrue(d.condition(), unitTrue, premises)) return true;
         }
         return false;
     }
 
-    private static void collectUnitTrue(Expr<?> expr, java.util.Set<Expr<?>> out) {
+    /** Positive Horn closure, including mandatory descendants of known-present clafers. */
+    private static void propagateUnitTrue(List<BoolExpr> premises, Set<Expr<?>> unitTrue) {
+        int previousSize;
+        do {
+            previousSize = unitTrue.size();
+            for (BoolExpr premise : premises) collectUnitTrue(premise, unitTrue);
+        } while (unitTrue.size() != previousSize);
+    }
+
+    private static void collectUnitTrue(Expr<?> expr, Set<Expr<?>> out) {
         if (expr.isAnd()) {
             for (Expr<?> arg : expr.getArgs()) collectUnitTrue(arg, out);
+        } else if (expr.isImplies()) {
+            Expr<?>[] args = expr.getArgs();
+            if (isKnownTrue(args[0], out)) collectUnitTrue(args[1], out);
         } else if (expr.isConst() && expr.isBool() && !expr.isTrue() && !expr.isFalse()) {
             out.add(expr);
         }
     }
 
-    private static boolean isImpliedByUnitTrue(Expr<?> expr, java.util.Set<Expr<?>> unitTrue) {
+    private static boolean isKnownTrue(Expr<?> expr, Set<Expr<?>> unitTrue) {
         if (expr.isTrue() || unitTrue.contains(expr)) return true;
         if (expr.isAnd()) {
-            for (Expr<?> arg : expr.getArgs()) if (!isImpliedByUnitTrue(arg, unitTrue)) return false;
+            for (Expr<?> arg : expr.getArgs()) if (!isKnownTrue(arg, unitTrue)) return false;
             return true;
         }
-        if (expr.isImplies()) return isImpliedByUnitTrue(expr.getArgs()[1], unitTrue);
+        return false;
+    }
+
+    private static boolean isImpliedByUnitTrue(Expr<?> expr, Set<Expr<?>> unitTrue, List<BoolExpr> premises) {
+        if (isKnownTrue(expr, unitTrue)) return true;
+        if (expr.isAnd()) {
+            for (Expr<?> arg : expr.getArgs()) if (!isImpliedByUnitTrue(arg, unitTrue, premises)) return false;
+            return true;
+        }
+        if (expr.isImplies()) {
+            // An optional parent's presence is available only while proving this consequent.
+            Expr<?>[] args = expr.getArgs();
+            if (isKnownTrue(args[1], unitTrue)) return true;
+            Set<Expr<?>> assumedTrue = new HashSet<>(unitTrue);
+            collectUnitTrue(args[0], assumedTrue);
+            if (assumedTrue.size() != unitTrue.size()) propagateUnitTrue(premises, assumedTrue);
+            return isImpliedByUnitTrue(args[1], assumedTrue, premises);
+        }
         return false;
     }
 
