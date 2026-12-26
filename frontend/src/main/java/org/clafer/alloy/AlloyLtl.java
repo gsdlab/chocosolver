@@ -1086,6 +1086,8 @@ final class AlloyLtl {
         List<PExp> exps = f.exps();
         IrTrace trace = new IrPExp(pid);
         if (op.equals("$value")) return brArg(genPExp(resPath, exps.getFirst()));
+        if (op.equals("$sum")) return cconcat(cs("(sum "), genPExp2(resPath, exps.get(0)),
+                cs(" : "), genPExp2(resPath, exps.get(1)), cs(" | "), genPExp(resPath, exps.get(2)), cs(")"));
         if (op.equals("$comprehension")) return cconcat(cs("{"), genPExp2(resPath, exps.get(0)),
                 cs(" : "), genPExp2(resPath, exps.get(1)), cs(" | "), genPExp(resPath, exps.get(2)), cs("}"));
         if (op.equals("$guard")) return genIFunExp(pid, resPath, new IFunExp(iImpl, exps));

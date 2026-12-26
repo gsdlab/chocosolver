@@ -138,6 +138,8 @@ public final class ExplicitPrinter {
                     .collect(Collectors.joining(" " + e.op().syntax() + " "));
             case IfThenElse e -> "if " + operand(e.condition()) + " then " + operand(e.then())
                     + " else " + operand(e.otherwise());
+            case FilteredAggregate a -> (a.product() ? "product " : "sum ") + a.local().text() + " : "
+                    + operand(a.domain()) + " where " + operand(a.filter()) + " | " + operand(a.body());
             case Quantified e -> e.quantifier().keyword() + " "
                     + e.decls().stream().map(ExplicitPrinter::decl).collect(Collectors.joining(", "))
                     + " | " + print(e.body());

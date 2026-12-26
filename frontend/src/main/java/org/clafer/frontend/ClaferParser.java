@@ -108,6 +108,11 @@ public final class ClaferParser {
     private Token lastSplitGt = null;
     // Inside << ... >> outside parentheses, '>>' closes the goal rather than starting an arithmetic shift.
     private boolean inGoal = false;
+    /**
+     * Inside a filtered aggregate's filter, a top-level {@code |} ends the filter
+     * rather than continuing a bitwise or; a parenthesized bitwise or still parses.
+     */
+    private boolean inAggregateFilter = false;
     // Inside a built-in call's argument list outside parentheses, ',' separates arguments rather than set union.
     private boolean inCallArg = false;
     // Inside [...] or (...), a top-level goal << min/max/minimize/maximize ... >> cannot follow an expression.
@@ -1126,6 +1131,31 @@ public final class ClaferParser {
 
     private Exp exp16() {
         Token t = peek();
+        if ((is(t, "sum") || is(t, "product")) && peek(1).kind() == TokenKind.WORD && is(peek(2), ":")) {
+            take();
+            Token binder = peek();
+            Ident local = ident("the name of a comprehension variable");
+            if (Set.of("Sing", "root", "this", "parent", "dref", "int", "integer", "string", "real",
+                    "double", "bool", "boolean", "noclafer").contains(local.text())) {
+                throw error(binder, "Reserved comprehension variable name '" + local.text() + "'");
+            }
+            expect(":");
+            Exp domain = exp21();
+            // Contextual delimiter: `where` remains a legal clafer name.
+            if (!peek().text().equals("where")) throw error(peek(), "Expected 'where' after the comprehension domain");
+            take();
+            boolean prevFilter = inAggregateFilter;
+            inAggregateFilter = true;
+            Exp filter;
+            try {
+                filter = exp1();
+            } finally {
+                inAggregateFilter = prevFilter;
+            }
+            expect("|");
+            Exp body = exp16();
+            return new FilteredAggregate(from(t), t.text().equals("product"), local, domain, filter, body);
+        }
         if (t.kind() == TokenKind.KEYWORD && Quants.containsKey(t.text())) {
             pos++;
             Exp e = exp20();
@@ -1141,7 +1171,7 @@ public final class ClaferParser {
 
     private Exp expBitOr() {
         Exp left = expBitXor();
-        while (at("|")) {
+        while (!inAggregateFilter && at("|")) {
             pos++;
             Exp right = expBitXor();
             left = new Binary(join(left, right), BinaryOp.BitOr, left, right);
@@ -1249,6 +1279,10 @@ public final class ClaferParser {
                 : is(t, "-") ? UnaryOp.Minus : null;
         if (op != null) {
             pos++;
+            if ((op == UnaryOp.Sum || op == UnaryOp.Product)
+                    && peek().kind() == TokenKind.WORD && is(peek(1), ":")) {
+                throw error(t, "Parenthesize the filtered aggregate in this arithmetic expression");
+            }
             Exp e = op == UnaryOp.Minus ? exp20BitNot() : exp21();
             return new Unary(prefix(t, e), op, e);
         }
@@ -1338,11 +1372,13 @@ public final class ClaferParser {
                     boolean prevType = inTypeContext;
                     boolean prevCallArg = inCallArg;
                     boolean prevGoal = inGoal;
+                    boolean prevFilter = inAggregateFilter;
                     boolean prevDelim = inDelimited;
                     allowCommaUnion = true;
                     inTypeContext = false;
                     inCallArg = false;
                     inGoal = false;
+                    inAggregateFilter = false;
                     inDelimited = true;
                     try {
                         Exp first = exp1();
@@ -1357,6 +1393,7 @@ public final class ClaferParser {
                         inTypeContext = prevType;
                         inCallArg = prevCallArg;
                         inGoal = prevGoal;
+                        inAggregateFilter = prevFilter;
                         inDelimited = prevDelim;
                     }
                 }
@@ -1385,11 +1422,13 @@ public final class ClaferParser {
                     expect("(");
                     boolean prevCallArg = inCallArg;
                     boolean prevGoal = inGoal;
+                    boolean prevFilter = inAggregateFilter;
                     boolean prevDelim = inDelimited;
                     boolean prevComma = allowCommaUnion;
                     boolean prevType = inTypeContext;
                     inCallArg = true;
                     inGoal = false;
+                    inAggregateFilter = false;
                     inDelimited = true;
                     allowCommaUnion = true;
                     inTypeContext = false;
@@ -1404,6 +1443,7 @@ public final class ClaferParser {
                     } finally {
                         inCallArg = prevCallArg;
                         inGoal = prevGoal;
+                        inAggregateFilter = prevFilter;
                         inDelimited = prevDelim;
                         allowCommaUnion = prevComma;
                         inTypeContext = prevType;
@@ -1445,9 +1485,11 @@ public final class ClaferParser {
                     inTypeContext = false;
                     boolean prevCallArg = inCallArg;
                     boolean prevGoal = inGoal;
+                    boolean prevFilter = inAggregateFilter;
                     boolean prevDelim = inDelimited;
                     inCallArg = false;
                     inGoal = false;
+                    inAggregateFilter = false;
                     inDelimited = true;
                     Exp e;
                     try {
@@ -1457,6 +1499,7 @@ public final class ClaferParser {
                         inTypeContext = prevType;
                         inCallArg = prevCallArg;
                         inGoal = prevGoal;
+                        inAggregateFilter = prevFilter;
                         inDelimited = prevDelim;
                     }
                     expect(")");
@@ -1525,9 +1568,11 @@ public final class ClaferParser {
             boolean prevComma = allowCommaUnion;
             boolean prevCallArg = inCallArg;
             boolean prevGoal = inGoal;
+            boolean prevFilter = inAggregateFilter;
             allowCommaUnion = true;
             inCallArg = false;
             inGoal = false;
+            inAggregateFilter = false;
             Exp cond;
             try {
                 cond = exp3();
@@ -1535,6 +1580,7 @@ public final class ClaferParser {
                 allowCommaUnion = prevComma;
                 inCallArg = prevCallArg;
                 inGoal = prevGoal;
+                inAggregateFilter = prevFilter;
             }
             expect("then");
             Exp thenExp = templateArg();

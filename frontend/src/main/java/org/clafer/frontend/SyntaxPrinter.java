@@ -21,6 +21,8 @@ public final class SyntaxPrinter {
     private final List<String> docs = new ArrayList<>();
     private boolean inGoal = false;
     private boolean inCallArg = false;
+    /** In a filtered aggregate's filter, where a bare {@code |} would end the filter. */
+    private boolean inAggregateFilter = false;
 
     private SyntaxPrinter() {
     }
@@ -269,19 +271,31 @@ public final class SyntaxPrinter {
     private void exp(int i, Exp e) {
         boolean parens = e.level() < i
                 || (inGoal && e instanceof Binary b && b.op() == BinaryOp.AShr)
-                || (inCallArg && e instanceof Binary b && b.op() == BinaryOp.UnionCom);
+                || (inCallArg && e instanceof Binary b && b.op() == BinaryOp.UnionCom)
+                || (inAggregateFilter && e instanceof Binary b && b.op() == BinaryOp.BitOr);
         boolean prevGoal = inGoal;
         boolean prevCallArg = inCallArg;
+        boolean prevFilter = inAggregateFilter;
         if (parens) {
             doc("(");
             inGoal = false;
             inCallArg = false;
+            inAggregateFilter = false;
         }
         switch (e) {
             case TransitionExp t -> {
                 exp(10, t.from());
                 arrow(t.arrow());
                 exp(0, t.to());
+            }
+            case FilteredAggregate a -> {
+                doc(a.product() ? "product" : "sum"); doc(a.local().text()); doc(":");
+                exp(210, a.domain()); doc("where");
+                boolean outerFilter = inAggregateFilter;
+                inAggregateFilter = true;
+                exp(10, a.filter());
+                inAggregateFilter = outerFilter;
+                doc("|"); exp(160, a.body());
             }
             case Quantified q -> {
                 doc(q.quant().syntax());
@@ -406,6 +420,7 @@ public final class SyntaxPrinter {
         if (parens) {
             inGoal = prevGoal;
             inCallArg = prevCallArg;
+            inAggregateFilter = prevFilter;
             doc(")");
         }
     }

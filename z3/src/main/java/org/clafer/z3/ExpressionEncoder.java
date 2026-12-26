@@ -391,6 +391,7 @@ final class ExpressionEncoder {
             case Unary e -> unary(e, env, relation);
             case Binary e -> evaluateBinary(e, env, relation);
             case IfThenElse e -> conditional(e, env, relation);
+            case FilteredAggregate a -> filteredAggregate(a, env);
             case Quantified e -> quantified(e, env);
             case QuantifiedSet e -> {
                 if (e.set() instanceof Binary inter && inter.op() == BinaryOp.INTER && inter.operands().size() == 2) {
@@ -1394,6 +1395,30 @@ final class ExpressionEncoder {
             case ALL -> throw new IllegalArgumentException("all requires a body");
         };
     }
+    private Value filteredAggregate(FilteredAggregate a, Environment env) {
+        Value domain = evaluate(a.domain(), env);
+        if (domain.types().size() != 1 || domain.kind() != OBJECT)
+            throw new UnsupportedModel(a.domain().span(), "filtered aggregate domain must contain clafer instances");
+        List<Term> terms = new ArrayList<>();
+        List<BoolExpr> defined = new ArrayList<>(List.of(domain.defined()));
+        for (Term member : distinct(domain)) {
+            if (member.active().isFalse()) continue;
+            Map<String, Value> locals = new HashMap<>(env.locals());
+            locals.put(a.local().text(), new Value(domain.types(),
+                    List.of(new Term(ctx.mkTrue(), member.tuple())), ctx.mkTrue()));
+            locals.remove(occurrencesOf(a.local().text()));
+            Environment inner = new Environment(env.self(), locals);
+            Value filter = evaluate(a.filter(), inner);
+            Scalar body = scalar(evaluate(a.body(), inner));
+            if (body.kind() != INTEGER) throw new UnsupportedModel(a.body().span(), "filtered aggregate body must be integer");
+            BoolExpr selected = and2(member.active(), truth(filter));
+            defined.add(ctx.mkImplies(member.active(), filter.defined()));
+            defined.add(ctx.mkImplies(selected, body.defined()));
+            terms.add(new Term(selected, body.value()));
+        }
+        return foldOccurrences(new Value(List.of(new Type(INTEGER, null)), terms, all(defined)), a.product(), a);
+    }
+
     private Value quantified(Quantified e, Environment env) {
         return quantified(e, env, null);
     }

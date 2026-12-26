@@ -147,6 +147,9 @@ public final class Core {
                 c.add(e.then());
                 c.add(e.otherwise());
             }
+            case FilteredAggregate a -> {
+                c.add(a.local()); c.add(a.domain()); c.add(a.filter()); c.add(a.body());
+            }
             case Quantified e -> {
                 c.addAll(e.decls());
                 c.add(e.body());

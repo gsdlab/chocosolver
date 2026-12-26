@@ -436,6 +436,8 @@ final class StaticConstantAnalysis {
                 case LENGTH, INVERSE, CLOSURE, REFLEXIVE_CLOSURE -> null;
             };
             case Binary e -> staticDefinedBinary(e, selfType, localTypes);
+            // Conservative: a filtered aggregate's body may be partial for selected members.
+            case FilteredAggregate ignored -> null;
             case IfThenElse e -> {
                 Type cond = staticDefinedType(e.condition(), selfType, localTypes);
                 if (cond == null || cond.kind() != Kind.BOOLEAN) yield null;
@@ -662,6 +664,8 @@ final class StaticConstantAnalysis {
                 yield isSwapped(x.arg(), y.arg(), u, v, selfType, localTypes, argPreserve);
             }
             case Binary x -> isSwappedBinary(x, (Binary) b, u, v, selfType, localTypes, preserveUnionOrder);
+            // Conservative: never prune a symmetric pair through a filtered aggregate.
+            case FilteredAggregate ignored -> false;
             case IfThenElse x -> {
                 IfThenElse y = (IfThenElse) b;
                 yield isSwapped(x.condition(), y.condition(), u, v, selfType, localTypes, false)

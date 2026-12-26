@@ -118,6 +118,8 @@ final class StaticExpansion {
             case IfThenElse i -> needsExpansion(i.condition()) || needsExpansion(i.then())
                     || needsExpansion(i.otherwise());
             case Let l -> needsExpansion(l.value()) || needsExpansion(l.body());
+            case FilteredAggregate a -> needsExpansion(a.domain()) || needsExpansion(a.filter())
+                    || needsExpansion(a.body());
             case Pattern p -> p.exps().stream().anyMatch(StaticExpansion::needsExpansion)
                     || p.scope().map(s -> s.exps().stream().anyMatch(StaticExpansion::needsExpansion)).orElse(false);
             case Anchor a -> needsExpansion(a.exp());
@@ -1083,6 +1085,13 @@ final class StaticExpansion {
                     inner.remove(l.local().text());
                     Exp body = substExp(l.body(), scope, inner);
                     yield new Let(l.span(), l.local(), val, body);
+                }
+                case FilteredAggregate a -> {
+                    Exp dom = substExp(a.domain(), scope, env);
+                    Map<String, Value> inner = new HashMap<>(env);
+                    inner.remove(a.local().text());
+                    yield new FilteredAggregate(a.span(), a.product(), a.local(), dom,
+                            substExp(a.filter(), scope, inner), substExp(a.body(), scope, inner));
                 }
                 case TransitionExp t -> new TransitionExp(t.span(), substExp(t.from(), scope, env),
                         new TransArrow(t.arrow().span(), t.arrow().sync(),
@@ -2679,6 +2688,20 @@ final class StaticExpansion {
                     yield new PathResult(List.of(new Let(l.span(), l.local(), valExp,
                             collapsePath(body, l.body().span()))), body.elemScope(), body.primType(),
                             false, body.alwaysEmpty(), body.drefScope(), body.drefPrim());
+                }
+                case FilteredAggregate a -> {
+                    PathResult dom = lowerPath(a.domain(), ctx, locals);
+                    if (dom.exps().isEmpty()) {
+                        // An empty selection folds to the identity: 0 for sum, 1 for product.
+                        yield new PathResult(List.of(ConstEval.toSyntaxInt(a.span(), a.product() ? 1 : 0)),
+                                null, "integer");
+                    }
+                    Map<String, LocalBinding> inner = new HashMap<>(locals);
+                    inner.put(a.local().text(), new LocalBinding(dom.elemScope(), dom.primType(),
+                            dom.alwaysEmpty(), dom.drefScope(), dom.drefPrim()));
+                    yield new PathResult(List.of(new FilteredAggregate(a.span(), a.product(), a.local(),
+                            collapsePath(dom, a.domain().span()), lowerExp(a.filter(), ctx, inner),
+                            lowerExp(a.body(), ctx, inner))), null, "integer");
                 }
                 case TransitionExp t -> new PathResult(List.of(new TransitionExp(t.span(),
                         lowerExp(t.from(), ctx, locals),

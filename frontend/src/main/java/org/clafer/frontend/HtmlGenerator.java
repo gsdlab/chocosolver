@@ -48,6 +48,8 @@ public final class HtmlGenerator {
     private final StringBuilder out = new StringBuilder();
     private final List<String> containers = new ArrayList<>();
     private int event;
+    /** In a filtered aggregate's filter, where a bare {@code |} would end the filter. */
+    private boolean inAggregateFilter;
 
     private record Event(int line, int column, String html, boolean fragment) { }
 
@@ -296,13 +298,28 @@ public final class HtmlGenerator {
         return exp(e, level, false, false);
     }
 
+    private String filterHtml(Exp filter, boolean inGoal, boolean inCallArg) {
+        boolean outer = inAggregateFilter;
+        inAggregateFilter = true;
+        try {
+            return exp(filter, 10, inGoal, inCallArg);
+        } finally {
+            inAggregateFilter = outer;
+        }
+    }
+
     private String exp(Exp e, int level, boolean inGoal, boolean inCallArg) {
         boolean parens = e.level() < level
                 || (inGoal && e instanceof Binary b && b.op() == BinaryOp.AShr)
-                || (inCallArg && e instanceof Binary b && b.op() == BinaryOp.UnionCom);
+                || (inCallArg && e instanceof Binary b && b.op() == BinaryOp.UnionCom)
+                || (inAggregateFilter && e instanceof Binary b && b.op() == BinaryOp.BitOr);
         boolean childGoal = parens ? false : inGoal;
         boolean childCallArg = parens ? false : inCallArg;
-        String text = switch (e) {
+        boolean prevFilter = inAggregateFilter;
+        if (parens) inAggregateFilter = false;
+        String text;
+        try {
+        text = switch (e) {
             case ClaferId id -> id.name().path().stream().map(x -> ident(x, false)).collect(Collectors.joining("\\"));
             case Literal l -> escape(l.text());
             case Call c -> escape(c.function().text()) + "("
@@ -328,6 +345,9 @@ public final class HtmlGenerator {
                 yield op + exp(u.exp(), u.op().operandLevel(), childGoal, childCallArg);
             }
             case QuantExp q -> keyword(q.quant().syntax()) + " " + exp(q.exp(), 200, childGoal, childCallArg);
+            case FilteredAggregate a -> keyword(a.product() ? "product " : "sum ") + escape(a.local().text())
+                    + " : " + exp(a.domain(), 210) + keyword(" where ") + filterHtml(a.filter(), childGoal, childCallArg)
+                    + " | " + exp(a.body(), 160, childGoal, childCallArg);
             case IndexExp ix -> exp(ix.target(), 260) + "[" + switch (ix.arg()) {
                 case IndexAll a -> "*";
                 case IndexSingle s -> exp(s.index(), 0);
@@ -365,6 +385,9 @@ public final class HtmlGenerator {
                 yield body;
             }
         };
+        } finally {
+            inAggregateFilter = prevFilter;
+        }
         return parens ? "(" + text + ")" : text;
     }
 
