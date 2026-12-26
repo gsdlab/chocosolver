@@ -151,6 +151,7 @@ final class StructuralEncoder {
         }
         if (!slots.temporal) {
             if (session != null) expressions.attachDefinitions(session::define);
+            expressions.analyzeStaticConstants(model);
             constraints(model.elements(), null);
             if (session != null) expressions.finishSearch(session.enumeration);
         }
@@ -224,12 +225,16 @@ final class StructuralEncoder {
                 case Ir.Constraint c -> {
                     List<Slot> contexts = attachment == null ? List.of(slots.root) : slots.extent(attachment);
                     for (Slot self : contexts) {
-                        expressions.beginConstraint();
+                        expressions.beginConstraint(c, self);
                         var value = expressions.evaluate(c.exp(), new ExpressionEncoder.Environment(self, Map.of()));
                         if (!value.defined().isTrue()) session.track(guard(self.alive(), value.defined()),
                                 c.span(), c.origin(), expressions.definednessDescription());
+                        java.util.function.Supplier<BoolExpr> coreCondition = expressions.usedNonWeakeningPruning()
+                                ? () -> guard(self.alive(), expressions.truth(expressions.evaluateWithoutFixedRefPruning(
+                                        c.exp(), new ExpressionEncoder.Environment(self, Map.of()))))
+                                : null;
                         session.track(guard(self.alive(), expressions.truth(value)),
-                                expressions.searchConstraint(value, self.alive()), c.span(), c.origin(), "constraint");
+                                expressions.searchConstraint(value, self.alive()), coreCondition, c.span(), c.origin(), "constraint");
                     }
                 }
                 case Ir.RootBlock r -> constraints(new ArrayList<Ir.Element>(r.constraints()), null);
