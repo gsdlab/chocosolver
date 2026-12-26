@@ -19,10 +19,11 @@ import org.clafer.z3.SlotAllocator.Slot;
  *
  * <p>Definitional membership and overlap Tseitin variables ({@code in!}, {@code both!})
  * are conservative extensions shared with both {@code enumeration} and {@code base}.
- * Redundant set-reference indicator cardinalities, exact disjoint-partition covers, and
- * constant-pinned monotonic lookup rewrites are applied only to static {@code enumeration}
- * search. Reference-domain lowering relies on tracked live-reference constraints;
- * unsat cores lazily re-encode affected clauses without that assumption.
+ * Redundant set-reference indicator cardinalities, exact disjoint-partition covers,
+ * constant-pinned monotonic lookup rewrites, and ordered set-reference equalities are
+ * applied only to static {@code enumeration} search. Reference-domain lowering relies on
+ * tracked live-reference constraints; unsat cores lazily re-encode affected clauses
+ * without that assumption.
  */
 @SuppressWarnings({"rawtypes", "unchecked"})
 final class FiniteSetEncoding {
@@ -145,8 +146,9 @@ final class FiniteSetEncoding {
         searchClauses.clear();
         if (!requiredOrderedSetEqualities.isEmpty()) {
             addInterchangeableLeafOrderingEdges();
+            Map<Integer, Set<Integer>> reachCache = new HashMap<>();
             for (OrderedSetEquality eq : requiredOrderedSetEqualities) {
-                List<Slot> ordered = orderStrictly(eq.targets());
+                List<Slot> ordered = orderStrictly(eq.targets(), reachCache);
                 if (ordered == null) continue;
                 for (int i = 0; i < eq.leaves().size(); i++) {
                     Expr<?> lhs = eq.leaves().get(i).reference();
@@ -733,11 +735,7 @@ final class FiniteSetEncoding {
             if (parent == null) {
                 parent = s.parent();
                 decl = s.declaration();
-                if (!slots.interchangeableReferenceLeaves(decl)) return null;
-                boolean isObjectSet = slots.hierarchy(decl).stream()
-                        .flatMap(d -> d.ref().stream())
-                        .anyMatch(r -> r.isSet() && SlotAllocator.kind(r.target().text()) == Kind.OBJECT);
-                if (!isObjectSet) return null;
+                if (!isOrderedObjectSetLeaves(decl)) return null;
             } else if (s.parent() != parent || s.declaration() != decl) {
                 return null;
             }
@@ -817,13 +815,16 @@ final class FiniteSetEncoding {
         }
     }
 
+    private boolean isOrderedObjectSetLeaves(Ir.ClaferDecl decl) {
+        if (!slots.interchangeableReferenceLeaves(decl)) return false;
+        return slots.hierarchy(decl).stream()
+                .flatMap(t -> t.ref().stream())
+                .anyMatch(r -> r.isSet() && SlotAllocator.kind(r.target().text()) == Kind.OBJECT);
+    }
+
     private void addInterchangeableLeafOrderingEdges() {
         for (Ir.ClaferDecl d : slots.declarations.values()) {
-            if (!slots.interchangeableReferenceLeaves(d)) continue;
-            boolean isObjectSet = slots.hierarchy(d).stream()
-                    .flatMap(t -> t.ref().stream())
-                    .anyMatch(r -> r.isSet() && SlotAllocator.kind(r.target().text()) == Kind.OBJECT);
-            if (!isObjectSet) continue;
+            if (!isOrderedObjectSetLeaves(d)) continue;
             Map<Integer, List<Slot>> byParent = new LinkedHashMap<>();
             for (Slot s : slots.extent(d)) {
                 if (s.kind() == Kind.OBJECT && alwaysAlive(s)) {
@@ -845,26 +846,13 @@ final class FiniteSetEncoding {
      * Returns the unique strictly ascending permutation of {@code targets} implied by
      * {@link #strictRefOrder}, or {@code null} if the edges do not form a cycle-free total order.
      */
-    private List<Slot> orderStrictly(List<Slot> targets) {
+    private List<Slot> orderStrictly(List<Slot> targets, Map<Integer, Set<Integer>> reachCache) {
         int k = targets.size();
         Slot[] ordered = new Slot[k];
-        int steps = 0;
         for (Slot start : targets) {
             int startId = start.id();
-            Set<Integer> reachable = new HashSet<>();
-            Deque<Integer> queue = new ArrayDeque<>();
-            for (Integer nb : strictRefOrder.getOrDefault(startId, Set.of())) {
-                if (reachable.add(nb)) queue.add(nb);
-            }
-            while (!queue.isEmpty()) {
-                if ((++steps & 255) == 0) EncodingBudget.check();
-                int cur = queue.remove();
-                if (cur == startId) return null; // cycle: defer to original clauses
-                for (Integer nb : strictRefOrder.getOrDefault(cur, Set.of())) {
-                    if (reachable.add(nb)) queue.add(nb);
-                }
-            }
-            if (reachable.contains(startId)) return null;
+            Set<Integer> reachable = reachableFrom(startId, reachCache);
+            if (reachable == null) return null;
             int after = 0;
             for (Slot other : targets) {
                 int otherId = other.id();
@@ -875,6 +863,30 @@ final class FiniteSetEncoding {
             ordered[pos] = start;
         }
         return Arrays.asList(ordered);
+    }
+
+    /** Returns all slot IDs reachable from {@code startId} via >= 1 strict edges, or {@code null} on a cycle. */
+    private Set<Integer> reachableFrom(int startId, Map<Integer, Set<Integer>> cache) {
+        if (cache.containsKey(startId)) return cache.get(startId);
+        Set<Integer> reachable = new HashSet<>();
+        Deque<Integer> queue = new ArrayDeque<>();
+        for (Integer nb : strictRefOrder.getOrDefault(startId, Set.of())) {
+            if (reachable.add(nb)) queue.add(nb);
+        }
+        int steps = 0;
+        while (!queue.isEmpty()) {
+            if ((++steps & 255) == 0) EncodingBudget.check();
+            int cur = queue.remove();
+            if (cur == startId) {
+                cache.put(startId, null);
+                return null;
+            }
+            for (Integer nb : strictRefOrder.getOrDefault(cur, Set.of())) {
+                if (reachable.add(nb)) queue.add(nb);
+            }
+        }
+        cache.put(startId, reachable);
+        return reachable;
     }
 
     private void collectPinnedInts(BoolExpr expr, Set<Integer> seen) {

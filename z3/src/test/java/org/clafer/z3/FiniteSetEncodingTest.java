@@ -897,6 +897,116 @@ public class FiniteSetEncodingTest {
             assertTrue(core.toString(), core.stream().anyMatch(c -> c.span().line() == 12));
             assertTrue(core.toString(), core.stream().anyMatch(c -> c.span().line() == 14));
         }
+
+        // Verify direct componentwise (= ref!i ref!j) activation on positive cases (including `>`
+        // and `!(>=)` under both ascending and descending ranks) and non-activation on negative cases.
+        String gtAsc = ascBase
+                + "[ members.dref = s1.dref ++ s2.dref ++ s3.dref ]\n"
+                + "[ s2.rank > s1.rank ]\n[ !(s2.rank >= s3.rank) ]\n";
+        assertEquals(choose(5, 3), countAll(gtAsc));
+        assertEquals(3, countDirectRefEqualities(gtAsc));
+
+        String gtDesc = """
+                abstract Item
+                  rank -> integer
+                p1 : Item
+                  [ rank = 5 ]
+                p2 : Item
+                  [ rank = 4 ]
+                p3 : Item
+                  [ rank = 3 ]
+                p4 : Item
+                  [ rank = 2 ]
+                s1 -> Item
+                s2 -> Item
+                s3 -> Item
+                members -> Item 3
+                [ members.dref = s1.dref ++ s2.dref ++ s3.dref ]
+                [ s2.rank > s1.rank ]
+                [ !(s2.rank >= s3.rank) ]
+                """;
+        assertEquals(choose(4, 3), countAll(gtDesc));
+        assertEquals(3, countDirectRefEqualities(gtDesc));
+        assertEquals(3, countDirectRefEqualities(descModel));
+
+        // Partial order and bag references must NOT emit direct ref equalities.
+        assertEquals(0, countDirectRefEqualities(ascBase
+                + "[ members.dref = s1.dref ++ s2.dref ++ s3.dref ]\n[ s1.rank < s2.rank ]\n"));
+        assertEquals(0, countDirectRefEqualities("""
+                abstract Item
+                  rank -> integer
+                p1 : Item
+                  [ rank = 1 ]
+                p2 : Item
+                  [ rank = 2 ]
+                p3 : Item
+                  [ rank = 3 ]
+                s1 -> Item
+                s2 -> Item
+                members ->> Item 2
+                [ s1.rank < s2.rank ]
+                [ members.dref = s1.dref ++ s2.dref ]
+                """));
+
+        // Interaction with sibling-group SymmetryBreaking and Pareto optimization.
+        String symOpt = """
+                abstract Item
+                  rank -> integer
+                p1 : Item
+                  [ rank = 1 ]
+                p2 : Item
+                  [ rank = 2 ]
+                p3 : Item
+                  [ rank = 3 ]
+                p4 : Item
+                  [ rank = 4 ]
+                abstract Box
+                  s1 -> Item
+                  s2 -> Item
+                  score -> integer
+                  members -> Item 2
+                  [ score = s1.rank ]
+                  [ members.dref = s1.dref ++ s2.dref ]
+                  [ s1.rank < s2.rank ]
+                boxes : Box 2
+                [ no (boxes.members.dref ** p4) || some boxes ]
+                << minimize sum boxes.score >>
+                """;
+        assertEquals(4, countDirectRefEqualities(symOpt));
+        try (var b = backend(symOpt)) {
+            var batch = b.nextParetoBatch();
+            assertNotNull(batch);
+            // Both boxes can have s1 = p1 (score = 1), minimizing sum boxes.score to 2.
+            assertEquals(2, ((BigIntValue) batch.values().getFirst()).value().intValueExact());
+            int ties = 0;
+            while (batch.nextInstance() != null) ties++;
+            // With s1 = p1 in both boxes, s2 in {p2, p3, p4} -> 6 unordered pairs of identical boxes.
+            assertEquals(6, ties);
+        }
+    }
+
+    private static int countDirectRefEqualities(String source) throws Exception {
+        var ir = ToIr.toIr(source);
+        assertEquals(ir.messages().toString(), List.of(), ir.messages());
+        var lowering = new GuardedLowering();
+        var lowered = lowering.lower(ir, false);
+        try (var session = new SolverSession(Z3Options.DEFAULT)) {
+            var numeric = new NumericEncoding(session.context, ir.scopes().orElseThrow().decimalDigits());
+            var slots = new SlotAllocator(session.context, lowered, ir.scopes().orElseThrow(), Z3Options.DEFAULT);
+            var encoder = new ExpressionEncoder(session.context, slots, numeric, lowering);
+            new StructuralEncoder(session, slots, encoder).encode(lowered, null, null);
+            int count = 0;
+            for (var assertion : session.enumeration.getAssertions()) {
+                if (assertion.isEq()) {
+                    var args = assertion.getArgs();
+                    if (args.length == 2 && args[0].isConst() && args[1].isConst()
+                            && args[0].toString().startsWith("ref!") && args[1].toString().startsWith("ref!")) {
+                        count++;
+                    }
+                }
+            }
+            return count;
+        }
     }
 
     private static String socialGolferDirect(int groups, int players, int weeks) {
