@@ -55,6 +55,7 @@ public class Analysis {
     private Map<AstConcreteClafer, Domain[]> partialIntsMap;
     private Map<AstClafer, AstConcreteClafer[]> breakableChildrenMap;
     private Map<AstRef, int[]> breakableRefsMap;
+    private Set<AstRef> siblingBreakableRefs = Collections.emptySet();
     private Map<AstClafer, AstRef[]> breakableTargetsMap;
     private Map<AstExpr, Type> typeMap;
     private Map<AstClafer, AstClafer> inverseMap;
@@ -466,6 +467,15 @@ public class Analysis {
 
     public Analysis setBreakableRefsMap(Map<AstRef, int[]> breakableRefs) {
         this.breakableRefsMap = breakableRefs;
+        return this;
+    }
+
+    public boolean isSiblingBreakableRef(AstRef ref) {
+        return siblingBreakableRefs.contains(ref);
+    }
+
+    public Analysis setSiblingBreakableRefs(Set<AstRef> siblingBreakableRefs) {
+        this.siblingBreakableRefs = siblingBreakableRefs;
         return this;
     }
 

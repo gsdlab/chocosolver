@@ -98,7 +98,9 @@ public class TransitiveTest {
                 assertTrue(ac.contains((InstanceClafer) ad.getRef()));
             }
         }
-        assertEquals(36, solver.instanceCount());
+        // Exact non-isomorphic count on {Alice, Bob, Carol} with <= 2 acyclic Child edges:
+        // 0 edges: 1; 1 edge: 2 + 2 + 4 = 8; 2 edges: 3 + (3+2+2) + (3+2+2) + 5 = 22 -> 31 total.
+        assertEquals(31, solver.instanceCount());
     }
 
 

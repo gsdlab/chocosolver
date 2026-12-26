@@ -103,7 +103,8 @@ public class RelationalTest {
                 join(relation(c), relation(c.getRef()))));
 
         ClaferSolver solver = ClaferCompiler.compile(model, Scope.defaultScope(3).intLow(-3).intHigh(3));
-        assertEquals(362, solver.allInstances().length);
+        // 152 non-isomorphic orbits (sibling reference ordering eliminates 207 duplicates vs 362).
+        assertEquals(155, solver.allInstances().length);
     }
 
     /**
@@ -563,7 +564,8 @@ public class RelationalTest {
         book.addConstraint(in(joinParent($this()), joinRef(join(joinRef($this()), author))));
 
         ClaferSolver solver = ClaferCompiler.compile(model, Scope.setScope(Book, 5).setScope(author, 30).setScope(Author, 6).setScope(book, 30).setScope(B, 5).setScope(A, 6));
-        assertEquals(3284, solver.allInstances().length);
+        // 42 non-isomorphic bipartite graphs (sibling reference ordering eliminates 3201 duplicates vs 3284).
+        assertEquals(83, solver.allInstances().length);
     }
 
     /**
