@@ -1,5 +1,6 @@
 package org.clafer.z3;
 
+import java.io.*;
 import java.util.*;
 import org.clafer.frontend.*;
 import org.clafer.ig.*;
@@ -889,6 +890,84 @@ public class Z3KInductionTest {
         try (var b = backend(stringModel)) {
             InductionResult r = b.checkAssertionsByKInduction(2).getFirst();
             assertEquals(r.toString(), InductionStatus.INCONCLUSIVE, r.status());
+        }
+    }
+
+    private static String fairCycle(int length) {
+        StringBuilder model = new StringBuilder("xor Phase\n");
+        for (int i = 0; i < length; i++) model.append("    s").append(i).append('\n');
+        model.append("[ initially some Phase.s0 ]\n");
+        for (int i = 0; i < length; i++) {
+            model.append("[ some Phase.s").append(i).append(" => X some Phase.s")
+                    .append((i + 1) % length).append(" ]\n");
+        }
+        return model.append("[ some Phase.s0 -->> some Phase.s1 ]\n").toString();
+    }
+
+    private static void assertFairCycle(Solution.Trace trace, int length) {
+        assertNotNull(trace);
+        assertTrue(trace.states().size() >= length);
+        assertTrue(trace.loopState() >= 0 && trace.loopState() < trace.states().size());
+        for (int i = 0; i < trace.states().size(); i++) {
+            var phase = trace.states().get(i).topLevel().stream()
+                    .filter(c -> c.name().equals("Phase")).findFirst().orElseThrow();
+            assertEquals(1, phase.children().size());
+            assertEquals("s" + i % length, phase.children().getFirst().name());
+        }
+        // The closing edge must advance the same cycle, so it visits every fairness state.
+        assertEquals(trace.states().size() % length, trace.loopState() % length);
+    }
+
+    @Test public void fairLassoCertificationCanExceedProofDepthInBothPhases() throws Exception {
+        String model = fairCycle(8) + """
+                assert [ no Phase.s0 ]
+                assert [ 1 / #Phase.s1 = 0 ]
+                """;
+        var input = ToIr.toIr(model, ToIr.LetMode.CAPTURE);
+        assertEquals(input.messages().toString(), List.of(), input.messages());
+        try (var b = new Z3Backend(input, Z3Options.DEFAULT)) {
+            List<InductionResult> shallow = b.checkAssertionsByKInduction(3, 3);
+            assertEquals(shallow.get(0).toString(), InductionStatus.UNCONFIRMED_COUNTEREXAMPLE, shallow.get(0).status());
+            assertEquals(shallow.get(1).toString(), InductionStatus.UNCONFIRMED_UNDEFINED, shallow.get(1).status());
+
+            List<InductionResult> certified = b.checkAssertionsByKInduction(3, 10);
+            assertEquals(certified.get(0).toString(), InductionStatus.COUNTEREXAMPLE, certified.get(0).status());
+            assertEquals(certified.get(1).toString(), InductionStatus.UNDEFINED, certified.get(1).status());
+            for (InductionResult result : certified) {
+                assertFairCycle(result.witness(), 8);
+                assertTrue(result.detail(), result.detail().contains("certified fair infinite lasso"));
+                assertTrue(result.toString(), result.depth() > 3);
+            }
+        }
+    }
+
+    @Test public void traceLengthRaisesCertificationHorizonBeyondDefault() throws Exception {
+        // A real-valued slot prevents finite-state l2s proofs; certification remains sound.
+        var input = ToIr.toIr(fairCycle(12) + "r -> real\n[ r = 0.0 ]\nassert [ no Phase.s0 ]\n",
+                ToIr.LetMode.CAPTURE);
+        assertEquals(input.messages().toString(), List.of(), input.messages());
+        try (var b = new Z3Backend(input, Z3Options.DEFAULT.withKInductionDepth(3))) {
+            InductionResult shallow = b.checkAssertionsByKInduction().getFirst();
+            assertEquals(shallow.toString(), InductionStatus.UNCONFIRMED_COUNTEREXAMPLE, shallow.status());
+        }
+        try (var b = new Z3Backend(input, Z3Options.DEFAULT.withKInductionDepth(3).withTraceLength(14))) {
+            InductionResult configured = b.checkAssertionsByKInduction().getFirst();
+            assertEquals(configured.toString(), InductionStatus.COUNTEREXAMPLE, configured.status());
+            assertFairCycle(configured.witness(), 12);
+            InductionResult explicitDepth = b.checkAssertionsByKInduction(3).getFirst();
+            assertEquals(explicitDepth.toString(), InductionStatus.COUNTEREXAMPLE, explicitDepth.status());
+
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            var io = new Repl.Io(new BufferedReader(new StringReader("ki 3\nquit\n")),
+                    new PrintStream(bytes), new PrintStream(bytes));
+            List<Solution> shown = new ArrayList<>();
+            assertEquals(2, b.checkStatus(io, null, value -> shown.add(value.solution())));
+            assertEquals(1, shown.size());
+            assertFairCycle((Solution.Trace) shown.getFirst(), 12);
+            assertTrue(bytes.toString(), bytes.toString().contains("certified infinite-trace counterexample"));
+            bytes.reset();
+            new Repl(b, io, false, Repl.View.TEXT).run();
+            assertTrue(bytes.toString(), bytes.toString().contains("certified infinite-trace counterexample"));
         }
     }
 

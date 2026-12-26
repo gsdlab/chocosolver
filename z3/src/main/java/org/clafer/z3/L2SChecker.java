@@ -112,6 +112,7 @@ final class L2SChecker {
     private List<SlotBound> cachedProvedSlotBounds = List.of();
     private FeasibilityResult cachedModelFeasibility;
     private int cachedModelFeasibilityDepth = -1;
+    private int cachedModelFeasibilityCertDepth = -1;
 
     L2SChecker(ToIr.Result source, Ir.Model core, GuardedLowering lowering,
             Z3Options options, BigInteger low, BigInteger high, Sugarer.Naming naming) {
@@ -479,17 +480,18 @@ final class L2SChecker {
      *   <li>{@link ModelFeasibility#NO_RUN}: no fair infinite trace exists, proved either by
      *       {@code NoInitPath} or by finite-state {@code l2s},</li>
      *   <li>{@link ModelFeasibility#UNKNOWN}: neither a fair lasso nor emptiness could be established
-     *       within {@code maxDepth} and the solver/encoding time budgets (for example, an infinite-state
+     *       within the proof/certification depths and solver/encoding time budgets (for example, an infinite-state
      *       model without a fair lasso, or a finite-state model whose emptiness check timed out).</li>
      * </ul>
      */
-    FeasibilityResult checkModelFeasibility(int maxDepth) {
+    FeasibilityResult checkModelFeasibility(int maxDepth, int certDepth) {
         if (cachedModelFeasibility != null
                 && (cachedModelFeasibility.status() != ModelFeasibility.UNKNOWN
-                    || cachedModelFeasibilityDepth >= maxDepth)) {
+                    || (cachedModelFeasibilityDepth >= maxDepth
+                        && cachedModelFeasibilityCertDepth >= certDepth))) {
             return cachedModelFeasibility;
         }
-        Result res = checkInternal(null, false, maxDepth);
+        Result res = checkInternal(null, false, maxDepth, certDepth);
         FeasibilityResult out = switch (res.outcome()) {
             case CERTIFIED_FAIL -> FeasibilityResult.hasRun(res.depth(), res.certifiedTrace(), res.detail());
             case VACUOUS_NO_RUN -> FeasibilityResult.noRun(res.depth(), res.detail());
@@ -499,6 +501,7 @@ final class L2SChecker {
         };
         cachedModelFeasibility = out;
         cachedModelFeasibilityDepth = maxDepth;
+        cachedModelFeasibilityCertDepth = certDepth;
         return out;
     }
 
@@ -514,14 +517,26 @@ final class L2SChecker {
 
     /**
      * Checks {@code assertion}'s {@code defined} (if {@code checkDefined}) or {@code truth}
-     * property under exact Büchi fairness via Biere {@code l2s}.
+     * property under exact Büchi fairness via Biere {@code l2s}, using {@code maxDepth} for both
+     * proof and fair-lasso certification depths.
      */
     Result check(Ir.Assertion assertion, boolean checkDefined, int maxDepth) {
-        return checkInternal(assertion, checkDefined, maxDepth);
+        return check(assertion, checkDefined, maxDepth, maxDepth);
     }
 
-    private Result checkInternal(Ir.Assertion assertion, boolean checkDefined, int maxDepth) {
+    /**
+     * Checks {@code assertion}'s {@code defined} (if {@code checkDefined}) or {@code truth}
+     * property under exact Büchi fairness via Biere {@code l2s}.
+     * Induction stops at {@code maxDepth}; fair-lasso certification continues through
+     * {@code certDepth} without delaying Spacer escalation.
+     */
+    Result check(Ir.Assertion assertion, boolean checkDefined, int maxDepth, int certDepth) {
+        return checkInternal(assertion, checkDefined, maxDepth, certDepth);
+    }
+
+    private Result checkInternal(Ir.Assertion assertion, boolean checkDefined, int maxDepth, int certDepth) {
         if (maxDepth < 1) throw new IllegalArgumentException("maxDepth must be at least 1");
+        if (certDepth < maxDepth) throw new IllegalArgumentException("certDepth must be at least maxDepth");
         boolean finite = isProvablyFiniteState();
         int spacerTriggerK = Math.min(maxDepth, PRE_SPACER_K_CAP);
 
@@ -538,8 +553,8 @@ final class L2SChecker {
             }
 
             // 2. Iteratively run l2s Base(k) (always sound for certifying fair lassos) and,
-            //    only on provably finite-state models, strengthened l2s SimplePath Step(k) + Spacer CHC.
-            for (int k = 1; k <= maxDepth; k++) {
+            //    only through maxDepth on provably finite-state models, strengthened l2s SimplePath Step(k) + Spacer CHC.
+            for (int k = 1; k <= certDepth; k++) {
                 EncodingBudget.check();
 
                 // 2a. Base(k): check NoInitPath(k) and search for a fair violating lasso of length <= k.
@@ -568,7 +583,7 @@ final class L2SChecker {
                 }
 
                 // 2b. Finite-state only: strengthened l2s Step(k) with SimplePath.
-                if (finite) {
+                if (finite && k <= maxDepth) {
                     if (tryStep(assertion, checkDefined, k)) {
                         return new Result(Outcome.PROVED, k, null,
                                 "proved by finite-state l2s k-induction (k=" + k + ")");
@@ -599,12 +614,13 @@ final class L2SChecker {
             if (!finite) {
                 String what = assertion == null ? "fair lasso" : "fair lasso counterexample";
                 String req = assertion == null ? "l2s emptiness proof" : "l2s liveness proof";
-                return new Result(Outcome.INCONCLUSIVE, maxDepth, null,
-                        "no " + what + " found within depth " + maxDepth
+                return new Result(Outcome.INCONCLUSIVE, certDepth, null,
+                        "no " + what + " found within depth " + certDepth
                                 + "; " + req + " requires a provably finite-state model");
             }
-            return new Result(Outcome.INCONCLUSIVE, maxDepth, null,
-                    "finite-state l2s reached depth " + maxDepth + " without proof or fair lasso");
+            return new Result(Outcome.INCONCLUSIVE, certDepth, null,
+                    "finite-state l2s exhausted proof depth " + maxDepth
+                            + " and fair-lasso certification depth " + certDepth + " without proof or fair lasso");
         } catch (UnsupportedModel u) {
             return new Result(Outcome.INCONCLUSIVE, 0, null,
                     "unsupported construct for l2s verification: " + u.getMessage());

@@ -129,6 +129,7 @@ final class KInductionChecker {
         if (maxSuffixLength < 0) throw new IllegalArgumentException("maxSuffixLength must be nonnegative");
         if (assertions.isEmpty()) return List.of();
 
+        int certDepth = Math.max(maxDepth, maxSuffixLength);
         int n = assertions.size();
         String[] defUnsupported = new String[n];
         String[] truthUnsupported = new String[n];
@@ -193,7 +194,7 @@ final class KInductionChecker {
                                         || defResults[i].outcome() == PhaseOutcome.INCONCLUSIVE));
                         if (!needsL2sDef) continue;
                         if (l2s == null) l2s = new L2SChecker(source, core, lowering, options, low, high, naming, l2sStrengthening);
-                        L2SChecker.Result lr = l2s.check(assertions.get(i), true, maxDepth);
+                        L2SChecker.Result lr = l2s.check(assertions.get(i), true, maxDepth, certDepth);
                         if (lr.outcome() == L2SChecker.Outcome.PROVED) {
                             defResults[i] = new PhaseResult(PhaseOutcome.PROVED, lr.depth(), null, List.of(), lr.detail());
                             defUnsupported[i] = null;
@@ -232,7 +233,7 @@ final class KInductionChecker {
                                         || truthResults[i].outcome() == PhaseOutcome.INCONCLUSIVE));
                         if (!needsL2sTruth) continue;
                         if (l2s == null) l2s = new L2SChecker(source, core, lowering, options, low, high, naming, l2sStrengthening);
-                        L2SChecker.Result lr = l2s.check(assertions.get(i), false, maxDepth);
+                        L2SChecker.Result lr = l2s.check(assertions.get(i), false, maxDepth, certDepth);
                         switch (lr.outcome()) {
                             case PROVED -> {
                                 truthResults[i] = new PhaseResult(PhaseOutcome.PROVED, lr.depth(), null, List.of(), lr.detail());
@@ -262,12 +263,11 @@ final class KInductionChecker {
                 if (existing != null) {
                     modelFeasibility = existing;
                 } else {
-                    int feasibilityDepth = Math.max(maxDepth, maxSuffixLength);
                     if (modelExactSafety) {
-                        modelFeasibility = checkSafetyModelFeasibility(feasibilityDepth, l2s, l2sStrengthening);
+                        modelFeasibility = checkSafetyModelFeasibility(maxDepth, certDepth, l2s, l2sStrengthening);
                     } else if (strengtheningEnabled) {
                         if (l2s == null) l2s = new L2SChecker(source, core, lowering, options, low, high, naming, l2sStrengthening);
-                        modelFeasibility = l2s.checkModelFeasibility(feasibilityDepth);
+                        modelFeasibility = l2s.checkModelFeasibility(maxDepth, certDepth);
                     }
                 }
             } catch (Z3Backend.Inconclusive inc) {
@@ -402,15 +402,15 @@ final class KInductionChecker {
 
     /**
      * Checks trace existence for an {@code IsPositiveSafety} model ({@code exactSafetyModel == true}):
-     * searches for a certified infinite model lasso or {@code NoInitPath} up to {@code maxDepth},
-     * falling back to finite-state {@code l2s} Spacer CHC for emptiness beyond {@code maxDepth}.
+     * searches for a certified infinite model lasso or {@code NoInitPath} up to {@code certDepth},
+     * falling back to finite-state {@code l2s} for emptiness with proof depth {@code maxDepth}.
      * Any timeout or unsupported construct yields {@link ModelFeasibility#UNKNOWN} without discarding
      * already-proved assertions.
      */
-    private FeasibilityResult checkSafetyModelFeasibility(int maxDepth, L2SChecker existingL2s,
+    private FeasibilityResult checkSafetyModelFeasibility(int maxDepth, int certDepth, L2SChecker existingL2s,
             L2SChecker.StrengtheningProvider l2sStrengthening) {
         try {
-            for (int k = 1; k <= maxDepth; k++) {
+            for (int k = 1; k <= certDepth; k++) {
                 EncodingBudget.check();
                 try (Context ctx = new Context()) {
                     TemporalTester tester = buildTester(ctx, k, true);
@@ -421,7 +421,7 @@ final class KInductionChecker {
                         }
                         L2SChecker l2s = existingL2s != null ? existingL2s
                                 : new L2SChecker(source, core, lowering, options, low, high, naming, l2sStrengthening);
-                        return l2s.checkModelFeasibility(maxDepth);
+                        return l2s.checkModelFeasibility(maxDepth, certDepth);
                     }
                     Solver solver = newSolver(ctx);
                     tester.assertModelUpTo(solver, k - 1);
@@ -452,12 +452,12 @@ final class KInductionChecker {
                 L2SChecker l2s = existingL2s != null ? existingL2s
                         : new L2SChecker(source, core, lowering, options, low, high, naming, l2sStrengthening);
                 if (l2s.tryProveNoModelRunBySpacer()) {
-                    return FeasibilityResult.noRun(maxDepth,
+                    return FeasibilityResult.noRun(certDepth,
                             "model has no infinite trace (proved by finite-state l2s)");
                 }
             }
-            return FeasibilityResult.unknown(maxDepth,
-                    "no certified model lasso found within depth " + maxDepth);
+            return FeasibilityResult.unknown(certDepth,
+                    "no certified model lasso found within depth " + certDepth);
         } catch (Z3Backend.Inconclusive | UnsupportedModel e) {
             return FeasibilityResult.unknown(0, e.getMessage());
         }
