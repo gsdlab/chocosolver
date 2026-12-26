@@ -6,6 +6,7 @@ import java.math.BigInteger;
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import org.clafer.frontend.BitVec;
 import org.clafer.frontend.Core;
 import org.clafer.frontend.Lexer;
 import org.clafer.frontend.SourceSpan;
@@ -22,7 +23,9 @@ import org.clafer.z3.StaticConstantAnalysis.FixedRef;
 /** Finite guarded tuples. All binders and closure steps expand to quantifier-free formulas. */
 @SuppressWarnings({"rawtypes", "unchecked"})
 final class ExpressionEncoder {
-    record Type(Kind kind, String objectType) {}
+    record Type(Kind kind, String objectType, int bitWidth) {
+        Type(Kind kind, String objectType) { this(kind, objectType, 0); }
+    }
     record Term(BoolExpr active, List<Expr<?>> tuple) {
         Term(BoolExpr active, Expr<?> value) { this(active, List.of(value)); }
         Expr<?> value() {
@@ -32,10 +35,14 @@ final class ExpressionEncoder {
     }
     record Value(List<Type> types, List<Term> terms, BoolExpr defined) {
         Value(Kind kind, List<Term> terms, BoolExpr defined, String objectType) {
-            this(List.of(new Type(kind, objectType)), terms, defined);
+            this(List.of(new Type(kind, objectType, 0)), terms, defined);
+        }
+        Value(Kind kind, int bitWidth, List<Term> terms, BoolExpr defined) {
+            this(List.of(new Type(kind, null, bitWidth)), terms, defined);
         }
         Kind kind() { return types.getLast().kind(); }
         String objectType() { return types.getLast().objectType(); }
+        int bitWidth() { return types.getLast().bitWidth(); }
     }
     record Environment(Slot self, Map<String, Value> locals) {}
     final Context ctx;
@@ -168,6 +175,25 @@ final class ExpressionEncoder {
     private final Map<Type, Value> references = new HashMap<>();
     private final Map<Type, Value> parents = new HashMap<>();
     private final Map<String, Value> children = new HashMap<>();
+    private Set<BoolExpr> mandatoryAlives;
+
+    private Set<BoolExpr> mandatoryAlives() {
+        if (mandatoryAlives != null) return mandatoryAlives;
+        Set<BoolExpr> out = new HashSet<>();
+        for (Slot s : slots.slots) {
+            boolean mandatory = true;
+            for (Slot cur = s; cur != slots.root; cur = cur.parent()) {
+                ClaferDecl d = cur.declaration();
+                if (d.isAbstract() || d.card().low() < 1) { mandatory = false; break; }
+                long localCount = slots.childrenOf(cur.parent()).stream()
+                        .filter(sib -> sib.declaration() == d).count();
+                if (d.card().low() < localCount) { mandatory = false; break; }
+            }
+            if (mandatory) out.add(s.alive());
+        }
+        mandatoryAlives = out;
+        return out;
+    }
 
     ExpressionEncoder(Context ctx, SlotAllocator slots, NumericEncoding numbers, GuardedLowering lowering) {
         this(ctx, slots, numbers, lowering, null);
@@ -210,7 +236,10 @@ final class ExpressionEncoder {
     }
 
     Value single(Kind kind, Expr<?> value, BoolExpr defined) {
-        return new Value(kind, List.of(new Term(ctx.mkTrue(), value)), defined, null);
+        return single(kind, value instanceof BitVecExpr bv ? bv.getSortSize() : 0, value, defined);
+    }
+    Value single(Kind kind, int bitWidth, Expr<?> value, BoolExpr defined) {
+        return new Value(kind, bitWidth, List.of(new Term(ctx.mkTrue(), value)), defined);
     }
     Value bool(BoolExpr truth, BoolExpr defined) { return single(BOOLEAN, truth, defined); }
     BoolExpr truth(Value value) {
@@ -293,6 +322,11 @@ final class ExpressionEncoder {
     }
     private Type common(Type a, Type b) {
         Kind kind = numbers.common(a.kind(), b.kind());
+        if (kind == BITVEC) {
+            if (a.bitWidth() != b.bitWidth())
+                throw new IllegalArgumentException("Incompatible bitvector widths: bv" + a.bitWidth() + " and bv" + b.bitWidth());
+            return new Type(BITVEC, null, a.bitWidth());
+        }
         if (kind != OBJECT) return new Type(kind, null);
         if (a.objectType() == null) return b;
         if (b.objectType() == null) return a;
@@ -342,6 +376,7 @@ final class ExpressionEncoder {
                         .map(s -> new Term(s.alive(), slotIdExpr(s))).toList(), ctx.mkTrue(), e.name());
             }
             case IntLit e -> single(INTEGER, ctx.mkInt(e.value()), ctx.mkTrue());
+            case BitVecLit e -> single(BITVEC, e.width(), ctx.mkBV(e.value().toString(), e.width()), ctx.mkTrue());
             case DecimalLit e -> single(DECIMAL, ctx.mkInt(new BigDecimal(e.text())
                     .movePointRight(numbers.digits).toBigIntegerExact().toString()), ctx.mkTrue());
             case DoubleLit e -> single(DOUBLE, ctx.mkFP(Double.parseDouble(e.text()), ctx.mkFPSort64()), ctx.mkTrue());
@@ -511,7 +546,8 @@ final class ExpressionEncoder {
             RefDecl r = d == null ? null : slots.reference(d);
             if (r == null) throw new UnsupportedModel(at.span(), "dereference of " + uid + " without a reference");
             Kind kind = SlotAllocator.kind(r.target().text());
-            Type t = new Type(kind, kind == OBJECT ? r.target().text() : null);
+            Type t = new Type(kind, kind == OBJECT ? r.target().text() : null,
+                    kind == BITVEC ? SlotAllocator.bitWidth(r.target().text()) : 0);
             target = target == null ? t : common(target, t);
         }
         if (target == null) throw new UnsupportedModel(at.span(), "dereference without a target type");
@@ -525,7 +561,7 @@ final class ExpressionEncoder {
         List<Term> out = new ArrayList<>();
         List<BoolExpr> domains = new ArrayList<>();
         for (Slot s : pool(source)) if (s.reference() != null) {
-            Scalar v = numbers.convert(numbers.scalar(s.kind(), s.reference()), target.kind());
+            Scalar v = numbers.convert(numbers.scalar(s.kind(), s.bitWidth(), s.reference()), target.kind(), target.bitWidth());
             out.add(new Term(s.alive(), List.of(slotIdExpr(s), v.value())));
             if (!v.defined().isTrue()) domains.add(ctx.mkImplies(s.alive(), v.defined()));
         }
@@ -596,7 +632,7 @@ final class ExpressionEncoder {
         List<BoolExpr> equal = new ArrayList<>(a.tuple().size());
         for (int i = 0; i < a.tuple().size(); i++) {
             Expr<?> x = a.tuple().get(i), y = b.tuple().get(i);
-            if (!ieee && x instanceof IntNum && y instanceof IntNum) {
+            if (!ieee && ((x instanceof IntNum && y instanceof IntNum) || (x instanceof BitVecNum && y instanceof BitVecNum))) {
                 if (x == y) continue;
                 if (slotByExpr.containsKey(x) && slotByExpr.containsKey(y)) return ctx.mkFalse();
                 if (!x.equals(y)) return ctx.mkFalse();
@@ -726,7 +762,26 @@ final class ExpressionEncoder {
     Scalar scalar(Value value) {
         if (value.types().size() != 1 || value.kind() == OBJECT || value.kind() == BOOLEAN)
             throw new IllegalArgumentException("Expected a primitive operand");
-        Expr<?> result = numbers.zero(value.kind());
+        int bitWidth = value.bitWidth();
+        Expr<?> result = numbers.zero(value.kind(), bitWidth);
+        if (value.kind() == BITVEC) {
+            List<Term> terms = distinct(value);
+            // Keep pure QF_BV formulas free of LIA integer terms when extracting scalar bitvectors.
+            if (terms.size() == 1 && terms.getFirst().active().isTrue()) {
+                return new Scalar(BITVEC, bitWidth, terms.getFirst().value(), value.defined());
+            }
+            SourceSpan source = sourceSpans.get(value);
+            if (source != null && !(terms.size() == 1 && mandatoryAlives().contains(terms.getFirst().active())))
+                extractions.add(BitVec.typeName(bitWidth)
+                        + " extraction at " + source.line() + ":" + source.column() + " requires exactly one distinct value");
+            if (terms.isEmpty()) return new Scalar(BITVEC, bitWidth, result, ctx.mkFalse());
+            if (terms.size() == 1) {
+                Term t = terms.getFirst();
+                return new Scalar(BITVEC, bitWidth, t.value(), and2(value.defined(), t.active()));
+            }
+            for (Term t : terms) result = ctx.mkITE(t.active(), (Expr) t.value(), (Expr) result);
+            return new Scalar(BITVEC, bitWidth, result, and2(value.defined(), setQuantifierTest(Quantifier.ONE, value)));
+        }
         if (value.kind() != STRING && value.kind() != DOUBLE && value.terms().size() > 1) {
             Value compacted = compact(value);
             if (compacted.terms().size() > 1 && finiteSets.mutuallyExclusiveGuards(compacted.terms())) {
@@ -778,7 +833,7 @@ final class ExpressionEncoder {
         return switch (e.op()) {
             case NOT -> bool(not1(truth(a)), a.defined());
             case CARD -> single(INTEGER, cardinality(a), a.defined());
-            case MINUS -> { Scalar s = scalar(a); yield single(s.kind(), numbers.negate(s.value()), s.defined()); }
+            case MINUS -> { Scalar s = scalar(a); yield single(s.kind(), s.bitWidth(), numbers.negate(s.value()), s.defined()); }
             case LENGTH -> { Scalar s = scalar(a); yield single(INTEGER, ctx.mkLength(string(s.value())), s.defined()); }
             case MIN, MAX -> extreme(a, e.op() == UnaryOp.MAX);
             case INVERSE -> inverse(a);
@@ -804,16 +859,19 @@ final class ExpressionEncoder {
         Type target = refType(heads.types().getLast(), at);
         if (target.kind() == STRING || target.kind() == OBJECT)
             throw new UnsupportedModel(at.span(), "order-independent aggregate of " + target.kind());
-        Scalar result = numbers.convert(numbers.scalar(INTEGER, ctx.mkInt(product ? 1 : 0)), target.kind());
+        Scalar result = target.kind() == BITVEC
+                ? numbers.scalar(BITVEC, target.bitWidth(), ctx.mkBV(product ? 1 : 0, target.bitWidth()))
+                : numbers.convert(numbers.scalar(INTEGER, ctx.mkInt(product ? 1 : 0)), target.kind());
         List<BoolExpr> domains = new ArrayList<>(List.of(heads.defined()));
         for (Term head : distinct(heads)) {
             Value one = new Value(heads.types(), List.of(new Term(ctx.mkTrue(), head.tuple())), ctx.mkTrue());
             Scalar v = scalar(dereference(one, at));
             Scalar next = numbers.binary(product ? BinaryOp.MUL : BinaryOp.ADD, result, v);
-            result = new Scalar(target.kind(), ctx.mkITE(head.active(), (Expr) next.value(), (Expr) result.value()), ctx.mkTrue());
+            result = new Scalar(target.kind(), target.bitWidth(),
+                    ctx.mkITE(head.active(), (Expr) next.value(), (Expr) result.value()), ctx.mkTrue());
             domains.add(ctx.mkImplies(head.active(), v.defined()));
         }
-        return single(result.kind(), result.value(), all(domains));
+        return single(result.kind(), result.bitWidth(), result.value(), all(domains));
     }
 
     /** Explicit aggregates retain head/union occurrences; numeric extraction uses distinct values. */
@@ -887,12 +945,15 @@ final class ExpressionEncoder {
             throw new UnsupportedModel(at.span(), "order-independent aggregate of " + values.kind());
         if (values.kind() == DOUBLE) return floatingFold(values, product);
         Kind kind = values.kind() == OBJECT ? INTEGER : values.kind();
-        Scalar result = numbers.convert(numbers.scalar(INTEGER, ctx.mkInt(product ? 1 : 0)), kind);
+        int bitWidth = values.bitWidth();
+        Scalar result = kind == BITVEC
+                ? numbers.scalar(BITVEC, bitWidth, ctx.mkBV(product ? 1 : 0, bitWidth))
+                : numbers.convert(numbers.scalar(INTEGER, ctx.mkInt(product ? 1 : 0)), kind);
         for (Term t : values.terms()) {
-            Scalar next = numbers.binary(product ? BinaryOp.MUL : BinaryOp.ADD, result, numbers.scalar(kind, t.value()));
-            result = new Scalar(kind, ctx.mkITE(t.active(), (Expr) next.value(), (Expr) result.value()), ctx.mkTrue());
+            Scalar next = numbers.binary(product ? BinaryOp.MUL : BinaryOp.ADD, result, numbers.scalar(kind, bitWidth, t.value()));
+            result = new Scalar(kind, bitWidth, ctx.mkITE(t.active(), (Expr) next.value(), (Expr) result.value()), ctx.mkTrue());
         }
-        return single(kind, result.value(), values.defined());
+        return single(kind, bitWidth, result.value(), values.defined());
     }
     /** The local name of the occurrences of a name bound by let; no name in a model has a space. */
     private static String occurrencesOf(String name) { return "occurrences of " + name; }
@@ -938,14 +999,17 @@ final class ExpressionEncoder {
     private Value converted(Value value, List<Type> types) {
         if (value.types().equals(types)) return value;
         if (value.types().size() == types.size() && java.util.stream.IntStream.range(0, types.size())
-                .allMatch(i -> value.types().get(i).kind() == types.get(i).kind()))
+                .allMatch(i -> value.types().get(i).kind() == types.get(i).kind()
+                        && value.types().get(i).bitWidth() == types.get(i).bitWidth()))
             return new Value(types, value.terms(), value.defined());
         List<Term> out = new ArrayList<>();
         List<BoolExpr> defined = new ArrayList<>(List.of(value.defined()));
         for (Term t : value.terms()) {
             List<Expr<?>> tuple = new ArrayList<>();
             for (int i = 0; i < types.size(); i++) {
-                Scalar s = numbers.convert(numbers.scalar(value.types().get(i).kind(), t.tuple().get(i)), types.get(i).kind());
+                Type srcType = value.types().get(i), dstType = types.get(i);
+                Scalar s = numbers.convert(numbers.scalar(srcType.kind(), srcType.bitWidth(), t.tuple().get(i)),
+                        dstType.kind(), dstType.bitWidth());
                 tuple.add(s.value());
                 if (!s.defined().isTrue()) defined.add(ctx.mkImplies(t.active(), s.defined()));
             }
@@ -976,6 +1040,13 @@ final class ExpressionEncoder {
                 List<Type> common = common(a, b);
                 a = converted(a, common); b = converted(b, common);
                 domain = and2(a.defined(), b.defined());
+                if ((op == BinaryOp.EQ || op == BinaryOp.NE)
+                        && a.types().size() == 1 && a.kind() == BITVEC
+                        && a.terms().size() == 1 && b.terms().size() == 1
+                        && a.terms().getFirst().active().isTrue() && b.terms().getFirst().active().isTrue()) {
+                    BoolExpr eq = ctx.mkEq(a.terms().getFirst().value(), b.terms().getFirst().value());
+                    return bool(op == BinaryOp.NE ? not1(eq) : eq, domain);
+                }
                 if (op == BinaryOp.UNION) {
                     List<Term> terms = new ArrayList<>(a.terms()); terms.addAll(b.terms());
                     return compact(new Value(common, terms, domain));
@@ -1014,7 +1085,8 @@ final class ExpressionEncoder {
             case LT, LE, GT, GE: {
                 Scalar x = scalar(a), y = scalar(b);
                 Kind kind = numbers.common(x.kind(), y.kind());
-                x = numbers.convert(x, kind); y = numbers.convert(y, kind);
+                int bitWidth = kind == BITVEC ? x.bitWidth() : 0;
+                x = numbers.convert(x, kind, bitWidth); y = numbers.convert(y, kind, bitWidth);
                 if (kind != DOUBLE && x.value().equals(y.value())) {
                     BoolExpr sameCmp = (op == BinaryOp.LE || op == BinaryOp.GE) ? ctx.mkTrue() : ctx.mkFalse();
                     return bool(sameCmp, and2(x.defined(), y.defined()));
@@ -1029,8 +1101,14 @@ final class ExpressionEncoder {
             }
             default: break;
         }
-        Scalar result = numbers.binary(op, scalar(a), scalar(b));
-        return single(result.kind(), result.value(), result.defined());
+        Scalar leftScalar = scalar(a), rightScalar = scalar(b);
+        Scalar result = numbers.binary(op, leftScalar, rightScalar);
+        if (result.kind() == BITVEC && (op == BinaryOp.DIV || op == BinaryOp.MOD)
+                && !(rightScalar.value() instanceof BitVecNum n && n.getBigInteger().signum() != 0)) {
+            extractions.add("bitvector " + (op == BinaryOp.DIV ? "division" : "remainder")
+                    + " at " + source.span().line() + ":" + source.span().column() + " requires a nonzero divisor");
+        }
+        return single(result.kind(), result.bitWidth(), result.value(), result.defined());
     }
     private Value restrict(Value a, Value b, boolean domain) {
         Value relation = domain ? b : a, set = domain ? a : b;
@@ -1053,6 +1131,13 @@ final class ExpressionEncoder {
         BoolExpr domain = and2(condition.defined(), and2(a.defined(), b.defined()));
         if (a.kind() == BOOLEAN) return temporal != null ? temporal.evaluate(e, env)
                 : bool((BoolExpr) ctx.mkITE(truth(condition), truth(a), truth(b)), domain);
+        if (a.types().size() == 1 && a.kind() == BITVEC
+                && a.terms().size() == 1 && b.terms().size() == 1
+                && a.terms().getFirst().active().isTrue() && b.terms().getFirst().active().isTrue()) {
+            return single(BITVEC, a.bitWidth(),
+                    ctx.mkITE(truth(condition), (Expr) a.terms().getFirst().value(), (Expr) b.terms().getFirst().value()),
+                    domain);
+        }
         List<Term> out = new ArrayList<>();
         for (Term t : a.terms()) out.add(new Term(ctx.mkAnd(truth(condition), t.active()), t.tuple()));
         for (Term t : b.terms()) out.add(new Term(ctx.mkAnd(ctx.mkNot(truth(condition)), t.active()), t.tuple()));
@@ -1105,7 +1190,8 @@ final class ExpressionEncoder {
     }
     private Type namedType(Name name) {
         Kind kind = SlotAllocator.kind(name.text());
-        return new Type(kind, kind == OBJECT ? name.text() : null);
+        return new Type(kind, kind == OBJECT ? name.text() : null,
+                kind == BITVEC ? SlotAllocator.bitWidth(name.text()) : 0);
     }
     private Value cast(Cast e, Environment env) {
         Value value = evaluateWithPolarity(e.base(), env, false, Polarity.MIXED);
@@ -1124,7 +1210,7 @@ final class ExpressionEncoder {
                     for (Slot slot : pool(target)) choices.add(ctx.mkAnd(slot.alive(), ctx.mkEq(item, slotIdExpr(slot))));
                     guards.add(any(choices)); tuple.add(item);
                 } else {
-                    Scalar narrowed = narrow(numbers.scalar(source.kind(), item), target.kind());
+                    Scalar narrowed = narrow(e.span(), numbers.scalar(source.kind(), source.bitWidth(), item), target);
                     tuple.add(narrowed.value()); guards.add(narrowed.defined());
                 }
             }
@@ -1132,20 +1218,30 @@ final class ExpressionEncoder {
         }
         return new Value(types, out, value.defined());
     }
-    private Scalar narrow(Scalar value, Kind target) {
-        if (value.kind() == target) return value;
+    private Scalar narrow(SourceSpan span, Scalar value, Type target) {
+        if (value.kind() == target.kind()) {
+            if (target.kind() == BITVEC && value.bitWidth() != target.bitWidth()) {
+                throw new UnsupportedModel(span, "cannot downcast "
+                        + BitVec.typeName(value.bitWidth()) + " to " + BitVec.typeName(target.bitWidth()));
+            }
+            return value;
+        }
+        if (value.kind() == BITVEC || target.kind() == BITVEC) {
+            throw new UnsupportedModel(span, "cannot downcast " + value.kind() + " to " + target.kind());
+        }
+        Kind targetKind = target.kind();
         Scalar real = numbers.convert(value, REAL);
         RealExpr x = (RealExpr) real.value();
-        if (target == INTEGER || target == DECIMAL) {
-            RealExpr scaled = target == DECIMAL ? (RealExpr) ctx.mkMul(x, ctx.mkReal(numbers.scale.toString())) : x;
-            return new Scalar(target, ctx.mkReal2Int(scaled), ctx.mkAnd(real.defined(), ctx.mkIsInteger(scaled)));
+        if (targetKind == INTEGER || targetKind == DECIMAL) {
+            RealExpr scaled = targetKind == DECIMAL ? (RealExpr) ctx.mkMul(x, ctx.mkReal(numbers.scale.toString())) : x;
+            return new Scalar(targetKind, ctx.mkReal2Int(scaled), ctx.mkAnd(real.defined(), ctx.mkIsInteger(scaled)));
         }
-        if (target == DOUBLE) {
+        if (targetKind == DOUBLE) {
             FPExpr fp = ctx.mkFPToFP(ctx.mkFPRNE(), x, ctx.mkFPSort64());
             return new Scalar(DOUBLE, fp, ctx.mkAnd(real.defined(), ctx.mkNot(ctx.mkFPIsInfinite(fp)),
                     ctx.mkNot(ctx.mkFPIsNaN(fp)), ctx.mkEq(ctx.mkFPToReal(fp), x)));
         }
-        return numbers.convert(value, target);
+        return numbers.convert(value, targetKind);
     }
     private Value constant(ConstantSet e) {
         List<Type> types = e.type().stream().map(this::namedType).toList();
@@ -1207,16 +1303,81 @@ final class ExpressionEncoder {
     }
 
     private Value call(Call e, Environment env) {
-        List<Scalar> args = e.args().stream().map(x -> scalar(evaluateWithPolarity(x, env, false, Polarity.MIXED))).toList();
+        String fn = e.function();
+        OptionalInt bvWidth = BitVec.parseWidth(fn);
+        if (bvWidth.isPresent()) {
+            if (e.args().size() != 1) throw new UnsupportedModel(e.span(), fn + " call arity " + e.args().size());
+            Scalar res = numbers.bvFromInt(bvWidth.getAsInt(), callArgument(e.args().getFirst(), env));
+            return single(res.kind(), res.bitWidth(), res.value(), res.defined());
+        }
+        if (BitVec.IrCalls.contains(fn)) {
+            return bvCall(e, fn, env);
+        }
+        List<Scalar> args = e.args().stream().map(x -> callArgument(x, env)).toList();
         BoolExpr domain = all(args.stream().map(Scalar::defined).toList());
         if (args.size() != 2) throw new UnsupportedModel(e.span(), "string call arity " + args.size());
         Expr<SeqSort<CharSort>> a = string(args.get(0).value()), b = string(args.get(1).value());
-        return switch (e.function()) {
+        return switch (fn) {
             case "concat" -> single(STRING, ctx.mkConcat(a, b), domain);
             case "prefix" -> bool(ctx.mkPrefixOf(a, b), domain);
             case "suffix" -> bool(ctx.mkSuffixOf(a, b), domain);
-            default -> throw new UnsupportedModel(e.span(), "function " + e.function());
+            default -> throw new UnsupportedModel(e.span(), "function " + fn);
         };
+    }
+
+    private Value bvCall(Call e, String fn, Environment env) {
+        return switch (fn) {
+            case "bvnot", "toUInt", "toSInt" -> {
+                if (e.args().size() != 1) throw new UnsupportedModel(e.span(), fn + " call arity " + e.args().size());
+                Scalar res = numbers.bvUnary(fn, callArgument(e.args().getFirst(), env));
+                yield single(res.kind(), res.bitWidth(), res.value(), res.defined());
+            }
+            case "bvand", "bvor", "bvxor", "bvshl", "bvlshr", "bvashr", "rotl", "rotr",
+                    "bvudiv", "bvurem", "bvsdiv", "bvsrem" -> {
+                if (e.args().size() != 2) throw new UnsupportedModel(e.span(), fn + " call arity " + e.args().size());
+                Scalar left = callArgument(e.args().get(0), env);
+                Scalar right = callArgument(e.args().get(1), env);
+                Scalar res = numbers.bvBinary(fn, left, right);
+                if ((fn.equals("bvudiv") || fn.equals("bvurem") || fn.equals("bvsdiv") || fn.equals("bvsrem"))
+                        && !(right.value() instanceof BitVecNum n && n.getBigInteger().signum() != 0)) {
+                    extractions.add("bitvector " + (fn.endsWith("div") ? "division" : "remainder")
+                            + " at " + e.span().line() + ":" + e.span().column() + " requires a nonzero divisor");
+                }
+                yield single(res.kind(), res.bitWidth(), res.value(), res.defined());
+            }
+            case "bvult", "bvule", "bvugt", "bvuge", "bvslt", "bvsle", "bvsgt", "bvsge" -> {
+                if (e.args().size() != 2) throw new UnsupportedModel(e.span(), fn + " call arity " + e.args().size());
+                Scalar left = callArgument(e.args().get(0), env);
+                Scalar right = callArgument(e.args().get(1), env);
+                yield bool(numbers.bvCompare(fn, left, right), and2(left.defined(), right.defined()));
+            }
+            case "extract" -> {
+                if (e.args().size() != 3 || !(e.args().get(1) instanceof IntLit hi) || !(e.args().get(2) instanceof IntLit lo))
+                    throw new UnsupportedModel(e.span(), "extract requires (bv, hi, lo) with constant integer bounds");
+                Scalar res = numbers.bvExtract(callArgument(e.args().get(0), env),
+                        Math.toIntExact(hi.value()), Math.toIntExact(lo.value()));
+                yield single(res.kind(), res.bitWidth(), res.value(), res.defined());
+            }
+            case "zext", "sext" -> {
+                if (e.args().size() != 2 || !(e.args().get(1) instanceof IntLit width))
+                    throw new UnsupportedModel(e.span(), fn + " requires (bv, targetWidth) with constant integer width");
+                Scalar res = numbers.bvExtend(callArgument(e.args().get(0), env),
+                        width.value(), fn.equals("sext"), e.span());
+                yield single(res.kind(), res.bitWidth(), res.value(), res.defined());
+            }
+            case "bvconcat" -> {
+                if (e.args().size() < 2) throw new UnsupportedModel(e.span(), "bvconcat requires at least 2 arguments");
+                Scalar acc = callArgument(e.args().get(0), env);
+                for (int i = 1; i < e.args().size(); i++) {
+                    acc = numbers.bvConcat(acc, callArgument(e.args().get(i), env), e.span());
+                }
+                yield single(acc.kind(), acc.bitWidth(), acc.value(), acc.defined());
+            }
+            default -> throw new UnsupportedModel(e.span(), "bitvector function " + fn);
+        };
+    }
+    private Scalar callArgument(Exp argument, Environment env) {
+        return scalar(evaluateWithPolarity(argument, env, false, Polarity.MIXED));
     }
     private Expr<SeqSort<CharSort>> string(Expr<?> value) { return (Expr<SeqSort<CharSort>>) value; }
     static SeqExpr<CharSort> stringLiteral(Context ctx, String value) {

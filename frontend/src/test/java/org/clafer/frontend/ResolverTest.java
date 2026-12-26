@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.util.List;
 import java.util.stream.IntStream;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 import org.junit.Test;
@@ -61,6 +62,27 @@ public class ResolverTest {
                 "a -> integer\nb -> integer\n[ #(a.dref ++ b.dref) = 1 ]\n")) {
             assertEquals(source, List.of(), errors(source));
         }
+    }
+
+    @Test
+    public void bitVectorUnionsPreserveContextualCoercionsAndSpecificErrors() {
+        for (String source : List.of(
+                "[ bv8(2) in bv8(1) ++ (2 ++ 3) ]\n",
+                "[ bv8(2) in (1 ++ 2) ++ bv8(3) ]\n",
+                "[ bv8(2) in bv8(1) ++ bv8(2) ]\n")) {
+            assertEquals(source, List.of(), errors(source));
+        }
+        for (String expression : List.of("bv8(1) ++ bv16(2)", "bv16(2) ++ bv8(1)")) {
+            List<String> messages = errors("[ some (" + expression + ") ]\n");
+            assertFalse(messages.isEmpty());
+            assertTrue(messages.toString(), messages.getFirst().contains("width mismatch"));
+        }
+        List<String> overflow = errors("[ some (bv8(1) ++ 256) ]\n");
+        assertFalse(overflow.isEmpty());
+        assertTrue(overflow.toString(), overflow.getFirst().contains("does not fit in bv8"));
+        List<String> symbolic = errors("n -> integer\n[ some (bv8(1) ++ n) ]\n");
+        assertFalse(symbolic.isEmpty());
+        assertTrue(symbolic.toString(), symbolic.getFirst().contains("Cannot mix bitvector bv8 with integer"));
     }
 
     @Test

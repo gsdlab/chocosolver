@@ -980,6 +980,9 @@ public final class ToCore {
             case Quantified q -> true;
             case QuantifiedSet q -> true;
             case Connected c -> true;
+            case Call c -> c.isLet() ? formula(c.args().get(2))
+                    : c.function().equals("prefix") || c.function().equals("suffix")
+                            || BitVec.isComparisonCall(c.function());
             case Unary u -> u.op() == UnaryOp.NOT;
             case Binary b -> switch (b.op()) {
                 case AND, OR, IMPLIES, IFF, XOR, LT, LE, GT, GE, EQ, NE, IN, NOT_IN -> true;

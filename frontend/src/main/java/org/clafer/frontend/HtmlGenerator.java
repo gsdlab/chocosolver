@@ -176,8 +176,8 @@ public final class HtmlGenerator {
                     case NCard n -> interval(n) + " ";
                 }));
                 out.append(ident(c.name(), true));
-                c.superClafer().ifPresent(s -> out.append(keyword(" : ")).append(exp(s.exp(), 26)));
-                c.reference().ifPresent(r -> out.append(keyword(r.bag() ? " ->> " : " -> ")).append(exp(r.exp(), 23)));
+                c.superClafer().ifPresent(s -> out.append(keyword(" : ")).append(exp(s.exp(), 260)));
+                c.reference().ifPresent(r -> out.append(keyword(r.bag() ? " ->> " : " -> ")).append(exp(r.exp(), 230)));
                 out.append(card(c.card()));
                 c.init().ifPresent(i -> out.append(switch (i.how()) {
                     case Constant -> " = ";
@@ -211,7 +211,7 @@ public final class HtmlGenerator {
                     case MaxDeprecated -> deprecated("max ", "maximize");
                     default -> keyword(g.kind().syntax() + " ");
                 });
-                g.exps().forEach(e -> out.append(exp(e, 0)));
+                g.exps().forEach(e -> out.append(exp(e, 0, true, false)));
                 out.append("&gt;&gt;");
             }
         }
@@ -234,14 +234,25 @@ public final class HtmlGenerator {
     }
 
     private String arrow(TransArrow a) {
-        return a.guard().map(g -> temporal(" -[") + exp(g, 1) + temporal(a.sync() ? "]->> " : "]-> "))
+        return a.guard().map(g -> temporal(" -[") + exp(g, 10) + temporal(a.sync() ? "]->> " : "]-> "))
                 .orElseGet(() -> temporal(a.sync() ? " -->> " : " --> "));
     }
 
     private String exp(Exp e, int level) {
+        return exp(e, level, false, false);
+    }
+
+    private String exp(Exp e, int level, boolean inGoal, boolean inCallArg) {
+        boolean parens = e.level() < level
+                || (inGoal && e instanceof Binary b && b.op() == BinaryOp.AShr)
+                || (inCallArg && e instanceof Binary b && b.op() == BinaryOp.UnionCom);
+        boolean childGoal = parens ? false : inGoal;
+        boolean childCallArg = parens ? false : inCallArg;
         String text = switch (e) {
             case ClaferId id -> id.name().path().stream().map(x -> ident(x, false)).collect(Collectors.joining("\\"));
             case Literal l -> escape(l.text());
+            case Call c -> escape(c.function().text()) + "("
+                    + c.args().stream().map(a -> exp(a, 0, false, true)).collect(Collectors.joining(", ")) + ")";
             case Binary b -> {
                 String op = switch (b.op()) {
                     case Until, Since, Triggered, WeakUntil -> temporal(" " + b.op().syntax() + " ");
@@ -250,49 +261,50 @@ public final class HtmlGenerator {
                     case IntersectionDeprecated -> deprecated("&", "**");
                     default -> " " + escape(b.op().syntax()) + " ";
                 };
-                yield exp(b.left(), b.op().level()) + op + exp(b.right(), b.op().level() + 1);
+                yield exp(b.left(), b.op().level(), childGoal, childCallArg) + op
+                        + exp(b.right(), b.op().level() + 1, childGoal, childCallArg);
             }
             case Unary u -> {
                 String op = switch (u.op()) {
                     case Eventually, Globally, Next, Previous, Once, Historically -> temporal(u.op().syntax() + " ");
                     case Sum, Product -> keyword(u.op().syntax() + " ");
-                    case Minus -> "-";
+                    case Minus, BitNot -> escape(u.op().syntax());
                     default -> escape(u.op().syntax()) + " ";
                 };
-                yield op + exp(u.exp(), u.op().operandLevel());
+                yield op + exp(u.exp(), u.op().operandLevel(), childGoal, childCallArg);
             }
-            case QuantExp q -> keyword(q.quant().syntax()) + " " + exp(q.exp(), 20);
+            case QuantExp q -> keyword(q.quant().syntax()) + " " + exp(q.exp(), 200, childGoal, childCallArg);
             case Quantified q -> keyword(q.quant().syntax() + (q.disj() ? " disj" : "")) + " "
                     + q.decl().locals().stream().map(x -> escape(x.text())).collect(Collectors.joining("; "))
-                    + keyword(" : ") + exp(q.decl().exp(), 21) + " | " + exp(q.body(), 1);
-            case IfThenElse i -> keyword("if ") + exp(i.condition(), 1) + keyword(" then ")
-                    + exp(i.then(), 1) + keyword(" else ") + exp(i.otherwise(), 1);
-            case Let l -> keyword("let ") + escape(l.local().text()) + keyword(" = ") + exp(l.value(), 16)
-                    + keyword(" in ") + exp(l.body(), 1);
-            case Anchor a -> temporal(a.initially() ? "initially " : "finally ") + exp(a.exp(), 3);
-            case TransitionExp t -> exp(t.from(), 1) + arrow(t.arrow()) + exp(t.to(), 0);
+                    + keyword(" : ") + exp(q.decl().exp(), 210) + " | " + exp(q.body(), 10, childGoal, childCallArg);
+            case IfThenElse i -> keyword("if ") + exp(i.condition(), 10) + keyword(" then ")
+                    + exp(i.then(), 10, childGoal, childCallArg) + keyword(" else ") + exp(i.otherwise(), 10, childGoal, childCallArg);
+            case Let l -> keyword("let ") + escape(l.local().text()) + keyword(" = ") + exp(l.value(), 160)
+                    + keyword(" in ") + exp(l.body(), 10, childGoal, childCallArg);
+            case Anchor a -> temporal(a.initially() ? "initially " : "finally ") + exp(a.exp(), 30, childGoal, childCallArg);
+            case TransitionExp t -> exp(t.from(), 10) + arrow(t.arrow()) + exp(t.to(), 0);
             case Pattern p -> {
                 String body = switch (p.kind()) {
-                    case Precede, Follow -> exp(p.exps().get(0), 3)
+                    case Precede, Follow -> exp(p.exps().get(0), 30)
                             + temporal(p.kind() == PatternKind.Precede ? " must precede " : " must follow ")
-                            + exp(p.exps().get(1), 3);
+                            + exp(p.exps().get(1), 30);
                     default -> temporal(switch (p.kind()) {
                         case Never -> "never "; case Sometime -> "sometime ";
                         case LessOrOnce -> "lonce "; default -> "always ";
-                    }) + exp(p.exps().get(0), 3);
+                    }) + exp(p.exps().get(0), 30);
                 };
                 if (p.scope().isPresent()) {
                     PatternScope s = p.scope().get();
                     body += temporal(switch (s.kind()) {
                         case Before -> " before "; case BetweenAnd -> " between "; default -> " after ";
-                    }) + exp(s.exps().get(0), 11);
+                    }) + exp(s.exps().get(0), 110);
                     if (s.exps().size() > 1) body += temporal(s.kind() == ScopeKind.BetweenAnd ? " and " : " until ")
-                            + exp(s.exps().get(1), 11);
+                            + exp(s.exps().get(1), 110);
                 }
                 yield body;
             }
         };
-        return e.level() < level ? "(" + text + ")" : text;
+        return parens ? "(" + text + ")" : text;
     }
 
     private static String errors(ToIr.Result result) {

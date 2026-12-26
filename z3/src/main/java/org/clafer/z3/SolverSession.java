@@ -139,6 +139,42 @@ final class SolverSession implements AutoCloseable {
 
     int optimizationTimeout() { return options.effectiveOptimizationTimeoutMillis(); }
 
+    boolean hasNonTrivialDefinedness() {
+        List<Tracked> defs = new ArrayList<>();
+        for (Tracked t : tracked) {
+            if (sources.get(t.name()).description().startsWith("definedness of constraint")) defs.add(t);
+        }
+        if (defs.isEmpty()) return false;
+        java.util.Set<Expr<?>> unitTrue = new java.util.HashSet<>();
+        for (Tracked t : tracked) {
+            if (!sources.get(t.name()).description().startsWith("definedness of constraint")) {
+                collectUnitTrue(t.condition(), unitTrue);
+            }
+        }
+        for (Tracked d : defs) {
+            if (!isImpliedByUnitTrue(d.condition(), unitTrue)) return true;
+        }
+        return false;
+    }
+
+    private static void collectUnitTrue(Expr<?> expr, java.util.Set<Expr<?>> out) {
+        if (expr.isAnd()) {
+            for (Expr<?> arg : expr.getArgs()) collectUnitTrue(arg, out);
+        } else if (expr.isConst() && expr.isBool() && !expr.isTrue() && !expr.isFalse()) {
+            out.add(expr);
+        }
+    }
+
+    private static boolean isImpliedByUnitTrue(Expr<?> expr, java.util.Set<Expr<?>> unitTrue) {
+        if (expr.isTrue() || unitTrue.contains(expr)) return true;
+        if (expr.isAnd()) {
+            for (Expr<?> arg : expr.getArgs()) if (!isImpliedByUnitTrue(arg, unitTrue)) return false;
+            return true;
+        }
+        if (expr.isImplies()) return isImpliedByUnitTrue(expr.getArgs()[1], unitTrue);
+        return false;
+    }
+
     List<Z3Backend.CoreItem> unsatCore() {
         Solver b = base();
         if (sat(b)) return List.of();

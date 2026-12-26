@@ -273,7 +273,8 @@ final class SpacerChcChecker {
             if (!visited.add(e)) continue;
             if (e.isQuantifier()) return false;
             Sort sort = e.getSort();
-            if (!(sort instanceof BoolSort || sort instanceof IntSort || sort instanceof RealSort)) return false;
+            if (!(sort instanceof BoolSort || sort instanceof IntSort || sort instanceof RealSort
+                    || sort instanceof BitVecSort)) return false;
             if (e.isApp()) {
                 FuncDecl<?> decl = e.getFuncDecl();
                 if (decl.getDeclKind() == Z3_decl_kind.Z3_OP_UNINTERPRETED && e.getNumArgs() > 0) return false;

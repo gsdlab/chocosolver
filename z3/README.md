@@ -7,7 +7,8 @@ TurnKey supplies the native libraries; no system Z3 installation is required.
 Select it with `clafersg --backend z3 --file model.cfr`. Static instances, temporal
 traces, Pareto optimization, `--all`, `--repl`, and assertion validation
 (`-v`) use Z3. The default, `--backend auto`, selects Z3 for static models with `real`
-or `double`, Choco for other static models and Alloy for temporal models. Temporal objectives require an explicit policy:
+or `double`, for static or temporal models with fixed-width bitvectors (`bv<N>`),
+Choco for other static models and Alloy for other temporal models. Temporal objectives require an explicit policy:
 `--z3-temporal-objectives initial` or `--z3-temporal-objectives worst`.
 Existing calls without a policy continue rejecting temporal objectives.
 
@@ -114,13 +115,13 @@ work on temporal models. `tl N` changes their maximum trace length.
 
 ## Pareto optimization
 
-Integer, decimal and real objectives are evaluated in source order, preserving
+Integer, decimal, real and fixed-width bitvector (`bv<N>`, compared unsigned) objectives are evaluated in source order, preserving
 each minimize/maximize direction. All objectives must be defined. These domain
 conditions constrain optimization only: `check` and `-v` still inspect the entire
 admissible model, including nonoptimal instances and instances with undefined
 objectives. Unsat cores likewise refer to the base model.
 
-For linear integer/real arithmetic, `ParetoSearch` uses Z3 `Optimize` with
+For linear integer/real arithmetic and pure bitvector models, `ParetoSearch` uses Z3 `Optimize` with
 `priority=pareto`. Nonlinear arithmetic and mixed string/FP theories use an
 incremental `Solver` search. A native optimization `UNKNOWN` or error also switches
 to that search. Each candidate is improved under exact no-worse bounds until a
@@ -159,7 +160,7 @@ aBike : Bike
 
 An instance has the UID of its clafer, followed by `$n` for the n-th instance of
 that clafer counted from 0 (none for the first), `: Super` and `-> type = value`,
-where the type is `int`, `decimal`, `real`, `double`, `string` or the UID of the
+where the type is `int`, `decimal`, `real`, `double`, `string`, `bv<N>` or the UID of the
 referenced clafer. Numbers are never in scientific notation, and decimals have
 at least one fractional digit. A real with a finite decimal expansion prints as
 that decimal; any other real stays exact, as a fraction `n/d` (e.g. `1/3`) or an
@@ -332,7 +333,7 @@ The verifier follows the soundness contract formalized in
     state-local bounds, pairwise numeric relations, and mode-presence invariants
     (e.g., discovering `x >= 0` to prove `y >= 0` under `y' = y + x`).
   - *Z3 Spacer CHC (IC3/PDR) fallback:* assertions over `Bool`/`Int`/`Decimal`/
-    `Real` that pass BMC through `MAX_K` without a k-inductive proof escalate to
+    `Real`/`BitVec` that pass BMC through `MAX_K` without a k-inductive proof escalate to
     Z3's built-in `Fixedpoint` (`engine=spacer`, `spacer.global=true`) over the
     same 1-step temporal-tester transition system, synthesizing linear
     invariants (such as `y >= 2 * x` across mode switches).
@@ -346,7 +347,7 @@ The verifier follows the soundness contract formalized in
     `seenViol`) and solves `~BadLasso` via `l2s` k-induction and Z3 Spacer CHC.
   - **Finite-state proof boundary (`finite_buchi_l2s_sound`):** `l2s` proofs
     (`PROVED`) are gated to provably finite-state models (pure object/boolean
-    models, explicitly `--minint`/`--maxint`-bounded integers, or discrete
+    models, fixed-width `bv<N>` models, explicitly `--minint`/`--maxint`-bounded integers, or discrete
     `integer`/`decimal` slots proved bounded by 1-induction from model
     declarations and constraints alone, independent of assertions; dense `real`,
     `double`, `string`, and unbounded integers are not treated as finite). On
@@ -512,6 +513,30 @@ from false counterexamples; neither is reported as an assertion holding.
   splitting it into separately rounded subfolds would change the result.
   A name bound by `let` is captured with the occurrences of its values, so its
   aggregate is that of the bound expression, sorted and rounded as a whole.
+- Fixed-width bitvectors (`bv<N>` for `1 <= N <= 65536`, e.g. `bv8`, `bv16`, `bv32`,
+  `bv64`, `bv65`, `bv128`) lower directly to Z3's native `BitVecSort(N)` (`QF_BV`).
+  Hex (`0x...`) and binary (`0b...`) integer literals with optional `_` digit separators
+  are supported and contextually coerced to the expected `bv<N>` width when in
+  `[-2^(N-1), 2^N - 1]`. Widths never coerce implicitly and cannot mix with symbolic
+  `integer` without explicit `bv<N>(expr)`, `toUInt(x)`, `toSInt(x)`, `zext(x, W)`,
+  `sext(x, W)`, `extract(x, hi, lo)`, or `bvconcat(a, b, ...)`.
+  `+`, `-`, `*`, and unary `-` wrap modulo $2^N$; `/`, `%`, `<`, `<=`, `>`, and `>=` are
+  unsigned (`udiv`, `urem`, `ult`, `ule`, `ugt`, `uge`), while `sdiv`, `srem`, `slt`,
+  `sle`, `sgt`, and `sge` provide signed two's-complement semantics. Bitwise `~`, `&`,
+  `|`, `^`, shifts `<<`, `>>` (arithmetic), `>>>` (logical), and rotations `rotl`/`rotr`
+  (static or symbolic unsigned `bv<N>` amounts, with negative literal shift/rotate counts
+  rejected at compile time) lower directly to Z3 bitvector operations. Built-in calls
+  require an immediately adjacent `(` (`extract(x, 7, 0)`) so whitespace-separated
+  constraints such as `[ extract (a = b) ]` remain unambiguous. `&` has bitwise precedence
+  (below `+`, `-`, shifts, `.`, and `++`) while retaining deprecated set intersection on
+  non-bitvectors (including `some A & B`); use `**` when mixing set intersection with `#`,
+  `++`, or `.`. Division and remainder by zero are strictly undefined,
+  as is scalar extraction of an empty or multi-valued bitvector collection. `sum` and
+  `product` fold modulo $2^N$ with identities `0` and `1`; `min`, `max`, and Pareto
+  objectives compare unsigned. Bitvector values print in zero-padded hex (`0x...`) and
+  serialize in JSON as `{"type":"bv","width":N,"hex":"0x...","unsigned":"..."}`.
+  Models with `bv<N>` where `N > 8` default to the 100-instance batch enumeration limit
+  unless `-n` or `--z3-enumerate-all` is given.
 - Conversion from double to real is defined only for finite values. This is an
   explicit qualification of the existing frontend's `double`-below-`real`
   hierarchy. Z3's otherwise unspecified conversion of NaN/infinity is never
@@ -521,7 +546,9 @@ from false counterexamples; neither is reported as an assertion holding.
 
 JSON retains existing values unchanged. Big integers and decimals are JSON
 numbers, so consumers must use arbitrary-precision parsing to retain them.
-Reals use `{"type":"real","exact":"..."}`. Nonfinite doubles use
+Reals use `{"type":"real","exact":"..."}`. Fixed-width bitvectors use
+`{"type":"bv","width":N,"hex":"0x...","unsigned":"..."}` (with `unsigned` as a decimal
+string so 64-bit and wider values retain full precision). Nonfinite doubles use
 `{"type":"double","value":"NaN"}`, `"Infinity"` or `"-Infinity"`;
 finite doubles are JSON numbers, including `-0.0`.
 
@@ -671,8 +698,9 @@ comparison still handles remaining duplicates. This is a search optimization, no
 finite string domain or a guarantee of efficient enumeration for every string model.
 
 
-The CLI automatically selects Z3 for static real/double models that Choco cannot encode.
-Explicit Choco selection still reports the capability error. Z3 integer, real, decimal
+The CLI automatically selects Z3 for static real/double models and for static or
+temporal bitvector (`bv<N>`) models that Choco and Alloy cannot encode.
+Explicit Choco and Alloy selection still reports the capability error. Z3 integer, real, decimal
 and string semantics do not acquire implicit finite bounds. Potentially very large or
 infinite primitive enumeration defaults to 100 outputs unless `-n N` or
 `--z3-enumerate-all` is supplied. The check is conservative: constraints can make such a

@@ -94,6 +94,12 @@ public final class ClaferParser {
     // Parentheses are deliberately absent from Syntax. Remember them only while parsing.
     private final Set<Exp> parenthesized = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
     private final Map<Exp, SourceSpan> unionOperators = new java.util.IdentityHashMap<>();
+    // Inside << ... >> outside parentheses, '>>' closes the goal rather than starting an arithmetic shift.
+    private boolean inGoal = false;
+    // Inside a built-in call's argument list outside parentheses, ',' separates arguments rather than set union.
+    private boolean inCallArg = false;
+    // Inside [...] or (...), a top-level goal << min/max/minimize/maximize ... >> cannot follow an expression.
+    private boolean inDelimited = false;
 
     private ClaferParser(List<Token> tokens) {
         this.tokens = tokens;
@@ -363,7 +369,14 @@ public final class ClaferParser {
         if (is(t, "assert")) {
             pos++;
             expect("[");
-            List<Exp> exps = expList("]");
+            boolean prevDelim = inDelimited;
+            inDelimited = true;
+            List<Exp> exps;
+            try {
+                exps = expList("]");
+            } finally {
+                inDelimited = prevDelim;
+            }
             expect("]");
             return new Assertion(from(t), exps);
         }
@@ -382,7 +395,14 @@ public final class ClaferParser {
 
     private Constraint constraint() {
         Token start = expect("[");
-        List<Exp> exps = expList("]");
+        boolean prevDelim = inDelimited;
+        inDelimited = true;
+        List<Exp> exps;
+        try {
+            exps = expList("]");
+        } finally {
+            inDelimited = prevDelim;
+        }
         expect("]");
         return new Constraint(from(start), exps);
     }
@@ -403,7 +423,14 @@ public final class ClaferParser {
             throw error(k, "Expected 'minimize' or 'maximize' after '<<' but found " + show(k));
         }
         pos++;
-        List<Exp> exps = expList(">>");
+        boolean prevGoal = inGoal;
+        inGoal = true;
+        List<Exp> exps;
+        try {
+            exps = expList(">>");
+        } finally {
+            inGoal = prevGoal;
+        }
         expect(">>");
         return new Goal(from(start), kind, exps);
     }
@@ -560,7 +587,7 @@ public final class ClaferParser {
         return switch (t.kind()) {
             case WORD, INT, DECIMAL, DOUBLE, STRING -> true;
             case KEYWORD -> ExpStartWords.contains(t.text());
-            case SYMBOL -> Set.of("(", "!", "-", "#").contains(t.text());
+            case SYMBOL -> Set.of("(", "!", "-", "#", "~").contains(t.text());
             default -> false;
         };
     }
@@ -857,9 +884,69 @@ public final class ClaferParser {
         if (t.kind() == TokenKind.KEYWORD && Quants.containsKey(t.text())) {
             pos++;
             Exp e = exp20();
+            while (at("&")) {
+                pos++;
+                Exp right = exp20();
+                e = new Binary(join(e, right), BinaryOp.IntersectionDeprecated, e, right);
+            }
             return new QuantExp(from(t), Quants.get(t.text()), e);
         }
-        return exp17();
+        return expBitOr();
+    }
+
+    private Exp expBitOr() {
+        Exp left = expBitXor();
+        while (at("|")) {
+            pos++;
+            Exp right = expBitXor();
+            left = new Binary(join(left, right), BinaryOp.BitOr, left, right);
+        }
+        return left;
+    }
+
+    private Exp expBitXor() {
+        Exp left = expBitAnd();
+        while (at("^")) {
+            pos++;
+            Exp right = expBitAnd();
+            left = new Binary(join(left, right), BinaryOp.BitXor, left, right);
+        }
+        return left;
+    }
+
+    private Exp expBitAnd() {
+        Exp left = expShift();
+        while (at("&")) {
+            pos++;
+            Exp right = expShift();
+            left = new Binary(join(left, right), BinaryOp.BitAnd, left, right);
+        }
+        return left;
+    }
+
+    private boolean startsGoalAhead() {
+        if (inGoal || inDelimited || !at("<<")) {
+            return false;
+        }
+        Token next = peek(1);
+        if (is(next, "minimize") || is(next, "maximize")) {
+            return true;
+        }
+        if (peek().span().line() <= last().span().endLine()) {
+            return false;
+        }
+        return is(next, "min") || is(next, "max");
+    }
+
+    private Exp expShift() {
+        Exp left = exp17();
+        while ((at("<<") && !startsGoalAhead()) || at(">>>") || (!inGoal && at(">>"))) {
+            BinaryOp op = at("<<") ? BinaryOp.Shl : at(">>>") ? BinaryOp.LShr : BinaryOp.AShr;
+            pos++;
+            Exp right = exp17();
+            left = new Binary(join(left, right), op, left, right);
+        }
+        return left;
     }
 
     private Exp exp17() {
@@ -917,8 +1004,18 @@ public final class ClaferParser {
                 : is(t, "-") ? UnaryOp.Minus : null;
         if (op != null) {
             pos++;
-            Exp e = exp21();
+            Exp e = op == UnaryOp.Minus ? exp20BitNot() : exp21();
             return new Unary(prefix(t, e), op, e);
+        }
+        return exp20BitNot();
+    }
+
+    private Exp exp20BitNot() {
+        Token t = peek();
+        if (is(t, "~")) {
+            pos++;
+            Exp e = exp20BitNot();
+            return new Unary(prefix(t, e), UnaryOp.BitNot, e);
         }
         return exp21();
     }
@@ -945,7 +1042,7 @@ public final class ClaferParser {
 
     private Exp exp23() {
         Exp left = exp24();
-        while (at("++") || at(",")) {
+        while (at("++") || (!inCallArg && at(","))) {
             BinaryOp op = at("++") ? BinaryOp.Union : BinaryOp.UnionCom;
             Token operator = take();
             Exp right = exp24();
@@ -977,11 +1074,10 @@ public final class ClaferParser {
 
     private Exp exp26() {
         Exp left = exp27();
-        while (at(".") || at("&")) {
-            BinaryOp op = at(".") ? BinaryOp.Join : BinaryOp.IntersectionDeprecated;
+        while (at(".")) {
             pos++;
             Exp right = exp27();
-            left = new Binary(join(left, right), op, left, right);
+            left = new Binary(join(left, right), BinaryOp.Join, left, right);
         }
         return left;
     }
@@ -990,6 +1086,34 @@ public final class ClaferParser {
         Token t = peek();
         switch (t.kind()) {
             case WORD -> {
+                Token next = peek(1);
+                if (BitVec.isSyntaxCall(t.text()) && is(next, "(")
+                        && t.span().endLine() == next.span().line()
+                        && t.span().endColumn() == next.span().column()) {
+                    Token fn = take();
+                    expect("(");
+                    boolean prevCallArg = inCallArg;
+                    boolean prevGoal = inGoal;
+                    boolean prevDelim = inDelimited;
+                    inCallArg = true;
+                    inGoal = false;
+                    inDelimited = true;
+                    List<Exp> args = new ArrayList<>();
+                    try {
+                        if (!at(")")) {
+                            args.add(exp());
+                            while (accept(",")) {
+                                args.add(exp());
+                            }
+                        }
+                    } finally {
+                        inCallArg = prevCallArg;
+                        inGoal = prevGoal;
+                        inDelimited = prevDelim;
+                    }
+                    expect(")");
+                    return new Call(from(fn), new Ident(fn.span(), fn.text()), args);
+                }
                 Name name = name();
                 return new ClaferId(name.span(), name);
             }
@@ -1012,7 +1136,20 @@ public final class ClaferParser {
             default -> {
                 if (is(t, "(")) {
                     pos++;
-                    Exp e = exp();
+                    boolean prevCallArg = inCallArg;
+                    boolean prevGoal = inGoal;
+                    boolean prevDelim = inDelimited;
+                    inCallArg = false;
+                    inGoal = false;
+                    inDelimited = true;
+                    Exp e;
+                    try {
+                        e = exp();
+                    } finally {
+                        inCallArg = prevCallArg;
+                        inGoal = prevGoal;
+                        inDelimited = prevDelim;
+                    }
                     expect(")");
                     parenthesized.add(e);
                     return e;

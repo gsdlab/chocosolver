@@ -104,7 +104,7 @@ final class L2SChecker {
                 Slot s = f0.slots.get(i);
                 if (s.reference() == null) continue;
                 switch (s.kind()) {
-                    case OBJECT, BOOLEAN -> { /* finite candidate pool */ }
+                    case OBJECT, BOOLEAN, BITVEC -> { /* finite candidate pool / fixed-width bitvector */ }
                     case INTEGER -> {
                         if (low == null || high == null) unboundedIntSlots.add(i);
                     }
@@ -641,7 +641,7 @@ final class L2SChecker {
                     Slot s = first.slots.get(dynamicSlotIndices.get(d));
                     l2sStateClauses.add(ctx.mkImplies(notSaved, tester.not1(saveAlive[d][t])));
                     if (saveRef[d] != null) {
-                        Expr<?> def = defaultValue(ctx, s.kind());
+                        Expr<?> def = defaultValue(ctx, s);
                         l2sStateClauses.add(ctx.mkImplies(tester.not1(saveAlive[d][t]), ctx.mkEq(saveRef[d][t], def)));
                     }
                 }
@@ -654,7 +654,7 @@ final class L2SChecker {
                         Slot s = first.slots.get(dynamicSlotIndices.get(d));
                         l2sStateClauses.add(ctx.mkImplies(noPrevSaved, tester.not1(savePrevAlive[d][t])));
                         if (savePrevRef[d] != null) {
-                            Expr<?> def = defaultValue(ctx, s.kind());
+                            Expr<?> def = defaultValue(ctx, s);
                             l2sStateClauses.add(ctx.mkImplies(tester.not1(savePrevAlive[d][t]), ctx.mkEq(savePrevRef[d][t], def)));
                         }
                     }
@@ -844,12 +844,13 @@ final class L2SChecker {
             return arr;
         }
 
-        private static Expr<?> defaultValue(Context ctx, Kind kind) {
-            return switch (kind) {
+        private static Expr<?> defaultValue(Context ctx, Slot s) {
+            return switch (s.kind()) {
                 case INTEGER, DECIMAL, OBJECT -> ctx.mkInt(0);
                 case REAL -> ctx.mkReal(0);
                 case DOUBLE -> ctx.mkFP(0.0, ctx.mkFPSort64());
                 case STRING -> ctx.mkString("");
+                case BITVEC -> ctx.mkBV(0, s.bitWidth());
                 case BOOLEAN -> ctx.mkFalse();
             };
         }

@@ -29,6 +29,25 @@ public class UnionReferenceCoercionTest {
     }
 
     @Test(timeout = 60000)
+    public void bitVectorReferenceUnionsRetainEveryHead() throws Exception {
+        for (String union : List.of("(a ++ b) ++ c", "a ++ (b ++ c)", "c ++ b ++ a")) {
+            for (int bValue : List.of(1, 2)) {
+                String source = "a -> bv8 = 1\nb -> bv8 = " + bValue + "\nc -> bv8 = 1\n"
+                        + "[ all x : (" + union + ") | x.dref = 1 ]\n";
+                var input = ToIr.toIr(source);
+                assertEquals(source, List.of(), input.messages());
+                String explicit = ExplicitPrinter.print(input.model(), false);
+                String domain = explicit.substring(explicit.indexOf("[all x"), explicit.indexOf(" |"));
+                assertFalse(explicit, domain.contains(".dref"));
+                try (var z3 = new Z3Backend(input)) {
+                    assertEquals(source, bValue == 1, z3.nextInstance() != null);
+                    assertNull(source, z3.nextInstance());
+                }
+            }
+        }
+    }
+
+    @Test(timeout = 60000)
     public void valueImagesAndAggregateOccurrencesRetainSupportedCoercions() throws Exception {
         agrees("a -> integer = 1\nb -> integer = 1\nc -> integer = 1\n"
                 + "[ #(a.dref ++ b.dref ++ c.dref) = 1 ]\n"
