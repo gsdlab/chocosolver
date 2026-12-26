@@ -593,12 +593,16 @@ public final class AlloySymmetryBridge {
             if (leaf.isOne != null || leaf.isLone != null) {
                 return 1;
             }
-            edu.mit.csail.sdg.ast.CommandScope cs = cmd.getScope(leaf);
-            if (cs != null) {
-                if (cs.startingScope != cs.endingScope) {
-                    return -1;
+            // Unscoped sub-sigs inherit their parent's scope in ScopeComputer.
+            // A smaller global default must not truncate their atom slices.
+            for (Sig.PrimSig sig = leaf; !sig.builtin; sig = sig.parent) {
+                edu.mit.csail.sdg.ast.CommandScope cs = cmd.getScope(sig);
+                if (cs != null) {
+                    if (cs.startingScope != cs.endingScope) {
+                        return -1;
+                    }
+                    return cs.startingScope;
                 }
-                return cs.startingScope;
             }
             return cmd.overall >= 0 ? cmd.overall : 3;
         }
