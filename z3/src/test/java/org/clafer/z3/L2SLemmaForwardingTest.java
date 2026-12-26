@@ -638,4 +638,96 @@ public class L2SLemmaForwardingTest {
             assertNotNull(results.get(1).witness());
         }
     }
+
+    @Test public void fairModelFeasibilityProbeResumesWithoutRepeatingBaseOrTimeout() throws Exception {
+        // 1. 6-state fair cycle: upfront probe checks Base(0..4) cleanly (5 queries), then full
+        //    checkModelFeasibility(5, 10) resumes at k=5 and certifies at step 7 without repeating 0..4.
+        StringBuilder cycle = new StringBuilder("xor Phase\n");
+        for (int i = 0; i < 6; i++) cycle.append("    s").append(i).append('\n');
+        cycle.append("[ initially some Phase.s0 ]\n");
+        for (int i = 0; i < 6; i++) {
+            cycle.append("[ some Phase.s").append(i).append(" => X some Phase.s").append((i + 1) % 6).append(" ]\n");
+        }
+        cycle.append("[ some Phase.s0 -->> some Phase.s1 ]\nassert [ some Phase.s0 || no Phase.s0 ]\n");
+        Prepared pCycle = prepare(cycle.toString());
+        L2SChecker l2sCycle = new L2SChecker(pCycle.input, pCycle.core, pCycle.lowering,
+                Z3Options.DEFAULT, null, null, pCycle.naming);
+        L2SChecker.FeasibilityResult probeCycle = l2sCycle.checkModelFeasibilityBounded(4);
+        assertEquals(probeCycle.toString(), L2SChecker.ModelFeasibility.UNKNOWN, probeCycle.status());
+        assertEquals(4, l2sCycle.modelBaseCheckedThrough());
+        assertFalse(l2sCycle.modelBaseTimedOutAtFullTimeout());
+        assertEquals(5, l2sCycle.modelBaseQueryCount());
+
+        L2SChecker.FeasibilityResult fullCycle = l2sCycle.checkModelFeasibility(5, 10);
+        assertEquals(fullCycle.toString(), L2SChecker.ModelFeasibility.HAS_RUN, fullCycle.status());
+        int closeStep = fullCycle.depth() + 1;
+        assertEquals("Resumed fair feasibility must only query Base(5.." + closeStep + ")",
+                closeStep + 1, l2sCycle.modelBaseQueryCount());
+
+        // 2. Fair-vacuous model: probe checks Base(0..3), full check proves NO_RUN via Step(1)
+        //    with zero repeated Base queries.
+        String fairVacuous = """
+                a ?
+                b ?
+                [ initially (sometime b) ]
+                [ no b ]
+                assert [ some a || no a ]
+                """;
+        Prepared pVac = prepare(fairVacuous);
+        L2SChecker l2sVac = new L2SChecker(pVac.input, pVac.core, pVac.lowering,
+                Z3Options.DEFAULT, null, null, pVac.naming);
+        L2SChecker.FeasibilityResult probeVac = l2sVac.checkModelFeasibilityBounded(3);
+        assertEquals(probeVac.toString(), L2SChecker.ModelFeasibility.UNKNOWN, probeVac.status());
+        assertEquals(3, l2sVac.modelBaseCheckedThrough());
+        assertEquals(4, l2sVac.modelBaseQueryCount());
+
+        L2SChecker.FeasibilityResult fullVac = l2sVac.checkModelFeasibility(3, 3);
+        assertEquals(fullVac.toString(), L2SChecker.ModelFeasibility.NO_RUN, fullVac.status());
+        assertEquals("Fair vacuity proof must reuse probe Base(0..3) without re-running Base",
+                4, l2sVac.modelBaseQueryCount());
+
+        // 3. Fair model whose Base(k) hits the full per-query timeout during the upfront probe:
+        //    checkModelFeasibility must not repeat the timed-out Base query.
+        String hardFair = """
+                abstract Engine
+                gas : Engine
+                electric : Engine
+                abstract Car
+                    abstract engine -> Engine
+                    xor gear
+                        initial park --> drive
+                        drive
+                tesla : Car
+                    final motor : engine
+                leaf : Car
+                    finalref motor2 : engine
+                bolt : Car
+                    finaltarget motor3 : engine
+                mini : Car
+                    motor4 : engine
+                volt : Car
+                    finalref finaltarget motor5 : engine
+                prius : Car
+                    finaltarget finalref motor6 -> Engine
+                garage
+                    spare : Engine
+                corolla : Car
+                    finalref motor7 -> garage.spare ++ gas
+                [ F some mini.gear.drive ]
+                assert [ tesla.motor = gas => G tesla.motor = gas ]
+                """;
+        Prepared pHard = prepare(hardFair);
+        Z3Options shortFullTimeout = new Z3Options(Map.of(), null, null, 250, 0, 10000, true, false, 256, 2);
+        L2SChecker l2sHard = new L2SChecker(pHard.input, pHard.core, pHard.lowering,
+                shortFullTimeout, null, null, pHard.naming);
+        L2SChecker.FeasibilityResult probeHard = l2sHard.checkModelFeasibilityBounded(4);
+        assertEquals(probeHard.toString(), L2SChecker.ModelFeasibility.UNKNOWN, probeHard.status());
+        assertTrue("Expected upfront fair probe to hit full per-query timeout", l2sHard.modelBaseTimedOutAtFullTimeout());
+        int queriesAfterTimeout = l2sHard.modelBaseQueryCount();
+
+        L2SChecker.FeasibilityResult fullHard = l2sHard.checkModelFeasibility(5, 10);
+        assertEquals(fullHard.toString(), L2SChecker.ModelFeasibility.UNKNOWN, fullHard.status());
+        assertEquals("Resumed fair feasibility must not re-run Base after a full per-query timeout",
+                queriesAfterTimeout, l2sHard.modelBaseQueryCount());
+    }
 }

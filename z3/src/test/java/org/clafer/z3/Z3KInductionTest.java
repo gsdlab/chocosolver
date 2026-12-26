@@ -1332,6 +1332,176 @@ public class Z3KInductionTest {
         }
     }
 
+    @Test(timeout = 20000) public void streamsProofBeforeLaterWorkAndKeepsFinalSourceOrder() throws Exception {
+        String model = """
+                x -> integer
+                [ initially x = 0 ]
+                [ G (let old = x.dref in X (x = old + 1)) ]
+                assert [ x < 2000 ]
+                assert [ G (x >= 0) ]
+                """;
+        List<InductionResult> events = new ArrayList<>();
+        try (var b = backend(model)) {
+            List<InductionResult> results;
+            try {
+                results = b.checkAssertionsByKInduction(2000, 2, result -> {
+                    events.add(result);
+                    if (result.status() == InductionStatus.PROVED) Thread.currentThread().interrupt();
+                });
+            } finally {
+                Thread.interrupted();
+            }
+            // Interrupt at the first proof, not after the slow first assertion has finished.
+            assertEquals(InductionStatus.INCONCLUSIVE, results.get(0).status());
+            assertTrue(results.get(0).detail(), results.get(0).detail().contains("interrupted"));
+            assertEquals(InductionStatus.PROVED, results.get(1).status());
+            assertEquals(1, results.get(1).depth());
+            assertFalse(results.get(1).traceEstablished());
+            assertEquals(List.of(results.get(1), results.get(0)), events);
+        }
+    }
+
+    @Test(timeout = 20000) public void checkStatusFlushesEachProofBeforeContinuing() throws Exception {
+        var input = ToIr.toIr("""
+                x -> integer
+                [ initially x = 0 ]
+                [ G (let old = x.dref in X (x = old + 1)) ]
+                assert [ x < 2000 ]
+                assert [ G (x >= 0) ]
+                """, ToIr.LetMode.CAPTURE);
+        assertEquals(input.messages().toString(), List.of(), input.messages());
+        var bytes = new java.io.ByteArrayOutputStream() {
+            @Override public void flush() {
+                if (toString(java.nio.charset.StandardCharsets.UTF_8).contains("Assertion proved")) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        };
+        // No automatic println flush: only the backend's explicit flush exposes the proof
+        // and interrupts the next check. Otherwise the slow assertion would run to completion.
+        var output = new java.io.PrintStream(new java.io.BufferedOutputStream(bytes, 65536), false,
+                java.nio.charset.StandardCharsets.UTF_8);
+        var io = new Repl.Io(new java.io.BufferedReader(new java.io.StringReader("")), output, output);
+        try (var b = new Z3Backend(input, Z3Options.DEFAULT.withKInductionDepth(2000))) {
+            try {
+                assertEquals(3, b.checkStatus(io, null, null));
+                String text = bytes.toString(java.nio.charset.StandardCharsets.UTF_8);
+                assertTrue(text, text.contains("Assertion proved"));
+                assertTrue(text, text.contains("interrupted"));
+            } finally {
+                output.close();
+                Thread.interrupted();
+            }
+        }
+    }
+
+    @Test public void streamedProofIsRefinedWhenFairModelEmptinessIsEstablished() throws Exception {
+        String model = """
+                a ?
+                b ?
+                [ initially (sometime b) ]
+                [ no b ]
+                assert [ some a || no a ]
+                """;
+        List<InductionResult> events = new ArrayList<>();
+        try (var b = backend(model)) {
+            List<InductionResult> results = b.checkAssertionsByKInduction(3, 3, events::add);
+            assertEquals(2, events.size());
+            assertEquals(InductionStatus.PROVED, events.getFirst().status());
+            assertFalse(events.getFirst().traceEstablished());
+            assertEquals(InductionStatus.VACUOUS, events.getLast().status());
+            assertFalse(events.getLast().traceEstablished());
+            assertEquals(results, List.of(events.getLast()));
+            assertEquals(results, b.checkAssertionsByKInduction(3, 3));
+        }
+    }
+
+    @Test public void streamedProofIsRefinedWhenFairModelTraceIsCertified() throws Exception {
+        // Length-3 fair lasso exceeds the upfront depth=1 probe when maxSuffixLength=0,
+        // so the safety proof streams first as qualified and is refined once final feasibility certifies the trace.
+        String model = """
+                x -> integer
+                [ initially x = 0 ]
+                [ let old = x.dref in (if old < 2 then X (x = old + 1) else X (x = 2)) ]
+                [ initially (sometime x = 2) ]
+                assert [ x >= 0 ]
+                """;
+        List<InductionResult> events = new ArrayList<>();
+        try (var b = backend(model)) {
+            List<InductionResult> results = b.checkAssertionsByKInduction(4, 0, events::add);
+            assertEquals(2, events.size());
+            assertEquals(InductionStatus.PROVED, events.getFirst().status());
+            assertFalse(events.getFirst().traceEstablished());
+            assertEquals(InductionStatus.PROVED, events.getLast().status());
+            assertTrue(events.getLast().traceEstablished());
+            assertEquals(results, List.of(events.getLast()));
+        }
+    }
+
+    @Test public void toggleModelStreamsEachProofOnceWithoutDuplicateUpdates() throws Exception {
+        String model = """
+                a ?
+                [ G (some a => X no a) ]
+                [ G (no a => X some a) ]
+                assert [ G (some a || no a) ]
+                assert [ G F (some a) ]
+                assert [ G (some a => X no a) ]
+                """;
+        List<InductionResult> events = new ArrayList<>();
+        try (var b = backend(model)) {
+            List<InductionResult> results = b.checkAssertionsByKInduction(5, 5, events::add);
+            assertEquals(3, results.size());
+            assertEquals("Common satisfiable toggle model must emit one event per assertion", 3, events.size());
+            for (InductionResult r : events) {
+                assertEquals(r.toString(), InductionStatus.PROVED, r.status());
+                assertTrue(r.toString(), r.traceEstablished());
+            }
+        }
+    }
+
+    @Test public void modelFileTraceLengthOptionRaisesCertificationHorizon() throws Exception {
+        // Reproducer for #249 follow-up: //# OPTIONS --tl 14 in the model file must raise
+        // fair-lasso certification depth even when --tl is not passed on the command line.
+        String model = "//# OPTIONS --tl 14\n" + fairCycle(12)
+                + "r -> real\n[ r = 0.0 ]\nassert [ no Phase.s0 ]\n";
+        var input = ToIr.toIr(model, ToIr.LetMode.CAPTURE);
+        assertEquals(input.messages().toString(), List.of(), input.messages());
+        try (var b = new Z3Backend(input, Z3Options.DEFAULT.withKInductionDepth(3))) {
+            InductionResult configured = b.checkAssertionsByKInduction().getFirst();
+            assertEquals(configured.toString(), InductionStatus.COUNTEREXAMPLE, configured.status());
+            assertFairCycle(configured.witness(), 12);
+            InductionResult explicitDepth = b.checkAssertionsByKInduction(3).getFirst();
+            assertEquals(explicitDepth.toString(), InductionStatus.COUNTEREXAMPLE, explicitDepth.status());
+            assertFairCycle(explicitDepth.witness(), 12);
+        }
+    }
+
+    @Test public void streamsCertifiedFailuresWithoutDuplicates() throws Exception {
+        String model = """
+                x -> integer
+                [ initially x = 0 ]
+                [ G (x = 0) ]
+                assert [ X (x > 0) ]
+                assert [ X (1 / x > 0) ]
+                """;
+        List<InductionResult> events = new ArrayList<>();
+        try (var b = backend(model)) {
+            List<InductionResult> results = b.checkAssertionsByKInduction(3, 3, events::add);
+            assertEquals(InductionStatus.COUNTEREXAMPLE, results.get(0).status());
+            assertEquals(InductionStatus.UNDEFINED, results.get(1).status());
+            assertEquals(List.of(results.get(1), results.get(0)), events);
+            for (InductionResult result : events) {
+                assertNotNull(result.witness());
+                assertTrue(result.traceEstablished());
+            }
+        }
+        events.clear();
+        try (var b = backend("a ?\n[ initially some a ]\n")) {
+            assertEquals(List.of(), b.checkAssertionsByKInduction(3, 3, events::add));
+            assertEquals(List.of(), events);
+        }
+    }
+
     @Test public void encodingTimeoutPreservesAlreadyDecidedResults() throws Exception {
         // Assertion 0 is proved at k=1; assertion 1 requires unwinding up to depth 2000 and exceeds
         // the encoding budget. Assertion 0 must keep PROVED (with traceEstablished=false because
@@ -1354,6 +1524,89 @@ public class Z3KInductionTest {
             assertFalse(results.get(0).toString(), results.get(0).traceEstablished());
             assertEquals(results.get(1).toString(), InductionStatus.INCONCLUSIVE, results.get(1).status());
             assertTrue(results.get(1).detail(), results.get(1).detail().contains("encoding timeout"));
+        }
+    }
+
+    @Test public void upfrontProbeDoesNotExhaustBudgetSmallerThanPerQueryTimeout() throws Exception {
+        // Reproducer from PR #248 review (tmp_final_inherited_reference.cfr): short-lasso feasibility
+        // at k=2 exceeds the 10s per-query timeout, while all 6 assertions prove quickly at k=1.
+        // With an encoding budget smaller than one per-query timeout (8s < 10s), the time-capped
+        // upfront probe must stop early so Stage A/B still prove every assertion.
+        String model = """
+                abstract Engine
+                gas : Engine
+                electric : Engine
+                abstract Car
+                    abstract engine -> Engine
+                    xor gear
+                        initial park --> drive
+                        drive
+                tesla : Car
+                    final motor : engine
+                leaf : Car
+                    finalref motor2 : engine
+                bolt : Car
+                    finaltarget motor3 : engine
+                mini : Car
+                    motor4 : engine
+                volt : Car
+                    finalref finaltarget motor5 : engine
+                prius : Car
+                    finaltarget finalref motor6 -> Engine
+                garage
+                    spare : Engine
+                corolla : Car
+                    finalref motor7 -> garage.spare ++ gas
+
+                assert [ tesla.motor = gas => G tesla.motor = gas ]
+                assert [ leaf.motor2 = gas => G leaf.motor2 = gas ]
+                assert [ bolt.motor3 = gas => G bolt.motor3 = gas ]
+                assert [ volt.motor5 = gas => G volt.motor5 = gas ]
+                assert [ prius.motor6 = gas => G prius.motor6 = gas ]
+                assert [ corolla.motor7.dref = gas => G corolla.motor7.dref = gas ]
+                """;
+        var input = ToIr.toIr(model, ToIr.LetMode.CAPTURE);
+        assertEquals(input.messages().toString(), List.of(), input.messages());
+        Z3Options opts = new Z3Options(Map.of(), null, null, 10000, 0, 10000, true, false, 256, 2)
+                .withEncodingTimeoutMillis(8000);
+        try (var b = new Z3Backend(input, opts)) {
+            List<InductionResult> results = b.checkAssertionsByKInduction(5, 10);
+            assertEquals(6, results.size());
+            for (InductionResult r : results) {
+                assertEquals(r.toString(), InductionStatus.PROVED, r.status());
+            }
+        }
+    }
+
+    @Test public void safetyNoInitPathReportsHorizonZeroAndListenerExceptionAborts() throws Exception {
+        String emptyInit = """
+                a ?
+                [ no a ]
+                [ some a ]
+                assert [ G some a ]
+                """;
+        try (var b = backend(emptyInit)) {
+            InductionResult r = b.checkAssertionsByKInduction(4, 4).getFirst();
+            assertEquals(r.toString(), InductionStatus.VACUOUS, r.status());
+            assertEquals(0, r.depth());
+            assertTrue(r.detail(), r.detail().contains("NoInitPath at horizon 0"));
+        }
+
+        String toggle = """
+                a ?
+                [ G (some a => X no a) ]
+                [ G (no a => X some a) ]
+                assert [ G (some a || no a) ]
+                assert [ G F (some a) ]
+                """;
+        try (var b = backend(toggle)) {
+            IllegalStateException boom = new IllegalStateException("stop listener");
+            try {
+                b.checkAssertionsByKInduction(5, 5, r -> { throw boom; });
+                fail("Expected listener exception to abort checking");
+            } catch (IllegalStateException expected) {
+                assertSame(boom, expected);
+            }
         }
     }
 

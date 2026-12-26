@@ -48,6 +48,8 @@ final class TemporalTester {
     static final int DEFAULT_KINDUCTION_TIMEOUT_MS = 10000;
     static final int DEFAULT_SPACER_TIMEOUT_MS = 5000;
     static final int MAX_HOUDINI_TIMEOUT_MS = 2000;
+    static final int MAX_UPFRONT_PROBE_TIMEOUT_MS = 1000;
+    private static final int MIN_UPFRONT_PROBE_BUDGET_MS = 50;
     private record TesterKey(int expId, int selfId, Map<String, ConstBinding> locals, boolean positive) {}
     private record AnchorKey(boolean initially, int selfId) {}
 
@@ -1025,17 +1027,35 @@ final class TemporalTester {
         return (int) Math.min(Integer.MAX_VALUE, t);
     }
 
+    static int upfrontProbeBudgetMillis() {
+        long budgetRem = EncodingBudget.remainingMillis();
+        if (budgetRem == Long.MAX_VALUE) return MAX_UPFRONT_PROBE_TIMEOUT_MS;
+        long share = budgetRem / 4;
+        if (share < MIN_UPFRONT_PROBE_BUDGET_MS) return 0;
+        return (int) Math.min(MAX_UPFRONT_PROBE_TIMEOUT_MS, share);
+    }
+
+    static int upfrontProbeQueryTimeoutMillis(int fullTimeoutMs) {
+        long rem = EncodingBudget.remainingMillis();
+        if (rem <= 0) return 0;
+        return (int) Math.min(fullTimeoutMs, rem);
+    }
+
+    static void configureSolver(Context ctx, Solver solver, Z3Options options, int defaultTimeoutMs, int maxCapMs) {
+        Params params = ctx.mkParams();
+        int timeout = effectiveTimeoutMillis(options, defaultTimeoutMs, maxCapMs);
+        params.add("timeout", timeout);
+        params.add("rlimit", options.resourceLimit());
+        solver.setParameters(params);
+    }
+
     static Solver newSolver(Context ctx, Z3Options options) {
         return newSolver(ctx, options, DEFAULT_KINDUCTION_TIMEOUT_MS, 0);
     }
 
     static Solver newSolver(Context ctx, Z3Options options, int defaultTimeoutMs, int maxCapMs) {
         Solver solver = ctx.mkSolver();
-        Params params = ctx.mkParams();
-        int timeout = effectiveTimeoutMillis(options, defaultTimeoutMs, maxCapMs);
-        params.add("timeout", timeout);
-        params.add("rlimit", options.resourceLimit());
-        solver.setParameters(params);
+        configureSolver(ctx, solver, options, defaultTimeoutMs, maxCapMs);
         return solver;
     }
 

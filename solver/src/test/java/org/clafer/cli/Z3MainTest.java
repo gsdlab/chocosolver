@@ -77,6 +77,136 @@ public class Z3MainTest {
         Run fairProved = z3(fairWithLasso, "--z3-k-induction", "10", "-v").success()
                 .contains("Assertion proved for all infinite traces within the scopes (k=1; definedness k=1, truth k=1).");
         assertFalse(fairProved.output(), fairProved.output().contains("it was not established"));
+        assertFalse(fairProved.output(), fairProved.output().contains("Updated result:"));
+    }
+
+    @Test public void kInductionPrintsProofWhileAnotherAssertionIsStillRunning() throws Exception {
+        Path file = model("""
+                x -> integer
+                [ initially x = 0 ]
+                [ G (let old = x.dref in X (x = old + 1)) ]
+                assert [ x < 2000 ]
+                assert [ G (x >= 0) ]
+                """);
+        Process process = new ProcessBuilder(
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "--enable-native-access=ALL-UNNAMED", "-cp", System.getProperty("java.class.path"),
+                Main.class.getName(), "--backend", "z3", "--file", file.toString(),
+                "-v", "--z3-k-induction", "2000", "--timeout", "1000")
+                .redirectErrorStream(true).start();
+        var firstProof = new java.util.concurrent.CompletableFuture<String>();
+        Thread reader = Thread.ofVirtual().start(() -> {
+            try (var output = process.inputReader(StandardCharsets.UTF_8)) {
+                String line;
+                while ((line = output.readLine()) != null) {
+                    if (line.contains("Assertion proved for all infinite traces")) {
+                        firstProof.complete(line);
+                        return;
+                    }
+                }
+                firstProof.completeExceptionally(new AssertionError("CLI ended without a proof"));
+            } catch (Exception e) {
+                firstProof.completeExceptionally(e);
+            }
+        });
+        try {
+            String proof = firstProof.get(30, TimeUnit.SECONDS);
+            assertTrue(proof, proof.contains("k=1"));
+            assertTrue(proof, proof.contains("it was not established that the model has an infinite trace"));
+            assertTrue("Proof must be observable before the slow assertion finishes", process.isAlive());
+        } finally {
+            process.destroyForcibly();
+            process.waitFor(5, TimeUnit.SECONDS);
+            reader.join(5000);
+        }
+    }
+
+    @Test public void kInductionEncodingBudgetHelpAndVacuityUpdate() throws Exception {
+        String help = run("", "--help").success().output().replaceAll("\\s+", " ");
+        assertTrue(help, help.contains("Cooperative Z3 encoding timeout in milliseconds"));
+        assertTrue(help, help.contains("total encoding/checking budget that preserves decided results"));
+        assertTrue(help, help.contains("Does not interrupt an active solver query"));
+        Path file = model("""
+                a ?
+                b ?
+                [ initially (sometime b) ]
+                [ no b ]
+                assert [ some a || no a ]
+                """);
+        z3(file, "-v", "--z3-k-induction", "3", "--exit-code").success()
+                .contains("it was not established that the model has an infinite trace.")
+                .contains("Updated result: Assertion holds vacuously");
+    }
+
+    @Test public void kInductionTogglePrintsOnceAndHonorsModelFileTraceLength() throws Exception {
+        Path toggle = model("""
+                a ?
+                [ G (some a => X no a) ]
+                [ G (no a => X some a) ]
+                assert [ G (some a || no a) ]
+                assert [ G F (some a) ]
+                assert [ G (some a => X no a) ]
+                """);
+        Run toggleOut = z3(toggle, "-v", "--z3-k-induction", "5", "--exit-code").success();
+        long proofLines = toggleOut.output().lines()
+                .filter(l -> l.contains("Assertion proved for all infinite traces")).count();
+        assertEquals(toggleOut.output(), 3, proofLines);
+        assertFalse(toggleOut.output(), toggleOut.output().contains("it was not established"));
+        assertFalse(toggleOut.output(), toggleOut.output().contains("Updated result:"));
+
+        StringBuilder cycle = new StringBuilder("//# OPTIONS --tl 14\nxor Phase\n");
+        for (int i = 0; i < 12; i++) cycle.append("    s").append(i).append('\n');
+        cycle.append("[ initially some Phase.s0 ]\n");
+        for (int i = 0; i < 12; i++) {
+            cycle.append("[ some Phase.s").append(i).append(" => X some Phase.s").append((i + 1) % 12).append(" ]\n");
+        }
+        cycle.append("[ some Phase.s0 -->> some Phase.s1 ]\n");
+        cycle.append("r -> real\n[ r = 0.0 ]\nassert [ no Phase.s0 ]\n");
+        Path fileTl = model(cycle.toString());
+        Run fileTlRun = z3(fileTl, "-v", "--z3-k-induction", "3", "--exit-code");
+        assertEquals(fileTlRun.output(), 2, fileTlRun.status());
+        fileTlRun.contains("certified infinite-trace counterexample");
+    }
+
+    @Test public void kInductionUpfrontProbePreservesBudgetSmallerThanPerQueryTimeout() throws Exception {
+        Path hardSafety = model("""
+                abstract Engine
+                gas : Engine
+                electric : Engine
+                abstract Car
+                    abstract engine -> Engine
+                    xor gear
+                        initial park --> drive
+                        drive
+                tesla : Car
+                    final motor : engine
+                leaf : Car
+                    finalref motor2 : engine
+                bolt : Car
+                    finaltarget motor3 : engine
+                mini : Car
+                    motor4 : engine
+                volt : Car
+                    finalref finaltarget motor5 : engine
+                prius : Car
+                    finaltarget finalref motor6 -> Engine
+                garage
+                    spare : Engine
+                corolla : Car
+                    finalref motor7 -> garage.spare ++ gas
+
+                assert [ tesla.motor = gas => G tesla.motor = gas ]
+                assert [ leaf.motor2 = gas => G leaf.motor2 = gas ]
+                assert [ bolt.motor3 = gas => G bolt.motor3 = gas ]
+                assert [ volt.motor5 = gas => G volt.motor5 = gas ]
+                assert [ prius.motor6 = gas => G prius.motor6 = gas ]
+                assert [ corolla.motor7.dref = gas => G corolla.motor7.dref = gas ]
+                """);
+        Run run = z3(hardSafety, "--tl", "2", "-v", "--z3-k-induction", "5",
+                "--timeout", "10000", "--z3-encoding-timeout", "8000", "--exit-code").success();
+        long proved = run.output().lines()
+                .filter(l -> l.contains("Assertion proved for all infinite traces")).count();
+        assertEquals(run.output(), 6, proved);
     }
 
     @Test public void kInductionIssue186ModelsAndValidationExitCodes() throws Exception {
