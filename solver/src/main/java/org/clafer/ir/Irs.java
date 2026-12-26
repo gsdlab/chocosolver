@@ -8,9 +8,11 @@ import gnu.trove.stack.array.TIntArrayStack;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.PrimitiveIterator;
+import java.util.Set;
 import org.clafer.common.UnsatisfiableException;
 import org.clafer.common.IntegerRangeException;
 import org.clafer.common.Util;
@@ -353,6 +355,14 @@ public class Irs {
                 if (left instanceof IrBoolExpr && right instanceof IrBoolExpr) {
                     return ifOnlyIf((IrBoolExpr) left, (IrBoolExpr) right);
                 }
+                if (left instanceof IrCard card && card.getSet() instanceof IrSetUnion union
+                        && right.isConstant() && right.getLowBound() == 0) {
+                    return unionIsEmpty(union);
+                }
+                if (right instanceof IrCard card && card.getSet() instanceof IrSetUnion union
+                        && left.isConstant() && left.getLowBound() == 0) {
+                    return unionIsEmpty(union);
+                }
                 break;
             case NotEqual:
                 if (left.equals(right)) {
@@ -363,6 +373,14 @@ public class Irs {
                 }
                 if (left instanceof IrBoolExpr && right instanceof IrBoolExpr) {
                     return xor((IrBoolExpr) left, (IrBoolExpr) right);
+                }
+                if (left instanceof IrCard card && card.getSet() instanceof IrSetUnion union
+                        && right.isConstant() && right.getLowBound() == 0) {
+                    return unionIsNonEmpty(union);
+                }
+                if (right instanceof IrCard card && card.getSet() instanceof IrSetUnion union
+                        && left.isConstant() && left.getLowBound() == 0) {
+                    return unionIsNonEmpty(union);
                 }
                 break;
             case LessThanEqual:
@@ -383,6 +401,10 @@ public class Irs {
                 }
                 if (left instanceof IrMinus && right instanceof IrMinus) {
                     return greaterThanEqual(((IrMinus) left).getExpr(), ((IrMinus) right).getExpr());
+                }
+                if (left.isConstant() && left.getLowBound() == 1
+                        && right instanceof IrCard card && card.getSet() instanceof IrSetUnion union) {
+                    return unionIsNonEmpty(union);
                 }
                 break;
             default:
@@ -2156,6 +2178,39 @@ public class Irs {
         }
     }
 
+    private static IrBoolExpr unionIsEmpty(IrSetUnion union) {
+        IrSetExpr[] operands = union.getOperands();
+        IrBoolExpr[] empty = new IrBoolExpr[operands.length];
+        for (int i = 0; i < operands.length; i++) {
+            empty[i] = equal(card(operands[i]), 0);
+        }
+        return and(empty);
+    }
+
+    private static IrBoolExpr unionIsNonEmpty(IrSetUnion union) {
+        IrSetExpr[] operands = union.getOperands();
+        IrBoolExpr[] nonEmpty = new IrBoolExpr[operands.length];
+        for (int i = 0; i < operands.length; i++) {
+            nonEmpty[i] = greaterThanEqual(card(operands[i]), 1);
+        }
+        return or(nonEmpty);
+    }
+
+    private static boolean areEnvelopesDisjoint(IrSetExpr[] ops) {
+        if (ops.length <= 1) {
+            return true;
+        }
+        Domain seen = ops[0].getEnv();
+        for (int i = 1; i < ops.length; i++) {
+            Domain opEnv = ops[i].getEnv();
+            if (seen.intersects(opEnv)) {
+                return false;
+            }
+            seen = seen.union(opEnv);
+        }
+        return true;
+    }
+
     public static IrSetExpr union(IrSetExpr... operands) {
         return union(operands, false);
     }
@@ -2166,20 +2221,26 @@ public class Irs {
 
     public static IrSetExpr union(IrSetExpr[] operands, boolean disjoint) {
         List<IrSetExpr> flatten = new ArrayList<>(operands.length);
+        boolean allDisjoint = disjoint;
         for (IrSetExpr operand : operands) {
-            if (operand instanceof IrSetUnion) {
-                // Invariant: No nested IrSetUnion
-                flatten.addAll(Arrays.asList(((IrSetUnion) operand).getOperands()));
+            if (operand instanceof IrSetUnion union) {
+                if (allDisjoint && !union.isDisjoint()) {
+                    flatten.add(union);
+                } else {
+                    // Invariant: No nested IrSetUnion of matching disjointness
+                    flatten.addAll(Arrays.asList(union.getOperands()));
+                }
             } else {
                 flatten.add(operand);
             }
         }
         Domain constants = Domains.EmptyDomain;
         List<IrSetExpr> filter = new ArrayList<>();
+        Set<IrSetExpr> seen = allDisjoint ? null : new HashSet<>();
         for (IrSetExpr operand : flatten) {
             if (operand.isConstant()) {
                 constants = constants.union(operand.getKer());
-            } else {
+            } else if (seen == null || seen.add(operand)) {
                 filter.add(operand);
             }
         }
@@ -2193,6 +2254,9 @@ public class Irs {
             case 1:
                 return ops[0];
             default:
+                if (!allDisjoint && areEnvelopesDisjoint(ops)) {
+                    allDisjoint = true;
+                }
                 Domain env = ops[0].getEnv();
                 Domain ker = ops[0].getKer();
                 Domain operandCard = ops[0].getCard();
@@ -2202,7 +2266,7 @@ public class Irs {
                     env = env.union(ops[i].getEnv());
                     ker = ker.union(ops[i].getKer());
                     operandCard = ops[i].getCard();
-                    low = disjoint
+                    low = allDisjoint
                             ? low + operandCard.getLowBound()
                             : Math.max(low, operandCard.getLowBound());
                     high += operandCard.getHighBound();
@@ -2213,7 +2277,7 @@ public class Irs {
                     throw new IllegalSetException();
                 }
                 Domain card = boundDomain(cardLow, cardHigh);
-                return IrUtil.asConstant(new IrSetUnion(ops, env, ker, card, disjoint));
+                return IrUtil.asConstant(new IrSetUnion(ops, env, ker, card, allDisjoint));
         }
     }
 
