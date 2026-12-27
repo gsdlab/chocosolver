@@ -10,8 +10,6 @@ import org.clafer.compiler.ClaferSearchStrategy;
 import org.clafer.ig.ClaferModel;
 import org.clafer.ig.JsonGenerator;
 import org.clafer.ig.Solution;
-import org.clafer.instance.InstanceClafer;
-import org.clafer.instance.InstanceModel;
 import org.clafer.javascript.JavascriptFile;
 import org.clafer.objective.Objective;
 import org.clafer.scope.Scope;
@@ -41,8 +39,6 @@ public class Normal {
             : ClaferCompiler.compile(javascriptFile.getModel(), scope, objectives, compilerOption);
 
         int index = 0; // instance id
-        boolean prettify = options.has("prettify");
-        boolean addTypes = options.has("addtypes");
         boolean printOff = options.has("noprint");
         boolean dataTackingOn = options.has("dataFile");
         boolean timeOn = options.has("time");
@@ -54,8 +50,8 @@ public class Normal {
         }
 
         double elapsedTime;
-        // claferIG's names (--useuids) and JSON (--json)
-        IgNames igNames = IgNames.wanted(options) ? IgNames.of(inputFile, javascriptFile, options) : null;
+        // Shared names for every output format.
+        IgNames igNames = IgNames.of(inputFile, javascriptFile, options);
         boolean json = options.has("json");
 
         long startTime = System.nanoTime();
@@ -81,18 +77,9 @@ public class Normal {
                 outStream.println(JsonGenerator.solutionJSON(new Solution.Instance(named), igNames::info));
             } else if (printOff) {
                 ++index;
-            } else if (igNames != null) {
-                outStream.println("=== Instance " + (++index) + " Begin ===\n");
-                outStream.print(igNames.name(solver.instance()));
-                outStream.println("\n--- Instance " + (index) + " End ---\n");
             } else {
                 outStream.println("=== Instance " + (++index) + " Begin ===\n");
-                InstanceModel instance = solver.instance();
-                if (prettify)
-                    instance.print(outStream, addTypes);
-                else
-                    for (InstanceClafer c : instance.getTopClafers())
-                        Utils.printClafer(c, outStream);
+                outStream.print(igNames.text(igNames.name(solver.instance()), options));
                 outStream.println("\n--- Instance " + (index) + " End ---\n");
             }
         }

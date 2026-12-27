@@ -47,7 +47,11 @@ public final class Sugarer {
      * encodes strings as integers (Alloy)
      */
     public record Naming(Map<String, ClaferInfo> clafers, UnaryOperator<String> toUid, boolean useUids,
-            boolean addTypes, Map<Integer, String> strings) {
+            boolean addTypes, Map<Integer, String> strings, InstanceNames.Schema schema) {
+        public Naming(Map<String, ClaferInfo> clafers, UnaryOperator<String> toUid, boolean useUids,
+                boolean addTypes, Map<Integer, String> strings) {
+            this(clafers, toUid, useUids, addTypes, strings, null);
+        }
     }
 
     private Sugarer() {
@@ -81,6 +85,7 @@ public final class Sugarer {
      * The named instance of a static model.
      */
     public static ClaferModel sugarInstance(Naming naming, ClaferModel raw) {
+        if (naming.schema() != null) return InstanceNames.name(naming, List.of(raw), false).getFirst();
         Census census = new Census();
         raw.topLevel().forEach(c -> census(naming, c, census));
         return sugar(census, naming, raw);
@@ -91,6 +96,7 @@ public final class Sugarer {
      * is counted once, so it has the same name in each of them.
      */
     public static List<ClaferModel> sugarStates(Naming naming, List<ClaferModel> states) {
+        if (naming.schema() != null) return InstanceNames.name(naming, states, true);
         Census census = new Census();
         for (ClaferModel state : states) {
             state.topLevel().forEach(c -> census(naming, c, census));
@@ -110,7 +116,7 @@ public final class Sugarer {
     }
 
     private static Clafer sugarClafer(Census census, Naming naming, Clafer c) {
-        return new Clafer(sugarId(census, naming, true, c.id()), c.uid(), sugarValue(census, naming, c),
+        return new Clafer(sugarId(census, naming, true, c.id()), naming.toUid().apply(c.uid()), sugarValue(census, naming, c),
                 c.children().stream().map(x -> sugarClafer(census, naming, x)).toList());
     }
 

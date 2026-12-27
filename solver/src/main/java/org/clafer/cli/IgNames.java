@@ -17,19 +17,14 @@ import org.clafer.ast.Card;
 import org.clafer.frontend.ToIr;
 import org.clafer.ig.ClaferModel;
 import org.clafer.ig.JsonGenerator;
+import org.clafer.ig.InstanceNames;
+import org.clafer.ig.InstanceText;
 import org.clafer.ig.Sugarer;
 import org.clafer.instance.InstanceClafer;
 import org.clafer.instance.InstanceModel;
 import org.clafer.javascript.JavascriptFile;
 
-/**
- * The instances of a static model named as claferIG names them
- * ({@link Sugarer}), for claferIG's {@code --useuids}, {@code --json} and
- * {@code --all}: each instance by its clafer's name, or by its UID with
- * {@code --useuids} (and {@code --json}), and its number among the instances
- * of that name. The clafers are known by their UIDs, which name them in the
- * Choco model.
- */
+/** Adapts Choco instances and declaration metadata to the shared presentation names. */
 final class IgNames {
 
     private final Sugarer.Naming naming;
@@ -41,27 +36,35 @@ final class IgNames {
     }
 
     /**
-     * @return whether the options ask for claferIG's names
-     */
-    static boolean wanted(OptionSet options) {
-        return options.has("useuids") || options.has("json") || options.has("all");
-    }
-
-    /**
      * The names of the model's instances, with the clafers as the IR has
      * them when the Java frontend reads the model, otherwise as the Choco
      * model has them.
      */
     static IgNames of(File file, JavascriptFile javascriptFile, OptionSet options) {
         Map<String, JsonGenerator.Info> infos = fromAst(javascriptFile.getModel());
-        ir(file, options).ifPresent(ir -> infos.putAll(JsonGenerator.infos(ir.names().clafers())));
+        Optional<ToIr.Result> source = ir(file, options);
+        // Native escapes can mutate existing declarations. Only their source spelling
+        // comes from the frontend; structure and type metadata come from the actual AST.
+        source.ifPresent(ir -> JsonGenerator.infos(ir.names().clafers()).forEach((uid, sourceInfo) ->
+            infos.computeIfPresent(uid, (key, actual) -> new JsonGenerator.Info(sourceInfo.ident(),
+                    actual.superUid(), actual.reference(), actual.cardMin(), actual.cardMax()))));
+        List<InstanceNames.Declaration> declarations = new ArrayList<>();
+        for (AstClafer c : Utils.getAllModelClafers(javascriptFile.getModel())) {
+            if (!infos.containsKey(c.getName())) continue;
+            JsonGenerator.Info info = infos.get(c.getName());
+            AstClafer parent = c.getParent();
+            declarations.add(new InstanceNames.Declaration(c.getName(), info.ident(),
+                    parent == null || parent.getName().startsWith("#") ? null : parent.getName(),
+                    info.superUid(), c instanceof AstAbstractClafer, info.cardMax(), false));
+        }
+        InstanceNames.Schema schema = new InstanceNames.Schema(declarations);
         Map<String, Sugarer.ClaferInfo> clafers = new HashMap<>();
         infos.forEach((uid, i) -> clafers.put(uid, new Sugarer.ClaferInfo(i.ident(), i.superUid(),
                 i.reference())));
-        // --json names the instances by their UIDs, as claferIG's
+        // JSON and --useuids use qualified presentation names.
         boolean useUids = options.has("useuids") || options.has("json");
         return new IgNames(new Sugarer.Naming(clafers, uid -> uid, useUids,
-                options.has("addtypes") && !options.has("json"), Map.of()),
+                options.has("addtypes") && !options.has("json"), Map.of(), schema),
                 infos);
     }
 
@@ -135,8 +138,17 @@ final class IgNames {
         return infos.get(uid);
     }
 
+    String text(ClaferModel named, OptionSet options) {
+        return text(named, options, options.has("prettify"));
+    }
+
+    String text(ClaferModel named, OptionSet options, boolean prettify) {
+        return prettify || options.has("useuids") || options.has("all")
+                ? named.toString() : InstanceText.formal(named, this::info);
+    }
+
     /**
-     * The instance with claferIG's names.
+     * The instance with shared presentation names.
      */
     ClaferModel name(InstanceModel instance) {
         List<ClaferModel.Clafer> top = new ArrayList<>();
@@ -158,7 +170,7 @@ final class IgNames {
             value = switch (ref) {
                 case InstanceClafer r -> new ClaferModel.AliasValue(id(r));
                 case Integer i -> new ClaferModel.IntValue(i);
-                case BigDecimal d -> new ClaferModel.StringValue(d.toPlainString());
+                case BigDecimal d -> new ClaferModel.DecimalValue(d);
                 default -> new ClaferModel.StringValue(ref.toString());
             };
         }

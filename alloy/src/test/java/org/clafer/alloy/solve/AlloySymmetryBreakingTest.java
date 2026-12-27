@@ -246,8 +246,12 @@ public class AlloySymmetryBreakingTest {
         AlloyBackend forkShared = backend(sharedReplacement, 3, true);
         try {
             forkShared.prepare();
-            assertNotNull(forkShared.next(QUIET));
-            assertNotNull(forkShared.fork(QUIET, 2));
+            var first = forkShared.next(QUIET);
+            assertNotNull(first);
+            var forked = forkShared.fork(QUIET, 2);
+            assertNotNull(forked);
+            // Decoded identity, presentation names and references agree throughout the retained prefix.
+            assertEquals(first.solution().models().subList(0, 2), forked.solution().models().subList(0, 2));
             assertNull(forkShared.fork(QUIET, 2));
         } finally {
             forkShared.quit();
@@ -269,8 +273,12 @@ public class AlloySymmetryBreakingTest {
         try {
             forkSingle.prepare();
             forkSingle.command(QUIET, "s A 2", List.of("s", "A", "2"), new Repl.Context());
-            assertNotNull(forkSingle.next(QUIET));
-            assertNotNull(forkSingle.fork(QUIET, 2));
+            var first = forkSingle.next(QUIET);
+            assertNotNull(first);
+            var forked = forkSingle.fork(QUIET, 2);
+            assertNotNull(forked);
+            // Decoded identity, presentation names and references agree throughout the retained prefix.
+            assertEquals(first.solution().models().subList(0, 2), forked.solution().models().subList(0, 2));
             assertNull(forkSingle.fork(QUIET, 2));
         } finally {
             forkSingle.quit();

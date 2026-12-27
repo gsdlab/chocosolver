@@ -125,7 +125,8 @@ public final class Z3Backend implements Backend, AutoCloseable {
             freshInfos.putIfAbsent(d.name().text(), new JsonGenerator.Info(ident, d.superName().map(Ir.Name::text).orElse(null),
                     ref, d.card().low(), d.card().high()));
         }
-        Sugarer.Naming freshNaming = new Sugarer.Naming(names, UnaryOperator.identity(), options.useUids(), options.addTypes(), Map.of());
+        Sugarer.Naming freshNaming = new Sugarer.Naming(names, UnaryOperator.identity(), options.useUids(), options.addTypes(), Map.of(),
+                InstanceNames.Schema.of(next.names().clafers()));
 
         Set<String> freshStatics = Set.of();
         if (nextDynamic) {
@@ -217,7 +218,8 @@ public final class Z3Backend implements Backend, AutoCloseable {
     private void open() { if (closed) throw new IllegalStateException("Z3 backend is closed"); }
     private Solution.Instance solution(Model model) {
         ClaferModel raw = decoder.decode(model);
-        return new Solution.Instance(Sugarer.sugarInstance(naming, raw), options.chocoText() ? ChocoText.print(raw, infos) : null);
+        ClaferModel named = Sugarer.sugarInstance(naming, raw);
+        return new Solution.Instance(named, options.chocoText() ? InstanceText.formal(named, infos::get) : null);
     }
 
     /** Returns null only after a conclusive UNSAT check of the remaining observable assignments. */

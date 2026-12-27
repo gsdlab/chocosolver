@@ -18,8 +18,8 @@ public class ValidationOutputCliTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
     private static final String BOTH_CHOICES = "x ?\nassert [ no x ]\nassert [ x ]\n";
-    private static final String EMPTY = "{\"elements\":[]}";
-    private static final String PRESENT = "{\"elements\":[{\"ident\":\"x\",\"uid\":\"x$1\","
+    private static final String EMPTY = "{\"formatVersion\":2,\"elements\":[]}";
+    private static final String PRESENT = "{\"formatVersion\":2,\"elements\":[{\"ident\":\"x\",\"uid\":\"x\",\"declarationUid\":\"x\","
             + "\"cardMin\":0,\"cardMax\":1,\"elements\":[]}]}";
 
     @Test public void jsonWritesEmptyAndNonemptyCounterexamplesToOutputFile() throws Exception {
@@ -35,13 +35,13 @@ public class ValidationOutputCliTest {
         Run run = run("cfr", "abstract P\n  name ?\nY : P\nA\n  name\n  r -> P\n"
                 + "  b -> integer\n  [ b = 3 ]\n[ no Y.name ]\nassert [ no A ]\n",
                 "--json", "--prettify");
-        String expected = "{\"elements\":[{\"ident\":\"Y\",\"uid\":\"Y$1\",\"super\":\"P\","
+        String expected = "{\"formatVersion\":2,\"elements\":[{\"ident\":\"Y\",\"uid\":\"Y\",\"declarationUid\":\"Y\",\"super\":\"P\","
                 + "\"cardMin\":1,\"cardMax\":1,\"elements\":[]},"
-                + "{\"ident\":\"A\",\"uid\":\"A$1\",\"cardMin\":1,\"cardMax\":1,\"elements\":["
-                + "{\"ident\":\"name\",\"uid\":\"A__name$1\",\"cardMin\":1,\"cardMax\":1,\"elements\":[]},"
-                + "{\"ident\":\"r\",\"uid\":\"r$1\",\"reference\":\"P\",\"cardMin\":1,\"cardMax\":1,"
-                + "\"value\":\"Y$1\",\"elements\":[]},"
-                + "{\"ident\":\"b\",\"uid\":\"b$1\",\"reference\":\"integer\",\"cardMin\":1,\"cardMax\":1,"
+                + "{\"ident\":\"A\",\"uid\":\"A\",\"declarationUid\":\"A\",\"cardMin\":1,\"cardMax\":1,\"elements\":["
+                + "{\"ident\":\"name\",\"uid\":\"A__name\",\"declarationUid\":\"A__name\",\"cardMin\":1,\"cardMax\":1,\"elements\":[]},"
+                + "{\"ident\":\"r\",\"uid\":\"r\",\"declarationUid\":\"r\",\"reference\":\"P\",\"cardMin\":1,\"cardMax\":1,"
+                + "\"value\":\"Y\",\"elements\":[]},"
+                + "{\"ident\":\"b\",\"uid\":\"b\",\"declarationUid\":\"b\",\"reference\":\"integer\",\"cardMin\":1,\"cardMax\":1,"
                 + "\"value\":3,\"elements\":[]}]}]}";
         assertEquals(Set.of(expected), jsonLines(run.counterexamples()));
         assertEquals(1, run.counterexamples().lines().count());

@@ -30,7 +30,7 @@ public final class AlloySolutionImporter {
                     c.reference().flatMap(r -> r.primitive()).orElse(null)));
         }
         var naming = new Sugarer.Naming(infos, name -> uids.getOrDefault(name, name), useUids, addTypes,
-                translation.strings());
+                translation.strings(), org.clafer.ig.InstanceNames.Schema.of(model.names().clafers()));
         boolean temporal = model.model().options().traceLength().isPresent() || Core.firstTemporal(model.model()).isPresent();
         return new Imported(AlloyXml.importSolution(xml, temporal, naming), JsonGenerator.infos(model.names().clafers()));
     }

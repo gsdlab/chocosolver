@@ -264,7 +264,7 @@ public class MainTest {
         File model = cfr(dir, "model.cfr", "//# OPTIONS --tl=3\nA ?\n[always some A]\n");
         Run run = chocosolverWithStub(dir, null, "--file", model.getPath(), "-n", "1");
         assertEquals(run.output(), 0, run.exitCode());
-        assertTrue(run.output(), run.output().contains("=== Trace 1 Begin ===\n\n--- State 0 ---\nA\n"));
+        assertTrue(run.output(), run.output().contains("=== Trace 1 Begin ===\n\n--- State 0 ---\nA$1\n"));
         assertTrue(run.output(), run.output().contains("Generated 1 trace(s)"));
         assertEquals(run.output(), "", calls(dir));
     }
@@ -320,6 +320,17 @@ public class MainTest {
         assertTrue(run.output(), run.output().contains("Unhandled command: foo"));
     }
 
+    @Test
+    public void testStaticReplPrettifyToggleUsesSharedNames() throws Exception {
+        Path dir = Files.createTempDirectory("cfr");
+        File model = cfr(dir, "model.cfr", "A\n  x -> integer\n  [ x >= 1 && x <= 3 ]\n");
+        Run run = chocosolverWithInput("p\nn\np\nn\nq\n", "--file", model.getPath(), "--repl");
+        assertEquals(run.output(), 0, run.exitCode());
+        assertTrue(run.output(), run.output().matches("(?s).*=== Instance 1 Begin ===\n\nA \n  x -> int = [123] \n.*"));
+        assertTrue(run.output(), run.output().matches("(?s).*=== Instance 2 Begin ===\n\nA\n  x -> [123]\n.*"));
+        assertTrue(run.output(), run.output().matches("(?s).*=== Instance 3 Begin ===\n\nA \n  x -> int = [123] \n.*"));
+    }
+
     // --diff: the REPL shows each next instance as its changes, and its graph too
     @Test
     public void testStaticReplDiff() throws Exception {
@@ -370,17 +381,17 @@ public class MainTest {
                 + "  [b = 3]\n  [no Y.name]\n");
         Run run = chocosolverWithInput("", "--file", model.getPath(), "--useuids", "--addtypes", "-n", "1");
         assertEquals(run.output(), 0, run.exitCode());
-        assertTrue(run.output(), run.output().contains("=== Instance 1 Begin ===\n\nY$1 : P\nA$1\n  A__name$1\n"
-                + "  r$1 -> Y$1\n  b$1 -> 3\n\n--- Instance 1 End ---\n"));
+        assertTrue(run.output(), run.output().contains("=== Instance 1 Begin ===\n\nY : P\nA\n  A__name\n"
+                + "  r -> Y\n  b -> 3\n\n--- Instance 1 End ---\n"));
         run = chocosolverWithInput("", "--file", model.getPath(), "--json", "-n", "1");
         assertEquals(run.output(), 0, run.exitCode());
         assertTrue(run.output(), run.output().contains("Instantiating...\n"
-                + "{\"elements\":[{\"ident\":\"Y\",\"uid\":\"Y$1\",\"super\":\"P\",\"cardMin\":1,\"cardMax\":1,"
-                + "\"elements\":[]},{\"ident\":\"A\",\"uid\":\"A$1\",\"cardMin\":1,\"cardMax\":1,\"elements\":["
-                + "{\"ident\":\"name\",\"uid\":\"A__name$1\",\"cardMin\":1,\"cardMax\":1,\"elements\":[]},"
-                + "{\"ident\":\"r\",\"uid\":\"r$1\",\"reference\":\"P\",\"cardMin\":1,\"cardMax\":1,\"value\":\"Y$1\","
+                + "{\"formatVersion\":2,\"elements\":[{\"ident\":\"Y\",\"uid\":\"Y\",\"declarationUid\":\"Y\",\"super\":\"P\",\"cardMin\":1,\"cardMax\":1,"
+                + "\"elements\":[]},{\"ident\":\"A\",\"uid\":\"A\",\"declarationUid\":\"A\",\"cardMin\":1,\"cardMax\":1,\"elements\":["
+                + "{\"ident\":\"name\",\"uid\":\"A__name\",\"declarationUid\":\"A__name\",\"cardMin\":1,\"cardMax\":1,\"elements\":[]},"
+                + "{\"ident\":\"r\",\"uid\":\"r\",\"declarationUid\":\"r\",\"reference\":\"P\",\"cardMin\":1,\"cardMax\":1,\"value\":\"Y\","
                 + "\"elements\":[]},"
-                + "{\"ident\":\"b\",\"uid\":\"b$1\",\"reference\":\"integer\",\"cardMin\":1,\"cardMax\":1,\"value\":3,"
+                + "{\"ident\":\"b\",\"uid\":\"b\",\"declarationUid\":\"b\",\"reference\":\"integer\",\"cardMin\":1,\"cardMax\":1,\"value\":3,"
                 + "\"elements\":[]}]}]}\nGenerated 1 instance(s) within the scope\n"));
     }
 
@@ -401,14 +412,14 @@ public class MainTest {
         run = chocosolverWithInput("", "--file", model.getPath(), "--all=2");
         assertEquals(run.output(), 0, run.exitCode());
         assertEquals("A\n", Files.readString(dir.resolve("model.cfr.1.data")));
-        assertEquals("A\n  B\n", Files.readString(dir.resolve("model.cfr.2.data")));
+        assertEquals("A\n  B$1\n", Files.readString(dir.resolve("model.cfr.2.data")));
         assertFalse(Files.exists(dir.resolve("model.cfr.3.data")));
         // the model's path as given, under --savedir, as claferIG's
         run = chocosolverWithInput(dir, "", "--file", "model.cfr", "--all", "-n", "1", "--json", "--savedir",
                 "saved");
         assertEquals(run.output(), 0, run.exitCode());
         String json = Files.readString(dir.resolve("saved").resolve("model.cfr.1.data"));
-        assertTrue(json, json.startsWith("{\"elements\":[{\"ident\":\"A\",\"uid\":\"A$1\""));
+        assertTrue(json, json.startsWith("{\"formatVersion\":2,\"elements\":[{\"ident\":\"A\",\"uid\":\"A\""));
     }
 
     // the traces of a temporal model with --all, --json and --useuids, as claferIG saves them
@@ -418,8 +429,8 @@ public class MainTest {
         File model = cfr(dir, "model.cfr", "//# OPTIONS --tl=2\nA ?\n[initially A]\n[X !A]\n");
         Run run = chocosolverWithInput("", "--file", model.getPath(), "--all", "-n", "1", "--json");
         assertEquals(run.output(), 0, run.exitCode());
-        assertEquals("{\"states\": [{\"elements\":[{\"ident\":\"A\",\"uid\":\"A$1\",\"cardMin\":0,\"cardMax\":1,"
-                + "\"elements\":[]}]}, {\"elements\":[]}], \"loop\": 1}",
+        assertEquals("{\"states\": [{\"formatVersion\":2,\"elements\":[{\"ident\":\"A\",\"uid\":\"A$1\",\"declarationUid\":\"A\",\"cardMin\":0,\"cardMax\":1,"
+                + "\"elements\":[]}]}, {\"formatVersion\":2,\"elements\":[]}], \"loop\": 1}",
                 Files.readString(dir.resolve("model.cfr.1.data")));
         run = chocosolverWithInput("", "--file", model.getPath(), "--all", "-n", "1", "--useuids");
         assertEquals(run.output(), 0, run.exitCode());
@@ -529,7 +540,7 @@ public class MainTest {
         File imported = cfr(dir, "imported_escape.cfr", "//# OPTIONS --import=escape_lib.cfr\nA\n");
         Run jsonRun = chocosolverWithStub(dir, MODEL, "--file", imported.getPath(), "--json", "-n", "1");
         assertEquals(jsonRun.output(), 0, jsonRun.exitCode());
-        assertTrue(jsonRun.output(), jsonRun.output().contains("\"ident\":\"added\",\"uid\":\"added$1\",\"cardMin\":1,\"cardMax\":1"));
+        assertTrue(jsonRun.output(), jsonRun.output().contains("\"ident\":\"added\",\"uid\":\"added\",\"declarationUid\":\"added\",\"cardMin\":1,\"cardMax\":1"));
         assertEquals("", calls(dir));
     }
 
