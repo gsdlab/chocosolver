@@ -245,8 +245,7 @@ public final class AlloySession {
         }
         SymmetryMetadata sym = activeSymmetry();
         resolvedWithSymmetry = sym != null;
-        ans = AlloySymmetryBridge.execute(rep, world.getAllReachableSigs(),
-                prepareCommand(command), resolveOptions, sym, List.of());
+        ans = executeAlloy(rep, command, resolveOptions, sym, List.of());
         ansBoundsVersion = boundsVersion;
         resolved = ans;
     }
@@ -265,8 +264,8 @@ public final class AlloySession {
                 // of the length it found first, or none at all, depending on the model. Instead,
                 // the next trace is solved for, without the traces given so far. The reporter of
                 // the model stays as it is, since no more traces is not an unsat core of the model.
-                ans = AlloySymmetryBridge.execute(new Reporter(), world.getAllReachableSigs(),
-                        prepareCommand(command), withoutCore(options), activeSymmetry(), activeSpecs(givenTraces));
+                ans = executeAlloy(new Reporter(), command, withoutCore(options),
+                        activeSymmetry(), activeSpecs(givenTraces));
                 ansBoundsVersion = boundsVersion;
             } else {
                 A4Solution nextAns = ans.next();
@@ -330,8 +329,8 @@ public final class AlloySession {
             } else {
                 specs.addAll(activeSpecs(givenConfigurations));
             }
-            other = AlloySymmetryBridge.execute(new Reporter(), world.getAllReachableSigs(),
-                    prepareCommand(command), withoutCore(dynamic ? options : withoutSkolems(options)),
+            other = executeAlloy(new Reporter(), command,
+                    withoutCore(dynamic ? options : withoutSkolems(options)),
                     activeSymmetry(), specs);
         }
         if (other == null || !other.satisfiable()) {
@@ -366,10 +365,10 @@ public final class AlloySession {
         for (Command a : world.getAllCommands()) {
             if (a.check && a.label.equals(assertion)) {
                 Command c = command;
-                counterexample = AlloySymmetryBridge.execute(new Reporter(), world.getAllReachableSigs(),
-                        prepareCommand(new Command(a.pos, a.nameExpr, a.label, true, c.overall, c.bitwidth, c.maxseq,
+                counterexample = executeAlloy(new Reporter(),
+                        new Command(a.pos, a.nameExpr, a.label, true, c.overall, c.bitwidth, c.maxseq,
                                 c.minprefix, c.maxprefix, a.expects, c.scope, c.additionalExactScopes,
-                                a.commandKeyword, a.formula, a.parent)),
+                                a.commandKeyword, a.formula, a.parent),
                         checkOptions, activeSymmetry(), List.of());
             }
         }
@@ -385,8 +384,8 @@ public final class AlloySession {
         Command feasibility = new Command(c.pos, c.nameExpr, "model feasibility", false,
                 c.overall, c.bitwidth, c.maxseq, c.minprefix, c.maxprefix, -1,
                 c.scope, c.additionalExactScopes, c.commandKeyword, world.getAllReachableFacts(), null);
-        return AlloySymmetryBridge.execute(new Reporter(), world.getAllReachableSigs(),
-                prepareCommand(feasibility), withoutCore(options), activeSymmetry(), List.of()).satisfiable();
+        return executeAlloy(new Reporter(), feasibility, withoutCore(options),
+                activeSymmetry(), List.of()).satisfiable();
     }
 
     /** The active explicit step bound; an escaped command may leave Alloy's default unspecified. */
@@ -423,8 +422,8 @@ public final class AlloySession {
         Command batch = new Command(c.pos, c.nameExpr, "checkAll", true, c.overall, c.bitwidth, c.maxseq,
                 c.minprefix, c.maxprefix, -1, c.scope, c.additionalExactScopes,
                 c.commandKeyword, formula, null);
-        A4Solution counterexample = AlloySymmetryBridge.execute(new Reporter(), world.getAllReachableSigs(),
-                prepareCommand(batch), withoutCore(options), activeSymmetry(), List.of());
+        A4Solution counterexample = executeAlloy(new Reporter(), batch, withoutCore(options),
+                activeSymmetry(), List.of());
         return !counterexample.satisfiable();
     }
 
@@ -564,8 +563,8 @@ public final class AlloySession {
             } else if (useFastInitialSolver() || resolvedWithSymmetry) {
                 Reporter coreRep = new Reporter();
                 A4Options coreOptions = dynamic ? options : withoutSkolems(options);
-                coreSol = TranslateAlloyToKodkod.execute_command(coreRep, world.getAllReachableSigs(),
-                        prepareCommand(resolvedCommand != null ? resolvedCommand : command), coreOptions);
+                coreSol = executeAlloy(coreRep, resolvedCommand != null ? resolvedCommand : command,
+                        coreOptions, null, List.of());
                 rep.minimizedBefore = coreRep.minimizedBefore;
                 rep.minimizedAfter = coreRep.minimizedAfter;
                 proverResolved = coreSol;
@@ -592,13 +591,42 @@ public final class AlloySession {
     // bound <= n (and are not all fixed-lower-bound), raising its non-exact scope to its top-level
     // ancestor's scope prevents derive_abstract_scope() from re-inferring n and guarantees
     // upper.size() <= scope without allocating any extra atoms or relaxing any constraint.
-    private Command prepareCommand(Command c) throws Err {
-        // Every trace of an all-static temporal model is a one-state lasso; capping solves to
-        // steps 1..1 avoids Pardinus's TemporalPardinusSolver.unsat NPE at higher trace lengths
-        // when a model, blocked re-solve, or negated assertion is unsatisfiable.
-        if (allStaticTemporal && c.minprefix <= 1 && c.maxprefix > 1) {
-            c = withTraceLength(c, 1, 1);
+    // Works around a Pardinus 6.2.0 off-by-one bug in TemporalPardinusSolver$SolutionIterator:
+    // its constructor advances `current_trace` with `while (translation.trivial() && current_trace <= maxTraceLength)`,
+    // which can exit at `current_trace = maxTraceLength + 1` with a non-trivial translation;
+    // `nextNonTrivialSolutionSAT` then skips its `<= maxTraceLength` loop and calls `unsat(null, stats)`.
+    // For all-static temporal models every trace is constant across ticks, so retrying at exact length
+    // `maxTraceLength + 1` (known non-trivial) preserves exact satisfiability and infinite behaviors.
+    private A4Solution executeAlloy(A4Reporter reporter, Command cmd, A4Options opts,
+            SymmetryMetadata sym, List<TraceSpec> specs) throws Err {
+        Command prepared = prepareCommand(cmd);
+        try {
+            return AlloySymmetryBridge.execute(reporter, world.getAllReachableSigs(), prepared, opts, sym, specs);
+        } catch (Err err) {
+            if (allStaticTemporal && prepared.maxprefix > 0 && isPardinusTrivialUnsatNpe(err)) {
+                int retryLength = prepared.maxprefix + 1;
+                return AlloySymmetryBridge.execute(reporter, world.getAllReachableSigs(),
+                        withTraceLength(prepared, retryLength, retryLength), opts, sym, specs);
+            }
+            throw err;
         }
+    }
+
+    private static boolean isPardinusTrivialUnsatNpe(Throwable error) {
+        for (Throwable cur = error; cur != null; cur = cur.getCause()) {
+            if (cur instanceof NullPointerException) {
+                StackTraceElement[] stack = cur.getStackTrace();
+                if (stack.length > 0
+                        && "kodkod.engine.TemporalPardinusSolver".equals(stack[0].getClassName())
+                        && "unsat".equals(stack[0].getMethodName())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private Command prepareCommand(Command c) throws Err {
         if (sigs == null) {
             return c;
         }

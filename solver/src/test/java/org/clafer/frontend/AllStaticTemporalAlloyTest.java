@@ -164,9 +164,13 @@ public class AllStaticTemporalAlloyTest {
                 assertEquals("Alloy at tl=" + tl + ":\n" + source, 1, countAlloyTraces(source, tl, 4, 5));
             }
         }
-        String unsatModel = "final A ?\n[ always some A ]\n[ always no A ]\n";
-        for (int tl : new int[]{1, 2, 3}) {
-            assertEquals("Alloy UNSAT at tl=" + tl, 0, countAlloyTraces(unsatModel, tl, 4, 5));
+        List<String> unsatModels = List.of(
+                "final A ?\n[ always some A ]\n[ always no A ]\n",
+                "abstract final Grand\nabstract Mid : Grand\nC : Mid ?\n[ initially (some C) ]\n[ X (no C) ]\n");
+        for (String unsatModel : unsatModels) {
+            for (int tl : new int[]{1, 2, 3}) {
+                assertEquals("Alloy UNSAT at tl=" + tl + ":\n" + unsatModel, 0, countAlloyTraces(unsatModel, tl, 4, 5));
+            }
         }
     }
 
