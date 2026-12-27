@@ -233,6 +233,45 @@ public class RelationalOperatorsTest {
                 [ N3 in N2.closure(succ :> N1 ++ N2 <: succ) ]
                 """);
         assertTrue(mixedPrecErr, mixedPrecErr.contains("parenthesize") && mixedPrecErr.contains("'<:'"));
+
+        // Disjoint subclafer domains must be rejected by the resolver for relation `--`, `**`, `<:`, and joins.
+        String disjointInterErr = compileError("""
+                abstract Node
+                N1 : Node
+                    s1 -> Node *
+                N2 : Node
+                    s2 -> Node *
+                [ some N1.closure(s1 ** s2) ]
+                """);
+        assertTrue(disjointInterErr, disjointInterErr.contains("compatible domain and range"));
+
+        String disjointDiffErr = compileError("""
+                abstract Node
+                N1 : Node
+                    s1 -> Node *
+                N2 : Node
+                    s2 -> Node *
+                [ some N1.closure(s1 -- s2) ]
+                """);
+        assertTrue(disjointDiffErr, disjointDiffErr.contains("compatible domain and range"));
+
+        String disjointDomErr = compileError("""
+                abstract Node
+                N1 : Node
+                    s1 -> Node *
+                N2 : Node
+                [ some N1.closure(N2 <: s1) ]
+                """);
+        assertTrue(disjointDomErr, disjointDomErr.contains("Cannot restrict domain"));
+
+        String disjointJoinErr = compileError("""
+                abstract Node
+                    t -> N3 ?
+                N1 : Node
+                N3 : Node
+                [ some N1.inverse(t) ]
+                """);
+        assertTrue(disjointJoinErr, disjointJoinErr.contains("Cannot join"));
     }
 
     @Test

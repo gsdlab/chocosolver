@@ -1506,11 +1506,23 @@ final class Resolver {
         }
     }
 
+    private Type relClaferType(C c) {
+        if (c.uid.equals(RootIdent)) {
+            return RootT;
+        }
+        if (c.uid.equals(BaseClafer)) {
+            return ClaferT;
+        }
+        return new TClafer(List.of(c.uid));
+    }
+
     private Type effectiveRefType(C c) {
         for (C h : superHierarchy(c)) {
-            Type t = refType(h);
-            if (t != null) {
-                return t;
+            if (refType(h) != null) {
+                P p = referenceExp(h);
+                if (p != null && p.type() != null && !isTBoolean(p.type())) {
+                    return p.type();
+                }
             }
         }
         return null;
@@ -1583,7 +1595,7 @@ final class Resolver {
         }
         for (String candidate : hierarchies.get(0)) {
             if (hierarchies.stream().allMatch(h -> h.contains(candidate))) {
-                return getTClafer(find(candidate));
+                return relClaferType(find(candidate));
             }
         }
         return null;
@@ -1609,7 +1621,7 @@ final class Resolver {
             return true;
         }
         C h = hint.get(0);
-        if (intersection(t, getTClafer(h)).isPresent()) {
+        if (intersection(t, relClaferType(h)).isPresent()) {
             return true;
         }
         Type ref = effectiveRefType(h);
@@ -1621,7 +1633,7 @@ final class Resolver {
         if (parent == null || child.isTopLevel()) {
             throw new Abort(span, "'" + child.ident + "' is a top-level clafer, not a binary relation");
         }
-        Type dom = getTClafer(parent);
+        Type dom = relClaferType(parent);
         Type ref = effectiveRefType(child);
         if (ref != null) {
             if (!isObjectType(ref)) {
@@ -1633,7 +1645,7 @@ final class Resolver {
             return new RelNav(pexp(span, join(childId, drefRel)), dom, ref);
         }
         P childId = pexp(span, id(child.uid, false, Bind.GLOBAL, child.uid));
-        return new RelNav(childId, dom, getTClafer(child));
+        return new RelNav(childId, dom, relClaferType(child));
     }
 
     private RelNav relOfDref(C c, SourceSpan span) {
@@ -1645,7 +1657,7 @@ final class Resolver {
             throw new Abort(span, "Relational operator cannot be applied to primitive reference '"
                     + c.ident + " -> " + showUserType(ref) + "'; both domain and range must be clafers");
         }
-        return new RelNav(pexp(span, new RelOfE(true, c.uid)), getTClafer(c), ref);
+        return new RelNav(pexp(span, new RelOfE(true, c.uid)), relClaferType(c), ref);
     }
 
     private List<C> concreteSubclafers(C c) {
@@ -1667,7 +1679,7 @@ final class Resolver {
                 throw new Abort(span, "'" + c.ident + "' is a top-level clafer and has no parent relation");
             }
             C parent = find(c.parentUid);
-            return new RelNav(pexp(span, new RelOfE(false, c.uid)), getTClafer(c), getTClafer(parent));
+            return new RelNav(pexp(span, new RelOfE(false, c.uid)), relClaferType(c), relClaferType(parent));
         }
         List<C> nestedSubs = concreteSubclafers(c).stream().filter(s -> !s.isTopLevel()).toList();
         if (nestedSubs.isEmpty()) {
@@ -1678,8 +1690,8 @@ final class Resolver {
         Type rng = null;
         for (C sub : nestedSubs) {
             P rel = pexp(span, new RelOfE(false, sub.uid));
-            Type subDom = getTClafer(sub);
-            Type subRng = getTClafer(find(sub.parentUid));
+            Type subDom = relClaferType(sub);
+            Type subRng = relClaferType(find(sub.parentUid));
             acc = acc == null ? rel : pexp(span, new Fun("++", List.of(acc, rel)));
             dom = dom == null ? subDom : union(dom, subDom);
             rng = rng == null ? subRng : union(rng, subRng);
@@ -1843,7 +1855,7 @@ final class Resolver {
                             if (!owner.uid.equals(child.parentUid)) {
                                 P domExpr = instancesOf(lhs.span(), owner);
                                 return new RelNav(p.withExp(new Fun("<:", List.of(domExpr, base.pexp()))),
-                                        getTClafer(owner), base.rng());
+                                        relClaferType(owner), base.rng());
                             }
                             return base;
                         }
@@ -1925,8 +1937,8 @@ final class Resolver {
                             recordClaferUse(pos, child);
                             return relOfChild(child, pos); // triggers clear primitive-ref error
                         }
-                        Type d = getTClafer(find(child.parentUid));
-                        Type r = ref != null ? ref : getTClafer(child);
+                        Type d = relClaferType(find(child.parentUid));
+                        Type r = ref != null ? ref : relClaferType(child);
                         if (typeMatchesHint(d, expectedDom) && typeMatchesHint(r, expectedRng)) {
                             recordClaferUse(pos, child);
                             return relOfChild(child, pos);
@@ -1946,7 +1958,7 @@ final class Resolver {
                 if (par == null) {
                     continue;
                 }
-                Type d = getTClafer(par);
+                Type d = relClaferType(par);
                 Type ref = effectiveRefType(cand);
                 if (ref != null && !isObjectType(ref)) {
                     if (typeMatchesHint(d, expectedDom)) {
@@ -1954,7 +1966,7 @@ final class Resolver {
                     }
                     continue;
                 }
-                Type r = ref != null ? ref : getTClafer(cand);
+                Type r = ref != null ? ref : relClaferType(cand);
                 if (typeMatchesHint(d, expectedDom) && typeMatchesHint(r, expectedRng)) {
                     compatible.add(cand);
                 } else {
@@ -2678,18 +2690,18 @@ final class Resolver {
                 return List.of(Alt.err(pos, "'" + i.id() + "' is not a binary relation"));
             }
             C par = find(c.parentUid);
-            return List.of(typed(p, new TRel(getTClafer(par), getTClafer(c)), i));
+            return List.of(typed(p, new TRel(relClaferType(par), relClaferType(c)), i));
         }
         if (e instanceof RelOfE r) {
             C c = find(r.claferUid());
             if (c == null) {
                 return List.of(Alt.err(pos, "Unknown clafer '" + r.claferUid() + "'"));
             }
-            Type rng = r.isDref() ? effectiveRefType(c) : getTClafer(find(c.parentUid));
+            Type rng = r.isDref() ? effectiveRefType(c) : relClaferType(find(c.parentUid));
             if (rng == null) {
                 return List.of(Alt.err(pos, "'" + c.ident + "' has no " + (r.isDref() ? "reference" : "parent") + " relation"));
             }
-            return List.of(typed(p, new TRel(getTClafer(c), rng), r));
+            return List.of(typed(p, new TRel(relClaferType(c), rng), r));
         }
         if (e instanceof Fun f && isRelationalOp(f.op())) {
             return resolveRelUnary(cx, p, f);

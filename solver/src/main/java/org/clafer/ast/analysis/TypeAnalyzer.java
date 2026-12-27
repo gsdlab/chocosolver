@@ -417,7 +417,9 @@ public class TypeAnalyzer implements Analyzer {
             if (expr.getType().getCommonSupertype().equals(target)) {
                 return expr.getExpr();
             }
-            if (isAnyAssignable(target, expr.getUnionType())) {
+            if (isAnyAssignable(target, expr.getUnionType())
+                    || (isAssignable(target, expr.getCommonSupertype())
+                            && !isDisjoint(expr.getType(), new Type(target)))) {
                 AstSetExpr subExpr = downcast(expr.getExpr(), target);
                 put(new Type(target), subExpr);
                 return subExpr;
@@ -500,6 +502,11 @@ public class TypeAnalyzer implements Analyzer {
                     case 1:
                         if (isAnyAssignable(left.getType().getUnionType(), rightParamType)) {
                             return put(rightReturnType, join(castTo(left, rightParamType), right.getExpr()));
+                        }
+                        if (!(right.getExpr() instanceof AstChildRelation)
+                                && isAnyAssignable(new ProductType(rightParamType), left.getType().getUnionType())) {
+                            // The set is wider than the relation's domain: S.R = (S & dom(R)).R.
+                            return put(rightReturnType, join(downcastTo(left, new ProductType(rightParamType)), right.getExpr()));
                         }
                         break;
                     case 2:
@@ -943,7 +950,9 @@ public class TypeAnalyzer implements Analyzer {
         private TypedExpr<?> visit(AstDowncast ast) {
             TypedExpr<AstSetExpr> base = typeCheck(ast.base());
             ProductType to = ast.target();
-            if (isAnyAssignable(to, base.getUnionType())) {
+            if (isAnyAssignable(to, base.getUnionType())
+                    || (isAssignable(to, base.getCommonSupertype())
+                            && !isDisjoint(base.getType(), new Type(to)))) {
                 return put(new Type(to), downcast(base.getExpr(), to));
             }
             throw new TypeException("Cannot downcast from " + base.getType() + " to " + to);

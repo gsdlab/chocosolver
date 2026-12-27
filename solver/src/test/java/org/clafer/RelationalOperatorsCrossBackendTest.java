@@ -676,4 +676,84 @@ public class RelationalOperatorsCrossBackendTest {
         int expectedSubInter = z3Count(subtypeInter);
         assertAllThree("inverse(Sub.b ** Node.a)", subtypeInter, expectedSubInter);
     }
+
+    @Test
+    public void supertypeSetJoinedWithSubtypeDomainRelationAgreesAcrossAllBackends() throws Exception {
+        // Regression (#315 re-review blocker): joining a set S with a relation R whose domain
+        // is a strict subtype of S (S.R = (S & dom(R)).R) must downcast S in Choco.
+        String personCelebrityThis = """
+                abstract Person
+                    likes -> Celebrity *
+                    [ #this.inverse(likes) <= 1 ]
+                abstract Celebrity : Person
+                Alice : Person
+                Bob : Person
+                Cher : Celebrity
+                """;
+        assertAllThree("Person/Celebrity this.inverse(likes)", personCelebrityThis, 4);
+
+        String personCelebrityQuant = """
+                abstract Person
+                    likes -> Celebrity *
+                abstract Celebrity : Person
+                Alice : Person
+                Bob : Person
+                Cher : Celebrity
+                [ all p : Person | #p.inverse(likes) <= 1 ]
+                """;
+        assertAllThree("Person/Celebrity quantified p.inverse(likes)", personCelebrityQuant, 4);
+
+        String nodeInverseRangeRef = """
+                abstract Node
+                    t -> N3 ?
+                N1 : Node
+                N2 : Node
+                N3 : Node
+                [ #Node.inverse(t) = 1 ]
+                """;
+        assertAllThree("Node.inverse(t) with t -> N3", nodeInverseRangeRef, 3);
+
+        String nodeDoubleInverseSub = """
+                abstract Node
+                N1 : Node
+                N2 : Node
+                N3 : Node
+                    s3 -> Node ?
+                [ #Node.inverse(inverse(s3)) = 1 ]
+                """;
+        assertAllThree("Node.inverse(inverse(s3))", nodeDoubleInverseSub, 3);
+
+        String midInverseTwoLevel = """
+                abstract Node
+                    t -> M2 ?
+                abstract Mid : Node
+                M1 : Mid
+                M2 : Mid
+                N1 : Node
+                [ #Mid.inverse(t) = 2 ]
+                """;
+        assertAllThree("Mid.inverse(t) two-level hierarchy", midInverseTwoLevel, 3);
+
+        String unionJoinMidDomain = """
+                abstract Node
+                    t -> Mid ?
+                abstract Mid : Node
+                M1 : Mid
+                M2 : Mid
+                N1 : Node
+                [ #(N1 ++ M1).inverse(t) = 1 ]
+                """;
+        assertAllThree("(N1 ++ M1).inverse(t) with t -> Mid", unionJoinMidDomain, 12);
+
+        String nodeInverseIntersection = """
+                abstract Node
+                    succ -> Node ?
+                    t -> N3 ?
+                N1 : Node
+                N3 : Node
+                [ #Node.inverse(succ ** t) = 1 ]
+                """;
+        int expectedInter = z3Count(nodeInverseIntersection);
+        assertAllThree("Node.inverse(succ ** t)", nodeInverseIntersection, expectedInter);
+    }
 }
