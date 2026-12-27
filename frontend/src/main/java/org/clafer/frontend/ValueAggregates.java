@@ -138,6 +138,14 @@ final class ValueAggregates {
             case DecimalLit n -> n;
             case DoubleLit n -> n;
             case FilteredAggregate a -> rewrite(a, env);
+            // min/max select zero or one value; an empty selection sums to 0 and multiplies to 1
+            case Unary u when u.op() == UnaryOp.MIN || u.op() == UnaryOp.MAX -> {
+                Exp extreme = rewrite(u, env);
+                yield op == UnaryOp.SUM
+                        ? new Binary(u.span(), BinaryOp.ADD, List.of(extreme, new IntLit(u.span(), 0)))
+                        : new IfThenElse(u.span(), new QuantifiedSet(u.span(), Quantifier.SOME, extreme),
+                                extreme, new IntLit(u.span(), 1));
+            }
             case Unary u -> rewrite(u, env);
             case Binary b when !SetOps.contains(b.op()) -> rewrite(b, env);
             // a difference or an intersection has equal values once; arithmetic adds its values
