@@ -1667,7 +1667,7 @@ public class Irs {
             } else {
                 domain = exactBounds;
             }
-            return new IrMul(multiplicand, multiplier, intRange.union(exactBounds), domain, low, high, true);
+            return new IrMul(multiplicand, multiplier, intRange, domain, low, high, true);
         }
         if (!multiplicand.hasExactIntDomain() || !multiplier.hasExactIntDomain()) {
             BigInteger l1 = multiplicand.getLowBoundBig();
@@ -1727,7 +1727,7 @@ public class Irs {
         // Enumerate the products of small domains, but not of large ones, e.g.
         // a decimal times a constant over the default range of decimals.
         if (multiplicand.equals(multiplier) && m0 <= (1 << 16)
-                && (m0 <= 16 || m0 <= intRange.sizeLong())) {
+                && (m0 <= 16 || (m0 * m0 <= intRange.sizeLong() && m0 * m0 <= (1 << 16)))) {
             TIntSet domainSet = new TIntHashSet();
             PrimitiveIterator.OfInt iter0 = multiplicand.getDomain().iterator();
             while (iter0.hasNext()) {
@@ -1740,7 +1740,6 @@ public class Irs {
             }
             exactLow = domain.getLowBound();
             exactHigh = domain.getHighBound();
-            exactBounds = boundDomain((int) exactLow, (int) exactHigh);
         } else if (!multiplicand.equals(multiplier) && m0 <= (1 << 16) && m1 <= (1 << 16)
                 && (m0 * m1 <= 16 || (m0 * m1 <= intRange.sizeLong() && m0 * m1 <= 1 << 16))) {
             TIntSet domainSet = new TIntHashSet();
@@ -1760,11 +1759,10 @@ public class Irs {
             }
             exactLow = domain.getLowBound();
             exactHigh = domain.getHighBound();
-            exactBounds = boundDomain((int) exactLow, (int) exactHigh);
         } else {
             domain = exactBounds;
         }
-        return new IrMul(multiplicand, multiplier, intRange.union(exactBounds), domain,
+        return new IrMul(multiplicand, multiplier, intRange, domain,
                 exactLow, exactHigh, true);
     }
 

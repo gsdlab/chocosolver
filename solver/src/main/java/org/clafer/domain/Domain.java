@@ -678,17 +678,40 @@ public class Domain {
         if (bounds.length > other.bounds.length) {
             return other.add(this);
         }
-        Domain sum = null;
-        for (int i = 0; i < bounds.length; i += 2) {
+        int regions = bounds.length / 2;
+        if (regions == 1) {
+            int low = bounds[0];
+            int high = bounds[1] - 1;
             int[] newBounds = new int[other.bounds.length];
             for (int j = 0; j < other.bounds.length; j += 2) {
-                newBounds[j] = bounds[i] + other.bounds[j];
-                newBounds[j + 1] = bounds[i + 1] + other.bounds[j + 1] - 1;
+                newBounds[j] = low + other.bounds[j];
+                newBounds[j + 1] = high + other.bounds[j + 1];
             }
-            Domain domain = new Domain(mergeRegions(newBounds));
-            sum = sum == null ? domain : sum.union(domain);
+            return new Domain(mergeRegions(newBounds));
         }
-        return sum;
+        Domain[] parts = new Domain[regions];
+        for (int i = 0, r = 0; i < bounds.length; i += 2, r++) {
+            int low = bounds[i];
+            int high = bounds[i + 1] - 1;
+            int[] newBounds = new int[other.bounds.length];
+            for (int j = 0; j < other.bounds.length; j += 2) {
+                newBounds[j] = low + other.bounds[j];
+                newBounds[j + 1] = high + other.bounds[j + 1];
+            }
+            parts[r] = new Domain(mergeRegions(newBounds));
+        }
+        int count = regions;
+        while (count > 1) {
+            int next = 0;
+            for (int i = 0; i + 1 < count; i += 2) {
+                parts[next++] = parts[i].union(parts[i + 1]);
+            }
+            if ((count & 1) != 0) {
+                parts[next++] = parts[count - 1];
+            }
+            count = next;
+        }
+        return parts[0];
     }
 
     /**
