@@ -1,0 +1,1 @@
+Explain reserved single-letter LTL operators in identifier diagnostics, including template parameters, and reject `ref` as a clafer name at its declaration with a reference-dereferencing hint. The same source-positioned errors appear in the language server (fixes #302).
