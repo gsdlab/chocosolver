@@ -2195,11 +2195,14 @@ final class Resolver {
             case FoldE a -> {
                 Ctx inner = cx.withDecls(List.of(Map.entry(a.local(), a.domain().type())));
                 List<P> filters = resolveTPExp(inner, a.filter()).stream().filter(x -> isTBoolean(x.type())).toList();
-                List<P> bodies = resolveTPExp(inner, a.body()).stream().filter(x -> is(x.type(), Prim.TInteger)).toList();
+                List<P> bodies = resolveTPExp(inner, a.body()).stream().filter(x ->
+                        x.type() == Prim.TInteger || x.type() == Prim.TDecimal || x.type() == Prim.TReal
+                                || x.type() instanceof TBitVec).toList();
                 if (filters.isEmpty()) return List.of(Alt.err(a.filter().span(), "A filtered aggregate requires a Boolean filter"));
-                if (bodies.isEmpty()) return List.of(Alt.err(a.body().span(), "A filtered aggregate requires an integer body"));
-                return List.of(typed(p, Prim.TInteger, new FoldE(a.product(), a.local(), a.domain(),
-                        filters.getFirst(), bodies.getFirst())));
+                if (bodies.isEmpty()) return List.of(Alt.err(a.body().span(),
+                        "A filtered aggregate requires an integer, decimal, real, or bitvector body"));
+                return bodies.stream().map(body -> typed(p, body.type(), new FoldE(a.product(), a.local(), a.domain(),
+                        filters.getFirst(), body))).toList();
             }
             case Fun f when f.op().equals("!") && f.args().size() == 1
                     && f.args().getFirst().exp() instanceof Fun a && a.op().equals("$presence") -> {
@@ -4260,8 +4263,16 @@ final class Resolver {
 
     private Ir.Exp genExp(SourceSpan span, E e) {
         return switch (e) {
-            case FoldE a -> new Ir.FilteredAggregate(span, a.product(), new Ir.Name(span, a.local()),
-                    gen(a.domain()), gen(a.filter()), gen(a.body()));
+            case FoldE a -> {
+                Ir.Exp body = gen(a.body());
+                // Retain the numeric sort even when no domain member is allocated.
+                if (a.body().type() != Prim.TInteger) {
+                    body = new Ir.Cast(body.span(), true, body, unionType(a.body().type()).stream()
+                            .map(t -> new Ir.Name(a.body().span(), t)).toList());
+                }
+                yield new Ir.FilteredAggregate(span, a.product(), new Ir.Name(span, a.local()),
+                        gen(a.domain()), gen(a.filter()), body);
+            }
             case LetE l -> new Ir.Call(span, "let", List.of(new Ir.NameExp(span, l.local()), gen(l.value()), gen(l.body())));
             case Q q when q.decls().isEmpty() -> new Ir.QuantifiedSet(span, q.quant(), gen(q.body()));
             case Q q -> new Ir.Quantified(span, q.quant(), q.decls().stream().map(d -> new Ir.Decl(d.body().span(),

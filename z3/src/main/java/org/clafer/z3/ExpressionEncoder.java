@@ -1420,6 +1420,8 @@ final class ExpressionEncoder {
             throw new UnsupportedModel(a.domain().span(), "filtered aggregate domain must contain clafer instances");
         List<Term> terms = new ArrayList<>();
         List<BoolExpr> defined = new ArrayList<>(List.of(domain.defined()));
+        Type resultType = a.body() instanceof Cast cast && cast.type().size() == 1
+                ? namedType(cast.type().getFirst()) : new Type(INTEGER, null);
         for (Term member : distinct(domain)) {
             if (member.active().isFalse()) continue;
             Map<String, Value> locals = new HashMap<>(env.locals());
@@ -1429,13 +1431,15 @@ final class ExpressionEncoder {
             Environment inner = new Environment(env.self(), locals);
             Value filter = evaluate(a.filter(), inner);
             Scalar body = scalar(evaluate(a.body(), inner));
-            if (body.kind() != INTEGER) throw new UnsupportedModel(a.body().span(), "filtered aggregate body must be integer");
+            if (body.kind() != INTEGER && body.kind() != DECIMAL && body.kind() != REAL && body.kind() != BITVEC)
+                throw new UnsupportedModel(a.body().span(), "filtered aggregate body must be an exact numeric value");
+            resultType = new Type(body.kind(), null, body.bitWidth());
             BoolExpr selected = and2(member.active(), truth(filter));
             defined.add(ctx.mkImplies(member.active(), filter.defined()));
             defined.add(ctx.mkImplies(selected, body.defined()));
             terms.add(new Term(selected, body.value()));
         }
-        return foldOccurrences(new Value(List.of(new Type(INTEGER, null)), terms, all(defined)), a.product(), a);
+        return foldOccurrences(new Value(List.of(resultType), terms, all(defined)), a.product(), a);
     }
 
     private Value quantified(Quantified e, Environment env) {

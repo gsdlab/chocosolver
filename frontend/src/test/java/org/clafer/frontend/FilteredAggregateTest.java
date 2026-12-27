@@ -31,7 +31,7 @@ public class FilteredAggregateTest {
 
     @Test public void rejectsInvalidDomainsBodiesAndUnboundNames() {
         for (String source : List.of("[ sum a : 1 where 1 = 1 | 1 = 1 ]\n",
-                "A\n[ sum a : A where 1 = 1 | 1.5 = 1 ]\n",
+                "A\n[ sum a : A where 1 = 1 | 1.5e0 = 1 ]\n",
                 "A\n[ sum a : A where unknown | 1 = 1 ]\n",
                 "A\n[ sum a : A where some a | missing = 1 ]\n",
                 "A\n[ sum a : A | 1 = 1 ]\n",
