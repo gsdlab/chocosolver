@@ -122,4 +122,24 @@ public class SingletonOwnerGridTest {
         f.row.addChild("other").withCard(0, 1);
         assertEquals(4, count(f.solver()));
     }
+
+    @Test public void inverseParentRelationExcludesAbsentSlots() {
+        var somePresent = fixture();
+        somePresent.row.addConstraint(some(join($this(), inverse(parent(somePresent.cell)))));
+        var someSolver = somePresent.solver();
+        assertEquals(Format.SingletonGroup, format(someSolver, somePresent.cell));
+        assertEquals(1, count(someSolver));
+
+        var nonePresent = fixture();
+        nonePresent.row.addConstraint(none(join($this(), inverse(parent(nonePresent.cell)))));
+        var noneSolver = nonePresent.solver();
+        assertEquals(Format.SingletonGroup, format(noneSolver, nonePresent.cell));
+        assertEquals(1, count(noneSolver));
+
+        var absentOwner = fixture();
+        absentOwner.model.addConstraint(equal(card(join(global(absentOwner.a), inverse(parent(absentOwner.cell)))), constant(0)));
+        var absentSolver = absentOwner.solver();
+        assertEquals(Format.SingletonGroup, format(absentSolver, absentOwner.cell));
+        assertEquals(2, count(absentSolver));
+    }
 }

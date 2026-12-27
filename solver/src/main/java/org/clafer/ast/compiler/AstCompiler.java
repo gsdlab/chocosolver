@@ -3087,7 +3087,18 @@ public class AstCompiler {
         }
 
         private IrExpr visit(AstParentRelation ast) {
-            return array(parentPointers.get(ast.parentRelation()));
+            AstConcreteClafer child = ast.parentRelation();
+            if (Format.SingletonGroup.equals(getFormat(child))) {
+                // Slot i is fixed to owner i; an absent slot has no parent.
+                IrBoolVar[] members = memberships.get(child);
+                IrIntExpr unused = constant(getScope(child.getParent()));
+                IrIntExpr[] parents = new IrIntExpr[members.length];
+                for (int i = 0; i < parents.length; i++) {
+                    parents[i] = ternary(members[i], constant(i), unused);
+                }
+                return array(parents);
+            }
+            return array(parentPointers.get(child));
         }
 
         private IrExpr visit(AstRefRelation ast) {
