@@ -1412,6 +1412,11 @@ public final class ClaferParser {
 
     private Exp exp27() {
         Token t = peek();
+        // A conditional may start an operand, but its branches still consume
+        // full low-precedence expressions (including nested conditionals).
+        if (is(t, "if")) {
+            return exp1();
+        }
         switch (t.kind()) {
             case WORD -> {
                 Token next = peek(1);
