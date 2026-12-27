@@ -317,6 +317,47 @@ public class ScaledSetSumOverflowTest {
                 () -> compileChoco(nonLinear, -300_000_000, 300_000_000, ClaferOption.Default));
     }
 
+    @Test(timeout = 60000)
+    public void normalRangeScaledLinearComparisonAndMediumSetEnvelopesStayFast() throws Exception {
+        // Blocking #1 from PR #291 review: envelopes between 2^20 and 2^24 (e.g. doorLocks at
+        // +/-50000 with 1.2M elements, or Item 3 at +/-1e6 with 2M elements) must stay representable.
+        String mediumSet = """
+                Item 3
+                  w -> integer
+                [ 7 in Item.w ]
+                [ min Item.w < -5 ]
+                """;
+        var mediumSolver = compileChoco(mediumSet, -1_000_000, 1_000_000, ClaferOption.Default);
+        assertTrue("Expected SAT for Item 3 at +/-1e6", mediumSolver.find());
+
+        // Blocking #2 from PR #291 review: normal-range scaled linear comparisons must fall through
+        // to the standard Choco lowering instead of eagerly calling compileLinearCompare.
+        String normalScaled = """
+                Item 1
+                  w -> integer
+                x -> integer
+                [ 2 * (sum i : Item where i.w < 30000 | i.w) = x * (max Item.w) ]
+                """;
+        long startNanos = System.nanoTime();
+        var normalSolver = compileChoco(normalScaled, -100_000, 100_000, ClaferOption.Default);
+        int found = 0;
+        while (found < 3 && normalSolver.find()) found++;
+        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+        assertEquals(3, found);
+        assertTrue("Expected fast normal-range solve (< 5000 ms), took " + elapsedMs + " ms", elapsedMs < 5000);
+
+        // Small-scope exact-bounds soundness regression from PR #291 review.
+        String smallScope = """
+                Item 2
+                  w -> integer
+                x -> integer
+                [ x = 3 * Item.w - 1000 ]
+                [ x >= 100 ]
+                """;
+        var smallSolver = compileChoco(smallScope, -300, 300, ClaferOption.Default);
+        assertTrue("Expected SAT for small-scope scaled sum", smallSolver.find());
+    }
+
     @Test
     public void domainAndIrsOverflowGuards() {
         Domain wide = Domains.boundDomain(-1_200_000_000, 1_200_000_000);

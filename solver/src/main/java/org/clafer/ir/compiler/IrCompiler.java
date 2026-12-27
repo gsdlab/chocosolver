@@ -243,7 +243,7 @@ public class IrCompiler {
      * Maximum envelope size for Choco's enumerated SetVar representation.
      * Larger envelopes would exhaust heap memory or overflow Trove's hash table.
      */
-    private static final int MaxSetEnvelope = 1 << 20;
+    private static final int MaxSetEnvelope = 1 << 24;
 
     private static void checkSetEnvelope(String name, Domain env) {
         if (env.sizeLong() > MaxSetEnvelope) {
@@ -930,7 +930,7 @@ public class IrCompiler {
             IrCompare.Op op = ir.getOp();
             IrIntExpr left = ir.getLeft();
             IrIntExpr right = ir.getRight();
-            if (hasScaledMul(left) || hasScaledMul(right)) {
+            if ((hasScaledMul(left) || hasScaledMul(right)) && linearCompareCanOverflowInt32(left, right)) {
                 return compileLinearCompare(left, op, right, a);
             }
             if (left instanceof IrAdd) {
@@ -1913,6 +1913,78 @@ public class IrCompiler {
                 if (hasScaledMul(addend)) {
                     return true;
                 }
+            }
+        }
+        return false;
+    }
+
+    private static boolean scaledSubexprCanOverflowInt32(IrIntExpr expr) {
+        if (expr instanceof IrMul mul) {
+            if (mul.getMultiplicand().isConstant()) {
+                return scaleCanOverflowInt32(mul.getMultiplier(), mul.getMultiplicand().getLowBound());
+            }
+            if (mul.getMultiplier().isConstant()) {
+                return scaleCanOverflowInt32(mul.getMultiplicand(), mul.getMultiplier().getLowBound());
+            }
+        }
+        if (expr instanceof IrMinus minus) {
+            return scaledSubexprCanOverflowInt32(minus.getExpr());
+        }
+        if (expr instanceof IrAdd add) {
+            for (IrIntExpr addend : add.getAddends()) {
+                if (scaledSubexprCanOverflowInt32(addend)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean scaleCanOverflowInt32(IrIntExpr var, int scale) {
+        if (scale == Integer.MIN_VALUE) {
+            return true;
+        }
+        long a = (long) var.getLowBound() * scale;
+        long b = (long) var.getHighBound() * scale;
+        long low = Math.min(a, b);
+        long high = Math.max(a, b);
+        return !fitsStrictInt(low) || !fitsStrictInt(high) || !fitsStrictInt(high - low);
+    }
+
+    private static boolean linearCompareCanOverflowInt32(IrIntExpr left, IrIntExpr right) {
+        if (scaledSubexprCanOverflowInt32(left) || scaledSubexprCanOverflowInt32(right)) {
+            return true;
+        }
+        Map<IrIntExpr, Long> terms = new LinkedHashMap<>();
+        long[] rhs = new long[]{0L};
+        try {
+            collectLinearTerms(left, 1L, terms, rhs);
+            collectLinearTerms(right, -1L, terms, rhs);
+        } catch (IntegerRangeException e) {
+            return true;
+        }
+        if (!fitsStrictInt(rhs[0])) {
+            return true;
+        }
+        long absSum = Math.abs(rhs[0]);
+        for (Map.Entry<IrIntExpr, Long> entry : terms.entrySet()) {
+            long c = entry.getValue();
+            if (!fitsStrictInt(c)) {
+                return true;
+            }
+            IrIntExpr term = entry.getKey();
+            long maxAbs = Math.max(Math.abs((long) term.getLowBound()), Math.abs((long) term.getHighBound()));
+            try {
+                long contrib = Math.multiplyExact(Math.abs(c), maxAbs);
+                if (!fitsStrictInt(contrib) || !fitsStrictInt(Math.multiplyExact(2L, contrib))) {
+                    return true;
+                }
+                absSum = Math.addExact(absSum, contrib);
+                if (!fitsStrictInt(absSum)) {
+                    return true;
+                }
+            } catch (ArithmeticException e) {
+                return true;
             }
         }
         return false;
