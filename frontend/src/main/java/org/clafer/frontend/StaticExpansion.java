@@ -2724,19 +2724,29 @@ final class StaticExpansion {
                 }
                 case FilteredAggregate a -> {
                     PathResult dom = lowerPath(a.domain(), ctx, locals);
+                    // Keep an empty, typed object domain when its declaration is
+                    // available. Folding it to an untyped literal here bypasses
+                    // the resolver's body/filter checks and loses real/decimal sorts.
+                    Exp domain = collapsePath(dom, a.domain().span());
+                    ScopeNode emptyType = dom.exps().isEmpty() && dom.elemScope() != null && dom.elemScope().emitted
+                            ? dom.elemScope() : null;
+                    if (emptyType != null) {
+                        Exp type = qualifiedScopeExp(a.domain().span(), emptyType);
+                        domain = new Binary(a.domain().span(), BinaryOp.Difference, type, type);
+                    }
                     Map<String, LocalBinding> inner = new HashMap<>(locals);
                     inner.put(a.local().text(), new LocalBinding(dom.elemScope(), dom.primType(),
-                            dom.alwaysEmpty(), dom.drefScope(), dom.drefPrim()));
+                            emptyType == null && dom.alwaysEmpty(), dom.drefScope(), dom.drefPrim()));
                     PathResult body = lowerPath(a.body(), ctx, inner);
                     String prim = effectivePrimOf(body);
-                    if (dom.exps().isEmpty()) {
+                    if (dom.exps().isEmpty() && emptyType == null) {
                         // An empty selection folds to the identity: 0 for sum, 1 for product.
                         Exp identity = emptyAggregateIdentity(a.span(), a.product() ? UnaryOp.Product : UnaryOp.Sum, prim);
                         yield new PathResult(List.of(identity == null
                                 ? ConstEval.toSyntaxInt(a.span(), a.product() ? 1 : 0) : identity), null, prim);
                     }
                     yield new PathResult(List.of(new FilteredAggregate(a.span(), a.product(), a.local(),
-                            collapsePath(dom, a.domain().span()), lowerExp(a.filter(), ctx, inner),
+                            domain, lowerExp(a.filter(), ctx, inner),
                             collapseEmptyAsPrim(body, a.body().span()))), null, prim);
                 }
                 case TransitionExp t -> new PathResult(List.of(new TransitionExp(t.span(),
