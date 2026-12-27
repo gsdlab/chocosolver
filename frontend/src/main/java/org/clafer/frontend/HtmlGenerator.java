@@ -348,6 +348,9 @@ public final class HtmlGenerator {
             case FilteredAggregate a -> keyword(a.product() ? "product " : "sum ") + escape(a.local().text())
                     + " : " + exp(a.domain(), 210) + keyword(" where ") + filterHtml(a.filter(), childGoal, childCallArg)
                     + " | " + exp(a.body(), 160, childGoal, childCallArg);
+            case IndexFold f -> keyword(f.kind().syntax() + " ") + escape(f.local().text())
+                    + keyword(" in ") + exp(f.low(), 10) + ".." + filterHtml(f.high(), childGoal, childCallArg)
+                    + " | " + exp(f.body(), f.level(), childGoal, childCallArg);
             case IndexExp ix -> exp(ix.target(), 260) + "[" + switch (ix.arg()) {
                 case IndexAll a -> "*";
                 case IndexSingle s -> exp(s.index(), 0);

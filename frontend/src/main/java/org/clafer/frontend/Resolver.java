@@ -913,6 +913,7 @@ final class Resolver {
                 yield dop(patternOp(kind, scope), args);
             }
             case Syntax.IndexExp i -> throw new Abort(i.span(), "Unexpanded index expression");
+            case Syntax.IndexFold f -> throw new Abort(f.span(), "Unexpanded index fold");
             case Syntax.TemplateApp t -> throw new Abort(t.span(), "Unexpanded template application");
         };
     }
@@ -1103,6 +1104,8 @@ final class Resolver {
      */
     static Syntax.Exp mapChildren(Syntax.Exp x, UnaryOperator<Syntax.Exp> f) {
         return switch (x) {
+            case Syntax.IndexFold i -> new Syntax.IndexFold(i.span(), i.kind(), i.local(),
+                    f.apply(i.low()), f.apply(i.high()), f.apply(i.body()));
             case Syntax.TransitionExp t -> new Syntax.TransitionExp(t.span(), f.apply(t.from()),
                     new Syntax.TransArrow(t.arrow().span(), t.arrow().sync(), t.arrow().guard().map(f)), f.apply(t.to()));
             case Syntax.Quantified q -> new Syntax.Quantified(q.span(), q.quant(), q.disj(),

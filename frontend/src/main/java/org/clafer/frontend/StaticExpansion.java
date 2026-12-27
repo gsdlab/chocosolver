@@ -110,6 +110,7 @@ final class StaticExpansion {
     private static boolean needsExpansion(Exp e) {
         return switch (e) {
             case IndexExp i -> true;
+            case IndexFold f -> true;
             case TemplateApp t -> true;
             case TransitionExp t -> needsExpansion(t.from())
                     || t.arrow().guard().filter(StaticExpansion::needsExpansion).isPresent()
@@ -1078,6 +1079,38 @@ final class StaticExpansion {
                     Exp body = substExp(q.body(), scope, inner);
                     yield new Quantified(q.span(), q.quant(), q.disj(),
                             new Decl(q.decl().span(), q.decl().locals(), dom), body);
+                }
+                case IndexFold f -> {
+                    long lo = ConstEval.evalInt(f.low(), env, "Index fold lower bound");
+                    long hi = ConstEval.evalInt(f.high(), env, "Index fold upper bound");
+                    if (lo > hi) {
+                        Exp zero = new Literal(f.span(), LiteralKind.Int, "0");
+                        yield f.kind() == IndexFoldKind.Sum ? zero
+                                : new Binary(f.span(), f.kind() == IndexFoldKind.All ? BinaryOp.Eq : BinaryOp.Neq,
+                                        zero, zero);
+                    }
+                    if (hi >= Long.MIN_VALUE + MAX_EXPANSION_ELEMENTS && hi - MAX_EXPANSION_ELEMENTS >= lo) {
+                        throw new EvalException(f.span(), "Index fold range exceeds the maximum limit of "
+                                + MAX_EXPANSION_ELEMENTS + " iterations");
+                    }
+                    List<Exp> terms = new ArrayList<>();
+                    for (long value = lo; ; value++) {
+                        countExpansion(f.span(), 1);
+                        Map<String, Value> inner = new HashMap<>(env);
+                        inner.put(f.local().text(), new IntVal(value));
+                        Exp term = substExp(f.body(), scope, inner);
+                        // Preserve scalar/Boolean coercion even for a one-element range.
+                        terms.add(f.kind() == IndexFoldKind.Sum
+                                ? new Binary(f.span(), BinaryOp.Add, term, new Literal(f.span(), LiteralKind.Int, "0"))
+                                : new Unary(f.span(), UnaryOp.Neg, new Unary(f.span(), UnaryOp.Neg, term)));
+                        if (value == hi) break;
+                    }
+                    BinaryOp op = switch (f.kind()) {
+                        case Some -> BinaryOp.Or;
+                        case All -> BinaryOp.And;
+                        case Sum -> BinaryOp.Add;
+                    };
+                    yield balancedFold(terms, 0, terms.size(), op, f.span());
                 }
                 case Let l -> {
                     Exp val = substExp(l.value(), scope, env);
@@ -3706,6 +3739,13 @@ final class StaticExpansion {
             Exp left = balancedUnion(exps, from, mid, span);
             Exp right = balancedUnion(exps, mid, to, span);
             return new Binary(span, BinaryOp.Union, left, right);
+        }
+
+        private static Exp balancedFold(List<Exp> terms, int from, int to, BinaryOp op, SourceSpan span) {
+            if (to - from == 1) return terms.get(from);
+            int mid = (from + to) >>> 1;
+            return new Binary(span, op, balancedFold(terms, from, mid, op, span),
+                    balancedFold(terms, mid, to, op, span));
         }
 
         private static ClaferId claferIdAt(SourceSpan span, String name) {

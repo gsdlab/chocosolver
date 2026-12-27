@@ -911,6 +911,7 @@ public final class ClaferParser {
      * The quantifiers with a declaration, {@code if}, {@code let}.
      */
     private Exp exp1() {
+        if (!at("sum") && startsIndexFold()) return indexFold();
         Token t = peek();
         boolean all = is(t, "all");
         if (all || (t.kind() == TokenKind.KEYWORD && Quants.containsKey(t.text()) && startsDecl(peek(1), peek(2)))) {
@@ -949,6 +950,43 @@ public final class ClaferParser {
      */
     private static boolean startsDecl(Token next, Token afterNext) {
         return is(next, "disj") || (next.kind() == TokenKind.WORD && (is(afterNext, ":") || is(afterNext, ";")));
+    }
+
+    private boolean startsIndexFold() {
+        return (at("some") || at("all") || at("sum"))
+                && peek(1).kind() == TokenKind.WORD && is(peek(2), "in");
+    }
+
+    private Exp indexFold() {
+        Token start = take();
+        IndexFoldKind kind = switch (start.text()) {
+            case "some" -> IndexFoldKind.Some;
+            case "all" -> IndexFoldKind.All;
+            default -> IndexFoldKind.Sum;
+        };
+        Ident local = ident("the name of an index variable");
+        if (ModelChecks.isKeywordIdent(local.text())) {
+            throw new ParseError(new Diagnostic(local.span(), "Reserved index variable name '" + local.text() + "'"));
+        }
+        expect("in");
+        Exp low = exp1();
+        expect("..");
+        boolean previousFilter = inAggregateFilter;
+        inAggregateFilter = true;
+        Exp high;
+        try {
+            high = exp1();
+        } finally {
+            inAggregateFilter = previousFilter;
+        }
+        expect("|");
+        activeParamScopes.push(Set.of(local.text()));
+        try {
+            Exp body = kind == IndexFoldKind.Sum ? exp16() : exp1();
+            return new IndexFold(from(start), kind, local, low, high, body);
+        } finally {
+            activeParamScopes.pop();
+        }
     }
 
     private Decl decl() {
@@ -1147,6 +1185,7 @@ public final class ClaferParser {
     }
 
     private Exp exp16() {
+        if (startsIndexFold()) return indexFold();
         Token t = peek();
         if ((is(t, "sum") || is(t, "product")) && peek(1).kind() == TokenKind.WORD && is(peek(2), ":")) {
             take();
@@ -1291,6 +1330,7 @@ public final class ClaferParser {
     }
 
     private Exp exp20() {
+        if (startsIndexFold()) return indexFold();
         Token t = peek();
         UnaryOp op = is(t, "sum") ? UnaryOp.Sum : is(t, "product") ? UnaryOp.Product : is(t, "#") ? UnaryOp.Card
                 : is(t, "-") ? UnaryOp.Minus : null;
