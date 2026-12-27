@@ -115,6 +115,49 @@ public class SolverSessionTest {
         }
     }
 
+    @Test public void definednessPrecheckScalesLinearlyAcrossManyGuardedOptionalClafers() {
+        int count = 800;
+        try (var session = new SolverSession(Z3Options.DEFAULT)) {
+            var ctx = session.context;
+            for (int i = 0; i < count; i++) {
+                var p = ctx.mkBoolConst("p!" + i);
+                var q = ctx.mkBoolConst("q!" + i);
+                var s = ctx.mkBoolConst("s!" + i);
+                var x = ctx.mkBoolConst("x!" + i);
+                var y = ctx.mkBoolConst("y!" + i);
+                session.define(ctx.mkImplies(p, q));
+                session.define(ctx.mkImplies(q, ctx.mkAnd(s, y)));
+                session.define(ctx.mkImplies(s, x));
+                track(session, ctx.mkImplies(p, ctx.mkAnd(q, s, x, y)), "definedness of constraint " + i);
+                // Second clause sharing the same guard exercises guard-closure memoization.
+                track(session, ctx.mkImplies(p, x), "definedness of constraint extra " + i);
+            }
+            long startNanos = System.nanoTime();
+            assertFalse(session.hasNonTrivialDefinedness());
+            long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+            assertTrue("Expected linear precheck for " + count + " guarded groups (< 1000 ms), took " + elapsedMs + " ms",
+                    elapsedMs < 1000);
+        }
+    }
+
+    @Test public void definednessRecognizesDistinctNumeralInequalities() {
+        try (var session = new SolverSession(Z3Options.DEFAULT)) {
+            var ctx = session.context;
+            track(session, ctx.mkNot(ctx.mkEq(ctx.mkInt(2147483648L), ctx.mkInt(0))),
+                    "definedness of constraint int divisor");
+            track(session, ctx.mkNot(ctx.mkEq(ctx.mkBV(63, 32), ctx.mkBV(0, 32))),
+                    "definedness of constraint bv divisor");
+            track(session, ctx.mkNot(ctx.mkEq(ctx.mkReal(3, 2), ctx.mkReal(0))),
+                    "definedness of constraint real divisor");
+            assertFalse(session.hasNonTrivialDefinedness());
+
+            // Equal numerals remain non-trivial (division by zero must still be diagnosed).
+            track(session, ctx.mkNot(ctx.mkEq(ctx.mkInt(0), ctx.mkInt(0))),
+                    "definedness of constraint zero divisor");
+            assertTrue(session.hasNonTrivialDefinedness());
+        }
+    }
+
     @Test public void coreConditionsAreLazyAndRetainFoldedTrueClauses() {
         try (var session = new SolverSession(Z3Options.DEFAULT)) {
             var ctx = session.context;

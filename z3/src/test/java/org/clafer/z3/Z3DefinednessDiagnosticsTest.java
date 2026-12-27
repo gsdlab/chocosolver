@@ -57,6 +57,39 @@ public class Z3DefinednessDiagnosticsTest {
                 assertEquals(List.of(), backend.definednessDiagnostics());
             }
         }
+        for (String expression : List.of("x % 2147483648", "x / 2147483648")) {
+            String source = "Problem\n  Nested\n    x -> integer\n    [ " + expression + " != " + expression + " ]\n";
+            try (var backend = backend(source)) {
+                assertFalse(expression, backend.session().hasNonTrivialDefinedness());
+                assertNull(backend.nextInstance());
+                assertEquals(List.of(), backend.definednessDiagnostics());
+            }
+        }
+    }
+
+    @Test public void manyOptionalGuardedFeaturesKeepDefinednessPrecheckLinear() throws Exception {
+        // Reproducer from PR #296 review: N = 400 optional nested features on an UNSAT model.
+        // Previously superlinear (~11.5s precheck); indexed Horn closure keeps it linear.
+        int n = 400;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < n; i++) {
+            sb.append("P").append(i).append(" ?\n")
+              .append("  Q\n")
+              .append("    S\n")
+              .append("      x -> bv8\n")
+              .append("    y -> bv8\n")
+              .append("    [ S.x + y = ").append(i % 7).append(" ]\n");
+        }
+        sb.append("[ P0 ]\n[ P0.Q.y = 1 ]\n[ P0.Q.y = 2 ]\n");
+        try (var backend = backend(sb.toString())) {
+            long startNanos = System.nanoTime();
+            assertFalse(backend.session().hasNonTrivialDefinedness());
+            long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+            assertTrue("Expected linear precheck for N=" + n + " (< 1000 ms), took " + elapsedMs + " ms",
+                    elapsedMs < 1000);
+            assertNull(backend.nextInstance());
+            assertEquals(List.of(), backend.definednessDiagnostics());
+        }
     }
 
     @Test public void nestedZeroDivisorsStillProduceDiagnostics() throws Exception {
