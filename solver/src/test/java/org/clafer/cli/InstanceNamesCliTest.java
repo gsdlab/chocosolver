@@ -67,6 +67,26 @@ public class InstanceNamesCliTest {
         assertResolvable(result);
     }
 
+    @Test public void decimalValuesEmitJsonNumbersAcrossChocoAndZ3() throws Exception {
+        Assume.assumeFalse("Alloy does not support decimal values", backend.equals("alloy"));
+        String json = run("A\n  d -> decimal\n  [ d = 2.50 ]\n", "--json");
+        assertTrue(json, json.contains("\"value\":2.5"));
+        assertFalse(json, json.contains("\"value\":\"2.5\""));
+        List<Map<?, ?>> nodes = nodes(json);
+        Map<?, ?> d = nodes.stream().filter(n -> "d".equals(n.get("declarationUid"))).findFirst().orElseThrow();
+        assertTrue("Expected numeric JSON value for decimal, got " + d.get("value"), d.get("value") instanceof Number);
+        assertEquals(2.5, ((Number) d.get("value")).doubleValue(), 1e-9);
+    }
+
+    @Test public void repeatedSiblingsDisplayInAscendingOrdinalOrder() throws Exception {
+        String text = run("w 4\n", "--prettify");
+        int i1 = text.indexOf("w$1");
+        int i2 = text.indexOf("w$2");
+        int i3 = text.indexOf("w$3");
+        int i4 = text.indexOf("w$4");
+        assertTrue(text, i1 >= 0 && i1 < i2 && i2 < i3 && i3 < i4);
+    }
+
     private static void assertResolvable(List<Map<?, ?>> nodes) {
         Set<Object> ids = new HashSet<>();
         for (Map<?, ?> n : nodes) assertTrue("Duplicate ID " + n, ids.add(n.get("uid")));

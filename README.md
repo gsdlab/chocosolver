@@ -978,7 +978,10 @@ anchor. These are presentation conventions, not Clafer syntax or semantic identi
 alongside the existing `ident`, type, cardinality, value and child metadata.
 Object-reference `value` equals the target node's `uid`. Consumers must use
 `declarationUid` for feature/objective/type lookup rather than stripping `$n`
-from instance names. Primitive values retain their existing JSON representations.
+from instance names. Format 2 emits decimal values uniformly as JSON numbers
+across Choco and Z3 (for example `"value":2.5`; format 1 emitted Choco decimals
+as strings); integer, string, double, real (`{"type":"real","exact":...}`), and
+bitvector (`{"type":"bv",...}`) JSON representations are unchanged.
 Use `--moo --json` for machine consumption and new variant uploads. The coordinated
 web updates also read legacy text and JSON; human-readable text no longer carries
 enough information to recover declaration IDs by parsing labels.

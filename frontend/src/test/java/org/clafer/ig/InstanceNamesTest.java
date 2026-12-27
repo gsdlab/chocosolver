@@ -135,4 +135,32 @@ public class InstanceNamesTest {
                 .contains("~ Y : P -> 2"));
     }
 
+    @Test public void descendingBackendSiblingsDisplayInAscendingOrdinalOrder() {
+        var names = naming(d("a", null, 1), d("w", null, 4), d("b", null, 1));
+        var raw = model(c("a", 0, null), c("w", 3, null), c("w", 2, null), c("w", 1, null), c("w", 0, null), c("b", 0, null));
+        var named = Sugarer.sugarInstance(names, raw);
+        assertEquals(List.of("a", "w$1", "w$2", "w$3", "w$4", "b"),
+                named.topLevel().stream().map(Clafer::name).toList());
+    }
+
+    @Test public void repeatedNamingAcrossManyDeclarationsAndInstancesStaysFast() {
+        int declCount = 300;
+        var decls = new InstanceNames.Declaration[declCount];
+        var rawTop = new Clafer[declCount];
+        for (int i = 0; i < declCount; i++) {
+            decls[i] = d("f" + i, null, 1);
+            rawTop[i] = c("f" + i, 0, null);
+        }
+        var names = naming(decls);
+        var raw = model(rawTop);
+        long startNanos = System.nanoTime();
+        for (int i = 0; i < 3000; i++) {
+            var named = Sugarer.sugarInstance(names, raw);
+            assertEquals(declCount, named.topLevel().size());
+        }
+        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+        assertTrue("Expected cached Schema.qualify across 3000 x 300 nodes to finish quickly (< 3000 ms), took "
+                + elapsedMs + " ms", elapsedMs < 3000);
+    }
+
 }

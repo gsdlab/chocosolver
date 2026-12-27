@@ -205,8 +205,9 @@ aBike : Bike
 All views use the [shared instance naming contract](../README.md#instance-names-and-json-compatibility).
 Repeated siblings are numbered from `$1` under each parent; references use the
 same qualified IDs as JSON, with primitive types `int`, `decimal`, `real`,
-`double`, `string`, `bv<N>` or the UID of the referenced clafer. A real with a
-finite decimal expansion prints as
+`double`, `string`, `bv<N>` or the UID of the referenced clafer. Numbers are
+never in scientific notation, and decimals have at least one fractional digit.
+A real with a finite decimal expansion prints as
 that decimal; any other real stays exact, as a fraction `n/d` (e.g. `1/3`) or an
 SMT-LIB `(root-obj ...)`. JSON keeps every real exact (`"exact":"49/5"`).
 Use `--moo --json` for ClaferMooVisualizer and new variant uploads: format 2
