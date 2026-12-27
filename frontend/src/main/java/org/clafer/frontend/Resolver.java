@@ -1772,20 +1772,29 @@ final class Resolver {
     private record BoundVal(P value, Map<String, BoundVal> env) {
     }
 
-    private record Ctx(C curThis, Type curPath, List<Map.Entry<String, Type>> decls, Map<String, BoundVal> letValues) {
+    private record Ctx(C curThis, Type curPath, List<Map.Entry<String, Type>> decls,
+            Map<String, BoundVal> letValues, boolean refTarget) {
 
         Ctx(C curThis, Type curPath, List<Map.Entry<String, Type>> decls) {
-            this(curThis, curPath, decls, Map.of());
+            this(curThis, curPath, decls, Map.of(), false);
+        }
+
+        Ctx(C curThis, Type curPath, List<Map.Entry<String, Type>> decls, Map<String, BoundVal> letValues) {
+            this(curThis, curPath, decls, letValues, false);
+        }
+
+        static Ctx referenceTarget(C curThis) {
+            return new Ctx(curThis, null, List.of(), Map.of(), true);
         }
 
         Ctx withPath(Type t) {
-            return new Ctx(curThis, t, decls, letValues);
+            return new Ctx(curThis, t, decls, letValues, refTarget);
         }
 
         Ctx withDecls(List<Map.Entry<String, Type>> extra) {
             List<Map.Entry<String, Type>> d = new ArrayList<>(extra);
             d.addAll(decls);
-            return new Ctx(curThis, curPath, d, letValues);
+            return new Ctx(curThis, curPath, d, letValues, refTarget);
         }
 
         Ctx withLet(String local, P value) {
@@ -1794,7 +1803,7 @@ final class Resolver {
             d.addAll(decls);
             Map<String, BoundVal> lets = new HashMap<>(letValues);
             lets.put(local, new BoundVal(value, letValues));
-            return new Ctx(curThis, curPath, d, Map.copyOf(lets));
+            return new Ctx(curThis, curPath, d, Map.copyOf(lets), refTarget);
         }
     }
 
@@ -1905,12 +1914,28 @@ final class Resolver {
     }
 
     /**
+     * Key identifying alternatives that behave identically in enclosing
+     * type-checking and ranking rules.
+     */
+    private record AltKey(Type type, boolean refNav) {
+    }
+
+    /**
+     * Reference targets also filter out dereferenced object endpoints and
+     * choose the fewest inserted dereferences.
+     */
+    private record RefAltKey(Type type, boolean refNav, boolean hasRefDref) {
+    }
+
+    /**
      * {@code resolveTPExp}: the alternatives that type check, or the first
-     * error.
+     * error. Equivalent alternatives (same type and ranking properties) are
+     * collapsed to the first derivation so Cartesian products in enclosing
+     * operators cannot grow exponentially (#313).
      */
     private List<P> resolveTPExp(Ctx cx, P p) {
         List<Alt> alts = resolveTPExpPrime(cx, p);
-        List<P> ok = alts.stream().filter(a -> a.ok() != null).map(Alt::ok).toList();
+        List<P> ok = deduplicateAlternatives(cx, alts);
         if (!ok.isEmpty()) {
             return ok;
         }
@@ -1920,6 +1945,75 @@ final class Resolver {
             }
         }
         throw new Abort(p.span(), "No results but no errors for " + showExp(p.exp()));
+    }
+
+    private List<P> deduplicateAlternatives(Ctx cx, List<Alt> alts) {
+        P first = null;
+        int secondIndex = -1;
+        for (int i = 0; i < alts.size(); i++) {
+            P ok = alts.get(i).ok();
+            if (ok != null) {
+                if (first == null) {
+                    first = ok;
+                } else {
+                    secondIndex = i;
+                    break;
+                }
+            }
+        }
+        if (first == null) {
+            return List.of();
+        }
+        if (secondIndex < 0) {
+            return List.of(first);
+        }
+        List<P> out = new ArrayList<>();
+        out.add(first);
+        if (cx.refTarget()) {
+            Map<RefAltKey, Integer> bestDeref = new HashMap<>();
+            bestDeref.put(refAltKey(first), dereferenceCount(first));
+            for (int i = secondIndex; i < alts.size(); i++) {
+                P ok = alts.get(i).ok();
+                if (ok == null) {
+                    continue;
+                }
+                RefAltKey key = refAltKey(ok);
+                int derefs = dereferenceCount(ok);
+                Integer prev = bestDeref.get(key);
+                if (prev == null || derefs < prev) {
+                    bestDeref.put(key, derefs);
+                    out.add(ok);
+                }
+            }
+        } else {
+            Set<AltKey> seen = new java.util.HashSet<>();
+            seen.add(altKey(first));
+            for (int i = secondIndex; i < alts.size(); i++) {
+                P ok = alts.get(i).ok();
+                if (ok != null && seen.add(altKey(ok))) {
+                    out.add(ok);
+                }
+            }
+        }
+        return out;
+    }
+
+    private AltKey altKey(P p) {
+        return new AltKey(p.type(), p.type() instanceof TClafer && isReferenceNav(p));
+    }
+
+    private RefAltKey refAltKey(P p) {
+        return new RefAltKey(p.type(), p.type() instanceof TClafer && isReferenceNav(p), hasRefDref(p));
+    }
+
+    private static boolean hasRefDref(P p) {
+        return switch (p.exp()) {
+            case Id i -> i.id().equals("dref");
+            case Fun f when f.args().size() == 2 && f.op().equals(".") -> hasRefDref(f.args().get(1));
+            case Fun f when f.args().size() == 2 && Set.of("++", "--", "**").contains(f.op()) ->
+                hasRefDref(f.args().get(0)) || hasRefDref(f.args().get(1));
+            default -> false;
+        };
     }
 
     private List<Alt> liftError(Ctx cx, P p, java.util.function.Function<P, List<Alt>> k) {
@@ -2147,16 +2241,27 @@ final class Resolver {
                 return List.of(typed(p, Prim.TString, e));
             }
             case Fun f when isRichTemporal(f.op()) -> {
-                List<Alt> out = new ArrayList<>();
-                for (List<P> args : product(cx, f.args())) {
-                    if (!args.stream().allMatch(a -> isTBoolean(a.type()))) {
-                        out.add(Alt.err(pos, "Function '" + f.op() + "' cannot be performed on "
-                                + String.join(", ", args.stream().map(Resolver::showType).toList())));
-                    } else {
-                        out.add(typed(p, Prim.TBoolean, new Fun(f.op(), args)));
-                    }
+                List<List<P>> resolvedArgs = new ArrayList<>(f.args().size());
+                for (P arg : f.args()) {
+                    resolvedArgs.add(resolveTPExp(cx, arg));
                 }
-                return out;
+                List<P> chosen = new ArrayList<>(resolvedArgs.size());
+                for (List<P> alts : resolvedArgs) {
+                    P boolAlt = null;
+                    for (P a : alts) {
+                        if (isTBoolean(a.type())) {
+                            boolAlt = a;
+                            break;
+                        }
+                    }
+                    if (boolAlt == null) {
+                        List<P> firsts = resolvedArgs.stream().map(List::getFirst).toList();
+                        return List.of(Alt.err(pos, "Function '" + f.op() + "' cannot be performed on "
+                                + String.join(", ", firsts.stream().map(Resolver::showType).toList())));
+                    }
+                    chosen.add(boolAlt);
+                }
+                return List.of(typed(p, Prim.TBoolean, new Fun(f.op(), chosen)));
             }
             case Fun f when BitVec.isIrCall(f.op()) -> {
                 return resolveBitVecCall(cx, p, f);
@@ -2217,44 +2322,48 @@ final class Resolver {
                 return binary(cx, p, f);
             }
             case Fun f when f.op().equals("ifthenelse") && f.args().size() == 3 -> {
+                List<P> conds = resolveTPExp(cx, f.args().get(0));
+                List<P> thens = resolveTPExp(cx, f.args().get(1));
+                List<P> elses = resolveTPExp(cx, f.args().get(2));
                 List<Alt> out = new ArrayList<>();
                 List<Alt> bvErrors = new ArrayList<>();
-                for (List<P> args : product(cx, f.args())) {
-                    P a1 = args.get(0);
-                    P a2 = args.get(1);
-                    P a3 = args.get(2);
+                for (P a1 : conds) {
                     if (!isTBoolean(a1.type())) {
                         out.add(Alt.err(pos, "The type of condition in 'if/then/else' must be 'TBoolean', insted it is "
                                 + showType(a1)));
                         continue;
                     }
-                    TBitVec bv2 = unwrapBitVec(a2.type());
-                    TBitVec bv3 = unwrapBitVec(a3.type());
-                    if (bv2 != null || bv3 != null) {
-                        int w = bv2 != null ? bv2.width() : bv3.width();
-                        Coerced c2 = coerceToBitVec(a2, w, "if/then/else");
-                        Coerced c3 = coerceToBitVec(a3, w, "if/then/else");
-                        if (c2.error() != null) {
-                            bvErrors.add(Alt.err(a2.span(), c2.error()));
-                        } else if (c3.error() != null) {
-                            bvErrors.add(Alt.err(a3.span(), c3.error()));
-                        } else {
-                            out.add(typed(p, new TBitVec(w), new Fun(f.op(), List.of(a1, c2.expr(), c3.expr()))));
+                    for (P a2 : thens) {
+                        for (P a3 : elses) {
+                            TBitVec bv2 = unwrapBitVec(a2.type());
+                            TBitVec bv3 = unwrapBitVec(a3.type());
+                            if (bv2 != null || bv3 != null) {
+                                int w = bv2 != null ? bv2.width() : bv3.width();
+                                Coerced c2 = coerceToBitVec(a2, w, "if/then/else");
+                                Coerced c3 = coerceToBitVec(a3, w, "if/then/else");
+                                if (c2.error() != null) {
+                                    bvErrors.add(Alt.err(a2.span(), c2.error()));
+                                } else if (c3.error() != null) {
+                                    bvErrors.add(Alt.err(a3.span(), c3.error()));
+                                } else {
+                                    out.add(typed(p, new TBitVec(w), new Fun(f.op(), List.of(a1, c2.expr(), c3.expr()))));
+                                }
+                                continue;
+                            }
+                            Optional<Type> it;
+                            try {
+                                it = ifThenElseType(a2.type(), a3.type());
+                            } catch (Drop d) {
+                                continue;
+                            }
+                            if (it.isEmpty()) {
+                                out.add(Alt.err(pos, "Function 'if/then/else' cannot be performed on \nif\n" + showType(a1)
+                                        + "\nthen\n" + showType(a2) + "\nelse\n" + showType(a3)));
+                                continue;
+                            }
+                            out.add(typed(p, it.get(), new Fun(f.op(), List.of(a1, a2, a3))));
                         }
-                        continue;
                     }
-                    Optional<Type> it;
-                    try {
-                        it = ifThenElseType(a2.type(), a3.type());
-                    } catch (Drop d) {
-                        continue;
-                    }
-                    if (it.isEmpty()) {
-                        out.add(Alt.err(pos, "Function 'if/then/else' cannot be performed on \nif\n" + showType(a1)
-                                + "\nthen\n" + showType(a2) + "\nelse\n" + showType(a3)));
-                        continue;
-                    }
-                    out.add(typed(p, it.get(), new Fun(f.op(), args)));
                 }
                 if (out.stream().noneMatch(a -> a.ok() != null) && !bvErrors.isEmpty()) {
                     return prioritizeBvErrors(bvErrors);
@@ -2278,7 +2387,7 @@ final class Resolver {
         }
     }
 
-    private void declAlternatives(Ctx cx, P p, Q q, int i, List<D> done, List<Alt> out) {
+    private boolean declAlternatives(Ctx cx, P p, Q q, int i, List<D> done, List<Alt> out) {
         SourceSpan pos = p.span();
         if (i == q.decls().size()) {
             List<Map.Entry<String, Type>> extra = new ArrayList<>();
@@ -2287,11 +2396,16 @@ final class Resolver {
                     extra.add(Map.entry(l, d.body().type()));
                 }
             }
-            out.addAll(liftError(cx.withDecls(extra), q.body(), body -> isTBoolean(body.type())
+            for (Alt a : liftError(cx.withDecls(extra), q.body(), body -> isTBoolean(body.type())
                     ? List.of(typed(p, Prim.TBoolean, new Q(q.quant(), done, body)))
                     : List.of(Alt.err(pos, "The type of body of a quantified expression with local declarations must be"
-                            + " 'TBoolean', instead it is\n" + showType(body)))));
-            return;
+                            + " 'TBoolean', instead it is\n" + showType(body))))) {
+                out.add(a);
+                if (a.ok() != null) {
+                    return true;
+                }
+            }
+            return false;
         }
         D d = q.decls().get(i);
         for (P body : resolveTPExp(cx, d.body())) {
@@ -2301,22 +2415,30 @@ final class Resolver {
             }
             List<D> next = new ArrayList<>(done);
             next.add(new D(d.disj(), d.locals(), body));
-            declAlternatives(cx, p, q, i + 1, next, out);
+            if (declAlternatives(cx, p, q, i + 1, next, out)) {
+                return true;
+            }
         }
+        return false;
     }
 
     private List<List<P>> product(Ctx cx, List<P> args) {
+        List<List<P>> resolved = new ArrayList<>(args.size());
+        for (P a : args) {
+            resolved.add(resolveTPExp(cx, a));
+        }
+        return cartesian(resolved);
+    }
+
+    private static List<List<P>> cartesian(List<List<P>> lists) {
         List<List<P>> out = new ArrayList<>();
         out.add(List.of());
-        for (P a : args) {
-            List<List<P>> next = new ArrayList<>();
-            List<P> alts = null;
+        for (List<P> alts : lists) {
+            List<List<P>> next = new ArrayList<>(out.size() * alts.size());
             for (List<P> prefix : out) {
-                if (alts == null) {
-                    alts = resolveTPExp(cx, a);
-                }
                 for (P x : alts) {
-                    List<P> l = new ArrayList<>(prefix);
+                    List<P> l = new ArrayList<>(prefix.size() + 1);
+                    l.addAll(prefix);
                     l.add(x);
                     next.add(l);
                 }
@@ -2537,8 +2659,10 @@ final class Resolver {
             boolean cmp = BvBinaryCmpOps.contains(op);
             List<Alt> out = new ArrayList<>();
             List<Alt> specificErrors = new ArrayList<>();
-            for (P a1 : resolveTPExp(cx, f.args().get(0))) {
-                for (P a2 : resolveTPExp(cx, f.args().get(1))) {
+            List<P> left = resolveTPExp(cx, f.args().get(0));
+            List<P> right = resolveTPExp(cx, f.args().get(1));
+            for (P a1 : left) {
+                for (P a2 : right) {
                     TBitVec bv1 = unwrapBitVec(a1.type());
                     TBitVec bv2 = unwrapBitVec(a2.type());
                     if (bv1 == null && bv2 == null) {
@@ -2642,28 +2766,34 @@ final class Resolver {
             if (arity < 2) {
                 return List.of(Alt.err(pos, "'bvconcat' requires at least 2 bitvector arguments, got " + arity));
             }
+            List<List<P>> resolvedArgs = new ArrayList<>(arity);
+            for (P arg : f.args()) {
+                resolvedArgs.add(resolveTPExp(cx, arg));
+            }
+            List<List<P>> bvArgs = new ArrayList<>(arity);
+            for (List<P> alts : resolvedArgs) {
+                List<P> filtered = alts.stream().filter(a -> unwrapBitVec(a.type()) != null).toList();
+                if (filtered.isEmpty()) {
+                    P bad = alts.getFirst();
+                    return List.of(Alt.err(bad.span(), "'bvconcat' operands must have explicit bitvector types"
+                            + " (e.g. bv8(0x01)), got " + showType(bad)));
+                }
+                bvArgs.add(filtered);
+            }
             List<Alt> out = new ArrayList<>();
             List<Alt> specificErrors = new ArrayList<>();
-            for (List<P> args : product(cx, f.args())) {
+            for (List<P> args : cartesian(bvArgs)) {
                 int total = 0;
                 String err = null;
-                SourceSpan errSpan = pos;
                 for (P arg : args) {
-                    TBitVec bv = unwrapBitVec(arg.type());
-                    if (bv == null) {
-                        err = "'bvconcat' operands must have explicit bitvector types (e.g. bv8(0x01)), got "
-                                + showType(arg);
-                        errSpan = arg.span();
-                        break;
-                    }
-                    total += bv.width();
+                    total += unwrapBitVec(arg.type()).width();
                     if (total > BitVec.MAX_WIDTH) {
                         err = "'bvconcat' result width exceeds maximum " + BitVec.MAX_WIDTH;
                         break;
                     }
                 }
                 if (err != null) {
-                    specificErrors.add(Alt.err(errSpan, err));
+                    specificErrors.add(Alt.err(pos, err));
                     continue;
                 }
                 // Left-fold into binary bvconcat nodes with intermediate TBitVec widths.
@@ -2779,8 +2909,10 @@ final class Resolver {
         List<Alt> out = new ArrayList<>();
         List<Alt> bvErrors = new ArrayList<>();
         Alt hintedErr = null;
-        for (P a1 : resolveTPExp(cx, f.args().get(0))) {
-            for (P a2 : resolveTPExp(cx, f.args().get(1))) {
+        List<P> left = resolveTPExp(cx, f.args().get(0));
+        List<P> right = resolveTPExp(cx, f.args().get(1));
+        for (P a1 : left) {
+            for (P a2 : right) {
                 Type t1 = a1.type();
                 Type t2 = a2.type();
                 TBitVec bv1 = unwrapBitVec(t1);
@@ -3173,7 +3305,7 @@ final class Resolver {
             // Constraints prefer comparing referenced values. A reference target
             // names the objects themselves, including inside -- and **, so prefer
             // the alternative with the fewest inserted dereferences.
-            List<P> alternatives = resolveTPExp(new Ctx(c, null, List.of()), named);
+            List<P> alternatives = resolveTPExp(Ctx.referenceTarget(c), named);
             if (ref.clafer().isPresent()) {
                 // Disjoint object operands can type check only after dereferencing.
                 // Reject that fallback, while allowing dereferences inside a path

@@ -1,0 +1,1 @@
+Speed up frontend resolution of long conditional sums, Boolean chains, nested quantifiers, and wide `bvconcat` expressions over reference clafers by pruning redundant type alternatives while preserving reference-comparison ranking and reference-target dereference preferences. Invalid `bvconcat` calls also identify the operand lacking a bitvector interpretation (fixes #313).

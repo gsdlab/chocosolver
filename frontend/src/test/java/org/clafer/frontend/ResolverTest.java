@@ -28,6 +28,149 @@ public class ResolverTest {
         assertEquals(List.of(), errors(source));
     }
 
+    @Test(timeout = 5000)
+    public void longConditionalSumsAndChainsResolveLinearly() {
+        // Issue #313 reproducers: 12 and 40 conditional terms over optional integer clafers.
+        for (int terms : List.of(12, 40)) {
+            String cardSum = "a -> integer ?\nb -> integer\n[ "
+                    + String.join(" + ", java.util.Collections.nCopies(terms, "(if some a then #a else 0)"))
+                    + " = 0 ]\n";
+            for (ToIr.LetMode mode : ToIr.LetMode.values()) {
+                var result = ToIr.toIr(cardSum, mode);
+                assertEquals("terms=" + terms + " mode=" + mode, List.of(), result.messages());
+                String explicit = ExplicitPrinter.print(result.model(), false);
+                assertFalse(explicit, explicit.contains("a.dref"));
+                assertTrue(explicit, explicit.contains("some a"));
+                assertTrue(explicit, explicit.contains("#a"));
+            }
+
+            String implSum = "a -> integer ?\nb -> integer\n[ "
+                    + String.join(" + ", java.util.Collections.nCopies(terms,
+                            "(if (some a && a = b.dref) => some a then 1 else 0)"))
+                    + " = 0 ]\n";
+            for (ToIr.LetMode mode : ToIr.LetMode.values()) {
+                var result = ToIr.toIr(implSum, mode);
+                assertEquals("impl terms=" + terms + " mode=" + mode, List.of(), result.messages());
+                String explicit = ExplicitPrinter.print(result.model(), false);
+                assertTrue(explicit, explicit.contains("a.dref = b.dref"));
+                assertFalse(explicit, explicit.contains("some a.dref"));
+            }
+
+            String addSum = "a -> integer ?\n[ "
+                    + String.join(" + ", java.util.Collections.nCopies(terms, "(if some a then a + 0 else 0)"))
+                    + " = 0 ]\n";
+            assertEquals(List.of(), errors(addSum));
+        }
+
+        // Right-associated sum of reference clafers and conditional terms (exercises binary RHS hoisting).
+        String rightSum = "a -> integer ?\n[ " + rightFold(" + ", 40, "(if some a then #a else 0)") + " = 0 ]\n";
+        assertEquals(List.of(), errors(rightSum));
+        String rightRefSum = "a -> integer\n[ " + rightFold(" + ", 40, "a") + " = 0 ]\n";
+        assertEquals(List.of(), errors(rightRefSum));
+
+        // Long conjunction of reference equalities, long cardinality sum, and deeply nested conditionals.
+        String eqConj = "abstract Item -> integer\na : Item ?\nb : Item ?\n[ "
+                + String.join(" && ", java.util.Collections.nCopies(40, "(some a && a = b)"))
+                + " ]\n";
+        var eqResult = ToIr.toIr(eqConj);
+        assertEquals(List.of(), eqResult.messages());
+        assertTrue(ExplicitPrinter.print(eqResult.model(), false).contains("a.dref = b.dref"));
+
+        String cardOnly = "a -> integer ?\n[ "
+                + String.join(" + ", java.util.Collections.nCopies(40, "#a")) + " = 0 ]\n";
+        assertEquals(List.of(), errors(cardOnly));
+
+        StringBuilder nestedIf = new StringBuilder("a -> integer ?\n[ ");
+        for (int i = 0; i < 40; i++) {
+            nestedIf.append("(if some a then #a else ");
+        }
+        nestedIf.append("0").append(")".repeat(40)).append(" = 0 ]\n");
+        assertEquals(List.of(), errors(nestedIf.toString()));
+
+        // Chained references: a -> b -> c -> integer.
+        String chained = "c -> integer\nb -> c\na -> b ?\n[ "
+                + String.join(" + ", java.util.Collections.nCopies(24, "(if some a then #a else 0)"))
+                + " = 0 ]\n";
+        assertEquals(List.of(), errors(chained));
+
+        // Deeply nested quantifiers over a reference clafer.
+        StringBuilder nestedQuant = new StringBuilder("a -> integer *\n[ ");
+        for (int i = 0; i < 20; i++) {
+            nestedQuant.append("all x").append(i).append(" : a | ");
+        }
+        nestedQuant.append(IntStream.range(0, 20).mapToObj(i -> "x" + i + " = 1")
+                .collect(java.util.stream.Collectors.joining(" && "))).append(" ]\n");
+        assertEquals(List.of(), errors(nestedQuant.toString()));
+
+        // Wide bvconcat over reference clafers.
+        StringBuilder bvConcat = new StringBuilder();
+        for (int i = 0; i < 16; i++) {
+            bvConcat.append("b").append(i).append(" -> bv8\n");
+        }
+        bvConcat.append("[ bvconcat(")
+                .append(IntStream.range(0, 16).mapToObj(i -> "b" + i)
+                        .collect(java.util.stream.Collectors.joining(", ")))
+                .append(") = 0 ]\n");
+        assertEquals(List.of(), errors(bvConcat.toString()));
+    }
+
+    @Test(timeout = 5000)
+    public void conditionalSumsPreserveErrorsAmbiguitiesAndBitVectorCoercion() {
+        String typeErr = "a -> integer ?\n[ "
+                + String.join(" + ", java.util.Collections.nCopies(20, "(if some a then #a else 0)"))
+                + " + \"bad\" = 0 ]\n";
+        List<String> typeDiagnostics = errors(typeErr);
+        assertEquals(1, typeDiagnostics.size());
+        assertTrue(typeDiagnostics.getFirst(), typeDiagnostics.getFirst().contains("Function '+' cannot be performed"));
+
+        String ambig = "A\n  dup -> integer ?\nB\n  dup -> integer ?\n[ "
+                + String.join(" + ", java.util.Collections.nCopies(20, "(if some dup then #dup else 0)"))
+                + " = 0 ]\n";
+        List<String> ambigDiagnostics = errors(ambig);
+        assertEquals(1, ambigDiagnostics.size());
+        assertTrue(ambigDiagnostics.getFirst(), ambigDiagnostics.getFirst().contains("is not unique"));
+
+        String bvOk = "a -> integer ?\nx -> bv8\n[ x = "
+                + String.join(" + ", java.util.Collections.nCopies(12, "(if some a then bv8(1) else 0)"))
+                + " ]\n[ x = (if some a then 1 else 0) ]\n";
+        assertEquals(List.of(), errors(bvOk));
+
+        String bvOverflow = "a -> integer ?\nx -> bv8\n[ x = (if some a then 256 else 0) ]\n";
+        List<String> bvDiagnostics = errors(bvOverflow);
+        assertEquals(1, bvDiagnostics.size());
+        assertTrue(bvDiagnostics.getFirst(), bvDiagnostics.getFirst().contains("does not fit in bv8"));
+    }
+
+    @Test
+    public void alternativeDeduplicationPreservesReferenceTargetsAndRanking() {
+        // `Sub -- b` has both a dereferenced alternative (`Sub -- b.dref`, sorted first)
+        // and an object alternative (`Sub -- b`, sorted second) with the exact same
+        // TClafer(["Sub"]) type. Reference targets must retain the object alternative
+        // (even inside enclosing set operations) while constraints prefer `Sub -- b.dref`.
+        String decls = "abstract Base\nabstract Sub : Base -> Base\nb : Sub\n";
+        for (String target : List.of("Base -- b", "Sub -- b", "(Sub -- b) ++ b")) {
+            var targetResult = ToIr.toIr(decls + "r -> " + target + " ?\n");
+            assertEquals(target, List.of(), targetResult.messages());
+            String targetExplicit = ExplicitPrinter.print(targetResult.model(), false);
+            assertTrue(targetExplicit, targetExplicit.contains("this.dref in"));
+            assertFalse(targetExplicit, targetExplicit.contains("b.dref"));
+            assertFalse(targetExplicit, targetExplicit.contains("Sub.dref"));
+        }
+
+        var constraintResult = ToIr.toIr(decls + "[ some (Sub -- b) ]\n");
+        assertEquals(List.of(), constraintResult.messages());
+        String constraintExplicit = ExplicitPrinter.print(constraintResult.model(), false);
+        assertTrue(constraintExplicit, constraintExplicit.contains("Sub -- b.dref"));
+    }
+
+    private static String rightFold(String op, int count, String term) {
+        String acc = term;
+        for (int i = 1; i < count; i++) {
+            acc = term + op + "(" + acc + ")";
+        }
+        return acc;
+    }
+
     @Test
     public void setUnionRetainsReferenceAndNumericAlternatives() {
         assertEquals(List.of(), errors("a -> integer\nb -> integer\n[ 1 in (a ++ b) ]\n"));
