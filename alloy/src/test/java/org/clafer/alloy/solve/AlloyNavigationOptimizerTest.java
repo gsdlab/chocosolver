@@ -13,6 +13,7 @@ import org.clafer.ig.Repl;
 import org.clafer.ig.Solution;
 import org.junit.Test;
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 /** Tests for {@code AlloyNavigationOptimizer} on the Alloy solving path (gsdlab/clafer#75). */
 public class AlloyNavigationOptimizerTest {
@@ -319,6 +320,8 @@ public class AlloyNavigationOptimizerTest {
 
     @Test(timeout = 60000)
     public void unsatCoreMappingSurvivesNavigationOptimization() throws Exception {
+        // The unsat-core prover is not bundled on every platform (notably Windows, which falls back to sat4j).
+        assumeTrue("Alloy unsat-core prover unavailable", new AlloySession().supportsUnsatCores());
         String model = """
                 a
                   b ?
