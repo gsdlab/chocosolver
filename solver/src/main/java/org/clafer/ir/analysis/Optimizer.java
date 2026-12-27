@@ -6,6 +6,7 @@ import java.util.stream.Stream;
 import org.clafer.domain.Domain;
 import static org.clafer.domain.Domain.boundDomain;
 import org.clafer.ir.IrBoolExpr;
+import org.clafer.ir.IrBoolVar;
 import org.clafer.ir.IrCompare;
 import static org.clafer.ir.IrCompare.Op.Equal;
 import static org.clafer.ir.IrCompare.Op.NotEqual;
@@ -253,6 +254,11 @@ public class Optimizer {
         return null;
     }
 
+    private static boolean isBoolLiteral(IrBoolExpr expr) {
+        return expr instanceof IrBoolVar
+                || (expr instanceof IrNot not && not.getExpr() instanceof IrBoolVar);
+    }
+
     /**
      * Optimize {@code antecedent or (left `op` right)} where `op` is = or !=.
      */
@@ -279,6 +285,11 @@ public class Optimizer {
                             // antecedent + left > min
                             return greaterThan(add(antecedent, left), domain.getLowBound());
                         }
+                        if (!isBoolLiteral(antecedent)) {
+                            // Keep IrOr intact for non-literal antecedents so FBBT
+                            // constructive disjunction can narrow `left` from both branches.
+                            return null;
+                        }
                         // Optimize antecedent || (left == max) to
                         // left >= max - span * antecedent
                         return greaterThanEqual(left, sub(constant, mul(span, antecedent, boundDomain(0, span))));
@@ -304,6 +315,11 @@ public class Optimizer {
                             // Optimize antecedent || (left == min) to
                             // antecedent > left - max
                             return greaterThan(antecedent, sub(left, domain.getHighBound()));
+                        }
+                        if (!isBoolLiteral(antecedent)) {
+                            // Keep IrOr intact for non-literal antecedents so FBBT
+                            // constructive disjunction can narrow `left` from both branches.
+                            return null;
                         }
                         // Optimize antecedent || (left == min) to
                         // left <= min + span * antecedent

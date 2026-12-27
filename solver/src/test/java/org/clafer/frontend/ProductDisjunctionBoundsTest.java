@@ -765,6 +765,159 @@ public class ProductDisjunctionBoundsTest {
         }
     }
 
+    @Test(timeout = 10000)
+    public void wideProductDisjunctionsNarrowViaFbbtWithoutExhaustiveSearch() throws Exception {
+        int lim = 100_000_000;
+
+        // [ z * z < 4 || z = 7 ] -> {-1, 0, 1, 7}
+        Set<Integer> c1 = new HashSet<>();
+        var s1 = compileChoco("z -> integer\n[ z * z < 4 || z = 7 ]\n", -lim, lim, ClaferOption.Default);
+        while (s1.find()) {
+            c1.add(getInt(s1.instance(), "z"));
+        }
+        assertEquals(Set.of(-1, 0, 1, 7), c1);
+
+        // [ z < 4 && z > -4 || z * z * z = -8 ] -> {-3..3}
+        Set<Integer> c2 = new HashSet<>();
+        var s2 = compileChoco("z -> integer\n[ z < 4 && z > -4 || z * z * z = -8 ]\n", -lim, lim, ClaferOption.Default);
+        while (s2.find()) {
+            c2.add(getInt(s2.instance(), "z"));
+        }
+        assertEquals(Set.of(-3, -2, -1, 0, 1, 2, 3), c2);
+
+        // [ z * z < 4 || z * z * z = -8 ] -> {-2, -1, 0, 1}
+        Set<Integer> c3 = new HashSet<>();
+        var s3 = compileChoco("z -> integer\n[ z * z < 4 || z * z * z = -8 ]\n", -lim, lim, ClaferOption.Default);
+        while (s3.find()) {
+            c3.add(getInt(s3.instance(), "z"));
+        }
+        assertEquals(Set.of(-2, -1, 0, 1), c3);
+
+        // p0104: wide squares + disjunction + negated multi-factor product inequality -> 380 exact solutions.
+        String p0104 = """
+                x -> integer
+                y -> integer
+                z -> integer
+                [ x * x <= 84 ]
+                [ y * y <= 32 ]
+                [ z * z < 4 || z * z * z = -8 ]
+                [ !(5 * x * y * -3 >= y) ]
+                """;
+        var s4 = compileChoco(p0104, -lim, lim, ClaferOption.Default);
+        int p0104Count = 0;
+        while (s4.find()) {
+            InstanceModel inst = s4.instance();
+            long x = getInt(inst, "x");
+            long y = getInt(inst, "y");
+            long z = getInt(inst, "z");
+            assertTrue(x * x <= 84L);
+            assertTrue(y * y <= 32L);
+            assertTrue(z * z < 4L || z * z * z == -8L);
+            assertTrue(-15L * x * y < y);
+            p0104Count++;
+        }
+        assertEquals(380, p0104Count);
+
+        // Boundary constants (+/-maxint), 3-way disjunctions, if-then-else, xor, and optional clafers.
+        Set<Integer> cMax = new HashSet<>();
+        var sMax = compileChoco("z -> integer\n[ z * z < 4 || z = 100000000 ]\n", -lim, lim, ClaferOption.Default);
+        while (sMax.find()) {
+            cMax.add(getInt(sMax.instance(), "z"));
+        }
+        assertEquals(Set.of(-1, 0, 1, 100_000_000), cMax);
+
+        Set<Integer> cMin = new HashSet<>();
+        var sMin = compileChoco("z -> integer\n[ z * z < 4 || z = -100000000 ]\n", -lim, lim, ClaferOption.Default);
+        while (sMin.find()) {
+            cMin.add(getInt(sMin.instance(), "z"));
+        }
+        assertEquals(Set.of(-100_000_000, -1, 0, 1), cMin);
+
+        Set<Integer> cIte = new HashSet<>();
+        var sIte = compileChoco("z -> integer\n[ if z * z < 4 then z >= 0 else z = 7 ]\n", -lim, lim, ClaferOption.Default);
+        while (sIte.find()) {
+            cIte.add(getInt(sIte.instance(), "z"));
+        }
+        assertEquals(Set.of(0, 1, 7), cIte);
+
+        Set<Integer> cXor = new HashSet<>();
+        var sXor = compileChoco("z -> integer\n[ (z * z < 4) xor (z = 7) ]\n", -lim, lim, ClaferOption.Default);
+        while (sXor.find()) {
+            cXor.add(getInt(sXor.instance(), "z"));
+        }
+        assertEquals(Set.of(-1, 0, 1, 7), cXor);
+
+        // Small-scope soundness cross-check: FBBT (Default) must produce identical solution sets to Basic.
+        String[] smallModels = {
+            "z -> integer\n[ z * z < 4 || z = 5 ]\n",
+            "z -> integer\n[ z * z >= 4 && z * z <= 9 || z = 1 ]\n",
+            "z -> integer\n[ z * z * z = -8 || z * z < 4 ]\n",
+            "z -> integer\n[ if z * z < 4 then z >= 0 else z = 5 ]\n",
+            "z -> integer\n[ (z * z < 4) xor (z = 5) ]\n",
+            "x -> integer\ny -> integer\n[ x * y = 6 || (x * x <= 4 && y = 1) ]\n",
+            "x -> integer\ny -> integer\n[ -x * y >= 4 || x * x <= 1 ]\n",
+            "a ?\n  z -> integer\n  [ z * z < 4 || z = 5 ]\n"
+        };
+        for (String model : smallModels) {
+            Set<String> defSet = new HashSet<>();
+            var sd = compileChoco(model, -6, 6, ClaferOption.Default);
+            while (sd.find()) {
+                defSet.add(sd.instance().toString());
+            }
+            Set<String> basSet = new HashSet<>();
+            var sb = compileChoco(model, -6, 6, ClaferOption.Basic);
+            while (sb.find()) {
+                basSet.add(sb.instance().toString());
+            }
+            assertEquals("Default vs Basic mismatch for:\n" + model, basSet, defSet);
+        }
+    }
+
+    @Test(timeout = 10000)
+    public void scaledSumWithBoundedTernaryAndSingletonRemainsFast() throws Exception {
+        // Regression for g0181: scaled comprehension sum equated to set sum over wide scope.
+        String g0181 = """
+                Item 0..3
+                  w -> integer
+                x -> integer
+                y -> integer
+                [ Item.w = 1000 * (sum i : Item where i.w > -100000 | i.w * -2) ]
+                [ (sum i : Item where i.w >= 30000 | i.w) + -30000 - -3 * ((max Item.w) - y) = 30000 ]
+                """;
+        var solver = compileChoco(g0181, -100_000, 100_000, ClaferOption.Default);
+        int found = 0;
+        while (found < 3 && solver.find()) {
+            InstanceModel inst = solver.instance();
+            long itemSum = 0;
+            long condNeg2Sum = 0;
+            long condGe30kSum = 0;
+            long maxW = Long.MIN_VALUE;
+            int itemCount = 0;
+            for (InstanceClafer top : inst.getTopClafers()) {
+                if ("Item".equals(top.getType().getName())) {
+                    itemCount++;
+                    long w = ((Number) top.getChildren()[0].getRef()).longValue();
+                    itemSum += w;
+                    if (w > -100_000L) {
+                        condNeg2Sum += w * -2L;
+                    }
+                    if (w >= 30_000L) {
+                        condGe30kSum += w;
+                    }
+                    maxW = Math.max(maxW, w);
+                }
+            }
+            long y = getInt(inst, "y");
+            assertEquals("Constraint 1 failed on instance " + found, 1000L * condNeg2Sum, itemSum);
+            if (itemCount > 0) {
+                assertEquals("Constraint 2 failed on instance " + found,
+                        30_000L, condGe30kSum - 30_000L + 3L * (maxW - y));
+            }
+            found++;
+        }
+        assertEquals(3, found);
+    }
+
     private static void verifyPowerOracle(int xLo, int xHi, int rLo, int rHi,
             int exp, int scale, String op, boolean reified) {
         Model model = new Model();

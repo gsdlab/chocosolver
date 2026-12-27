@@ -27,23 +27,46 @@ public class PropTernary extends Propagator<IntVar> {
     @Override
     public void propagate(int evtmask) throws ContradictionException {
         if (!antecedent.isInstantiated()) {
-            int ub = result.getUB();
-            boolean intersects1 = false;
-            boolean intersects2 = false;
-            for (int i = result.getLB(); i <= ub; i = result.nextValue(i)) {
-                boolean contains1 = consequent.contains(i);
-                boolean contains2 = alternative.contains(i);
-                intersects1 |= contains1;
-                intersects2 |= contains2;
-                if (!contains1 && !contains2) {
-                    result.removeValue(i, this);
+            if (PropUtil.isBoundedDomain(result)) {
+                int lb = Math.min(consequent.getLB(), alternative.getLB());
+                int ub = Math.max(consequent.getUB(), alternative.getUB());
+                result.updateLowerBound(lb, this);
+                result.updateUpperBound(ub, this);
+                int cFirst = PropUtil.getDomIntersectDom(result, consequent);
+                int aFirst = PropUtil.getDomIntersectDom(result, alternative);
+                boolean intersects1 = cFirst != Integer.MAX_VALUE;
+                boolean intersects2 = aFirst != Integer.MAX_VALUE;
+                if (!intersects1 && !intersects2) {
+                    fails();
+                } else if (!intersects1) {
+                    antecedent.setToFalse(this);
+                } else if (!intersects2) {
+                    antecedent.setToTrue(this);
+                } else {
+                    result.updateLowerBound(Math.min(cFirst, aFirst), this);
+                    int cLast = PropUtil.getMaxDomIntersectDom(result, consequent);
+                    int aLast = PropUtil.getMaxDomIntersectDom(result, alternative);
+                    result.updateUpperBound(Math.max(cLast, aLast), this);
                 }
-            }
-            assert intersects1 || intersects2;
-            if (!intersects1) {
-                antecedent.setToFalse(this);
-            } else if (!intersects2) {
-                antecedent.setToTrue(this);
+            } else {
+                int ub = result.getUB();
+                boolean intersects1 = false;
+                boolean intersects2 = false;
+                for (int i = result.getLB(); i <= ub; i = result.nextValue(i)) {
+                    boolean contains1 = consequent.contains(i);
+                    boolean contains2 = alternative.contains(i);
+                    intersects1 |= contains1;
+                    intersects2 |= contains2;
+                    if (!contains1 && !contains2) {
+                        result.removeValue(i, this);
+                    }
+                }
+                assert intersects1 || intersects2;
+                if (!intersects1) {
+                    antecedent.setToFalse(this);
+                } else if (!intersects2) {
+                    antecedent.setToTrue(this);
+                }
             }
         }
         if (antecedent.isInstantiated()) {

@@ -182,4 +182,54 @@ public class FBBTTest {
         assertEquals(Domains.constantDomain(1), result.getFst().get(s2.getCardVar()).getDomain());
         assertEquals(Domains.constantDomain(2), result.getFst().get(x).getDomain());
     }
+
+    @Test public void widePowerAndProductInverseDeductionAndOrDisjunction() {
+        Domain wideRange = Domains.boundDomain(-100_000_000, 100_000_000);
+
+        // z * z <= 3 | z = 7 narrows z from +/-1e8 to {-1, 0, 1, 7}.
+        IrModule m1 = new IrModule();
+        IrIntVar z1 = boundInt("z1", -100_000_000, 100_000_000);
+        m1.addConstraint(org.clafer.ir.Irs.or(
+                lessThanEqual(org.clafer.ir.Irs.mul(z1, z1, wideRange), constant(3)),
+                equal(z1, constant(7))));
+        assertEquals(Domains.enumDomain(-1, 0, 1, 7),
+                new FBBT().propagateAndConstructiveDisjunction(m1).getFst().get(z1).getDomain());
+
+        // z * z <= 3 | z * z * z = -8 narrows z to {-2, -1, 0, 1}.
+        IrModule m2 = new IrModule();
+        IrIntVar z2 = boundInt("z2", -100_000_000, 100_000_000);
+        m2.addConstraint(org.clafer.ir.Irs.or(
+                lessThanEqual(org.clafer.ir.Irs.mul(z2, z2, wideRange), constant(3)),
+                equal(org.clafer.ir.Irs.mul(org.clafer.ir.Irs.mul(z2, z2, wideRange), z2, wideRange), constant(-8))));
+        assertEquals(Domains.boundDomain(-2, 1),
+                new FBBT().propagateAndConstructiveDisjunction(m2).getFst().get(z2).getDomain());
+
+        // Even-power interior hole: (z * z >= 4 && z * z <= 9) | z = 7 -> {-3, -2, 2, 3, 7}.
+        IrModule m3 = new IrModule();
+        IrIntVar z3 = boundInt("z3", -100_000_000, 100_000_000);
+        var z3Sq = org.clafer.ir.Irs.mul(z3, z3, wideRange);
+        m3.addConstraint(org.clafer.ir.Irs.or(
+                org.clafer.ir.Irs.and(greaterThanEqual(z3Sq, constant(4)), lessThanEqual(z3Sq, constant(9))),
+                equal(z3, constant(7))));
+        assertEquals(Domains.enumDomain(-3, -2, 2, 3, 7),
+                new FBBT().propagateAndConstructiveDisjunction(m3).getFst().get(z3).getDomain());
+
+        // Nonzero product x * y = 12 bounds both factors in [-12, 12] \ {0}.
+        IrModule m4 = new IrModule();
+        IrIntVar x = boundInt("x", -100_000_000, 100_000_000);
+        IrIntVar y = boundInt("y", -100_000_000, 100_000_000);
+        m4.addConstraint(equal(org.clafer.ir.Irs.mul(x, y, wideRange), constant(12)));
+        Coalesce c4 = new FBBT().propagate(m4).getFst();
+        assertEquals(Domains.boundDomain(-12, 12).remove(0), c4.get(x).getDomain());
+        assertEquals(Domains.boundDomain(-12, 12).remove(0), c4.get(y).getDomain());
+
+        // Impossible power equations (z^2 = 2, z^3 = 5) prune dead disjuncts cleanly.
+        IrModule m5 = new IrModule();
+        IrIntVar z5 = boundInt("z5", -100_000_000, 100_000_000);
+        m5.addConstraint(org.clafer.ir.Irs.or(
+                equal(org.clafer.ir.Irs.mul(z5, z5, wideRange), constant(2)),
+                equal(z5, constant(7))));
+        assertEquals(Domains.constantDomain(7),
+                new FBBT().propagateAndConstructiveDisjunction(m5).getFst().get(z5).getDomain());
+    }
 }
