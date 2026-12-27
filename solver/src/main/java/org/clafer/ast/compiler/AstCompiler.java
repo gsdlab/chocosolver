@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
+import java.util.PrimitiveIterator;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.clafer.assertion.Assertion;
@@ -105,6 +106,7 @@ import org.clafer.domain.Domain;
 import org.clafer.domain.Domains;
 import static org.clafer.domain.Domains.EmptyDomain;
 import static org.clafer.domain.Domains.boundDomain;
+import static org.clafer.domain.Domains.constantDomain;
 import static org.clafer.domain.Domains.enumDomain;
 import static org.clafer.domain.Domains.fromToDomain;
 import org.clafer.graph.GraphUtil;
@@ -114,14 +116,24 @@ import org.clafer.ir.IrAnd;
 import org.clafer.ir.IrBoolExpr;
 import org.clafer.ir.IrBoolVar;
 import org.clafer.ir.IrCompare;
+import org.clafer.ir.IrContainsSetTernary;
 import org.clafer.ir.IrDecimalArithm;
 import org.clafer.ir.IrExpr;
 import org.clafer.ir.IrIntArrayExpr;
 import org.clafer.ir.IrIntExpr;
 import org.clafer.ir.IrIntVar;
+import org.clafer.ir.IrJoinRelation;
+import org.clafer.ir.IrMask;
 import org.clafer.ir.IrModule;
+import org.clafer.ir.IrOffset;
 import org.clafer.ir.IrSetArrayExpr;
+import org.clafer.ir.IrSetArrayVar;
+import org.clafer.ir.IrSetDifference;
+import org.clafer.ir.IrSetElement;
 import org.clafer.ir.IrSetExpr;
+import org.clafer.ir.IrSetIntersection;
+import org.clafer.ir.IrSetTernary;
+import org.clafer.ir.IrSetUnion;
 import org.clafer.ir.IrSetVar;
 import org.clafer.ir.IrStringExpr;
 import org.clafer.ir.IrStringVar;
@@ -330,7 +342,7 @@ public class AstCompiler {
     private AstSolutionMap compile() {
         IrSetVar rootSet = constant(new int[]{0});
         sets.put(analysis.getModel().getRoot(), rootSet);
-        siblingSets.put(analysis.getModel().getRoot(), new IrSetVar[]{rootSet});
+        putSiblingSets(analysis.getModel().getRoot(), new IrSetVar[]{rootSet});
         memberships.put(analysis.getModel().getRoot(), new IrBoolVar[]{True});
 
         List<AstClafer> clafers = initOrder();
@@ -975,7 +987,7 @@ public class AstCompiler {
         PartialSolution partialSolution = getPartialSolution(clafer);
 
         IrSetVar[] childSet = buildChildSet(clafer);
-        siblingSets.put(clafer, childSet);
+        putSiblingSets(clafer, childSet);
 
         IrBoolVar[] members = new IrBoolVar[getScope(clafer)];
         for (int i = 0; i < members.length; i++) {
@@ -1048,7 +1060,7 @@ public class AstCompiler {
             }
         }
 
-        siblingSets.put(clafer, children);
+        putSiblingSets(clafer, children);
 
         IrBoolVar[] members = new IrBoolVar[getScope(clafer)];
         IrBoolVar[] parentMembership = memberships.get(clafer.getParent());
@@ -1120,7 +1132,7 @@ public class AstCompiler {
                 }
             }
         }
-        siblingSets.put(clafer, childSet);
+        putSiblingSets(clafer, childSet);
 
         IrBoolVar[] members = new IrBoolVar[targetScope];
         for (int i = 0; i < targetScope; i++) {
@@ -1286,7 +1298,7 @@ public class AstCompiler {
                 module.addConstraint(equal(siblingSet[i], union));
             }
             parentPointers.put(clafer, parentPointer);
-            siblingSets.put(clafer, siblingSet);
+            putSiblingSets(clafer, siblingSet);
         }
     }
 
@@ -1295,6 +1307,7 @@ public class AstCompiler {
     }
     private final Map<AstClafer, IrSetVar> sets = new HashMap<>();
     private final Map<AstClafer, IrSetVar[]> siblingSets = new HashMap<>();
+    private final Map<IrSetVar, Pair<AstClafer, Integer>> siblingSetOrigins = new HashMap<>();
     private final Map<AstClafer, IrIntVar[]> siblingBounds = new HashMap<>();
     private final Map<AstClafer, IrBoolVar[]> memberships = new HashMap<>();
     private final Map<AstClafer, IrIntVar[]> parentPointers = new HashMap<>();
@@ -1309,6 +1322,243 @@ public class AstCompiler {
     private int countCount = 0;
     private int concatRefsCount = 0;
     private int localCount = 0;
+
+    private void putSiblingSets(AstClafer clafer, IrSetVar[] sets) {
+        siblingSets.put(clafer, sets);
+        for (int i = 0; i < sets.length; i++) {
+            if (!sets[i].isConstant()) {
+                siblingSetOrigins.put(sets[i], new Pair<>(clafer, i));
+            }
+        }
+    }
+
+    /**
+     * If every element of {@code expr} is guaranteed to come from the sibling
+     * sets of a single clafer under parents in some domain, returns that
+     * {@code (clafer, parentIds)} pair; otherwise {@code null}.
+     */
+    private Pair<AstClafer, Domain> siblingOrigin(IrSetExpr expr) {
+        if (expr instanceof IrSetVar setVar) {
+            Pair<AstClafer, Integer> origin = siblingSetOrigins.get(setVar);
+            return origin == null ? null : new Pair<>(origin.getFst(), constantDomain(origin.getSnd()));
+        }
+        if (expr instanceof IrJoinRelation join && join.isInjective()) {
+            return indexedSiblingOrigin(join.getTake().getEnv(), join.getChildren());
+        }
+        if (expr instanceof IrSetElement element) {
+            return indexedSiblingOrigin(element.getIndex().getDomain(), element.getArray());
+        }
+        if (expr instanceof IrContainsSetTernary ternary) {
+            return siblingOrigin(ternary.getConsequent());
+        }
+        if (expr instanceof IrSetDifference diff) {
+            return siblingOrigin(diff.getMinuend());
+        }
+        if (expr instanceof IrSetIntersection inter) {
+            Pair<AstClafer, Domain> best = null;
+            for (IrSetExpr op : inter.getOperands()) {
+                Pair<AstClafer, Domain> origin = siblingOrigin(op);
+                if (origin != null) {
+                    if (best == null) {
+                        best = origin;
+                    } else if (best.getFst().equals(origin.getFst())) {
+                        best = new Pair<>(best.getFst(), best.getSnd().intersection(origin.getSnd()));
+                    }
+                }
+            }
+            return best;
+        }
+        if (expr instanceof IrSetTernary ternary) {
+            if (ternary.getConsequent().getEnv().isEmpty()) {
+                return siblingOrigin(ternary.getAlternative());
+            }
+            if (ternary.getAlternative().getEnv().isEmpty()) {
+                return siblingOrigin(ternary.getConsequent());
+            }
+            Pair<AstClafer, Domain> cOrigin = siblingOrigin(ternary.getConsequent());
+            Pair<AstClafer, Domain> aOrigin = siblingOrigin(ternary.getAlternative());
+            if (cOrigin != null && aOrigin != null && cOrigin.getFst().equals(aOrigin.getFst())) {
+                return new Pair<>(cOrigin.getFst(), cOrigin.getSnd().union(aOrigin.getSnd()));
+            }
+            return null;
+        }
+        if (expr instanceof IrSetUnion union) {
+            AstClafer clafer = null;
+            Domain parents = EmptyDomain;
+            for (IrSetExpr op : union.getOperands()) {
+                if (op.getEnv().isEmpty()) {
+                    continue;
+                }
+                Pair<AstClafer, Domain> origin = siblingOrigin(op);
+                if (origin == null) {
+                    return null;
+                }
+                if (clafer == null) {
+                    clafer = origin.getFst();
+                } else if (!clafer.equals(origin.getFst())) {
+                    return null;
+                }
+                parents = parents.union(origin.getSnd());
+            }
+            return clafer == null ? null : new Pair<>(clafer, parents);
+        }
+        return null;
+    }
+
+    private Pair<AstClafer, Domain> indexedSiblingOrigin(Domain indices, IrSetArrayExpr array) {
+        if (!(array instanceof IrSetArrayVar) || indices.isEmpty() || array.length() == 0) {
+            return null;
+        }
+        Domain valid = indices.boundBetween(0, array.length() - 1);
+        if (valid.isEmpty() || valid.size() > 1024) {
+            return null;
+        }
+        AstClafer clafer = null;
+        Domain parents = EmptyDomain;
+        PrimitiveIterator.OfInt iter = valid.iterator();
+        while (iter.hasNext()) {
+            int idx = iter.nextInt();
+            IrSetExpr child = get(array, idx);
+            if (child.getEnv().isEmpty()) {
+                continue;
+            }
+            Pair<AstClafer, Domain> origin = siblingOrigin(child);
+            if (origin == null) {
+                return null;
+            }
+            if (clafer == null) {
+                clafer = origin.getFst();
+            } else if (!clafer.equals(origin.getFst())) {
+                return null;
+            }
+            parents = parents.union(origin.getSnd());
+        }
+        return clafer == null ? null : new Pair<>(clafer, parents);
+    }
+
+    private boolean areDisjointSets(IrSetExpr a, IrSetExpr b) {
+        if (a.getEnv().isEmpty() || b.getEnv().isEmpty() || !a.getEnv().intersects(b.getEnv())) {
+            return true;
+        }
+        if (a instanceof IrSetUnion ua) {
+            for (IrSetExpr op : ua.getOperands()) {
+                if (!areDisjointSets(op, b)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (b instanceof IrSetUnion ub) {
+            for (IrSetExpr op : ub.getOperands()) {
+                if (!areDisjointSets(a, op)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (a instanceof IrOffset oa && b instanceof IrOffset ob && oa.getOffset() == ob.getOffset()) {
+            return areDisjointSets(oa.getSet(), ob.getSet());
+        }
+        if (a instanceof IrMask ma && b instanceof IrMask mb && ma.getFrom() == mb.getFrom()) {
+            return areDisjointSets(ma.getSet(), mb.getSet());
+        }
+        if (a instanceof IrContainsSetTernary t && areDisjointSets(t.getConsequent(), b)) {
+            return true;
+        }
+        if (b instanceof IrContainsSetTernary t && areDisjointSets(a, t.getConsequent())) {
+            return true;
+        }
+        if (a instanceof IrSetDifference d && areDisjointSets(d.getMinuend(), b)) {
+            return true;
+        }
+        if (b instanceof IrSetDifference d && areDisjointSets(a, d.getMinuend())) {
+            return true;
+        }
+        if (a instanceof IrSetIntersection inter) {
+            for (IrSetExpr op : inter.getOperands()) {
+                if (areDisjointSets(op, b)) {
+                    return true;
+                }
+            }
+        }
+        if (b instanceof IrSetIntersection inter) {
+            for (IrSetExpr op : inter.getOperands()) {
+                if (areDisjointSets(a, op)) {
+                    return true;
+                }
+            }
+        }
+        if (a instanceof IrSetTernary t
+                && areDisjointSets(t.getConsequent(), b)
+                && areDisjointSets(t.getAlternative(), b)) {
+            return true;
+        }
+        if (b instanceof IrSetTernary t
+                && areDisjointSets(a, t.getConsequent())
+                && areDisjointSets(a, t.getAlternative())) {
+            return true;
+        }
+        Pair<AstClafer, Domain> oa = siblingOrigin(a);
+        Pair<AstClafer, Domain> ob = siblingOrigin(b);
+        return oa != null && ob != null && oa.getFst().equals(ob.getFst())
+                && !oa.getSnd().intersects(ob.getSnd());
+    }
+
+    private boolean arePairwiseDisjoint(IrSetExpr[] ops) {
+        if (ops.length <= 1) {
+            return true;
+        }
+        // O(k) fast path 1: pairwise disjoint envelopes.
+        Domain seenEnv = ops[0].getEnv();
+        boolean envDisjoint = true;
+        for (int i = 1; i < ops.length; i++) {
+            Domain opEnv = ops[i].getEnv();
+            if (seenEnv.intersects(opEnv)) {
+                envDisjoint = false;
+                break;
+            }
+            seenEnv = seenEnv.union(opEnv);
+        }
+        if (envDisjoint) {
+            return true;
+        }
+        // O(k) fast path 2: all operands are sibling sets of the same clafer
+        // (optionally with the same offset) under disjoint parent sets.
+        int commonOffset = ops[0] instanceof IrOffset o ? o.getOffset() : 0;
+        IrSetExpr firstBase = ops[0] instanceof IrOffset o ? o.getSet() : ops[0];
+        Pair<AstClafer, Domain> firstOrigin = siblingOrigin(firstBase);
+        if (firstOrigin != null) {
+            AstClafer clafer = firstOrigin.getFst();
+            Domain seenParents = firstOrigin.getSnd();
+            boolean allSameSibling = true;
+            for (int i = 1; i < ops.length; i++) {
+                int off = ops[i] instanceof IrOffset o ? o.getOffset() : 0;
+                if (off != commonOffset) {
+                    allSameSibling = false;
+                    break;
+                }
+                IrSetExpr base = ops[i] instanceof IrOffset o ? o.getSet() : ops[i];
+                Pair<AstClafer, Domain> origin = siblingOrigin(base);
+                if (origin == null || !clafer.equals(origin.getFst())
+                        || seenParents.intersects(origin.getSnd())) {
+                    allSameSibling = false;
+                    break;
+                }
+                seenParents = seenParents.union(origin.getSnd());
+            }
+            if (allSameSibling) {
+                return true;
+            }
+        }
+        for (int i = 0; i < ops.length; i++) {
+            for (int j = i + 1; j < ops.length; j++) {
+                if (!areDisjointSets(ops[i], ops[j])) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
 
     private IrBoolExpr simplifyConditional(IrBoolVar member, IrBoolExpr constraint) {
         if (member.isConstant()) {
@@ -2452,25 +2702,67 @@ public class AstCompiler {
                     asSet(compile(ast.right())));
         }
 
+        private void collectUnionOperands(AstSetExpr expr, ProductType supertype, List<AstSetExpr> out) {
+            if (expr instanceof AstUnion union && getCommonSupertype(union).equals(supertype)) {
+                collectUnionOperands(union.left(), supertype, out);
+                collectUnionOperands(union.right(), supertype, out);
+            } else {
+                out.add(expr);
+            }
+        }
+
+        private Domain addUnionOperand(IrSetExpr irOp, Set<IrSetExpr> seen, List<IrSetExpr> out, Domain constants) {
+            if (irOp instanceof IrSetUnion nested && nested.isDisjoint()) {
+                for (IrSetExpr sub : nested.getOperands()) {
+                    constants = addUnionOperand(sub, seen, out, constants);
+                }
+                return constants;
+            }
+            if (irOp instanceof IrOffset off && off.getSet() instanceof IrSetUnion nested && nested.isDisjoint()) {
+                for (IrSetExpr sub : nested.getOperands()) {
+                    constants = addUnionOperand(offset(sub, off.getOffset()), seen, out, constants);
+                }
+                return constants;
+            }
+            if (irOp.isConstant()) {
+                return constants.union(irOp.getKer());
+            }
+            if (seen.add(irOp)) {
+                out.add(irOp);
+            }
+            return constants;
+        }
+
         private IrExpr visit(AstUnion ast) {
-            if (getCommonSupertype(ast).arity() == 1
-                    && getCommonSupertype(ast).getClaferType() instanceof AstStringClafer) {
+            ProductType supertype = getCommonSupertype(ast);
+            if (supertype.arity() == 1 && supertype.getClaferType() instanceof AstStringClafer) {
                 throw new AstException("Choco supports unions of strings in equality and membership comparisons; "
                         + "this operation requires a single string. Parenthesize each concatenation before forming its union.");
             }
-            IrExpr left = compile(ast.left());
-            IrExpr right = compile(ast.right());
-
-            if (getCommonSupertype(ast).arity() == 1) {
-                if (Util.pairwise(
-                        getUnionType(ast.left()).stream().map(ProductType::getClaferType),
-                        getUnionType(ast.right()).stream().map(ProductType::getClaferType))
-                        .anyMatch(Pair.uncurry(AstUtil::isDisjoint))) {
-                    return unionDisjoint(asSet(left), asSet(right));
+            if (supertype.arity() == 1) {
+                List<AstSetExpr> astOperands = new ArrayList<>();
+                collectUnionOperands(ast, supertype, astOperands);
+                List<IrSetExpr> irOperands = new ArrayList<>(astOperands.size());
+                Set<IrSetExpr> seen = new HashSet<>();
+                Domain constants = EmptyDomain;
+                for (AstSetExpr astOp : astOperands) {
+                    constants = addUnionOperand(asSet(compile(astOp)), seen, irOperands, constants);
                 }
-                return union(asSet(left), asSet(right));
+                if (!constants.isEmpty()) {
+                    irOperands.add(constant(constants));
+                }
+                if (irOperands.isEmpty()) {
+                    return EmptySet;
+                }
+                if (irOperands.size() == 1) {
+                    return irOperands.get(0);
+                }
+                IrSetExpr[] ops = irOperands.toArray(new IrSetExpr[irOperands.size()]);
+                return arePairwiseDisjoint(ops) ? unionDisjoint(ops) : union(ops);
             }
 
+            IrExpr left = compile(ast.left());
+            IrExpr right = compile(ast.right());
             IrSetExpr[] leftArray = IrUtil.asArray(asRelation(left, getCommonSupertype(ast.left())));
             IrSetExpr[] rightArray = IrUtil.asArray(asRelation(right, getCommonSupertype(ast.left())));
             assert leftArray.length == rightArray.length;
