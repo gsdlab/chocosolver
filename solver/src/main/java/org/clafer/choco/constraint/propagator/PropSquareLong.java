@@ -61,6 +61,9 @@ public class PropSquareLong extends Propagator<IntVar> {
     public void propagate(int evtmask) throws ContradictionException {
         boolean changed;
         do {
+            if (product.getUB() < 0) {
+                fails();
+            }
             changed = product.updateLowerBound(0, this);
 
             int maxRoot = floorSqrt(product.getUB());
@@ -78,11 +81,13 @@ public class PropSquareLong extends Propagator<IntVar> {
             }
 
             long[] sq = squareBounds();
-            if (sq[0] > Integer.MAX_VALUE) {
+            if (sq[0] > product.getUB() || sq[1] < product.getLB()) {
                 fails();
             }
-            changed |= product.updateLowerBound((int) sq[0], this);
-            if (sq[1] < Integer.MAX_VALUE) {
+            if (sq[0] > product.getLB()) {
+                changed |= product.updateLowerBound((int) sq[0], this);
+            }
+            if (sq[1] < product.getUB()) {
                 changed |= product.updateUpperBound((int) sq[1], this);
             }
         } while (changed);
@@ -95,6 +100,15 @@ public class PropSquareLong extends Propagator<IntVar> {
         }
         long[] sq = squareBounds();
         if (sq[1] < product.getLB() || sq[0] > product.getUB()) {
+            return ESat.FALSE;
+        }
+        long ylb = Math.max(0L, product.getLB());
+        int minRoot = ceilSqrt(ylb);
+        int maxRoot = floorSqrt(product.getUB());
+        if (minRoot > maxRoot) {
+            return ESat.FALSE;
+        }
+        if (minRoot == maxRoot && !root.contains(minRoot) && !root.contains(-minRoot)) {
             return ESat.FALSE;
         }
         if (isCompletelyInstantiated()) {

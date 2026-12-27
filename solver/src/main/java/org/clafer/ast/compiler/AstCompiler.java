@@ -1,6 +1,7 @@
 package org.clafer.ast.compiler;
 
 import gnu.trove.list.array.TIntArrayList;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -123,6 +124,7 @@ import org.clafer.ir.IrExpr;
 import org.clafer.ir.IrIntArrayExpr;
 import org.clafer.ir.IrIntExpr;
 import org.clafer.ir.IrIntVar;
+import org.clafer.ir.IrJoinFunction;
 import org.clafer.ir.IrJoinRelation;
 import org.clafer.ir.IrMask;
 import org.clafer.ir.IrModule;
@@ -136,6 +138,7 @@ import org.clafer.ir.IrSetIntersection;
 import org.clafer.ir.IrSetTernary;
 import org.clafer.ir.IrSetUnion;
 import org.clafer.ir.IrSetVar;
+import org.clafer.ir.IrSingleton;
 import org.clafer.ir.IrStringExpr;
 import org.clafer.ir.IrStringVar;
 import org.clafer.ir.IrUtil;
@@ -192,7 +195,7 @@ import static org.clafer.ir.Irs.min;
 import static org.clafer.ir.Irs.minus;
 import static org.clafer.ir.Irs.mod;
 import static org.clafer.ir.Irs.mul;
-import static org.clafer.ir.Irs.mulBoundDomain;
+import static org.clafer.ir.Irs.requireExactIntDomain;
 import static org.clafer.ir.Irs.not;
 import static org.clafer.ir.Irs.notEqual;
 import static org.clafer.ir.Irs.notMember;
@@ -468,6 +471,7 @@ public class AstCompiler {
         for (Entry<Objective, AstSetExpr> objective : objectives.entrySet()) {
             IrIntExpr objectiveExpr = expressionCompiler.asInt(
                     expressionCompiler.compile(objective.getValue()));
+            requireExactIntDomain(objectiveExpr, "objective expression");
             IrIntVar objectiveVar = domainInt("Objective" + objective.getKey(),
                     objectiveExpr.getDomain());
             module.addConstraint(equal(objectiveVar, objectiveExpr));
@@ -2448,6 +2452,19 @@ public class AstCompiler {
                 }
             }
 
+            if (left instanceof IrSetExpr setLeft && right instanceof IrIntExpr intRight && !intRight.hasExactIntDomain()) {
+                IrBoolExpr eq = trySetEqualsWideInt(setLeft, intRight);
+                if (eq != null) {
+                    return AstSetTest.Op.Equal.equals(ast.op()) ? eq : not(eq);
+                }
+            }
+            if (right instanceof IrSetExpr setRight && left instanceof IrIntExpr intLeft && !intLeft.hasExactIntDomain()) {
+                IrBoolExpr eq = trySetEqualsWideInt(setRight, intLeft);
+                if (eq != null) {
+                    return AstSetTest.Op.Equal.equals(ast.op()) ? eq : not(eq);
+                }
+            }
+
             switch (ast.op()) {
                 case Equal:
                     return equal(asSet(left), asSet(right));
@@ -2456,6 +2473,29 @@ public class AstCompiler {
                 default:
                     throw new AstException();
             }
+        }
+
+        private IrBoolExpr trySetEqualsWideInt(IrSetExpr set, IrIntExpr val) {
+            if (set.getCard().getHighBound() == 0 || set.getEnv().isEmpty()) {
+                return False;
+            }
+            if (BigInteger.valueOf(set.getEnv().getHighBound()).compareTo(val.getLowBoundBig()) < 0
+                    || BigInteger.valueOf(set.getEnv().getLowBound()).compareTo(val.getHighBoundBig()) > 0) {
+                return False;
+            }
+            if (set instanceof IrJoinFunction jf && jf.getTake().getEnv().sizeLong() == 1L) {
+                int idx = jf.getTake().getEnv().getLowBound();
+                return and(member(constant(idx), jf.getTake()), equal(get(jf.getRefs(), idx), val));
+            }
+            if (set instanceof IrSetTernary tern) {
+                if (tern.getConsequent() instanceof IrSingleton s && tern.getAlternative().getCard().getHighBound() == 0) {
+                    return and(tern.getAntecedent(), equal(s.getValue(), val));
+                }
+                if (tern.getAlternative() instanceof IrSingleton s && tern.getConsequent().getCard().getHighBound() == 0) {
+                    return and(not(tern.getAntecedent()), equal(s.getValue(), val));
+                }
+            }
+            return null;
         }
 
         private IrExpr visit(AstCompare ast) {
@@ -2483,17 +2523,11 @@ public class AstCompiler {
                 case Sub:
                     return sub(operands);
                 case Mul:
-                    IrBoolExpr member = currentGuard();
                     // A decimal times an integer is limited by the range of decimals.
                     Domain mulRange = getType(ast).isDecimal() ? getDecimalRange() : getMulRange();
                     IrIntExpr product = operands[0];
                     for (int i = 1; i < operands.length; i++) {
-                        IrIntExpr operand = operands[i];
-                        Domain mulBoundDomain = mulBoundDomain(product.getDomain(), operand.getDomain());
-                        if (!mulBoundDomain.isSubsetOf(mulRange)) {
-                            operand = ternary(member, operands[i], Zero);
-                        }
-                        product = mul(product, operand, mulRange);
+                        product = mul(product, operands[i], mulRange);
                     }
                     return product;
                 case Div:

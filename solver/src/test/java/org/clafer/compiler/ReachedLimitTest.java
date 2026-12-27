@@ -198,7 +198,9 @@ public class ReachedLimitTest {
                         mul(joinRef(b), joinRef(b), joinRef(b)),
                         mul(joinRef(c), joinRef(c), joinRef(c)))));
 
-        ClaferUnsat solver = ClaferCompiler.compileUnsat(model, Scope.defaultScope(10).intLow(2).intHigh(1000));
+        // With scope 10 and intHigh 100, joinRef(A) sums up to 965 and 965^3 + 965^3
+        // fits in int32 without clamping while remaining hard enough to time out at 1000 ms.
+        ClaferUnsat solver = ClaferCompiler.compileUnsat(model, Scope.defaultScope(10).intLow(2).intHigh(100));
         long start = System.nanoTime();
         solver.limitTime(1000);
         try {
@@ -222,7 +224,9 @@ public class ReachedLimitTest {
                         mul(joinRef(b), joinRef(b), joinRef(b)),
                         mul(joinRef(c), joinRef(c), joinRef(c)))));
 
-        ClaferUnsat solver = ClaferCompiler.compileUnsat(model, Scope.defaultScope(10).intLow(2).intHigh(1000));
+        // With scope 10 and intHigh 100, joinRef(A) sums up to 965 and 965^3 + 965^3
+        // fits in int32 without clamping while remaining hard enough to time out at 1000 ms.
+        ClaferUnsat solver = ClaferCompiler.compileUnsat(model, Scope.defaultScope(10).intLow(2).intHigh(100));
         long start = System.nanoTime();
         solver.limitTime(1000);
         try {

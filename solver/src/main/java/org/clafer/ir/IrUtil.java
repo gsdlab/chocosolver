@@ -1,5 +1,6 @@
 package org.clafer.ir;
 
+import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
@@ -23,12 +24,12 @@ public class IrUtil {
         if (is.length == 0) {
             return new int[0];
         }
-        if (is[0].getDomain().isConstant()) {
+        if (is[0].isConstant()) {
             int[] constant = new int[is.length];
-            constant[0] = is[0].getDomain().getLowBound();
+            constant[0] = is[0].getLowBound();
             for (int i = 1; i < is.length; i++) {
-                if (is[i].getDomain().isConstant()) {
-                    constant[i] = is[i].getDomain().getLowBound();
+                if (is[i].isConstant()) {
+                    constant[i] = is[i].getLowBound();
                 } else {
                     return null;
                 }
@@ -148,25 +149,44 @@ public class IrUtil {
         if (a.equals(b)) {
             return Ordering.EQ;
         }
-        Domain da = a.getDomain();
-        Domain db = b.getDomain();
-        if (da.isConstant() && db.isConstant() && da.getLowBound() == db.getLowBound()) {
+        if (a.isConstant() && b.isConstant() && a.getLowBound() == b.getLowBound()) {
             return Ordering.EQ;
         }
-        int aLb = da.getLowBound();
-        int aUb = da.getHighBound();
-        int bLb = db.getLowBound();
-        int bUb = db.getHighBound();
-        if (aLb > bUb) {
+        if (a.hasExactIntDomain() && b.hasExactIntDomain()) {
+            int aLb = a.getLowBound();
+            int aUb = a.getHighBound();
+            int bLb = b.getLowBound();
+            int bUb = b.getHighBound();
+            if (aLb > bUb) {
+                return Ordering.GT;
+            }
+            if (aLb >= bUb) {
+                return Ordering.GE;
+            }
+            if (aUb < bLb) {
+                return Ordering.LT;
+            }
+            if (aUb <= bLb) {
+                return Ordering.LE;
+            }
+            return Ordering.UNKNOWN;
+        }
+        BigInteger aLb = a.getLowBoundBig();
+        BigInteger aUb = a.getHighBoundBig();
+        BigInteger bLb = b.getLowBoundBig();
+        BigInteger bUb = b.getHighBoundBig();
+        int lbCmp = aLb.compareTo(bUb);
+        if (lbCmp > 0) {
             return Ordering.GT;
         }
-        if (aLb >= bUb) {
+        if (lbCmp == 0) {
             return Ordering.GE;
         }
-        if (aUb < bLb) {
+        int ubCmp = aUb.compareTo(bLb);
+        if (ubCmp < 0) {
             return Ordering.LT;
         }
-        if (aUb <= bLb) {
+        if (ubCmp == 0) {
             return Ordering.LE;
         }
         return Ordering.UNKNOWN;
@@ -230,6 +250,93 @@ public class IrUtil {
         constraint.accept(VariableFinder, variables);
         return variables;
     }
+
+    private static final long WIDE_MUL_OPERAND_SIZE = 1L << 10;
+
+    /**
+     * Returns {@code true} if {@code mul} has non-exact/unrepresentable bounds
+     * or multiplies two non-constant operands where at least one has a wide domain.
+     */
+    public static boolean isWideMul(IrMul mul) {
+        if (!mul.hasExactIntDomain() || !Irs.hasRepresentableIntSpan(mul)) {
+            return true;
+        }
+        IrIntExpr a = mul.getMultiplicand();
+        IrIntExpr b = mul.getMultiplier();
+        if (!a.isConstant() && !b.isConstant()) {
+            long aSize = a.hasExactIntDomain() ? a.getDomain().sizeLong() : Long.MAX_VALUE;
+            long bSize = b.hasExactIntDomain() ? b.getDomain().sizeLong() : Long.MAX_VALUE;
+            return aSize > WIDE_MUL_OPERAND_SIZE || bSize > WIDE_MUL_OPERAND_SIZE;
+        }
+        return false;
+    }
+
+    public static boolean containsWideMul(IrBoolExpr expr) {
+        boolean[] found = new boolean[]{false};
+        WideMulFinder.traverse(expr, found);
+        return found[0];
+    }
+
+    private static final IrTraverser<boolean[]> WideMulFinder
+            = new IrTraverser<boolean[]>() {
+
+                @Override
+                public void traverse(IrBoolExpr expr, boolean[] found) {
+                    if (!found[0]) {
+                        super.traverse(expr, found);
+                    }
+                }
+
+                @Override
+                public void traverse(IrIntExpr expr, boolean[] found) {
+                    if (!found[0]) {
+                        super.traverse(expr, found);
+                    }
+                }
+
+                @Override
+                public void traverse(IrSetExpr expr, boolean[] found) {
+                    if (!found[0]) {
+                        super.traverse(expr, found);
+                    }
+                }
+
+                @Override
+                public void traverse(IrStringExpr expr, boolean[] found) {
+                    if (!found[0]) {
+                        super.traverse(expr, found);
+                    }
+                }
+
+                @Override
+                public Void visit(IrNot ir, boolean[] found) {
+                    traverse(ir.getExpr(), found);
+                    return null;
+                }
+
+                @Override
+                public Void visit(IrSortSets ir, boolean[] found) {
+                    traverse(ir.getSets(), found);
+                    traverse(ir.getBounds(), found);
+                    return null;
+                }
+
+                @Override
+                public Void visit(IrConnected ir, boolean[] found) {
+                    traverse(ir.getNodes(), found);
+                    traverse(ir.getRelation(), found);
+                    return null;
+                }
+
+                @Override
+                public Void visit(IrMul ir, boolean[] found) {
+                    if (isWideMul(ir)) {
+                        found[0] = true;
+                        return null;
+                    }
+                    return super.visit(ir, found);
+                }
+            };
 
     public static enum Ordering {
 

@@ -12,8 +12,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.clafer.collection.Pair;
+import org.clafer.common.IntegerRangeException;
 import org.clafer.common.UnsatisfiableException;
 import org.clafer.domain.Domain;
+import org.clafer.domain.Domains;
 import org.clafer.ir.IllegalIntException;
 import org.clafer.ir.IllegalSetException;
 import org.clafer.ir.IllegalStringException;
@@ -33,6 +35,7 @@ import org.clafer.ir.IrConnected;
 import org.clafer.ir.IrCount;
 import org.clafer.ir.IrElement;
 import org.clafer.ir.IrIfOnlyIf;
+import org.clafer.ir.IrIfThenElse;
 import org.clafer.ir.IrIntChannel;
 import org.clafer.ir.IrIntVar;
 import org.clafer.ir.IrJoinFunction;
@@ -44,6 +47,8 @@ import org.clafer.ir.IrMul;
 import org.clafer.ir.IrNot;
 import org.clafer.ir.IrNotMember;
 import org.clafer.ir.IrOffset;
+import org.clafer.ir.IrOne;
+import org.clafer.ir.IrOr;
 import org.clafer.ir.IrRegister;
 import org.clafer.ir.IrSelectN;
 import org.clafer.ir.IrSetDifference;
@@ -62,6 +67,7 @@ import org.clafer.ir.IrStringVar;
 import org.clafer.ir.IrSubsetEq;
 import org.clafer.ir.IrTernary;
 import org.clafer.ir.IrTraverser;
+import org.clafer.ir.IrUtil;
 import org.clafer.ir.IrVar;
 import org.clafer.ir.Irs;
 
@@ -77,6 +83,12 @@ public class FBBT {
 
     private static final int HYP_ID = -1;
     private static final IrBoolExpr SATISFIED = Irs.True;
+    private static final int MAX_OR_DISJUNCTION_OPERANDS = 8;
+    private static final int MAX_OR_DISJUNCTION_PASSES = 4;
+    private static final int MAX_DISJUNCTION_SPECULATIVE_REWRITES = 256;
+    private static final int MAX_DISJUNCTION_SPECULATIVE_ITERS = 32;
+    private static final long MAX_DISJUNCTION_ENUM_SIZE = 1L << 16;
+    private static final long MAX_DISJUNCTION_ENUM_SPAN = 1L << 28;
 
     private final Map<Class<?>, BoolDeducer<?>> boolDeducers;
     private final Map<Class<?>, IntDeducer<?>> intDeducers;
@@ -156,6 +168,22 @@ public class FBBT {
             }
         }
 
+        for (int pass = 0; pass < MAX_OR_DISJUNCTION_PASSES; pass++) {
+            boolean progress = false;
+            for (int i = 0; i < state.constraints.length; i++) {
+                IrBoolExpr expr = state.constraints[i];
+                if (expr != null) {
+                    IrBoolExpr[] branches = extractDisjunctionBranches(expr, processed);
+                    if (branches != null && constructiveDisjunctionBranchesAtFixpoint(branches, state, total)) {
+                        progress = true;
+                    }
+                }
+            }
+            if (!progress) {
+                break;
+            }
+        }
+
         return new Pair<>(total.toCoalesce(), state.toModule());
     }
 
@@ -181,6 +209,9 @@ public class FBBT {
             }
         } catch (UnsatisfiableException e) {
             deduction.contradiction(case1);
+        } catch (IntegerRangeException e) {
+            // Speculative tightening hit an unrepresentable constant intermediate;
+            // fall back to propagating only the non-speculative deduction.
         }
 
         CoalesceBuilder total = new CoalesceBuilder();
@@ -204,10 +235,246 @@ public class FBBT {
             }
         } catch (UnsatisfiableException e) {
             deduction.contradiction(case1);
+        } catch (IntegerRangeException e) {
+            // Speculative tightening hit an unrepresentable constant intermediate
+            // (e.g. a branch narrowing x to 60000 inside x * x); skip constructive
+            // disjunction for this boolean rather than aborting compilation.
+            return;
         }
 
         if (!deduction.isEmpty()) {
             propagateDeductionPermanent(deduction, state, total);
+        }
+    }
+
+    private static IrBoolVar boolLiteralVar(IrBoolExpr expr) {
+        if (expr instanceof IrBoolVar var) {
+            return var;
+        }
+        if (expr instanceof IrNot not && not.getExpr() instanceof IrBoolVar var) {
+            return var;
+        }
+        return null;
+    }
+
+    private static boolean shouldRunOrConstructiveDisjunction(IrOr or, Set<IrVar> processed) {
+        IrBoolExpr[] operands = or.getOperands();
+        if (operands.length < 2 || operands.length > MAX_OR_DISJUNCTION_OPERANDS) {
+            return false;
+        }
+        if (operands.length == 2) {
+            IrBoolVar v0 = boolLiteralVar(operands[0]);
+            IrBoolVar v1 = boolLiteralVar(operands[1]);
+            if ((v0 != null && processed.contains(v0)) || (v1 != null && processed.contains(v1))) {
+                return false;
+            }
+        }
+        boolean allProcessedBoolLiterals = true;
+        for (IrBoolExpr operand : operands) {
+            IrBoolVar var = boolLiteralVar(operand);
+            if (var == null || !processed.contains(var)) {
+                allProcessedBoolLiterals = false;
+                break;
+            }
+        }
+        return !allProcessedBoolLiterals;
+    }
+
+    private static boolean allBoolLiterals(IrBoolExpr[] operands) {
+        for (IrBoolExpr operand : operands) {
+            if (boolLiteralVar(operand) == null) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static IrBoolExpr[] extractDisjunctionBranches(IrBoolExpr expr, Set<IrVar> processed) {
+        if (expr instanceof IrOr or) {
+            IrBoolExpr[] operands = or.getOperands();
+            if (!shouldRunOrConstructiveDisjunction(or, processed) || allBoolLiterals(operands)
+                    || !IrUtil.containsWideMul(or)) {
+                return null;
+            }
+            return operands;
+        }
+        if (expr instanceof IrOne one) {
+            IrBoolExpr[] operands = one.getOperands();
+            if (operands.length < 2 || operands.length > MAX_OR_DISJUNCTION_OPERANDS
+                    || allBoolLiterals(operands) || !IrUtil.containsWideMul(one)) {
+                return null;
+            }
+            return operands;
+        }
+        if (expr instanceof IrIfThenElse ite) {
+            IrBoolVar condVar = boolLiteralVar(ite.getAntecedent());
+            if ((condVar != null && processed.contains(condVar)) || !IrUtil.containsWideMul(ite)) {
+                return null;
+            }
+            return new IrBoolExpr[]{
+                Irs.and(ite.getAntecedent(), ite.getConsequent()),
+                Irs.and(ite.getAntecedent().negate(), ite.getAlternative())
+            };
+        }
+        if (expr instanceof IrIfOnlyIf iff) {
+            IrBoolVar leftVar = boolLiteralVar(iff.getLeft());
+            IrBoolVar rightVar = boolLiteralVar(iff.getRight());
+            if ((leftVar != null && rightVar != null)
+                    || (leftVar != null && processed.contains(leftVar))
+                    || (rightVar != null && processed.contains(rightVar))
+                    || !IrUtil.containsWideMul(iff)) {
+                return null;
+            }
+            return new IrBoolExpr[]{
+                Irs.and(iff.getLeft(), iff.getRight()),
+                Irs.and(iff.getLeft().negate(), iff.getRight().negate())
+            };
+        }
+        return null;
+    }
+
+    private boolean constructiveDisjunctionBranchesAtFixpoint(
+            IrBoolExpr[] operands,
+            IndexedState state,
+            CoalesceBuilder total) {
+        int k = operands.length;
+        Deduction[] initDeductions = new Deduction[k];
+        boolean[] dead = new boolean[k];
+        int aliveCount = 0;
+        int lastAlive = -1;
+        boolean anyAliveEmpty = false;
+        for (int j = 0; j < k; j++) {
+            Deduction d = new Deduction(boolDeducers, intDeducers, setDeducers);
+            try {
+                d.tautology(operands[j]);
+                assert d.checkInvariants();
+                initDeductions[j] = d;
+                aliveCount++;
+                lastAlive = j;
+                if (d.isEmpty()) {
+                    anyAliveEmpty = true;
+                }
+            } catch (UnsatisfiableException e) {
+                dead[j] = true;
+            } catch (IntegerRangeException e) {
+                return false;
+            }
+        }
+        if (aliveCount == 0) {
+            throw new UnsatisfiableException();
+        }
+        if (aliveCount == 1) {
+            Deduction forced = initDeductions[lastAlive];
+            for (int j = 0; j < k; j++) {
+                if (dead[j]) {
+                    forced.contradiction(operands[j]);
+                }
+            }
+            if (!forced.isEmpty()) {
+                propagateDeductionPermanent(forced, state, total);
+                return true;
+            }
+            return false;
+        }
+        if (anyAliveEmpty) {
+            return false;
+        }
+
+        List<Coalesce> coalesces = new ArrayList<>(aliveCount);
+        List<IrBoolExpr> survivingOps = new ArrayList<>(aliveCount);
+        List<IrBoolExpr> deadOps = new ArrayList<>();
+        Set<IrIntVar> commonInts = null;
+        Set<IrSetVar> commonSets = null;
+
+        for (int j = 0; j < k; j++) {
+            if (dead[j]) {
+                deadOps.add(operands[j]);
+                continue;
+            }
+            try {
+                Coalesce c = propagateSpeculativeWithDeduction(
+                        state, initDeductions[j], operands[j],
+                        MAX_DISJUNCTION_SPECULATIVE_REWRITES,
+                        MAX_DISJUNCTION_SPECULATIVE_ITERS);
+                coalesces.add(c);
+                survivingOps.add(operands[j]);
+                if (coalesces.size() == 1) {
+                    commonInts = new HashSet<>(c.intMap().keySet());
+                    commonSets = new HashSet<>(c.setMap().keySet());
+                } else {
+                    commonInts.retainAll(c.intMap().keySet());
+                    commonSets.retainAll(c.setMap().keySet());
+                    if (commonInts.isEmpty() && commonSets.isEmpty()) {
+                        return false;
+                    }
+                }
+            } catch (UnsatisfiableException e) {
+                deadOps.add(operands[j]);
+            } catch (IntegerRangeException e) {
+                return false;
+            }
+        }
+
+        if (survivingOps.isEmpty()) {
+            throw new UnsatisfiableException();
+        }
+        Deduction deduction = new Deduction(boolDeducers, intDeducers, setDeducers);
+        for (IrBoolExpr dOp : deadOps) {
+            deduction.contradiction(dOp);
+        }
+        if (survivingOps.size() == 1) {
+            deduction.tautology(survivingOps.get(0));
+        } else {
+            combineCoalesces(coalesces, commonInts, commonSets, deduction);
+        }
+        if (!deduction.isEmpty()) {
+            propagateDeductionPermanent(deduction, state, total);
+            return true;
+        }
+        return false;
+    }
+
+    private static Domain safeDisjunctionUnion(Domain a, Domain b) {
+        Domain union = a.union(b);
+        if (!union.isBounded()) {
+            long span = (long) union.getHighBound() - (long) union.getLowBound();
+            if (union.sizeLong() > MAX_DISJUNCTION_ENUM_SIZE || span > MAX_DISJUNCTION_ENUM_SPAN) {
+                return Domains.boundDomain(union.getLowBound(), union.getHighBound());
+            }
+        }
+        return union;
+    }
+
+    private static void combineCoalesces(
+            List<Coalesce> coalesces,
+            Set<IrIntVar> commonInts,
+            Set<IrSetVar> commonSets,
+            Deduction deduction) {
+        if (commonInts != null && !commonInts.isEmpty()) {
+            for (IrIntVar key : commonInts) {
+                Domain combine = coalesces.get(0).intMap().get(key).getDomain();
+                for (int i = 1; i < coalesces.size(); i++) {
+                    combine = safeDisjunctionUnion(combine, coalesces.get(i).intMap().get(key).getDomain());
+                }
+                deduction.within(key, combine);
+            }
+        }
+        if (commonSets != null && !commonSets.isEmpty()) {
+            for (IrSetVar key : commonSets) {
+                IrSetVar first = coalesces.get(0).setMap().get(key);
+                Domain combineKer = first.getKer();
+                Domain combineEnv = first.getEnv();
+                Domain combineCard = first.getCard();
+                for (int i = 1; i < coalesces.size(); i++) {
+                    IrSetVar next = coalesces.get(i).setMap().get(key);
+                    combineKer = combineKer.intersection(next.getKer());
+                    combineEnv = combineEnv.union(next.getEnv());
+                    combineCard = safeDisjunctionUnion(combineCard, next.getCard());
+                }
+                deduction.kerContains(key, combineKer);
+                deduction.envSubsetOf(key, combineEnv);
+                deduction.cardWithin(key, combineCard);
+            }
         }
     }
 
@@ -221,7 +488,7 @@ public class FBBT {
                 IrIntVar key = entry.getKey();
                 IrIntVar value2 = larger.get(key);
                 if (value2 != null) {
-                    Domain combine = entry.getValue().getDomain().union(value2.getDomain());
+                    Domain combine = safeDisjunctionUnion(entry.getValue().getDomain(), value2.getDomain());
                     deduction.within(key, combine);
                 }
             }
@@ -320,6 +587,20 @@ public class FBBT {
                 return new Coalesce();
             }
 
+            return propagateSpeculativeWithDeduction(base, deduction, hypothesis,
+                    Integer.MAX_VALUE, Integer.MAX_VALUE);
+        } catch (IllegalIntException | IllegalSetException | IllegalStringException e) {
+            throw new UnsatisfiableException(e);
+        }
+    }
+
+    private Coalesce propagateSpeculativeWithDeduction(
+            IndexedState base,
+            Deduction deduction,
+            IrBoolExpr hypothesis,
+            int maxRewrites,
+            int maxIterations) {
+        try {
             SpeculativeOverlay overlay = new SpeculativeOverlay(base, hypothesis);
             Coalesce cur = deduction.applyIndexed(
                     overlay::activeSetsForCard,
@@ -334,22 +615,49 @@ public class FBBT {
 
             List<IrBoolExpr> changed = new ArrayList<>();
             TIntHashSet affectedIds = new TIntHashSet();
+            int remainingBudget = maxRewrites;
+            int iterations = 0;
             while (!cur.isEmpty()) {
+                if (iterations++ >= maxIterations) {
+                    // Everything already in acc is a sound over-approximation for this branch.
+                    break;
+                }
                 changed.clear();
                 affectedIds.clear();
-                overlay.apply(cur, affectedIds, changed);
+                int rewritten;
+                try {
+                    rewritten = overlay.apply(cur, affectedIds, changed, remainingBudget);
+                } catch (IntegerRangeException e) {
+                    // Substituting a branch's narrowed constant into an unrelated
+                    // constraint (e.g. z = 100000000 into z * z <= 3) can overflow
+                    // constant folding. Everything already in acc is a sound
+                    // over-approximation for this branch, so stop propagating here.
+                    break;
+                }
+                if (rewritten < 0) {
+                    // Hit speculative rewrite budget before rewriting affected constraints;
+                    // keep the sound narrowing already accumulated in acc.
+                    break;
+                }
+                if (remainingBudget != Integer.MAX_VALUE) {
+                    remainingBudget -= rewritten;
+                }
                 if (changed.isEmpty()) {
                     break;
                 }
                 Deduction next = new Deduction(boolDeducers, intDeducers, setDeducers);
-                for (int i = 0, n = changed.size(); i < n; i++) {
-                    next.tautology(changed.get(i));
+                try {
+                    for (int i = 0, n = changed.size(); i < n; i++) {
+                        next.tautology(changed.get(i));
+                    }
+                    assert next.checkInvariants();
+                    cur = next.applyIndexed(
+                            overlay::activeSetsForCard,
+                            overlay::activeStringsForLength,
+                            base.hasStrings);
+                } catch (IntegerRangeException e) {
+                    break;
                 }
-                assert next.checkInvariants();
-                cur = next.applyIndexed(
-                        overlay::activeSetsForCard,
-                        overlay::activeStringsForLength,
-                        base.hasStrings);
                 if (!cur.isEmpty()) {
                     acc.compose(cur);
                 }
@@ -912,7 +1220,7 @@ public class FBBT {
             traverser.traverse(expr, id);
         }
 
-        void apply(Coalesce coalesce, TIntHashSet affectedIds, List<IrBoolExpr> changed) {
+        int apply(Coalesce coalesce, TIntHashSet affectedIds, List<IrBoolExpr> changed, int maxRewrites) {
             Map<IrIntVar, IrIntVar> intMap = coalesce.intMap();
             Map<IrSetVar, IrSetVar> setMap = coalesce.setMap();
 
@@ -947,6 +1255,9 @@ public class FBBT {
                         }
                     }
                 }
+            }
+            if (affectedIds.size() > maxRewrites) {
+                return -1;
             }
 
             if (!setMap.isEmpty()) {
@@ -1057,6 +1368,7 @@ public class FBBT {
                 }
             }
 
+            int rewritten = 0;
             TIntIterator iter = affectedIds.iterator();
             while (iter.hasNext()) {
                 int id = iter.next();
@@ -1064,6 +1376,7 @@ public class FBBT {
                     if (hypExpr == null) {
                         continue;
                     }
+                    rewritten++;
                     IrBoolExpr newHyp = coalesce.rewrite(hypExpr, null);
                     if (newHyp.getDomain().isFalse()) {
                         throw new UnsatisfiableException();
@@ -1088,6 +1401,7 @@ public class FBBT {
                         continue;
                     }
                 }
+                rewritten++;
                 IrBoolExpr newExpr = coalesce.rewrite(oldExpr, null);
                 if (newExpr.getDomain().isFalse()) {
                     throw new UnsatisfiableException();
@@ -1101,6 +1415,7 @@ public class FBBT {
                     }
                 }
             }
+            return rewritten;
         }
     }
 }

@@ -421,6 +421,90 @@ public class PropUtilTest {
     }
 
     @Test
+    public void testDomSubsetEnvBoundedScaleView() throws ContradictionException {
+        Model model = new Model();
+        IntVar sum = model.intVar("sum", -600_000, 600_000, true);
+        IntVar scaled = model.mul(sum, 1000);
+        int[] env = new int[201];
+        for (int i = 0; i < env.length; i++) {
+            env[i] = (i - 100) * 1000;
+        }
+        SetVar set = model.setVar("s", new int[]{}, env);
+
+        boolean changed = PropUtil.domSubsetEnv(scaled, set, Cause.Null);
+        assertTrue(changed);
+        assertEquals(-100, sum.getLB());
+        assertEquals(100, sum.getUB());
+
+        // Calling again at fixpoint reports no change.
+        assertEquals(false, PropUtil.domSubsetEnv(scaled, set, Cause.Null));
+    }
+
+    @Test
+    public void testDomSubsetDomAndTernaryBoundedEquivalence() throws ContradictionException {
+        Model model = new Model();
+        for (int i = 0; i < 500; i++) {
+            int lb = randInt();
+            int ub = lb + rand.nextInt(problemSize) + 1;
+            IntVar base = model.intVar("b" + i, lb, ub, true);
+            IntVar sub = (i % 2 == 0) ? base : model.mul(base, (i % 4 == 1) ? 2 : -3);
+            IntVar sup = randIntVar("sup" + i, model);
+
+            int expectedMin = Integer.MAX_VALUE;
+            int expectedMax = Integer.MIN_VALUE;
+            for (int v : PropUtil.iterateDom(sub)) {
+                if (sup.contains(v)) {
+                    expectedMin = Math.min(expectedMin, v);
+                    expectedMax = Math.max(expectedMax, v);
+                }
+            }
+            assertEquals(expectedMin, PropUtil.getDomIntersectDom(sub, sup));
+            assertEquals(expectedMax, PropUtil.getMaxDomIntersectDom(sub, sup));
+            if (expectedMin != Integer.MAX_VALUE) {
+                int origLb = sub.getLB();
+                int origUb = sub.getUB();
+                boolean changed = PropUtil.domSubsetDom(sub, sup, Cause.Null);
+                assertEquals(expectedMin, sub.getLB());
+                assertEquals(expectedMax, sub.getUB());
+                assertEquals(origLb != expectedMin || origUb != expectedMax, changed);
+            } else {
+                try {
+                    PropUtil.domSubsetDom(sub, sup, Cause.Null);
+                    fail("Expected contradiction for disjoint bounded domSubsetDom");
+                } catch (ContradictionException expected) {
+                    // expected
+                }
+            }
+        }
+
+        // Verify PropTernary on a bounded result + scaled consequent matches brute-force solutions.
+        Model m = new Model();
+        org.chocosolver.solver.variables.BoolVar cond = m.boolVar("c");
+        IntVar x = m.intVar("x", -5, 5, true);
+        IntVar cons = m.mul(x, -2);
+        IntVar alt = m.intVar("alt", -3, 3, true);
+        IntVar res = m.intVar("res", -7, 7, true);
+        new org.chocosolver.solver.constraints.Constraint("TERNARY",
+                new PropTernary(cond, res, cons, alt)).post();
+        java.util.Set<String> actual = new java.util.HashSet<>();
+        while (m.getSolver().solve()) {
+            actual.add(cond.getValue() + "," + x.getValue() + "," + alt.getValue() + "," + res.getValue());
+        }
+        java.util.Set<String> expected = new java.util.HashSet<>();
+        for (int c = 0; c <= 1; c++) {
+            for (int xv = -5; xv <= 5; xv++) {
+                for (int av = -3; av <= 3; av++) {
+                    int rv = c == 1 ? -2 * xv : av;
+                    if (rv >= -7 && rv <= 7) {
+                        expected.add(c + "," + xv + "," + av + "," + rv);
+                    }
+                }
+            }
+        }
+        assertEquals(expected, actual);
+    }
+
+    @Test
     public void testKerSubsetKer() throws ContradictionException {
         Model model = new Model();
         for (int i = 0; i < 100; i++) {

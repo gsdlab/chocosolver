@@ -182,4 +182,101 @@ public class FBBTTest {
         assertEquals(Domains.constantDomain(1), result.getFst().get(s2.getCardVar()).getDomain());
         assertEquals(Domains.constantDomain(2), result.getFst().get(x).getDomain());
     }
+
+    @Test public void widePowerAndProductInverseDeductionAndOrDisjunction() {
+        Domain wideRange = Domains.boundDomain(-100_000_000, 100_000_000);
+
+        // z * z <= 3 | z = 7 narrows z from +/-1e8 to {-1, 0, 1, 7}.
+        IrModule m1 = new IrModule();
+        IrIntVar z1 = boundInt("z1", -100_000_000, 100_000_000);
+        m1.addConstraint(org.clafer.ir.Irs.or(
+                lessThanEqual(org.clafer.ir.Irs.mul(z1, z1, wideRange), constant(3)),
+                equal(z1, constant(7))));
+        assertEquals(Domains.enumDomain(-1, 0, 1, 7),
+                new FBBT().propagateAndConstructiveDisjunction(m1).getFst().get(z1).getDomain());
+
+        // z * z <= 3 | z * z * z = -8 narrows z to {-2, -1, 0, 1}.
+        IrModule m2 = new IrModule();
+        IrIntVar z2 = boundInt("z2", -100_000_000, 100_000_000);
+        m2.addConstraint(org.clafer.ir.Irs.or(
+                lessThanEqual(org.clafer.ir.Irs.mul(z2, z2, wideRange), constant(3)),
+                equal(org.clafer.ir.Irs.mul(org.clafer.ir.Irs.mul(z2, z2, wideRange), z2, wideRange), constant(-8))));
+        assertEquals(Domains.boundDomain(-2, 1),
+                new FBBT().propagateAndConstructiveDisjunction(m2).getFst().get(z2).getDomain());
+
+        // Even-power interior hole: (z * z >= 4 && z * z <= 9) | z = 7 -> {-3, -2, 2, 3, 7}.
+        IrModule m3 = new IrModule();
+        IrIntVar z3 = boundInt("z3", -100_000_000, 100_000_000);
+        var z3Sq = org.clafer.ir.Irs.mul(z3, z3, wideRange);
+        m3.addConstraint(org.clafer.ir.Irs.or(
+                org.clafer.ir.Irs.and(greaterThanEqual(z3Sq, constant(4)), lessThanEqual(z3Sq, constant(9))),
+                equal(z3, constant(7))));
+        assertEquals(Domains.enumDomain(-3, -2, 2, 3, 7),
+                new FBBT().propagateAndConstructiveDisjunction(m3).getFst().get(z3).getDomain());
+
+        // Nonzero product x * y = 12 bounds both factors in [-12, 12] \ {0}.
+        IrModule m4 = new IrModule();
+        IrIntVar x = boundInt("x", -100_000_000, 100_000_000);
+        IrIntVar y = boundInt("y", -100_000_000, 100_000_000);
+        m4.addConstraint(equal(org.clafer.ir.Irs.mul(x, y, wideRange), constant(12)));
+        Coalesce c4 = new FBBT().propagate(m4).getFst();
+        assertEquals(Domains.boundDomain(-12, 12).remove(0), c4.get(x).getDomain());
+        assertEquals(Domains.boundDomain(-12, 12).remove(0), c4.get(y).getDomain());
+
+        // Impossible power equations (z^2 = 2, z^3 = 5) prune dead disjuncts cleanly.
+        IrModule m5 = new IrModule();
+        IrIntVar z5 = boundInt("z5", -100_000_000, 100_000_000);
+        m5.addConstraint(org.clafer.ir.Irs.or(
+                equal(org.clafer.ir.Irs.mul(z5, z5, wideRange), constant(2)),
+                equal(z5, constant(7))));
+        assertEquals(Domains.constantDomain(7),
+                new FBBT().propagateAndConstructiveDisjunction(m5).getFst().get(z5).getDomain());
+    }
+
+    @Test(timeout = 5000)
+    public void disjunctionPassSkipsNonWideMulAndRespectsSpeculativeBudget() {
+        // 1. Many IrOr / IrOne / IrIfOnlyIf constraints coupled with large sums and no wide IrMul
+        // must not trigger speculative disjunction blowup.
+        IrModule nonWide = new IrModule();
+        int n = 400;
+        IrIntVar[] vars = new IrIntVar[n];
+        IrBoolVar[] bools = new IrBoolVar[n];
+        for (int i = 0; i < n; i++) {
+            vars[i] = boundInt("v" + i, 0, 20);
+            bools[i] = bool("b" + i);
+            nonWide.addConstraint(org.clafer.ir.Irs.or(
+                    equal(vars[i], constant(0)),
+                    equal(vars[i], constant(10))));
+            nonWide.addConstraint(org.clafer.ir.Irs.one(bools[i], bools[i].negate()));
+        }
+        for (int i = 0; i + 20 <= n; i += 5) {
+            IrIntVar[] slice = java.util.Arrays.copyOfRange(vars, i, i + 20);
+            nonWide.addConstraint(lessThanEqual(add(slice), constant(200)));
+        }
+        long t0 = System.nanoTime();
+        new FBBT().propagateAndConstructiveDisjunction(nonWide);
+        long nonWideMs = (System.nanoTime() - t0) / 1_000_000L;
+        assertTrue("Expected fast FBBT on non-wide disjunctions, took " + nonWideMs + " ms",
+                nonWideMs < 2000L);
+
+        // 2. A wide-IrMul disjunction whose variable appears in >300 constraints hits the
+        // speculative rewrite budget cleanly instead of rewriting the whole state, while
+        // preserving the sound per-branch narrowing already accumulated for z.
+        Domain wideRange = Domains.boundDomain(-100_000_000, 100_000_000);
+        IrModule budgeted = new IrModule();
+        IrIntVar z = boundInt("z", -100_000_000, 100_000_000);
+        budgeted.addConstraint(org.clafer.ir.Irs.or(
+                lessThanEqual(org.clafer.ir.Irs.mul(z, z, wideRange), constant(3)),
+                equal(z, constant(7))));
+        for (int i = 0; i < 320; i++) {
+            IrIntVar w = boundInt("w" + i, 0, 100);
+            budgeted.addConstraint(lessThanEqual(add(z, w), constant(100_000_050)));
+        }
+        long t1 = System.nanoTime();
+        Coalesce c = new FBBT().propagateAndConstructiveDisjunction(budgeted).getFst();
+        long budgetMs = (System.nanoTime() - t1) / 1_000_000L;
+        assertTrue("Expected fast budget bailout on huge wide-mul state, took " + budgetMs + " ms",
+                budgetMs < 2000L);
+        assertEquals(Domains.enumDomain(-1, 0, 1, 7), c.get(z).getDomain());
+    }
 }

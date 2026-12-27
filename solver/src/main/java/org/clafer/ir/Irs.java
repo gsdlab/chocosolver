@@ -5,6 +5,7 @@ import gnu.trove.set.TIntSet;
 import gnu.trove.set.hash.TIntHashSet;
 import gnu.trove.stack.TIntStack;
 import gnu.trove.stack.array.TIntArrayStack;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -341,15 +342,123 @@ public class Irs {
         return compare(left, op, constant(right));
     }
 
+    private static final BigInteger MIN_INT_BIG = BigInteger.valueOf(Integer.MIN_VALUE);
+    private static final BigInteger MAX_INT_MINUS_1_BIG = BigInteger.valueOf(Integer.MAX_VALUE - 1);
+    private static final BigInteger MAX_INT_MINUS_2_BIG = BigInteger.valueOf(Integer.MAX_VALUE - 2);
+
+    private static IrMul wideMul(IrIntExpr multiplicand, IrIntExpr multiplier, Domain intRange,
+            BigInteger exactLowBig, BigInteger exactHighBig) {
+        int satLow = exactLowBig.max(MIN_INT_BIG).min(MAX_INT_MINUS_2_BIG).intValue();
+        int satHigh = exactHighBig.max(BigInteger.valueOf(satLow + 1L)).min(MAX_INT_MINUS_1_BIG).intValue();
+        return new IrMul(multiplicand, multiplier, intRange, boundDomain(satLow, satHigh),
+                exactLowBig, exactHighBig);
+    }
+
+    public static boolean hasRepresentableIntSpan(IrIntExpr expr) {
+        if (!expr.hasExactIntDomain()) {
+            return false;
+        }
+        long lb = expr.getLowBound();
+        long ub = expr.getHighBound();
+        return lb > Integer.MIN_VALUE && ub < Integer.MAX_VALUE && ub - lb < Integer.MAX_VALUE;
+    }
+
+    public static IrIntExpr requireExactIntDomain(IrIntExpr expr, String context) {
+        if (!expr.hasExactIntDomain()) {
+            throw new IntegerRangeException("Choco " + context + " requires bounds ["
+                    + expr.getLowBoundBig() + ", " + expr.getHighBoundBig()
+                    + "] outside the representable integer range [" + Integer.MIN_VALUE
+                    + ", " + (Integer.MAX_VALUE - 1)
+                    + "]. Use smaller integer bounds/constants or --backend z3.");
+        }
+        return expr;
+    }
+
+    private static void requireExactIntDomain(IrIntExpr[] exprs, String context) {
+        for (IrIntExpr expr : exprs) {
+            requireExactIntDomain(expr, context);
+        }
+    }
+
+    private static long ceilDiv(long num, long den) {
+        long q = num / den;
+        long r = num % den;
+        if (r != 0L && (num ^ den) > 0L) {
+            q++;
+        }
+        return q;
+    }
+
+    private static IrBoolExpr reduceScaledWideCompare(IrMul mul, IrCompare.Op op, int k, boolean mulOnRight) {
+        int c;
+        IrIntExpr inner;
+        if (mul.getMultiplicand().isConstant()) {
+            c = mul.getMultiplicand().getLowBound();
+            inner = mul.getMultiplier();
+        } else if (mul.getMultiplier().isConstant()) {
+            c = mul.getMultiplier().getLowBound();
+            inner = mul.getMultiplicand();
+        } else {
+            return null;
+        }
+        if (c == 0 || c == 1 || c == -1) {
+            return null;
+        }
+        switch (op) {
+            case Equal:
+                if (k % c != 0) {
+                    return False;
+                }
+                return equal(inner, constant((int) ((long) k / c)));
+            case NotEqual:
+                if (k % c != 0) {
+                    return True;
+                }
+                return notEqual(inner, constant((int) ((long) k / c)));
+            case LessThanEqual:
+                if (!mulOnRight) {
+                    // c * inner <= k
+                    return c > 0
+                            ? lessThanEqual(inner, constant((int) Math.floorDiv((long) k, (long) c)))
+                            : greaterThanEqual(inner, constant((int) ceilDiv((long) k, (long) c)));
+                } else {
+                    // k <= c * inner
+                    return c > 0
+                            ? greaterThanEqual(inner, constant((int) ceilDiv((long) k, (long) c)))
+                            : lessThanEqual(inner, constant((int) Math.floorDiv((long) k, (long) c)));
+                }
+            default:
+                return null;
+        }
+    }
+
     public static IrBoolExpr compare(IrIntExpr left, IrCompare.Op op, IrIntExpr right) {
+        if (left instanceof IrMul mul && !mul.hasExactIntDomain() && right.isConstant()) {
+            IrBoolExpr reduced = reduceScaledWideCompare(mul, op, right.getLowBound(), false);
+            if (reduced != null) {
+                return reduced;
+            }
+        }
+        if (right instanceof IrMul mul && !mul.hasExactIntDomain() && left.isConstant()) {
+            IrBoolExpr reduced = reduceScaledWideCompare(mul, op, left.getLowBound(), true);
+            if (reduced != null) {
+                return reduced;
+            }
+        }
         Domain leftDomain = left.getDomain();
         Domain rightDomain = right.getDomain();
+        boolean bothExact = left.hasExactIntDomain() && right.hasExactIntDomain();
         switch (op) {
             case Equal:
                 if (left.equals(right)) {
                     return True;
                 }
-                if (!leftDomain.intersects(rightDomain)) {
+                if (bothExact) {
+                    if (!leftDomain.intersects(rightDomain)) {
+                        return False;
+                    }
+                } else if (left.getHighBoundBig().compareTo(right.getLowBoundBig()) < 0
+                        || left.getLowBoundBig().compareTo(right.getHighBoundBig()) > 0) {
                     return False;
                 }
                 if (left instanceof IrBoolExpr && right instanceof IrBoolExpr) {
@@ -368,7 +477,12 @@ public class Irs {
                 if (left.equals(right)) {
                     return False;
                 }
-                if (!leftDomain.intersects(rightDomain)) {
+                if (bothExact) {
+                    if (!leftDomain.intersects(rightDomain)) {
+                        return True;
+                    }
+                } else if (left.getHighBoundBig().compareTo(right.getLowBoundBig()) < 0
+                        || left.getLowBoundBig().compareTo(right.getHighBoundBig()) > 0) {
                     return True;
                 }
                 if (left instanceof IrBoolExpr && right instanceof IrBoolExpr) {
@@ -387,14 +501,27 @@ public class Irs {
                 if (left.equals(right)) {
                     return True;
                 }
-                if (leftDomain.getHighBound() <= rightDomain.getLowBound()) {
-                    return True;
-                }
-                if (leftDomain.getLowBound() > rightDomain.getHighBound()) {
-                    return False;
-                }
-                if (leftDomain.getLowBound() == rightDomain.getHighBound()) {
-                    return equal(left, right);
+                if (bothExact) {
+                    if (leftDomain.getHighBound() <= rightDomain.getLowBound()) {
+                        return True;
+                    }
+                    if (leftDomain.getLowBound() > rightDomain.getHighBound()) {
+                        return False;
+                    }
+                    if (leftDomain.getLowBound() == rightDomain.getHighBound()) {
+                        return equal(left, right);
+                    }
+                } else {
+                    if (left.getHighBoundBig().compareTo(right.getLowBoundBig()) <= 0) {
+                        return True;
+                    }
+                    int lowVsHigh = left.getLowBoundBig().compareTo(right.getHighBoundBig());
+                    if (lowVsHigh > 0) {
+                        return False;
+                    }
+                    if (lowVsHigh == 0) {
+                        return equal(left, right);
+                    }
                 }
                 if (left instanceof IrBoolExpr && right instanceof IrBoolExpr) {
                     return implies((IrBoolExpr) left, (IrBoolExpr) right);
@@ -670,7 +797,43 @@ public class Irs {
     }
 
     public static IrBoolExpr lessThan(IrIntExpr left, IrIntExpr right) {
-        if (!left.isConstant() && (right.isConstant() || right instanceof IrAdd)) {
+        if (left.equals(right)) {
+            return False;
+        }
+        if (!left.hasExactIntDomain() || !right.hasExactIntDomain()) {
+            if (left.getHighBoundBig().compareTo(right.getLowBoundBig()) < 0) {
+                return True;
+            }
+            if (left.getLowBoundBig().compareTo(right.getHighBoundBig()) >= 0) {
+                return False;
+            }
+            if (!left.hasExactIntDomain() && !right.hasExactIntDomain()) {
+                BigInteger lo = left.getLowBoundBig().min(right.getLowBoundBig());
+                BigInteger hi = left.getHighBoundBig().max(right.getHighBoundBig());
+                throw new IntegerRangeException("Choco integer comparison requires bounds ["
+                        + lo + ", " + hi + "] outside the representable integer range ["
+                        + Integer.MIN_VALUE + ", " + (Integer.MAX_VALUE - 1)
+                        + "]. Use smaller integer bounds/constants or --backend z3.");
+            }
+            if (!left.hasExactIntDomain()) {
+                return compare(left, IrCompare.Op.LessThanEqual, sub(right, 1));
+            }
+            return compare(add(left, 1), IrCompare.Op.LessThanEqual, right);
+        }
+        if (left.getHighBound() < right.getLowBound()) {
+            return True;
+        }
+        if (left.getLowBound() >= right.getHighBound()) {
+            return False;
+        }
+        if (!hasRepresentableIntSpan(left) && hasRepresentableIntSpan(right)) {
+            return compare(left, IrCompare.Op.LessThanEqual, sub(right, 1));
+        }
+        if (!hasRepresentableIntSpan(right) && hasRepresentableIntSpan(left)) {
+            return compare(add(left, 1), IrCompare.Op.LessThanEqual, right);
+        }
+        if (!left.isConstant() && (right.isConstant() || right instanceof IrAdd
+                || (left.getHighBound() == Integer.MAX_VALUE - 1 && right.getLowBound() > Integer.MIN_VALUE))) {
             return compare(left, IrCompare.Op.LessThanEqual, sub(right, 1));
         }
         return compare(add(left, 1), IrCompare.Op.LessThanEqual, right);
@@ -713,6 +876,14 @@ public class Irs {
     }
 
     public static IrBoolExpr member(IrIntExpr element, IrSetExpr set) {
+        if (!element.hasExactIntDomain()) {
+            if (set.getEnv().isEmpty()
+                    || element.getHighBoundBig().compareTo(BigInteger.valueOf(set.getEnv().getLowBound())) < 0
+                    || element.getLowBoundBig().compareTo(BigInteger.valueOf(set.getEnv().getHighBound())) > 0) {
+                return False;
+            }
+            requireExactIntDomain(element, "set membership");
+        }
         if (element.getDomain().isSubsetOf(set.getKer())) {
             return True;
         } else if (!element.getDomain().intersects(set.getEnv())) {
@@ -736,6 +907,14 @@ public class Irs {
     }
 
     public static IrBoolExpr notMember(IrIntExpr element, IrSetExpr set) {
+        if (!element.hasExactIntDomain()) {
+            if (set.getEnv().isEmpty()
+                    || element.getHighBoundBig().compareTo(BigInteger.valueOf(set.getEnv().getLowBound())) < 0
+                    || element.getLowBoundBig().compareTo(BigInteger.valueOf(set.getEnv().getHighBound())) > 0) {
+                return True;
+            }
+            requireExactIntDomain(element, "set membership");
+        }
         if (!element.getDomain().intersects(set.getEnv())) {
             return True;
         } else if (element.getDomain().isSubsetOf(set.getKer())) {
@@ -823,6 +1002,7 @@ public class Irs {
     }
 
     public static IrBoolExpr intChannel(IrIntExpr[] ints, IrSetExpr[] sets) {
+        requireExactIntDomain(ints, "integer channeling");
         if (ints.length == 0) {
             IrBoolExpr[] empty = new IrBoolExpr[sets.length];
             for (int i = 0; i < empty.length; i++) {
@@ -876,6 +1056,8 @@ public class Irs {
     }
 
     public static IrBoolExpr binPacking(IrIntExpr[] itemBins, int[] itemSizes, IrIntExpr[] binLoads) {
+        requireExactIntDomain(itemBins, "bin packing");
+        requireExactIntDomain(binLoads, "bin packing");
         if (itemBins.length != itemSizes.length) {
             throw new IllegalArgumentException();
         }
@@ -943,6 +1125,7 @@ public class Irs {
     }
 
     public static IrBoolExpr sort(IrSetExpr[] sets, IrIntExpr[] bounds) {
+        requireExactIntDomain(bounds, "set sorting");
         if (sets.length != bounds.length) {
             throw new IllegalArgumentException();
         }
@@ -1109,6 +1292,7 @@ public class Irs {
         if (ints.length == 2) {
             return notEqual(ints[0], ints[1]);
         }
+        requireExactIntDomain(ints, "all-different constraint");
         Domain domain = ints[0].getDomain();
         long size = ints[0].getDomain().sizeLong();
         for (int i = 1; i < ints.length; i++) {
@@ -1122,6 +1306,7 @@ public class Irs {
     }
 
     public static IrBoolExpr selectN(IrBoolExpr[] bools, IrIntExpr n) {
+        requireExactIntDomain(n, "selectN constraint");
         if (bools.length == 1) {
             if (bools[0].equals(n)) {
                 return True;
@@ -1170,6 +1355,7 @@ public class Irs {
     }
 
     public static IrBoolExpr acyclic(IrIntExpr[] edges) {
+        requireExactIntDomain(edges, "acyclic constraint");
         if (edges.length == 0) {
             return True;
         }
@@ -1177,6 +1363,7 @@ public class Irs {
     }
 
     public static IrBoolExpr unreachable(IrIntExpr[] edges, int from, int to) {
+        requireExactIntDomain(edges, "unreachable constraint");
         return new IrUnreachable(edges, from, to, TrueFalseDomain);
     }
 
@@ -1252,6 +1439,7 @@ public class Irs {
     }
 
     public static IrIntExpr minus(IrIntExpr expr) {
+        requireExactIntDomain(expr, "integer negation");
         if (expr.isConstant()) {
             long negated = -(long) expr.getLowBound();
             if (negated < Integer.MIN_VALUE || negated >= Integer.MAX_VALUE) {
@@ -1349,8 +1537,12 @@ public class Irs {
             if (constants == 0) {
                 return first;
             }
+            requireExactIntDomain(first, "integer addition");
             return new IrAdd(new IrIntExpr[]{first}, constants,
                     first.getDomain().offset(constants));
+        }
+        for (IrIntExpr term : filter) {
+            requireExactIntDomain(term, "integer addition");
         }
         Domain domain = filter.stream().map(IrIntExpr::getDomain).reduce(
                 constantDomain(constants), Domain::add);
@@ -1449,6 +1641,12 @@ public class Irs {
         if (multiplicand.isConstant() || multiplier.isConstant()) {
             int scale = multiplicand.isConstant() ? multiplicand.getLowBound() : multiplier.getLowBound();
             IrIntExpr other = multiplicand.isConstant() ? multiplier : multiplicand;
+            if (!other.hasExactIntDomain()) {
+                BigInteger s = BigInteger.valueOf(scale);
+                BigInteger a = s.multiply(other.getLowBoundBig());
+                BigInteger b = s.multiply(other.getHighBoundBig());
+                return wideMul(multiplicand, multiplier, intRange, a.min(b), a.max(b));
+            }
             long a = (long) scale * other.getLowBound();
             long b = (long) scale * other.getHighBound();
             long low = Math.min(a, b);
@@ -1469,14 +1667,80 @@ public class Irs {
             } else {
                 domain = exactBounds;
             }
-            return new IrMul(multiplicand, multiplier, intRange.union(exactBounds), domain);
+            return new IrMul(multiplicand, multiplier, intRange, domain, low, high, true);
         }
+        if (!multiplicand.hasExactIntDomain() || !multiplier.hasExactIntDomain()) {
+            BigInteger l1 = multiplicand.getLowBoundBig();
+            BigInteger h1 = multiplicand.getHighBoundBig();
+            BigInteger l2 = multiplier.getLowBoundBig();
+            BigInteger h2 = multiplier.getHighBoundBig();
+            BigInteger exactLowBig;
+            BigInteger exactHighBig;
+            if (multiplicand.equals(multiplier)) {
+                BigInteger ll = l1.multiply(l1);
+                BigInteger hh = h1.multiply(h1);
+                exactLowBig = (l1.signum() <= 0 && h1.signum() >= 0) ? BigInteger.ZERO : ll.min(hh);
+                exactHighBig = ll.max(hh);
+            } else {
+                BigInteger p1 = l1.multiply(l2);
+                BigInteger p2 = l1.multiply(h2);
+                BigInteger p3 = h1.multiply(l2);
+                BigInteger p4 = h1.multiply(h2);
+                exactLowBig = p1.min(p2).min(p3.min(p4));
+                exactHighBig = p1.max(p2).max(p3.max(p4));
+            }
+            return wideMul(multiplicand, multiplier, intRange, exactLowBig, exactHighBig);
+        }
+        long low1 = multiplicand.getLowBound();
+        long high1 = multiplicand.getHighBound();
+        long low2 = multiplier.getLowBound();
+        long high2 = multiplier.getHighBound();
+        long exactLow;
+        long exactHigh;
+        if (multiplicand.equals(multiplier)) {
+            long ll = low1 * low1;
+            long hh = high1 * high1;
+            exactLow = (low1 <= 0L && high1 >= 0L) ? 0L : Math.min(ll, hh);
+            exactHigh = Math.max(ll, hh);
+        } else {
+            long ll = low1 * low2;
+            long lh = low1 * high2;
+            long hl = high1 * low2;
+            long hh = high1 * high2;
+            exactLow = Math.min(Math.min(ll, lh), Math.min(hl, hh));
+            exactHigh = Math.max(Math.max(ll, lh), Math.max(hl, hh));
+        }
+        if (exactLow < Integer.MIN_VALUE || exactHigh >= Integer.MAX_VALUE) {
+            // Keep exact 64-bit bounds without clamping to intRange or throwing a
+            // false UnsatisfiableException; consumers either compare directly in
+            // 64-bit arithmetic or reject unmaterializable auxiliaries with
+            // IntegerRangeException.
+            int satLow = (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE - 2L, exactLow));
+            int satHigh = (int) Math.max(satLow + 1L, Math.min(Integer.MAX_VALUE - 1L, exactHigh));
+            return new IrMul(multiplicand, multiplier, intRange, boundDomain(satLow, satHigh),
+                    exactLow, exactHigh, false);
+        }
+        Domain exactBounds = boundDomain((int) exactLow, (int) exactHigh);
         Domain domain;
         long m0 = multiplicand.getDomain().sizeLong();
         long m1 = multiplier.getDomain().sizeLong();
         // Enumerate the products of small domains, but not of large ones, e.g.
         // a decimal times a constant over the default range of decimals.
-        if (m0 <= (1 << 16) && m1 <= (1 << 16)
+        if (multiplicand.equals(multiplier) && m0 <= (1 << 16)
+                && (m0 <= 16 || (m0 * m0 <= intRange.sizeLong() && m0 * m0 <= (1 << 16)))) {
+            TIntSet domainSet = new TIntHashSet();
+            PrimitiveIterator.OfInt iter0 = multiplicand.getDomain().iterator();
+            while (iter0.hasNext()) {
+                long i0 = iter0.next();
+                domainSet.add((int) (i0 * i0));
+            }
+            domain = enumDomain(domainSet);
+            if (domain.isConstant()) {
+                return constant(domain.getLowBound());
+            }
+            exactLow = domain.getLowBound();
+            exactHigh = domain.getHighBound();
+        } else if (!multiplicand.equals(multiplier) && m0 <= (1 << 16) && m1 <= (1 << 16)
                 && (m0 * m1 <= 16 || (m0 * m1 <= intRange.sizeLong() && m0 * m1 <= 1 << 16))) {
             TIntSet domainSet = new TIntHashSet();
             PrimitiveIterator.OfInt iter0 = multiplicand.getDomain().iterator();
@@ -1486,20 +1750,20 @@ public class Irs {
                 PrimitiveIterator.OfInt iter1 = multiplier.getDomain().iterator();
                 while (iter1.hasNext()) {
                     long i1 = iter1.next();
-                    long mul = i0 * i1;
-                    if (mul >= Integer.MIN_VALUE && mul < Integer.MAX_VALUE) {
-                        domainSet.add((int) mul);
-                    }
+                    domainSet.add((int) (i0 * i1));
                 }
             }
             domain = enumDomain(domainSet);
+            if (domain.isConstant()) {
+                return constant(domain.getLowBound());
+            }
+            exactLow = domain.getLowBound();
+            exactHigh = domain.getHighBound();
         } else {
-            domain = mulBoundDomain(multiplicand.getDomain(), multiplier.getDomain()).intersection(intRange);
+            domain = exactBounds;
         }
-        if (domain.isEmpty()) {
-            throw new UnsatisfiableException();
-        }
-        return new IrMul(multiplicand, multiplier, intRange, domain);
+        return new IrMul(multiplicand, multiplier, intRange, domain,
+                exactLow, exactHigh, true);
     }
 
     public static Domain mulBoundDomain(Domain multiplicandDomain, Domain multiplierDomain) {
@@ -1539,6 +1803,8 @@ public class Irs {
     }
 
     public static IrIntExpr div(IrIntExpr dividend, IrIntExpr divisor) {
+        requireExactIntDomain(dividend, "integer division");
+        requireExactIntDomain(divisor, "integer division");
         if (dividend.isConstant() && dividend.getLowBound() == 0
                 && !divisor.getDomain().contains(0)) {
             return dividend;
@@ -1552,11 +1818,14 @@ public class Irs {
             }
             return constant(dividend.getLowBound() / divisor.getLowBound());
         }
-        int low = dividend.getDomain().getLowBound();
-        int high = dividend.getDomain().getHighBound();
-        int min = Util.min(low, -low, high, -high);
-        int max = Util.max(low, -low, high, -high);
-        return new IrDiv(dividend, divisor, boundDomain(min, max));
+        long low = dividend.getDomain().getLowBound();
+        long high = dividend.getDomain().getHighBound();
+        long min = Math.min(Math.min(low, -low), Math.min(high, -high));
+        long max = Math.max(Math.max(low, -low), Math.max(high, -high));
+        if (min < Integer.MIN_VALUE || max >= Integer.MAX_VALUE) {
+            throw new IntegerRangeException("integer division", min, max);
+        }
+        return new IrDiv(dividend, divisor, boundDomain((int) min, (int) max));
     }
 
     /**
@@ -1579,6 +1848,8 @@ public class Irs {
      */
     public static IrIntExpr decimalArithm(IrDecimalArithm.Op op, IrIntExpr left, IrIntExpr right,
             int one, Domain decimalRange) {
+        requireExactIntDomain(left, "decimal arithmetic");
+        requireExactIntDomain(right, "decimal arithmetic");
         boolean mul = op == IrDecimalArithm.Op.Mul;
         if (left.isConstant() && right.isConstant()) {
             long l = left.getLowBound();
@@ -1644,6 +1915,8 @@ public class Irs {
     }
 
     public static IrIntExpr mod(IrIntExpr dividend, IrIntExpr divisor) {
+        requireExactIntDomain(dividend, "integer remainder");
+        requireExactIntDomain(divisor, "integer remainder");
         if (dividend.isConstant() && dividend.getLowBound() == 0
                 && !divisor.getDomain().contains(0)) {
             return dividend;
@@ -1666,6 +1939,7 @@ public class Irs {
     }
 
     public static IrIntExpr element(IrIntArrayExpr array, IrIntExpr index) {
+        requireExactIntDomain(index, "array element");
         IrIntArrayExpr $array = subArray(array, 0, index.getDomain().getHighBound() + 1);
 
         if (index.isConstant()) {
@@ -1806,6 +2080,8 @@ public class Irs {
         if (consequent.equals(alternative)) {
             return consequent;
         }
+        requireExactIntDomain(consequent, "conditional integer expression");
+        requireExactIntDomain(alternative, "conditional integer expression");
         Domain domain = consequent.getDomain().union(alternative.getDomain());
         return new IrTernary(antecedent, consequent, alternative, domain);
     }
@@ -1890,6 +2166,7 @@ public class Irs {
     }
 
     public static IrSetExpr singleton(IrIntExpr value) {
+        requireExactIntDomain(value, "singleton set");
         if (value.isConstant()) {
             return constant(constantDomain(value.getLowBound()));
         }
@@ -1897,6 +2174,7 @@ public class Irs {
     }
 
     public static IrSetExpr singletonFilter(IrIntExpr value, int filter) {
+        requireExactIntDomain(value, "singleton set");
         if (!value.getDomain().contains(filter)) {
             return singleton(value);
         }
@@ -1907,6 +2185,7 @@ public class Irs {
     }
 
     public static IrSetExpr arrayToSet(IrIntExpr[] array, Integer globalCardinality) {
+        requireExactIntDomain(array, "set construction");
         switch (array.length) {
             case 0:
                 return EmptySet;
@@ -1938,6 +2217,7 @@ public class Irs {
     }
 
     public static IrSetExpr element(IrSetArrayExpr array, IrIntExpr index) {
+        requireExactIntDomain(index, "set array element");
         if (index.isConstant()) {
             return get(array, index.getLowBound());
         } else if (index instanceof IrBoolExpr) {
@@ -2385,11 +2665,14 @@ public class Irs {
      *******************
      */
     public static IrIntArrayExpr array(IrIntExpr... array) {
+        requireExactIntDomain(array, "integer array");
         return new IrIntArrayVar(array);
     }
 
     public static IrIntArrayExpr intArray(List<IrIntExpr> array) {
-        return new IrIntArrayVar(array.toArray(new IrIntExpr[array.size()]));
+        IrIntExpr[] elems = array.toArray(new IrIntExpr[array.size()]);
+        requireExactIntDomain(elems, "integer array");
+        return new IrIntArrayVar(elems);
     }
 
     public static IrSetArrayExpr array(IrSetExpr... array) {
@@ -2627,6 +2910,7 @@ public class Irs {
     }
 
     public static IrStringExpr element(IrStringExpr[] array, IrIntExpr index) {
+        requireExactIntDomain(index, "string array element");
         IrStringExpr[] $array = index.getDomain().getHighBound() + 1 < array.length
                 ? Arrays.copyOf(array, index.getDomain().getHighBound() + 1)
                 : array.clone();
@@ -2715,6 +2999,8 @@ public class Irs {
     }
 
     public static IrIntArrayExpr subarray(IrIntArrayExpr array, IrIntExpr index, IrIntExpr sublength) {
+        requireExactIntDomain(index, "subarray");
+        requireExactIntDomain(sublength, "subarray");
         if (index.isConstant()) {
             if (sublength.isConstant()) {
                 IrIntExpr[] subarray = new IrIntExpr[array.length()];

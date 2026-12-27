@@ -1,10 +1,12 @@
 package org.clafer.ir.compiler;
 
 import gnu.trove.set.hash.TIntHashSet;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.chocosolver.solver.Model;
@@ -22,6 +24,8 @@ import static org.chocosolver.solver.variables.Var.mapChars;
 import static org.chocosolver.solver.variables.Var.mapLength;
 import org.chocosolver.util.ESat;
 import org.clafer.choco.constraint.Constraints;
+import org.clafer.choco.constraint.propagator.PropMulCompareLong;
+import org.clafer.choco.constraint.propagator.PropSquareCompareLong;
 import org.clafer.collection.Pair;
 import org.clafer.common.Check;
 import org.clafer.common.IntegerRangeException;
@@ -161,6 +165,7 @@ public class IrCompiler {
         }
         optModule = LinearEquationOptimizer.optimize(optModule);
         commonSubexpressions.addAll(CommonSubexpression.findCommonSubexpressions(optModule));
+        commonSubexpressions.removeIf(expr -> expr instanceof IrIntExpr intExpr && !canMaterializeIntVar(intExpr));
 
         for (IrBoolExpr constraint : optModule.getConstraints()) {
             Constraint c = compileAsConstraint(constraint);
@@ -945,6 +950,22 @@ public class IrCompiler {
             IrCompare.Op op = ir.getOp();
             IrIntExpr left = ir.getLeft();
             IrIntExpr right = ir.getRight();
+            List<IrIntExpr> leftFactors = flattenMulFactors(left);
+            if (leftFactors != null
+                    && (!canMaterializeIntVar(left)
+                        || ((IrCompare.Op.Equal.equals(op) || IrCompare.Op.NotEqual.equals(op))
+                            && !commonSubexpressions.contains(left)))
+                    && canMaterializeIntVar(right)) {
+                return compileMulCompare(leftFactors, op, right, false, a);
+            }
+            List<IrIntExpr> rightFactors = flattenMulFactors(right);
+            if (rightFactors != null
+                    && (!canMaterializeIntVar(right)
+                        || ((IrCompare.Op.Equal.equals(op) || IrCompare.Op.NotEqual.equals(op))
+                            && !commonSubexpressions.contains(right)))
+                    && canMaterializeIntVar(left)) {
+                return compileMulCompare(rightFactors, op, left, true, a);
+            }
             if ((hasScaledMul(left) || hasScaledMul(right)) && linearCompareCanOverflowInt32(left, right)) {
                 return compileLinearCompare(left, op, right, a);
             }
@@ -1276,6 +1297,9 @@ public class IrCompiler {
                     case 1:
                         return compileAsConstraint(multiplier, reify);
                     default:
+                        if (!ir.hasExactIntDomain()) {
+                            Irs.requireExactIntDomain(ir, "integer scaling");
+                        }
                         if (reify != null) {
                             return _scalarLong(new IntVar[]{compile(multiplier), reify}, new long[]{c, -1L}, "=", 0L);
                         }
@@ -1290,6 +1314,9 @@ public class IrCompiler {
                     case 1:
                         return compileAsConstraint(multiplicand, reify);
                     default:
+                        if (!ir.hasExactIntDomain()) {
+                            Irs.requireExactIntDomain(ir, "integer scaling");
+                        }
                         if (reify != null) {
                             return _scalarLong(new IntVar[]{compile(multiplicand), reify}, new long[]{c, -1L}, "=", 0L);
                         }
@@ -1297,7 +1324,17 @@ public class IrCompiler {
                 }
             }
             if (reify != null) {
+                List<IrIntExpr> factors = flattenMulFactors(ir);
+                if (factors != null) {
+                    if (factors.size() == 2) {
+                        return _times(compile(factors.get(0)), compile(factors.get(1)), reify);
+                    }
+                    return Constraints.productLong(compile(factors.toArray(new IrIntExpr[0])), reify);
+                }
                 return _times(compile(multiplicand), compile(multiplier), reify);
+            }
+            if (!ir.hasExactIntDomain()) {
+                Irs.requireExactIntDomain(ir, "integer multiplication");
             }
             IntVar product = numIntVar("Mul", ir.getDomain());
             post(_times(compile(multiplicand), compile(multiplier), product));
@@ -1908,6 +1945,88 @@ public class IrCompiler {
         return value > Integer.MIN_VALUE && value < Integer.MAX_VALUE;
     }
 
+    private static List<IrIntExpr> flattenMulFactors(IrIntExpr expr) {
+        if (!(expr instanceof IrMul)) {
+            return null;
+        }
+        List<IrIntExpr> factors = new ArrayList<>();
+        int[] nonConstCount = new int[]{0};
+        if (!collectMulFactors(expr, factors, nonConstCount) || nonConstCount[0] < 2) {
+            return null;
+        }
+        return factors;
+    }
+
+    private static boolean collectMulFactors(IrIntExpr expr, List<IrIntExpr> out, int[] nonConstCount) {
+        if (expr instanceof IrMul mul) {
+            return collectMulFactors(mul.getMultiplicand(), out, nonConstCount)
+                    && collectMulFactors(mul.getMultiplier(), out, nonConstCount);
+        }
+        if (!canMaterializeIntVar(expr)) {
+            return false;
+        }
+        if (!expr.isConstant()) {
+            nonConstCount[0]++;
+        }
+        out.add(expr);
+        return true;
+    }
+
+    private static boolean canMaterializeIntVar(IrIntExpr expr) {
+        return Irs.hasRepresentableIntSpan(expr);
+    }
+
+    private Object compileMulCompare(List<IrIntExpr> factors, IrCompare.Op op, IrIntExpr other, boolean mulOnRight, BoolArg a) {
+        IntVar rhs = compile(other);
+        Constraint eqConstraint;
+        Constraint constraint;
+        if (factors.size() == 2) {
+            IntVar m1 = compile(factors.get(0));
+            IntVar m2 = compile(factors.get(1));
+            if (IrCompare.Op.NotEqual.equals(op)) {
+                eqConstraint = _times(m1, m2, rhs);
+                if (a.hasReify()) {
+                    return _arithm(a.useReify(), "!=", eqConstraint.reify());
+                }
+                if (Preference.BoolVar.equals(a.getPreference())) {
+                    return eqConstraint.reify().not();
+                }
+                return eqConstraint.getOpposite();
+            }
+            constraint = switch (op) {
+                case Equal -> _times(m1, m2, rhs);
+                case LessThanEqual -> _mulCompare(m1, m2, mulOnRight
+                        ? PropMulCompareLong.Op.GE : PropMulCompareLong.Op.LE, rhs);
+                default -> throw new IllegalArgumentException("Unexpected op: " + op);
+            };
+        } else {
+            IntVar[] vars = compile(factors.toArray(new IrIntExpr[0]));
+            if (IrCompare.Op.NotEqual.equals(op)) {
+                eqConstraint = Constraints.productLong(vars, rhs);
+                if (a.hasReify()) {
+                    return _arithm(a.useReify(), "!=", eqConstraint.reify());
+                }
+                if (Preference.BoolVar.equals(a.getPreference())) {
+                    return eqConstraint.reify().not();
+                }
+                return eqConstraint.getOpposite();
+            }
+            constraint = switch (op) {
+                case Equal -> Constraints.productLong(vars, rhs);
+                case LessThanEqual -> Constraints.productCompareLong(vars, mulOnRight
+                        ? PropMulCompareLong.Op.GE : PropMulCompareLong.Op.LE, rhs);
+                default -> throw new IllegalArgumentException("Unexpected op: " + op);
+            };
+        }
+        if (a.hasReify()) {
+            return _arithm(a.useReify(), "=", constraint.reify());
+        }
+        if (Preference.BoolVar.equals(a.getPreference())) {
+            return constraint.reify();
+        }
+        return constraint;
+    }
+
     private static long[] toLongArray(int[] values) {
         long[] result = new long[values.length];
         for (int i = 0; i < values.length; i++) {
@@ -1988,6 +2107,9 @@ public class IrCompiler {
                 return true;
             }
             IrIntExpr term = entry.getKey();
+            if (!term.hasExactIntDomain()) {
+                return true;
+            }
             long maxAbs = Math.max(Math.abs((long) term.getLowBound()), Math.abs((long) term.getHighBound()));
             try {
                 long contrib = Math.multiplyExact(Math.abs(c), maxAbs);
@@ -2327,6 +2449,26 @@ public class IrCompiler {
         return _scalarLong(vars, toLongArray(coefficients), op, sum);
     }
 
+    private Constraint _mulCompare(IntVar multiplicand, IntVar multiplier, PropMulCompareLong.Op op, IntVar rhs) {
+        if (multiplicand.isInstantiated()) {
+            return _scalarLong(new IntVar[]{multiplier, rhs}, new long[]{multiplicand.getValue(), -1L}, op.syntax(), 0L);
+        }
+        if (multiplier.isInstantiated()) {
+            return _scalarLong(new IntVar[]{multiplicand, rhs}, new long[]{multiplier.getValue(), -1L}, op.syntax(), 0L);
+        }
+        if (multiplicand == multiplier) {
+            PropSquareCompareLong.Op sqOp = switch (op) {
+                case LE -> PropSquareCompareLong.Op.LE;
+                case LT -> PropSquareCompareLong.Op.LT;
+                case GE -> PropSquareCompareLong.Op.GE;
+                case GT -> PropSquareCompareLong.Op.GT;
+                case NQ -> PropSquareCompareLong.Op.NQ;
+            };
+            return Constraints.squareCompareLong(multiplicand, sqOp, rhs);
+        }
+        return Constraints.mulCompareLong(multiplicand, multiplier, op, rhs);
+    }
+
     private Constraint _times(IntVar multiplicand, IntVar multiplier, IntVar product) {
         if (multiplicand.isInstantiated()) {
             return _scalarLong(new IntVar[]{multiplier, product}, new long[]{multiplicand.getValue(), -1L}, "=", 0L);
@@ -2339,6 +2481,19 @@ public class IrCompiler {
             if (maxAbs >= 46341L) {
                 return Constraints.squareLong(product, multiplicand);
             }
+        }
+        long l1 = multiplicand.getLB();
+        long u1 = multiplicand.getUB();
+        long l2 = multiplier.getLB();
+        long u2 = multiplier.getUB();
+        long p1 = l1 * l2;
+        long p2 = l1 * u2;
+        long p3 = u1 * l2;
+        long p4 = u1 * u2;
+        long prodMin = Math.min(Math.min(p1, p2), Math.min(p3, p4));
+        long prodMax = Math.max(Math.max(p1, p2), Math.max(p3, p4));
+        if (!fitsStrictInt(prodMin) || !fitsStrictInt(prodMax)) {
+            return Constraints.timesLong(multiplicand, multiplier, product);
         }
         return model.times(multiplicand, multiplier, product);
     }
