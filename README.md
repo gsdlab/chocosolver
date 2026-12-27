@@ -66,9 +66,9 @@ The bundle requires Java 21 and does not install the legacy `clafer` command.
 
 It is the module `lsp/` (the artifact `clafer-language-server`), built on [Eclipse LSP4J](https://github.com/eclipse-lsp4j/lsp4j); `mvn package` writes `lsp/target/clafer-language-server-0.6.2-jar-with-dependencies.jar`, and `make install` copies it as `clafer-ls.jar`, with the launcher `clafer-ls`.
 
-### Filtered integer aggregates
+### Filtered aggregates
 
-Use `sum v : D where P | e` or `product v : D where P | e` to fold an integer
+Use `sum v : D where P | e` or `product v : D where P | e` to fold a numeric
 expression over the selected instances of a clafer domain. For example:
 
 ```clafer
@@ -93,6 +93,16 @@ for selected members: `sum v : VM where 1 = 0 | 1 / 0` is zero, but an undefined
 filter invalidates the aggregate. Integer collections in the body use the usual
 arithmetic coercion (an empty collection is zero).
 
+Z3 also accepts exact `decimal`, `real`, and `bv<N>` bodies. Empty selections
+retain the body's numeric type; bitvector sums and products wrap at their declared
+width. Choco and Alloy continue to diagnose unsupported real and bitvector
+theories. Floating-point `double` bodies are not supported by filtered aggregates.
+
+Use `(count v : D where P)` to count selected instances. It desugars to
+`(sum v : D where P | 1)` and works on all three backends. `count` remains a legal
+identifier outside this form. Parentheses delimit the predicate when comparing
+the count, for example `[(count v : VM where v.host = s0) = 2]`.
+
 The body extends through arithmetic and stops before comparisons. Parenthesize a
 comprehension when using it inside arithmetic, for example
 `1 + (sum v : VM where v.host = s0 | v.ram)`. `where` remains a legal identifier
@@ -102,7 +112,7 @@ backend integer bounds and Alloy's modular arithmetic still apply.
 
 The definedness contract follows
 [`Fold.evalFiltered` and `foldFiltered_eq_guarded_sum` in clafer-semantics](https://github.com/gsdlab/clafer-semantics/blob/9c5eab9835c04ed78891c148bfa0a7dec691a693/Clafer/Behavioral/FilteredAggregate.lean).
-The integer-body scope and precedence follow
+The original integer fragment and precedence follow
 [clafer-compiler-lean's elaboration](https://github.com/gsdlab/clafer-compiler-lean/blob/c125294348797e4ac99acb0701a77e74f796d40c/ClaferCompiler/Frontend/Behavioral/Expressions.lean)
 and [parser](https://github.com/gsdlab/clafer-compiler-lean/blob/c125294348797e4ac99acb0701a77e74f796d40c/ClaferCompiler/Frontend/Behavioral/Parser.lean).
 These are semantic references; the Java lowering is covered by regression tests,

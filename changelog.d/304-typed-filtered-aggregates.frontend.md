@@ -1,0 +1,1 @@
+Support exact decimal, real, and fixed-width bitvector bodies in filtered sums and products on Z3, retaining typed empty identities and modular bitvector arithmetic. Add contextual `count x : T where predicate` sugar for an integer filtered sum of ones on all backends (fixes #304).

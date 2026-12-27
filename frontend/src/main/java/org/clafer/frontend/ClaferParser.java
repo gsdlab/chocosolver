@@ -1241,11 +1241,12 @@ public final class ClaferParser {
     private Exp exp16() {
         if (startsIndexFold()) return indexFold();
         Token t = peek();
-        if ((is(t, "sum") || is(t, "product")) && peek(1).kind() == TokenKind.WORD && is(peek(2), ":")) {
+        boolean count = t.kind() == TokenKind.WORD && t.text().equals("count");
+        if ((is(t, "sum") || is(t, "product") || count) && peek(1).kind() == TokenKind.WORD && is(peek(2), ":")) {
             take();
             Token binder = peek();
             Ident local = ident("the name of a comprehension variable");
-            if (Set.of("Sing", "root", "this", "parent", "dref", "int", "integer", "string", "real",
+            if (Set.of("Sing", "root", "this", "parent", "dref", "ref", "int", "integer", "string", "real",
                     "double", "bool", "boolean", "noclafer").contains(local.text())) {
                 throw error(binder, "Reserved comprehension variable name '" + local.text() + "'");
             }
@@ -1255,15 +1256,15 @@ public final class ClaferParser {
             if (!peek().text().equals("where")) throw error(peek(), "Expected 'where' after the comprehension domain");
             take();
             boolean prevFilter = inAggregateFilter;
-            inAggregateFilter = true;
+            inAggregateFilter = count ? prevFilter : true;
             Exp filter;
             try {
                 filter = exp1();
             } finally {
                 inAggregateFilter = prevFilter;
             }
-            expect("|");
-            Exp body = exp16();
+            if (!count) expect("|");
+            Exp body = count ? new Literal(filter.span(), LiteralKind.Int, "1") : exp16();
             return new FilteredAggregate(from(t), t.text().equals("product"), local, domain, filter, body);
         }
         if (t.kind() == TokenKind.KEYWORD && Quants.containsKey(t.text())) {
