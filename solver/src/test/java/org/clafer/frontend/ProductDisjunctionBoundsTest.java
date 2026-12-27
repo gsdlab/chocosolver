@@ -940,6 +940,59 @@ public class ProductDisjunctionBoundsTest {
         assertEquals(5, count);
     }
 
+    @Test(timeout = 15000)
+    public void wideProductDisjunctionWithManyDerivedObserversKeepsAccumulatedNarrowing() throws Exception {
+        // Reproducer for speculative rewrite-budget cutoff: 40 derived Task observers (>256
+        // affected constraints) must still preserve load in {-1, 0, 1, 7} instead of falling
+        // back to scope-wide enumeration.
+        String manyTasks = """
+                load -> integer
+                [ load * load < 4 || load = 7 ]
+                Task 40
+                  cap -> integer
+                  [ cap = load + 1 ]
+                  extra -> integer
+                  [ extra = cap + load ]
+                """;
+        Set<Integer> loads = new HashSet<>();
+        var sTasks = compileChoco(manyTasks, -100_000_000, 100_000_000, ClaferOption.Default);
+        while (sTasks.find()) {
+            InstanceModel inst = sTasks.instance();
+            int load = getInt(inst, "load");
+            assertTrue("Duplicate load instance: " + load, loads.add(load));
+            int taskCount = 0;
+            for (InstanceClafer top : inst.getTopClafers()) {
+                if ("Task".equals(top.getType().getName())) {
+                    taskCount++;
+                    int cap = ((Number) top.getChildren()[0].getRef()).intValue();
+                    int extra = ((Number) top.getChildren()[1].getRef()).intValue();
+                    assertEquals(load + 1, cap);
+                    assertEquals(cap + load, extra);
+                }
+            }
+            assertEquals(40, taskCount);
+        }
+        assertEquals(Set.of(-1, 0, 1, 7), loads);
+
+        // Reproducer for speculative iteration-budget cutoff: a 35-link derived chain (>32
+        // speculative iterations) must still preserve z in {-1, 0, 1, 7}.
+        StringBuilder chain = new StringBuilder();
+        chain.append("a0 -> integer\n[ a0 * a0 < 4 || a0 = 7 ]\n");
+        for (int i = 1; i <= 35; i++) {
+            chain.append("a").append(i).append(" -> integer\n");
+            chain.append("[ a").append(i).append(" = a").append(i - 1).append(" + 1 ]\n");
+        }
+        Set<Integer> roots = new HashSet<>();
+        var sChain = compileChoco(chain.toString(), -100_000_000, 100_000_000, ClaferOption.Default);
+        while (sChain.find()) {
+            InstanceModel inst = sChain.instance();
+            int a0 = getInt(inst, "a0");
+            assertTrue("Duplicate chain root: " + a0, roots.add(a0));
+            assertEquals(a0 + 35, getInt(inst, "a35"));
+        }
+        assertEquals(Set.of(-1, 0, 1, 7), roots);
+    }
+
     private static void verifyPowerOracle(int xLo, int xHi, int rLo, int rHi,
             int exp, int scale, String op, boolean reified) {
         Model model = new Model();

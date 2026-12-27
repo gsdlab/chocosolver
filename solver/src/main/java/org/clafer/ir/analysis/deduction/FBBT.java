@@ -396,10 +396,6 @@ public class FBBT {
                         state, initDeductions[j], operands[j],
                         MAX_DISJUNCTION_SPECULATIVE_REWRITES,
                         MAX_DISJUNCTION_SPECULATIVE_ITERS);
-                if (c == null) {
-                    // Hit speculative work budget; skip narrowing for this disjunction.
-                    return false;
-                }
                 coalesces.add(c);
                 survivingOps.add(operands[j]);
                 if (coalesces.size() == 1) {
@@ -623,7 +619,8 @@ public class FBBT {
             int iterations = 0;
             while (!cur.isEmpty()) {
                 if (iterations++ >= maxIterations) {
-                    return null;
+                    // Everything already in acc is a sound over-approximation for this branch.
+                    break;
                 }
                 changed.clear();
                 affectedIds.clear();
@@ -638,7 +635,9 @@ public class FBBT {
                     break;
                 }
                 if (rewritten < 0) {
-                    return null;
+                    // Hit speculative rewrite budget before rewriting affected constraints;
+                    // keep the sound narrowing already accumulated in acc.
+                    break;
                 }
                 if (remainingBudget != Integer.MAX_VALUE) {
                     remainingBudget -= rewritten;

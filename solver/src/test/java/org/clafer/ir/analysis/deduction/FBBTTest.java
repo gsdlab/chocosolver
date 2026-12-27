@@ -260,7 +260,8 @@ public class FBBTTest {
                 nonWideMs < 2000L);
 
         // 2. A wide-IrMul disjunction whose variable appears in >300 constraints hits the
-        // speculative rewrite budget cleanly instead of rewriting the whole state.
+        // speculative rewrite budget cleanly instead of rewriting the whole state, while
+        // preserving the sound per-branch narrowing already accumulated for z.
         Domain wideRange = Domains.boundDomain(-100_000_000, 100_000_000);
         IrModule budgeted = new IrModule();
         IrIntVar z = boundInt("z", -100_000_000, 100_000_000);
@@ -276,6 +277,6 @@ public class FBBTTest {
         long budgetMs = (System.nanoTime() - t1) / 1_000_000L;
         assertTrue("Expected fast budget bailout on huge wide-mul state, took " + budgetMs + " ms",
                 budgetMs < 2000L);
-        assertEquals(z.getDomain(), c.get(z).getDomain());
+        assertEquals(Domains.enumDomain(-1, 0, 1, 7), c.get(z).getDomain());
     }
 }
