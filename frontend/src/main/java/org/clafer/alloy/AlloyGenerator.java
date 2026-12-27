@@ -220,10 +220,11 @@ public final class AlloyGenerator {
         AlloyInput.Input in;
         AlloyLtl.Result result;
         try {
-            in = AlloyInput.input(rich, scopes, traceLength, true);
+            boolean staticModel = rich.options().traceLength().isEmpty()
+                    && org.clafer.frontend.Core.firstTemporal(rich).isEmpty();
+            in = AlloyInput.input(rich, scopes, traceLength, true, true, escapes.isEmpty(), staticModel);
             result = AlloyLtl.genAlloyLtlModule(in.statics(), in.staticRefs(), in.literals(), false, in.root(),
-                    in.scopes(), in.traceLength(), escapes, rich.options().traceLength().isEmpty()
-                            && org.clafer.frontend.Core.firstTemporal(rich).isEmpty());
+                    in.scopes(), in.traceLength(), escapes, staticModel);
         } catch (AlloyInput.Unsupported e) {
             throw new UnsupportedModel(e);
         }

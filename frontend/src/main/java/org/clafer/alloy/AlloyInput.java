@@ -97,6 +97,11 @@ final class AlloyInput {
      * @param keepUnused {@code -k}: no abstract clafer is removed
      */
     static Input input(Model rich, Map<String, Long> scopes, int traceLength, boolean keepUnused) {
+        return input(rich, scopes, traceLength, keepUnused, false, false, false);
+    }
+
+    static Input input(Model rich, Map<String, Long> scopes, int traceLength, boolean keepUnused,
+            boolean optimizeNavigation, boolean allowSingletonContext, boolean staticModel) {
         // what the compiler gives no Alloy output for, anywhere in the model (Clafer.hs)
         unavailable(rich);
         // the nested assertions, which the explicit IR quantifies over their clafer's instances
@@ -121,6 +126,13 @@ final class AlloyInput {
         Model core = lowering.lower(solved);
         List<Element> elements = lowerNestedBounds(core.elements());
         List<NestedAssertion> coreAssertions = core.assertions().stream().map(AlloyInput::unnest).toList();
+        if (optimizeNavigation) {
+            AlloyNavigationOptimizer.Result optimized = AlloyNavigationOptimizer.optimize(
+                    elements, coreAssertions, statics, staticModel, allowSingletonContext,
+                    lowering.markers, lowering.guards);
+            elements = optimized.elements();
+            coreAssertions = optimized.assertions();
+        }
 
         Map<String, String> names = AlloyNames.alloyNames(uids(elements));
         AlloyInput in = new AlloyInput(names);

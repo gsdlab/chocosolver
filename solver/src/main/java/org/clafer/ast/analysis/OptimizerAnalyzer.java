@@ -74,34 +74,74 @@ public class OptimizerAnalyzer extends AstExprRewriter<Analysis> implements Anal
         return ast;
     }
 
+    private static boolean isFullExtentConstant(AstConstant constant, AstClafer parent, Analysis a) {
+        if (constant.type().arity() != 1 || !constant.type().isClaferType()) {
+            return false;
+        }
+        if (!constant.type().getClaferType().equals(parent)) {
+            return false;
+        }
+        int scope = a.getScope(parent);
+        if (scope <= 0 || constant.value().length != 1) {
+            return false;
+        }
+        int[] value = constant.value()[0];
+        if (value.length != scope) {
+            return false;
+        }
+        for (int i = 0; i < scope; i++) {
+            if (value[i] != i) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     @Override
     public AstExpr visit(AstJoin ast, Analysis a) {
         if (ast.right() instanceof AstChildRelation) {
             AstSetExpr left = rewrite(ast.left(), a);
             AstClafer right = ((AstChildRelation) ast.right()).childType();
+            AstClafer declaringParent = right.hasParent() ? right.getParent() : null;
             if (left instanceof AstGlobal) {
-                return global(right);
-            } else if (left instanceof AstConstant && right instanceof AstConcreteClafer) {
-                // TODO what if right is abstract?
-                Card childCard = a.getCard((AstConcreteClafer) right);
-                if (Format.ParentGroup.equals(a.getFormat(right))) {
-                    AstConstant constant = (AstConstant) left;
-                    if (constant.type().arity() == 1) {
-                        int[] value = constant.value()[0];
-                        assert childCard.isExact();
-                        int[] childConstant = new int[value.length * childCard.getLow()];
-                        for (int i = 0; i < value.length; i++) {
-                            for (int j = 0; j < childCard.getLow(); j++) {
-                                childConstant[i * childCard.getLow() + j]
-                                        = value[i] * childCard.getLow() + j;
-                            }
-                        }
-                        return constant(right, childConstant);
-                    }
+                AstGlobal globalLeft = (AstGlobal) left;
+                if (declaringParent == null || globalLeft.type().equals(declaringParent)) {
+                    return rewrite(global(right), a);
                 }
-                assert Format.TargetGroup.equals(a.getFormat(right))
-                        || childCard.getLow() != a.getScope(right) :
-                        "Didn't run scope analysis before format analysis?";
+            } else if (left instanceof AstConstant) {
+                AstConstant constant = (AstConstant) left;
+                if (right instanceof AstConcreteClafer) {
+                    // TODO what if right is abstract?
+                    Card childCard = a.getCard((AstConcreteClafer) right);
+                    if (Format.ParentGroup.equals(a.getFormat(right))) {
+                        if (constant.type().arity() == 1) {
+                            int[] value = constant.value()[0];
+                            assert childCard.isExact();
+                            int[] childConstant = new int[value.length * childCard.getLow()];
+                            for (int i = 0; i < value.length; i++) {
+                                for (int j = 0; j < childCard.getLow(); j++) {
+                                    childConstant[i * childCard.getLow() + j]
+                                            = value[i] * childCard.getLow() + j;
+                                }
+                            }
+                            return constant(right, childConstant);
+                        }
+                    }
+                    assert Format.TargetGroup.equals(a.getFormat(right))
+                            || childCard.getLow() != a.getScope(right) :
+                            "Didn't run scope analysis before format analysis?";
+                }
+                if (declaringParent != null && isFullExtentConstant(constant, declaringParent, a)) {
+                    return rewrite(global(right), a);
+                }
+            } else if (left instanceof AstThis
+                    && declaringParent != null
+                    && a.getScope(declaringParent) == 1
+                    && !Format.ParentGroup.equals(a.getFormat(right))) {
+                ProductType leftType = a.getCommonSupertype(ast.left());
+                if (leftType.isClaferType() && leftType.getClaferType().equals(declaringParent)) {
+                    return rewrite(global(right), a);
+                }
             }
             return join(left, ast.right());
         }
