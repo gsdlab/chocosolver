@@ -137,6 +137,26 @@ public class AlloyNavigationOptimizerTest {
     }
 
     @Test(timeout = 60000)
+    public void parentChainDoesNotCollapseIntoShadowingLocal() throws Exception {
+        // The local 'a' (a b) shadows the clafer 'a', so this.parent.parent must not become NameExp("a").
+        String model = """
+                a
+                  b 2
+                    c
+                      [ some a : b | this.parent.parent = a.parent ]
+                """;
+        assertEquals(1, countInstances(model));
+        String temporal = """
+                //# OPTIONS --tl=2
+                a
+                  b 2
+                    c ?
+                      [ X (some a : b | this.parent.parent = a.parent) ]
+                """;
+        assertTrue("Shadowing local must not make the temporal model unsatisfiable", countTraces(temporal, null) > 0);
+    }
+
+    @Test(timeout = 60000)
     public void inheritedChildOnSubtypeDoesNotCollapse() throws Exception {
         String model = """
                 abstract Base

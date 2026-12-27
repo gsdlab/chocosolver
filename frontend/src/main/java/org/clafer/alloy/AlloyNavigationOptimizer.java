@@ -340,7 +340,8 @@ final class AlloyNavigationOptimizer {
             case ParentOf p -> {
                 if (!relation && allowSingletonContext) {
                     String ancestor = resolveSingletonParentChain(p, ctxUid);
-                    if (ancestor != null) {
+                    // A local bound to the ancestor's UID would capture the synthesized name.
+                    if (ancestor != null && !locals.contains(ancestor)) {
                         yield new NameExp(p.span(), ancestor);
                     }
                 }
