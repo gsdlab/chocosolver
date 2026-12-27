@@ -16,6 +16,9 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.chocosolver.solver.Model;
 import org.chocosolver.solver.Solver;
+import org.chocosolver.solver.SettingsBuilder;
+import org.chocosolver.solver.search.limits.FailCounter;
+import org.clafer.ir.analysis.DisjunctiveScheduling;
 import org.chocosolver.solver.search.limits.NodeCounter;
 import org.chocosolver.solver.search.strategy.Search;
 import org.chocosolver.solver.search.strategy.selectors.values.IntDomainMin;
@@ -262,17 +265,32 @@ public class ClaferCompiler {
 
     public static ClaferSolver compile(AstModel in, Scopable scope, ClaferOption options) {
         try {
-            Model model = new Model();
             IrModule module = new IrModule();
 
             AstSolutionMap astSolution = AstCompiler.compile(in, scope.toScope(), module,
                     options.isFullSymmetryBreaking());
+            boolean learning = intStrategyOverride == null
+                    && options.getStrategy() == ClaferSearchStrategy.PreferSmallerInstances
+                    && options.getBranchingPriority().length == 0
+                    && options.isFullOptimizations()
+                    && DisjunctiveScheduling.supportsLearning(module);
+            Model model = learning ? new Model(SettingsBuilder.init().setLCG(true)) : new Model();
             IrSolutionMap irSolution = IrCompiler.compile(module, model, options.isFullOptimizations());
             ClaferSolutionMap solution = new ClaferSolutionMap(astSolution, irSolution);
 
             Solver solver = model.getSolver();
-            set(solver, intStrategies(getDecisionVars(in, options, solution), options));
-            restartPolicy(solver, options);
+            if (learning) {
+                // Decide resource orders first; LCG learns conflicts across restarts.
+                BoolVar[] orders = model.retrieveBoolVars();
+                if (orders.length > 0) {
+                    solver.setSearch(Search.lastConflict(Search.domOverWDegSearch(orders)),
+                            Search.domOverWDegSearch(model.retrieveIntVars(true)));
+                }
+                solver.setLubyRestart(50, new FailCounter(solver, 50), 5000);
+            } else {
+                set(solver, intStrategies(getDecisionVars(in, options, solution), options));
+                restartPolicy(solver, options);
+            }
             return new ClaferSolver(solver, solution, options.getStrategy() == ClaferSearchStrategy.Random);
         } catch (UnsatisfiableException e) {
             return new ClaferSolver();

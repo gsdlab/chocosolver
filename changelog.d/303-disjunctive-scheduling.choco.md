@@ -1,0 +1,1 @@
+Choco recognizes unconditional non-overlap cliques with fixed positive durations and adds capacity-one scheduling constraints. Pure integer scheduling models use conflict learning and resource-order search with restarts under the default search settings, substantially improving both flat and abstract-operation job-shop models while preserving complete enumeration (fixes #303).
