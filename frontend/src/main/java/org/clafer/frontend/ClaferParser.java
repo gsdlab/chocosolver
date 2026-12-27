@@ -226,6 +226,10 @@ public final class ClaferParser {
         return false;
     }
 
+    private static boolean isRelationalCall(String name) {
+        return name.equals("inverse") || name.equals("closure") || name.equals("rclosure");
+    }
+
     private static boolean isAdjacent(Token before, Token after) {
         if (before.kind() == TokenKind.INDENT || before.kind() == TokenKind.DEDENT
                 || before.kind() == TokenKind.SEPARATOR || before.kind() == TokenKind.EOF) {
@@ -1532,7 +1536,7 @@ public final class ClaferParser {
         switch (t.kind()) {
             case WORD -> {
                 Token next = peek(1);
-                if (BitVec.isSyntaxCall(t.text()) && is(next, "(")
+                if ((BitVec.isSyntaxCall(t.text()) || isRelationalCall(t.text())) && is(next, "(")
                         && t.span().endLine() == next.span().line()
                         && t.span().endColumn() == next.span().column()) {
                     Token fn = take();

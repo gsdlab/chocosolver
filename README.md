@@ -66,6 +66,51 @@ The bundle requires Java 21 and does not install the legacy `clafer` command.
 
 It is the module `lsp/` (the artifact `clafer-language-server`), built on [Eclipse LSP4J](https://github.com/eclipse-lsp4j/lsp4j); `mvn package` writes `lsp/target/clafer-language-server-0.6.2-jar-with-dependencies.jar`, and `make install` copies it as `clafer-ls.jar`, with the launcher `clafer-ls`.
 
+### Relational inverse and transitive closure
+
+Use `inverse(r)`, `closure(r)`, and `rclosure(r)` for relational inverse,
+transitive closure (one or more steps), and reflexive transitive closure (zero
+or more steps) over binary relations between clafers:
+
+```clafer
+abstract Person
+  friend -> Person *
+  [ all p : Person | p in this.inverse(friend) <=> this in p.friend ]
+  [ this not in this.closure(friend) ]        // acyclic
+  [ this in this.rclosure(friend) ]           // reflexive reachability
+
+abstract Service
+  machine -> Machine
+abstract Machine
+  [ some this.inverse(Service.machine) ]      // qualify owner when domain != range
+```
+
+`inverse`, `closure`, and `rclosure` are contextual built-in calls recognized
+only when immediately followed by `(` with no space, so they do not become
+reserved words (if a clafer has one of these names and is followed by a
+parenthesized expression on the same line, put a space before `(`).
+Inside the argument `r`:
+
+* A child reference clafer (bare `friend` or owner-qualified `Service.machine`)
+  denotes the binary relation from its owner to its target clafer.
+* A non-reference child clafer denotes its containment relation; `C.parent`
+  denotes `C`'s single-step parent relation (not multi-level ancestors), and
+  `C.dref` denotes `C`'s reference relation.
+* Binary relations can be combined with `++`, `--`, `**`, composition `.`,
+  domain/range restriction (`<:`, `:>`), and nested `inverse(...)` / `closure(...)` /
+  `rclosure(...)` (for example, undirected reachability `this.closure(edge ++ inverse(edge))`).
+  Because `++`, `--`, and `**` bind tighter than `<:` and `:>`, parenthesize
+  restricted operands inside unions/differences/intersections, e.g.
+  `(N1 <: succ) ++ (N2 <: succ)`.
+* `closure(r)` and `rclosure(r)` require compatible clafer domain and range
+  types; references to primitive types (`-> integer`, `-> string`, etc.) are
+  rejected. Binary relations are consumed by joining with a set (`x.r`) or
+  counting with `#`, rather than direct relation equality or subset.
+
+All three operators are supported across the Choco, Z3, and Alloy backends,
+including temporal models where the underlying relations change over time
+(note that Z3's `closure`/`rclosure` encoding is practical up to about 15–20 nodes).
+
 ### Filtered aggregates
 
 Use `sum v : D where P | e` or `product v : D where P | e` to fold a numeric
@@ -445,9 +490,8 @@ The older form with `::` is read too: `Component::Cfeatures` is `Component__Cfea
 This is the format that `claferc --meta-data`, claferIG's and the REPL's `saveScopes` write, and that claferIG reads.
 The CLI prints `Using the scopes from model.cfr-scope` when it uses such a file; a name that is not of a clafer in the model is an error.
 A scope that is too small excludes instances, so the instances with a smaller scope should be checked against those with the inferred one.
-Certain features, such as transitive closure, are not yet supported by Clafer,
-so they can only be used directly via API call in the `.js` file.
-We recommend using the so called Choco escapes, as follows:
+Certain low-level solver API features (such as direct Choco-specific constraints)
+can be added directly via Choco escapes, as follows:
 
 
 ```
