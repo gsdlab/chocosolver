@@ -204,7 +204,7 @@ public final class AlloyBackend implements Backend {
         paths = nextPaths;
         jsonInfos = nextJsonInfos;
         naming = new Sugarer.Naming(namingInfos, this::toUid, options.useUids(), options.addTypes(),
-                translation.strings());
+                translation.strings(), org.clafer.ig.InstanceNames.Schema.of(ir.names().clafers()));
         constraints = nextConstraints;
         emptySigs = nextEmptySigs;
         dynamic = session.isDynamic();

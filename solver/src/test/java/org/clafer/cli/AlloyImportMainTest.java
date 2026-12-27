@@ -42,8 +42,8 @@ public class AlloyImportMainTest {
         Path xml = file("saved.xml", XML);
         Run json = run("--file", model.toString(), "--alloy-solution", xml.toString(), "--json");
         assertEquals(json.output(), 0, json.exit());
-        assertTrue(json.output(), json.output().startsWith("{\"elements\":["));
-        assertTrue(json.output(), json.output().contains("\"uid\":\"A$1\""));
+        assertTrue(json.output(), json.output().startsWith("{\"formatVersion\":2,\"elements\":["));
+        assertTrue(json.output(), json.output().contains("\"uid\":\"A\""));
         Path output = file("saved.dot", "old contents");
         Run dot = run("--file", model.toString(), "--alloysolution", xml.toString(), "--dot", "--output", output.toString());
         assertEquals(dot.output(), 0, dot.exit());
@@ -96,7 +96,7 @@ public class AlloyImportMainTest {
                 + "</instance></alloy>");
         Run json = run("--file", model.toString(), "--alloysolution", xml.toString(), "--json", "--addtypes");
         assertEquals(json.output(), 0, json.exit());
-        assertTrue(json.output(), json.output().contains("\"uid\":\"Sub$1\""));
+        assertTrue(json.output(), json.output().contains("\"uid\":\"Sub\""));
         assertTrue(json.output(), json.output().contains("\"super\":\"Base\""));
         assertTrue(json.output(), json.output().contains("\"value\":\"café\""));
         Run text = runWithJvmArgs(List.of("-Dstdout.encoding=ISO-8859-1", "-Dstderr.encoding=ISO-8859-1"),

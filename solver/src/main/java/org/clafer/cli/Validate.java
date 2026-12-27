@@ -42,10 +42,8 @@ public class Validate {
         ClaferAsserter solver = ClaferCompiler.compile(javascriptFile.getModel(), scope, assertions, javascriptFile.getOption());
 
         int index = 0; // optimal instance id
-        boolean prettify = options.has("prettify");
-        boolean addTypes = options.has("addtypes");
         boolean json = options.has("json");
-        IgNames igNames = json ? IgNames.of(inputFile, javascriptFile, options) : null;
+        IgNames igNames = IgNames.of(inputFile, javascriptFile, options);
 
         while (solver.find()) {
             System.out.println("Failed assertion(s):");
@@ -58,12 +56,7 @@ public class Validate {
                 outStream.println(JsonGenerator.solutionJSON(new Solution.Instance(igNames.name(instance)), igNames::info));
             } else {
                 outStream.println("\n=== Counterexample " + (++index) + " Begin ===\n");
-                if (prettify)
-                    instance.print(outStream, addTypes);
-                else {
-                    for (InstanceClafer c : instance.getTopClafers())
-                        Utils.printClafer(c, outStream);
-                }
+                outStream.print(igNames.text(igNames.name(instance), options));
                 outStream.println("\n--- Counterexample " + (index) + " End ---\n");
             }
         }

@@ -59,10 +59,25 @@ def verify(suite):
               ['--backend', 'alloy', '--file', 'model.cfr', '--ss=simple', '-l', '-f', '-c', '--json', '-n', '1'],
               files={'model.cfr': '//# OPTIONS --import=library.cfr --ss=none\n[ #A = 3 ]\n',
                      'library.cfr': '//# OPTIONS --ss=none\nA 3\n  B\n'}, contains=('A$3', '"ident":"B"', 'Generated 1 instance(s)'))
-    suite.run('alloy-flatten-options', 'clafersg',
-              ['--backend', 'alloy', '--file', 'model.cfr', '-i', '--json', '-n', '1'],
-              files={'model.cfr': 'abstract Base\n  child ?\n  [some child]\nA : Base\nB : Base\n'},
-              contains=('"ident":"child"', 'child__2$', 'child__3$'))
+    run, _ = suite.run('alloy-flatten-options', 'clafersg',
+                       ['--backend', 'alloy', '--file', 'model.cfr', '-i', '--json', '-n', '1'],
+                       files={'model.cfr': 'abstract Base\n  child ?\n  [some child]\nA : Base\nB : Base\n'},
+                       contains=('Generated 1 instance(s)',))
+    flattened = solutions(run.stdout)
+    require(len(flattened) == 1 and flattened[0].get('formatVersion') == 2,
+            'Flattened Alloy must emit one JSON v2 witness')
+    parents = {element['ident']: element for element in flattened[0]['elements']}
+    require(len(flattened[0]['elements']) == 2 and set(parents) == {'A', 'B'},
+            'Flattened Alloy lost or duplicated concrete parents')
+    for name, declaration in (('A', 'child__2'), ('B', 'child__3')):
+        parent = parents[name]
+        require(parent['uid'] == name and parent['declarationUid'] == name,
+                'Flattened parent lost its presentation or declaration identity')
+        children = parent['elements']
+        require(len(children) == 1 and children[0]['ident'] == 'child',
+                'Flattened Alloy lost the required inherited child of ' + name)
+        require(children[0]['uid'] == name + '__child' and children[0]['declarationUid'] == declaration,
+                'Flattened child confused presentation identity with declaration identity for ' + name)
     suite.run('alloy-integer-options', 'clafersg',
               ['--backend', 'alloy', '--file', 'model.cfr', '--bitwidth', '5', '--maxint', '20', '--json', '-n', '1'],
               files={'model.cfr': 'value -> integer = 20\n'}, contains=('"value":20', 'Generated 1 instance(s)'))

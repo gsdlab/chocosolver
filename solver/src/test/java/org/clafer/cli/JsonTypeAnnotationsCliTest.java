@@ -46,14 +46,14 @@ public class JsonTypeAnnotationsCliTest {
             Map<?, ?> trace = object(new JsonParser(context, context.initStandardObjects()).parseValue(run.output().strip()));
             List<?> states = (List<?>) trace.get("states");
             assertEquals(2, states.size());
-            for (Object state : states) checkModel(object(state));
+            for (Object state : states) checkModel(object(state), true);
         }
     }
 
     @Test public void textStillIncludesRequestedTypeAnnotations() throws Exception {
         Run run = run(MODEL, "--useuids", "--addtypes");
-        assertTrue(run.output(), run.output().contains("Y$1 : P"));
-        assertTrue(run.output(), run.output().contains("r$1 -> Y$1"));
+        assertTrue(run.output(), run.output().contains("Y : P"));
+        assertTrue(run.output(), run.output().contains("r -> Y"));
     }
 
     private static Map<?, ?> object(Object value) {
@@ -64,11 +64,11 @@ public class JsonTypeAnnotationsCliTest {
     private static void checkJson(String text) throws Exception {
         assertEquals(text, 1, text.lines().count());
         try (Context context = Context.enter()) {
-            checkModel(object(new JsonParser(context, context.initStandardObjects()).parseValue(text.strip())));
+            checkModel(object(new JsonParser(context, context.initStandardObjects()).parseValue(text.strip())), false);
         }
     }
 
-    private static void checkModel(Map<?, ?> model) {
+    private static void checkModel(Map<?, ?> model, boolean temporal) {
         List<Map<?, ?>> elements = new ArrayList<>();
         collect(model, elements);
         Set<String> ids = new HashSet<>();
@@ -79,7 +79,8 @@ public class JsonTypeAnnotationsCliTest {
             assertFalse(uid, uid.contains(" : "));
             assertTrue("Duplicate instance ID: " + uid, ids.add(uid));
             if (element.get("ident").equals("Y")) {
-                assertEquals("Y$1", uid);
+                assertEquals(temporal ? "Y$1" : "Y", uid);
+                assertEquals("Y", element.get("declarationUid"));
                 assertEquals("P", element.get("super"));
                 typed = true;
             }

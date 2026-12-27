@@ -48,7 +48,7 @@ public class StaticAlloyCliTest {
         Path file = model("A ?\n");
         Run all = run(file, "", "--useuids").success().contains("Generated 2 instance(s)")
                 .contains("=== Instance 1 Begin ===").contains("=== Instance 2 Begin ===").excludes("trace(s)");
-        assertEquals(1, all.output().lines().filter(l -> l.startsWith("A$1")).count());
+        assertEquals(1, all.output().lines().filter(l -> l.equals("A")).count());
         run(file, "", "-n", "1", "--noprint").success().contains("Generated 1 instance(s)").excludes("=== Instance");
     }
 
@@ -81,15 +81,15 @@ public class StaticAlloyCliTest {
         run(file, "", "--json", "--output", json.toString(), "-n", "1")
                 .success().contains("Generated 1 instance(s)");
         String text = Files.readString(json);
-        assertTrue(text, text.startsWith("{\"elements\":"));
+        assertTrue(text, text.startsWith("{\"formatVersion\":2,\"elements\":"));
         assertFalse(text, text.contains("\"states\""));
         assertTrue(text, text.contains("\"value\":\"café\""));
         assertTrue(text, text.contains("\"value\":-3"));
-        assertTrue(text, text.contains("\"uid\":\"Item$1\""));
+        assertTrue(text, text.contains("\"uid\":\"Item\""));
         assertTrue(text, text.contains("\"reference\":\"Thing\""));
         assertEquals(1, text.lines().count());
         run(file, "", "--dot", "-n", "1").success().contains("digraph").excludes("=== Instance");
-        run(file, "", "--useuids", "--addtypes", "-n", "1").success().contains("Item$1 : Thing");
+        run(file, "", "--useuids", "--addtypes", "-n", "1").success().contains("Item : Thing");
     }
 
     @Test public void allReadsScopesBesideModelAndSavesJsonOrDot() throws Exception {
