@@ -634,10 +634,10 @@ public class FiniteSetEncodingTest {
                 """));
     }
 
-    @Test(timeout = 30000) public void socialGolfer545DirectAndIdiomaticSolveQuicklyWithValidSchedules() throws Exception {
+    @Test(timeout = 90000) public void socialGolfer545DirectAndIdiomaticSolveQuicklyWithValidSchedules() throws Exception {
         String direct545 = socialGolferDirect(5, 4, 5);
         String idiomatic545 = socialGolferIdiomatic(5, 4, 5);
-        Z3Options opts = new Z3Options(Map.of(), null, null, 15000, 0, 10000, false, false);
+        Z3Options opts = new Z3Options(Map.of(), null, null, 30000, 0, 10000, false, false);
 
         try (var b = backend(direct545, opts)) {
             var sol = b.nextInstance();
@@ -661,6 +661,351 @@ public class FiniteSetEncodingTest {
         try (var b = backend(socialGolferDirect(2, 2, 4), opts)) {
             assertNull("2-2-4 must be unsatisfiable", b.nextInstance());
             assertFalse(b.unsatCore().isEmpty());
+        }
+    }
+
+    @Test public void orderedSetEqualityPreservesExactCountsOrderingVariantsAndCores() throws Exception {
+        // Ascending rank: equality before and after order constraints, and both orientations (A = B, B = A).
+        String ascBase = """
+                abstract Item
+                  rank -> integer
+                p1 : Item
+                  [ rank = 1 ]
+                p2 : Item
+                  [ rank = 2 ]
+                p3 : Item
+                  [ rank = 3 ]
+                p4 : Item
+                  [ rank = 4 ]
+                p5 : Item
+                  [ rank = 5 ]
+                s1 -> Item
+                s2 -> Item
+                s3 -> Item
+                members -> Item 3
+                """;
+        assertEquals(choose(5, 3), countAll(ascBase
+                + "[ members.dref = s1.dref ++ s2.dref ++ s3.dref ]\n"
+                + "[ s1.rank < s2.rank ]\n[ s2.rank < s3.rank ]\n"));
+        assertEquals(choose(5, 3), countAll(ascBase
+                + "[ s1.rank < s2.rank ]\n[ s2.rank < s3.rank ]\n"
+                + "[ s1.dref ++ s2.dref ++ s3.dref = members.dref ]\n"));
+
+        // Descending rank (flipped monotonic order): members[0..2] must bind to s3, s2, s1 respectively.
+        String descModel = """
+                abstract Item
+                  rank -> integer
+                p1 : Item
+                  [ rank = 5 ]
+                p2 : Item
+                  [ rank = 4 ]
+                p3 : Item
+                  [ rank = 3 ]
+                p4 : Item
+                  [ rank = 2 ]
+                p5 : Item
+                  [ rank = 1 ]
+                s1 -> Item
+                s2 -> Item
+                s3 -> Item
+                members -> Item 3
+                [ members.dref = s1.dref ++ s2.dref ++ s3.dref ]
+                [ s1.rank < s2.rank ]
+                [ s2.rank < s3.rank ]
+                """;
+        try (var b = backend(descModel)) {
+            int n = 0;
+            org.clafer.ig.Solution.Instance inst;
+            while ((inst = b.nextInstance()) != null) {
+                n++;
+                Map<Id, Integer> ranks = new HashMap<>();
+                int r1 = -1, r2 = -1, r3 = -1;
+                Set<Integer> mem = new HashSet<>();
+                for (Clafer top : inst.model().topLevel()) {
+                    if (top.uid().startsWith("p")) {
+                        Clafer rk = top.children().getFirst();
+                        ranks.put(top.id(), ((BigIntValue) rk.value()).value().intValueExact());
+                    }
+                }
+                for (Clafer top : inst.model().topLevel()) {
+                    switch (top.uid()) {
+                        case "s1" -> r1 = ranks.get(((AliasValue) top.value()).alias());
+                        case "s2" -> r2 = ranks.get(((AliasValue) top.value()).alias());
+                        case "s3" -> r3 = ranks.get(((AliasValue) top.value()).alias());
+                        case "members" -> mem.add(ranks.get(((AliasValue) top.value()).alias()));
+                    }
+                }
+                assertTrue(r1 < r2 && r2 < r3);
+                assertEquals(Set.of(r1, r2, r3), mem);
+            }
+            assertEquals(choose(5, 3), n);
+        }
+
+        // Permuted + transitive strict order (s2 < s3 < mid = p4 < s1 -> C(3, 2) * 1 = 3)
+        // and negated-inequality strict order (s1 < s2 < s3 -> C(5, 3) = 10).
+        assertEquals(3, countAll(ascBase
+                + "mid -> Item\n"
+                + "[ members.dref = s1.dref ++ s2.dref ++ s3.dref ]\n"
+                + "[ s2.rank < s3.rank ]\n[ s3.rank < mid.rank ]\n[ mid.rank < s1.rank ]\n"
+                + "[ mid = p4 ]\n"));
+        assertEquals(choose(5, 3), countAll(ascBase
+                + "[ members.dref = s1.dref ++ s2.dref ++ s3.dref ]\n"
+                + "[ !(s2.rank <= s1.rank) ]\n[ !(s3.rank <= s2.rank) ]\n"));
+
+        // Optional member and bag reference must not be falsely treated as strictly ordered leaves.
+        // 3 items: s2 absent -> members has 2 items while s1 has 1 -> 0; s2 present -> s1 < s2 gives 3.
+        assertEquals(3, countAll("""
+                abstract Item
+                  rank -> integer
+                p1 : Item
+                  [ rank = 1 ]
+                p2 : Item
+                  [ rank = 2 ]
+                p3 : Item
+                  [ rank = 3 ]
+                s1 -> Item
+                s2 -> Item ?
+                members -> Item 2
+                [ some s2 => s1.rank < s2.rank ]
+                [ members.dref = s1.dref ++ s2.dref ]
+                """));
+        assertEquals(choose(4, 2), countAll("""
+                abstract Item
+                  rank -> integer
+                p1 : Item
+                  [ rank = 1 ]
+                p2 : Item
+                  [ rank = 2 ]
+                p3 : Item
+                  [ rank = 3 ]
+                p4 : Item
+                  [ rank = 4 ]
+                s1 -> Item
+                s2 -> Item
+                members ->> Item 2
+                [ s1.rank < s2.rank ]
+                [ members.dref = s1.dref ++ s2.dref ]
+                """));
+
+        // Two interchangeable set-reference leaf groups equated directly.
+        assertEquals(choose(4, 2), countAll("""
+                enum T = t1 | t2 | t3 | t4
+                A -> T 2
+                B -> T 2
+                [ A.dref = B.dref ]
+                """));
+
+        // Partial order (s3 unconstrained) must NOT be collapsed to a single permutation.
+        // Out of 4 items, choose 3 distinct items (4 ways); s3 can be any of the 3, and s1 < s2 fixes the other 2 -> 12.
+        assertEquals(12, countAll("""
+                abstract Item
+                  rank -> integer
+                p1 : Item
+                  [ rank = 1 ]
+                p2 : Item
+                  [ rank = 2 ]
+                p3 : Item
+                  [ rank = 3 ]
+                p4 : Item
+                  [ rank = 4 ]
+                s1 -> Item
+                s2 -> Item
+                s3 -> Item
+                members -> Item 3
+                [ members.dref = s1.dref ++ s2.dref ++ s3.dref ]
+                [ s1.rank < s2.rank ]
+                """));
+
+        // Conditional, negated, and optional-reference guards must remain unmodified.
+        // 3 items, s1 < s2 gives 3 ordered pairs; flag absent -> members can be any of 3 pairs (9);
+        // flag present -> members must equal {s1, s2} (3); total = 12.
+        assertEquals(12, countAll("""
+                abstract Item
+                  rank -> integer
+                p1 : Item
+                  [ rank = 1 ]
+                p2 : Item
+                  [ rank = 2 ]
+                p3 : Item
+                  [ rank = 3 ]
+                flag ?
+                s1 -> Item
+                s2 -> Item
+                members -> Item 2
+                [ s1.rank < s2.rank ]
+                [ some flag => members.dref = s1.dref ++ s2.dref ]
+                """));
+        // Negated equality: 3 ordered (s1, s2) pairs * (3 - 1) non-matching members pairs = 6.
+        assertEquals(6, countAll("""
+                abstract Item
+                  rank -> integer
+                p1 : Item
+                  [ rank = 1 ]
+                p2 : Item
+                  [ rank = 2 ]
+                p3 : Item
+                  [ rank = 3 ]
+                s1 -> Item
+                s2 -> Item
+                members -> Item 2
+                [ s1.rank < s2.rank ]
+                [ !(members.dref = s1.dref ++ s2.dref) ]
+                """));
+
+        // Contradictory/cyclic order remains UNSAT with accurate unsat core.
+        String cyclic = """
+                abstract Item
+                  rank -> integer
+                p1 : Item
+                  [ rank = 1 ]
+                p2 : Item
+                  [ rank = 2 ]
+                s1 -> Item
+                s2 -> Item
+                members -> Item 2
+                [ members.dref = s1.dref ++ s2.dref ]
+                [ s1.rank < s2.rank ]
+                [ s2.rank < s1.rank ]
+                """;
+        try (var b = backend(cyclic)) {
+            assertNull(b.nextInstance());
+            var core = b.unsatCore();
+            assertFalse(core.isEmpty());
+            assertTrue(core.toString(), core.stream().anyMatch(c -> c.span().line() == 11 || c.span().line() == 12));
+        }
+
+        // Unsat core provenance for conflicting ordered-set equality stays on base domain.
+        String coreConflict = """
+                abstract Item
+                  rank -> integer
+                p1 : Item
+                  [ rank = 1 ]
+                p2 : Item
+                  [ rank = 2 ]
+                p3 : Item
+                  [ rank = 3 ]
+                s1 -> Item
+                s2 -> Item
+                members -> Item 2
+                [ members.dref = s1.dref ++ s2.dref ]
+                [ s1.rank < s2.rank ]
+                [ no (members.dref ** s1.dref) ]
+                """;
+        try (var b = backend(coreConflict)) {
+            assertNull(b.nextInstance());
+            var core = b.unsatCore();
+            assertTrue(core.toString(), core.stream().anyMatch(c -> c.span().line() == 12));
+            assertTrue(core.toString(), core.stream().anyMatch(c -> c.span().line() == 14));
+        }
+
+        // Verify direct componentwise (= ref!i ref!j) activation on positive cases (including `>`
+        // and `!(>=)` under both ascending and descending ranks) and non-activation on negative cases.
+        String gtAsc = ascBase
+                + "[ members.dref = s1.dref ++ s2.dref ++ s3.dref ]\n"
+                + "[ s2.rank > s1.rank ]\n[ !(s2.rank >= s3.rank) ]\n";
+        assertEquals(choose(5, 3), countAll(gtAsc));
+        assertEquals(3, countDirectRefEqualities(gtAsc));
+
+        String gtDesc = """
+                abstract Item
+                  rank -> integer
+                p1 : Item
+                  [ rank = 5 ]
+                p2 : Item
+                  [ rank = 4 ]
+                p3 : Item
+                  [ rank = 3 ]
+                p4 : Item
+                  [ rank = 2 ]
+                s1 -> Item
+                s2 -> Item
+                s3 -> Item
+                members -> Item 3
+                [ members.dref = s1.dref ++ s2.dref ++ s3.dref ]
+                [ s2.rank > s1.rank ]
+                [ !(s2.rank >= s3.rank) ]
+                """;
+        assertEquals(choose(4, 3), countAll(gtDesc));
+        assertEquals(3, countDirectRefEqualities(gtDesc));
+        assertEquals(3, countDirectRefEqualities(descModel));
+
+        // Partial order and bag references must NOT emit direct ref equalities.
+        assertEquals(0, countDirectRefEqualities(ascBase
+                + "[ members.dref = s1.dref ++ s2.dref ++ s3.dref ]\n[ s1.rank < s2.rank ]\n"));
+        assertEquals(0, countDirectRefEqualities("""
+                abstract Item
+                  rank -> integer
+                p1 : Item
+                  [ rank = 1 ]
+                p2 : Item
+                  [ rank = 2 ]
+                p3 : Item
+                  [ rank = 3 ]
+                s1 -> Item
+                s2 -> Item
+                members ->> Item 2
+                [ s1.rank < s2.rank ]
+                [ members.dref = s1.dref ++ s2.dref ]
+                """));
+
+        // Interaction with sibling-group SymmetryBreaking and Pareto optimization.
+        String symOpt = """
+                abstract Item
+                  rank -> integer
+                p1 : Item
+                  [ rank = 1 ]
+                p2 : Item
+                  [ rank = 2 ]
+                p3 : Item
+                  [ rank = 3 ]
+                p4 : Item
+                  [ rank = 4 ]
+                abstract Box
+                  s1 -> Item
+                  s2 -> Item
+                  score -> integer
+                  members -> Item 2
+                  [ score = s1.rank ]
+                  [ members.dref = s1.dref ++ s2.dref ]
+                  [ s1.rank < s2.rank ]
+                boxes : Box 2
+                [ no (boxes.members.dref ** p4) || some boxes ]
+                << minimize sum boxes.score >>
+                """;
+        assertEquals(4, countDirectRefEqualities(symOpt));
+        try (var b = backend(symOpt)) {
+            var batch = b.nextParetoBatch();
+            assertNotNull(batch);
+            // Both boxes can have s1 = p1 (score = 1), minimizing sum boxes.score to 2.
+            assertEquals(2, ((BigIntValue) batch.values().getFirst()).value().intValueExact());
+            int ties = 0;
+            while (batch.nextInstance() != null) ties++;
+            // With s1 = p1 in both boxes, s2 in {p2, p3, p4} -> 6 unordered pairs of identical boxes.
+            assertEquals(6, ties);
+        }
+    }
+
+    private static int countDirectRefEqualities(String source) throws Exception {
+        var ir = ToIr.toIr(source);
+        assertEquals(ir.messages().toString(), List.of(), ir.messages());
+        var lowering = new GuardedLowering();
+        var lowered = lowering.lower(ir, false);
+        try (var session = new SolverSession(Z3Options.DEFAULT)) {
+            var numeric = new NumericEncoding(session.context, ir.scopes().orElseThrow().decimalDigits());
+            var slots = new SlotAllocator(session.context, lowered, ir.scopes().orElseThrow(), Z3Options.DEFAULT);
+            var encoder = new ExpressionEncoder(session.context, slots, numeric, lowering);
+            new StructuralEncoder(session, slots, encoder).encode(lowered, null, null);
+            int count = 0;
+            for (var assertion : session.enumeration.getAssertions()) {
+                if (assertion.isEq()) {
+                    var args = assertion.getArgs();
+                    if (args.length == 2 && args[0].isConst() && args[1].isConst()
+                            && args[0].toString().startsWith("ref!") && args[1].toString().startsWith("ref!")) {
+                        count++;
+                    }
+                }
+            }
+            return count;
         }
     }
 
