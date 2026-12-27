@@ -4,6 +4,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -89,8 +90,13 @@ public final class ClaferParser {
             "F", "eventually", "G", "globally", "X", "next", "previous", "once", "historically",
             "max", "min", "sum", "product", "no", "not", "lone", "one", "some");
 
+    private record IndexFoldLookaheadKey(
+            int pos, int templateDepth, boolean allowCommaUnion, boolean inTypeContext,
+            boolean inCallArg, boolean inGoal, boolean inAggregateFilter, boolean inDelimited) {}
+
     private final List<Token> tokens;
     private int pos = 0;
+    private final Map<IndexFoldLookaheadKey, Boolean> indexFoldLookahead = new HashMap<>();
     private final List<Diagnostic> diagnostics = new ArrayList<>();
     private final List<Diagnostic> warnings = new ArrayList<>();
     // Parentheses are deliberately absent from Syntax. Remember them only while parsing.
@@ -957,6 +963,13 @@ public final class ClaferParser {
                 || peek(1).kind() != TokenKind.WORD || !is(peek(2), "in")) {
             return false;
         }
+        IndexFoldLookaheadKey key = new IndexFoldLookaheadKey(
+                pos, templateDepth, allowCommaUnion, inTypeContext,
+                inCallArg, inGoal, inAggregateFilter, inDelimited);
+        Boolean cached = indexFoldLookahead.get(key);
+        if (cached != null) {
+            return cached;
+        }
         int savedPos = pos;
         int savedTemplateDepth = templateDepth;
         Token savedPendingGt = pendingGt;
@@ -969,12 +982,13 @@ public final class ClaferParser {
         boolean savedDelim = inDelimited;
         int savedDiagnostics = diagnostics.size();
         int savedWarnings = warnings.size();
+        boolean result = false;
         try {
             pos += 3;
             exp1();
-            return at("..");
+            result = at("..");
         } catch (ParseError e) {
-            return false;
+            result = false;
         } finally {
             pos = savedPos;
             templateDepth = savedTemplateDepth;
@@ -993,6 +1007,8 @@ public final class ClaferParser {
                 warnings.remove(warnings.size() - 1);
             }
         }
+        indexFoldLookahead.put(key, result);
+        return result;
     }
 
     private Exp indexFold() {

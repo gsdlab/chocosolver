@@ -50,12 +50,27 @@ public class IndexFoldConformanceTest {
     }
 
     @Test public void unarySumFollowedByMembershipMatchesAllBackends() throws Exception {
-        // Regression from PR #308 review: `[ sum xs in x ]` must parse as `(sum xs) in x`.
-        var input = ToIr.toIr("x -> integer\nxs -> integer 2\n[ sum xs in x ]\n");
+        // Regression from PR #308 review: `[ sum xs in x ]` must parse as `(sum xs) in x`,
+        // SyntaxPrinter round-trip must re-parse cleanly, and all three backends must agree.
+        String unparenthesized = "x -> integer\nxs -> integer 2\n"
+                + "[ x >= 0 && x <= 4 ]\n[ all v : xs | v >= 0 && v <= 2 ]\n[ sum xs in x ]\n";
+        String parenthesized = "x -> integer\nxs -> integer 2\n"
+                + "[ x >= 0 && x <= 4 ]\n[ all v : xs | v >= 0 && v <= 2 ]\n[ (sum xs) in x ]\n";
+        var parsedParen = ClaferParser.parse(parenthesized);
+        assertEquals(List.of(), parsedParen.diagnostics());
+        String printed = SyntaxPrinter.print(parsedParen.model());
+        var reparsed = ClaferParser.parse(printed, true);
+        assertEquals(printed, List.of(), reparsed.diagnostics());
+        assertEquals(printed, SyntaxPrinter.print(reparsed.model()));
+
+        var input = ToIr.toIr(unparenthesized);
         assertEquals(List.of(), input.messages());
-        var parenthesized = ToIr.toIr("x -> integer\nxs -> integer 2\n[ (sum xs) in x ]\n");
-        assertEquals(List.of(), parenthesized.messages());
-        assertEquals(ExplicitPrinter.print(parenthesized.model(), false),
+        var expected = ToIr.toIr(parenthesized);
+        assertEquals(List.of(), expected.messages());
+        assertEquals(ExplicitPrinter.print(expected.model(), false),
                 ExplicitPrinter.print(input.model(), false));
+        // Distinct integer set reference xs 2 over 0..2 has 3 pairs: {0,1}->1, {0,2}->2, {1,2}->3.
+        count(unparenthesized, 3);
+        count(parenthesized, 3);
     }
 }
