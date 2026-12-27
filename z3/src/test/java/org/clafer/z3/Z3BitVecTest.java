@@ -10,6 +10,42 @@ import static org.junit.Assert.*;
 
 public class Z3BitVecTest {
 
+    @Test public void contextualConditionalConstantsSelectTheCorrectValue() throws Exception {
+        String source = """
+                f ?
+                x -> bv16 = if f then 0xFFFF else 0
+                y -> bv16 = x ^ (if f then 255 + 1 else 3 * 5)
+                """;
+        try (Z3Backend b = backend(source)) {
+            Set<List<BigInteger>> values = new HashSet<>();
+            Solution.Instance solution;
+            while ((solution = b.nextInstance()) != null) {
+                Map<String, Value> byName = new LinkedHashMap<>();
+                solution.model().topLevel().forEach(c -> byName.put(c.uid(), c.value()));
+                values.add(List.of(((BitVecValue) byName.get("x")).value(),
+                        ((BitVecValue) byName.get("y")).value()));
+            }
+            assertEquals(Set.of(List.of(BigInteger.ZERO, BigInteger.valueOf(15)),
+                    List.of(BigInteger.valueOf(0xFFFF), BigInteger.valueOf(0xFEFF))), values);
+        }
+        assertUnsat(source + "[ f && x = 0 ]\n");
+        assertUnsat(source + "[ no f && x = 0xFFFF ]\n");
+    }
+
+    @Test public void contextualArithmeticFoldsBeforeBitvectorConversion() throws Exception {
+        assertEquals(new BitVecValue(32, BigInteger.valueOf(0xAAAAAAABL)),
+                bvValue("m -> bv32\n[ (0x01234567 * 3) * m = 0x01234567 ]\n"));
+        assertEquals(new BitVecValue(8, BigInteger.valueOf(128)),
+                bvValue("x -> bv8 = (255 + 1) / 2\n"));
+        assertEquals(new BitVecValue(8, BigInteger.valueOf(253)),
+                bvValue("x -> bv8 = -7 / 2\n"));
+        assertEquals(new BitVecValue(8, BigInteger.valueOf(255)),
+                bvValue("x -> bv8 = -7 % 2\n"));
+        assertEquals(new BitVecValue(128, BigInteger.ONE.shiftLeft(64)),
+                bvValue("x -> bv128 = 0x8000000000000000 * 2\n"));
+        assertUnsat("x -> bv8 = (255 + 1) / 2\n[ x = 0 ]\n");
+    }
+
     @Test public void constantIndicesAndWidthsSolveAfterLoopExpansion() throws Exception {
         String source = """
                 w -> bv32 = 0x12345678

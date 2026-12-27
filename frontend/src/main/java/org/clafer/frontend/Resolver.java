@@ -2363,7 +2363,7 @@ final class Resolver {
         return null;
     }
 
-    /** Closed integer arithmetic for bit indices and widths, without machine overflow. */
+    /** Closed integer arithmetic for bitvector contexts, without machine overflow. */
     private static BigInteger extractIntConstant(P p) {
         BigInteger literal = extractIntLiteral(p);
         if (literal != null) return literal;
@@ -2389,6 +2389,10 @@ final class Resolver {
     }
 
     private static Coerced coerceToBitVec(P arg, int width, String op) {
+        return coerceToBitVec(arg, width, op, false);
+    }
+
+    private static Coerced coerceToBitVec(P arg, int width, String op, boolean shiftOrRotateAmount) {
         TBitVec bv = unwrapBitVec(arg.type());
         if (bv != null) {
             if (bv.width() == width) {
@@ -2398,8 +2402,22 @@ final class Resolver {
                     + BitVec.typeName(width) + " and " + BitVec.typeName(bv.width())
                     + "; use zext, sext, or extract to match widths");
         }
-        BigInteger literal = extractIntLiteral(arg);
+        // Fold integer arithmetic before conversion, rather than changing its
+        // operators to modular bitvector arithmetic or truncating intermediates.
+        BigInteger literal = extractIntConstant(arg);
         if (literal != null) {
+            if (shiftOrRotateAmount) {
+                BigInteger maxUnsigned = BigInteger.ONE.shiftLeft(width).subtract(BigInteger.ONE);
+                String kind = (op.equals("rotl") || op.equals("rotr")) ? "Rotate" : "Shift";
+                if (literal.signum() < 0) {
+                    return new Coerced(null, kind + " amount " + literal + " in '" + op
+                            + "' must be nonnegative (0.." + maxUnsigned + ")");
+                }
+                if (literal.compareTo(maxUnsigned) > 0) {
+                    return new Coerced(null, kind + " amount " + literal + " does not fit in "
+                            + BitVec.typeName(width) + " (valid range 0.." + maxUnsigned + ")");
+                }
+            }
             if (!BitVec.fits(literal, width)) {
                 BigInteger minSigned = BigInteger.ONE.shiftLeft(width - 1).negate();
                 BigInteger maxUnsigned = BigInteger.ONE.shiftLeft(width).subtract(BigInteger.ONE);
@@ -2409,17 +2427,22 @@ final class Resolver {
             return new Coerced(new P(new TBitVec(width), arg.span(),
                     new BitVecE(width, BitVec.normalizeUnsigned(literal, width))), null);
         }
-        if (arg.exp() instanceof Fun f && f.op().equals("++") && f.args().size() == 2) {
-            Coerced left = coerceToBitVec(f.args().get(0), width, op);
-            if (left.error() != null) {
-                return left;
-            }
-            Coerced right = coerceToBitVec(f.args().get(1), width, op);
-            if (right.error() != null) {
-                return right;
+        if (arg.exp() instanceof Fun f
+                && ((f.op().equals("++") && f.args().size() == 2)
+                || (f.op().equals("ifthenelse") && f.args().size() == 3))) {
+            List<P> args = new ArrayList<>(f.args());
+            // Keep the Boolean condition as resolved; only the value branches
+            // inherit the enclosing bitvector width and amount restriction.
+            int firstValue = f.op().equals("ifthenelse") ? 1 : 0;
+            for (int i = firstValue; i < args.size(); i++) {
+                Coerced value = coerceToBitVec(args.get(i), width, op, shiftOrRotateAmount);
+                if (value.error() != null) {
+                    return value;
+                }
+                args.set(i, value.expr());
             }
             return new Coerced(new P(new TBitVec(width), arg.span(),
-                    new Fun("++", List.of(left.expr(), right.expr()))), null);
+                    new Fun(f.op(), List.copyOf(args))), null);
         }
         if (is(arg.type(), Prim.TInteger)) {
             return new Coerced(null, "Cannot mix bitvector " + BitVec.typeName(width) + " with integer in '" + op
@@ -2433,20 +2456,7 @@ final class Resolver {
             "bvshl", "bvlshr", "bvashr", "rotl", "rotr", "<<", ">>", ">>>");
 
     private static Coerced coerceShiftOrRotateAmount(P arg, int width, String op) {
-        BigInteger literal = extractIntLiteral(arg);
-        if (literal != null) {
-            BigInteger maxUnsigned = BigInteger.ONE.shiftLeft(width).subtract(BigInteger.ONE);
-            String kind = (op.equals("rotl") || op.equals("rotr")) ? "Rotate" : "Shift";
-            if (literal.signum() < 0) {
-                return new Coerced(null, kind + " amount " + literal + " in '" + op
-                        + "' must be nonnegative (0.." + maxUnsigned + ")");
-            }
-            if (literal.compareTo(maxUnsigned) > 0) {
-                return new Coerced(null, kind + " amount " + literal + " does not fit in "
-                        + BitVec.typeName(width) + " (valid range 0.." + maxUnsigned + ")");
-            }
-        }
-        return coerceToBitVec(arg, width, op);
+        return coerceToBitVec(arg, width, op, true);
     }
 
     private static final Set<String> BvBinaryValueOps = Set.of(
