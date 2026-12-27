@@ -652,14 +652,14 @@ public class L2SLemmaForwardingTest {
         Prepared pCycle = prepare(cycle.toString());
         L2SChecker l2sCycle = new L2SChecker(pCycle.input, pCycle.core, pCycle.lowering,
                 Z3Options.DEFAULT, null, null, pCycle.naming);
-        L2SChecker.FeasibilityResult probeCycle = l2sCycle.checkModelFeasibilityBounded(4);
-        assertEquals(probeCycle.toString(), L2SChecker.ModelFeasibility.UNKNOWN, probeCycle.status());
+        Z3Backend.FeasibilityResult probeCycle = l2sCycle.checkModelFeasibilityBounded(4);
+        assertEquals(probeCycle.toString(), Z3Backend.FeasibilityStatus.UNKNOWN, probeCycle.status());
         assertEquals(4, l2sCycle.modelBaseCheckedThrough());
         assertFalse(l2sCycle.modelBaseTimedOutAtFullTimeout());
         assertEquals(5, l2sCycle.modelBaseQueryCount());
 
-        L2SChecker.FeasibilityResult fullCycle = l2sCycle.checkModelFeasibility(5, 10);
-        assertEquals(fullCycle.toString(), L2SChecker.ModelFeasibility.HAS_RUN, fullCycle.status());
+        Z3Backend.FeasibilityResult fullCycle = l2sCycle.checkModelFeasibility(5, 10);
+        assertEquals(fullCycle.toString(), Z3Backend.FeasibilityStatus.HAS_RUN, fullCycle.status());
         int closeStep = fullCycle.depth() + 1;
         assertEquals("Resumed fair feasibility must only query Base(5.." + closeStep + ")",
                 closeStep + 1, l2sCycle.modelBaseQueryCount());
@@ -676,13 +676,13 @@ public class L2SLemmaForwardingTest {
         Prepared pVac = prepare(fairVacuous);
         L2SChecker l2sVac = new L2SChecker(pVac.input, pVac.core, pVac.lowering,
                 Z3Options.DEFAULT, null, null, pVac.naming);
-        L2SChecker.FeasibilityResult probeVac = l2sVac.checkModelFeasibilityBounded(3);
-        assertEquals(probeVac.toString(), L2SChecker.ModelFeasibility.UNKNOWN, probeVac.status());
+        Z3Backend.FeasibilityResult probeVac = l2sVac.checkModelFeasibilityBounded(3);
+        assertEquals(probeVac.toString(), Z3Backend.FeasibilityStatus.UNKNOWN, probeVac.status());
         assertEquals(3, l2sVac.modelBaseCheckedThrough());
         assertEquals(4, l2sVac.modelBaseQueryCount());
 
-        L2SChecker.FeasibilityResult fullVac = l2sVac.checkModelFeasibility(3, 3);
-        assertEquals(fullVac.toString(), L2SChecker.ModelFeasibility.NO_RUN, fullVac.status());
+        Z3Backend.FeasibilityResult fullVac = l2sVac.checkModelFeasibility(3, 3);
+        assertEquals(fullVac.toString(), Z3Backend.FeasibilityStatus.NO_RUN, fullVac.status());
         assertEquals("Fair vacuity proof must reuse probe Base(0..3) without re-running Base",
                 4, l2sVac.modelBaseQueryCount());
 
@@ -722,13 +722,13 @@ public class L2SLemmaForwardingTest {
         Z3Options shortFullTimeout = new Z3Options(Map.of(), null, null, 10, 1, 10000, true, false, 256, 2);
         L2SChecker l2sHard = new L2SChecker(pHard.input, pHard.core, pHard.lowering,
                 shortFullTimeout, null, null, pHard.naming);
-        L2SChecker.FeasibilityResult probeHard = l2sHard.checkModelFeasibilityBounded(4);
-        assertEquals(probeHard.toString(), L2SChecker.ModelFeasibility.UNKNOWN, probeHard.status());
+        Z3Backend.FeasibilityResult probeHard = l2sHard.checkModelFeasibilityBounded(4);
+        assertEquals(probeHard.toString(), Z3Backend.FeasibilityStatus.UNKNOWN, probeHard.status());
         assertTrue("Expected upfront fair probe to hit full per-query timeout", l2sHard.modelBaseTimedOutAtFullTimeout());
         int queriesAfterTimeout = l2sHard.modelBaseQueryCount();
 
-        L2SChecker.FeasibilityResult fullHard = l2sHard.checkModelFeasibility(5, 10);
-        assertEquals(fullHard.toString(), L2SChecker.ModelFeasibility.UNKNOWN, fullHard.status());
+        Z3Backend.FeasibilityResult fullHard = l2sHard.checkModelFeasibility(5, 10);
+        assertEquals(fullHard.toString(), Z3Backend.FeasibilityStatus.UNKNOWN, fullHard.status());
         assertEquals("Resumed fair feasibility must not re-run Base after a full per-query timeout",
                 queriesAfterTimeout, l2sHard.modelBaseQueryCount());
     }

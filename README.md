@@ -241,7 +241,9 @@ Option                                  Description
                                           <model>.<n>.dot with --all, as claferIG's --dot.
 --exit-code                             With -v, exit with 2 if any assertion fails or is
                                           undefined, 3 if inconclusive (k-induction), or 0 if all
-                                          hold.
+                                          hold. With --z3-check-feasibility, exit with 0 if
+                                          feasible (HAS_RUN), 2 if proved empty (NO_RUN), or 3 if
+                                          inconclusive (UNKNOWN).
 --explicit                              The .cfr model is an explicit model (as 'clafer -m
                                           clafer' prints it): read it directly, without the
                                           Clafer compiler. A model whose first line is '//#
@@ -287,10 +289,14 @@ Option                                  Description
                                           options.
 --time                                  Time how long it takes to find all instances.
 --timeout <Integer>                     Z3 timeout per solver check, in milliseconds
-                                          (default: unlimited for feasibility, 10000 for
-                                          optimization and k-induction; 0 uses defaults).
+                                          (default: unlimited for bounded solving, 10000 for
+                                          optimization, k-induction, and unbounded feasibility; 0
+                                          uses defaults).
 --tl <Integer>                          Maximum trace length for Alloy temporal models or
                                           --backend z3 (default: source value or 10).
+--z3-check-feasibility [Integer: MAX_K] Check unbounded temporal model feasibility (whether an
+                                          infinite trace exists) up to depth MAX_K without checking
+                                          assertions (default: 20; requires --backend z3).
 --z3-encoding-timeout <Integer>         Cooperative Z3 construction deadline in milliseconds.
 --z3-k-induction [Integer: MAX_K]       Check temporal assertions via unbounded k-induction up to
                                           depth MAX_K (default: 20; requires --backend z3 and -v).
@@ -304,14 +310,15 @@ Option                                  Description
 --version                               Display the tool version.
 ```
 
-The CLI supports four modes of operation:
+The CLI supports five modes of operation:
 
 * `-v` - validation mode (add `--exit-code` to return `0` if all assertions hold/are proved, `2` if any fails or is undefined, `3` if inconclusive, and `1` on errors),
+* `--z3-check-feasibility [MAX_K]` - unbounded Z3 temporal model-feasibility mode without checking assertions (add `--exit-code` to return `0` for `HAS_RUN`, `2` for `NO_RUN`, `3` for `UNKNOWN`, and `1` on errors),
 * `--repl` - interactive mode,
 * `-moo` - batch multi-objective optimization mode, and
 * (default) batch instance generation mode.
 
-The last mode is selected when no `-v` and `--repl` are given and the model does not contain optimization objectives.
+The last mode is selected when none of `-v`, `--z3-check-feasibility`, and `--repl` are given and the model does not contain optimization objectives.
 
 A `.cfr` file is compiled by the Java frontend, in the same JVM, without writing a `.js` file: it reads the model and its imports, resolves it and computes its scopes as the Clafer compiler does, so it gives the same instances as `model.js`, and the compiler's errors at their positions, e.g., `model.cfr:3:6: Name resolver: 'c' not found ...`. The REPL's `reload` compiles the `.cfr` file again.
 Choco escapes (`[choco| ... |]`) run in Rhino after the Java frontend constructs the model. All bodies are concatenated in import/source order, without added separators, and share one JavaScript context. Declarations are available as `$uid` (for example `$Car`); escapes can add constraints, declarations, scopes, objectives and assertions through the existing JavaScript API. Imported blocks follow the same import restrictions as the rest of the model. Script errors identify the source location and do not retry compilation with Haskell.
@@ -367,8 +374,8 @@ With static Z3 models, objectives automatically select Pareto optimization. Only
 a proof that no feasible dominator exists are emitted. Open or unbounded real
 objectives, timeouts and incomplete searches can report **inconclusive**, which
 never means that no solution exists or an assertion holds. `--timeout` bounds
-each Z3 check in milliseconds (defaulting to unlimited for feasibility and 10,000 ms
-for optimization and k-induction; pass `--timeout <ms>` to change it);
+each Z3 check in milliseconds (defaulting to unlimited for bounded solving and 10,000 ms
+for optimization, k-induction, and `--z3-check-feasibility`; pass `--timeout <ms>` to change it);
 `--z3-improvement-limit` bounds guided improvements per Pareto vector. See the
 [Z3 guide](z3/README.md) for the batch API, scope precedence, limits, strict
 definedness and deliberate differences from Alloy arithmetic.

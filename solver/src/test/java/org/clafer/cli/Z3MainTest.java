@@ -713,7 +713,7 @@ public class Z3MainTest {
 
     @Test public void optimizationTimeoutSurfacedInCliHelpStartupAndErrors() throws Exception {
         String help = run("", "--help").success().output().replaceAll("\\s+", " ");
-        assertTrue(help, help.contains("default: unlimited for feasibility, 10000 for optimization and k-induction; 0 uses defaults"));
+        assertTrue(help, help.contains("default: unlimited for bounded solving, 10000 for optimization, k-induction, and unbounded feasibility; 0 uses defaults"));
 
         Path opt = model("x -> integer\n[ x >= 0 && x <= 2 ]\n<< maximize x >>\nassert [ x >= 0 ]\n");
         z3(opt, "--moo", "--noprint").success()
@@ -765,6 +765,230 @@ public class Z3MainTest {
                 .contains("UNKNOWN: canceled")
                 .contains("solver-check timeout=150 ms")
                 .contains("--timeout");
+    }
+
+    @Test public void directFeasibilityCliExitCodesViewsAndRepl() throws Exception {
+        String help = run("", "--help").success().output().replaceAll("\\s+", " ");
+        assertTrue(help, help.contains("--z3-check-feasibility"));
+        assertTrue(help, help.contains("HAS_RUN"));
+        assertTrue(help, help.contains("NO_RUN"));
+        assertTrue(help, help.contains("UNKNOWN"));
+
+        // 1. Feasible temporal model with failing & unsupported assertions: HAS_RUN, witness trace
+        //    shown by default, hidden with --noprint, formatted with --json/--dot/--output, exit 0.
+        Path feasible = Files.writeString(temporary.getRoot().toPath().resolve("feasible.cfr"), """
+                xor Phase
+                    s0
+                    s1
+                [ initially some Phase.s0 ]
+                [ G (some Phase.s0 => X some Phase.s1) ]
+                [ G (some Phase.s1 => X some Phase.s0) ]
+                assert [ 1 = 0 ]
+                assert [ let p = Phase in G (some p) ]
+                """);
+        Run feasibleDefault = z3(feasible, "--z3-check-feasibility", "5", "--exit-code").success()
+                .contains("HAS_RUN: Model has a certified infinite trace within the scopes")
+                .contains("Loop back to state");
+        assertFalse(feasibleDefault.output(), feasibleDefault.output().contains("Assertion"));
+
+        Run feasibleNoPrint = z3(feasible, "--z3-check-feasibility", "--noprint", "--exit-code").success()
+                .contains("HAS_RUN: Model has a certified infinite trace within the scopes");
+        assertFalse(feasibleNoPrint.output(), feasibleNoPrint.output().contains("Loop back to state"));
+        assertFalse(feasibleNoPrint.output(), feasibleNoPrint.output().contains("=== Trace"));
+
+        z3(feasible, "--z3-check-feasibility", "5", "--json", "--exit-code").success()
+                .contains("HAS_RUN:")
+                .contains("\"states\":")
+                .contains("\"loop\":");
+        Run jsonNoPrint = z3(feasible, "--z3-check-feasibility", "5", "--json", "--noprint", "--exit-code").success()
+                .contains("HAS_RUN:");
+        assertFalse(jsonNoPrint.output(), jsonNoPrint.output().contains("\"states\":"));
+        z3(feasible, "--z3-check-feasibility", "5", "--dot", "--exit-code").success()
+                .contains("HAS_RUN:")
+                .contains("digraph")
+                .contains("label=\"loop\"");
+        z3(feasible, "--z3-check-feasibility", "5", "--useuids", "--exit-code").success()
+                .contains("HAS_RUN:")
+                .contains("Phase$1")
+                .contains("s0$1");
+        Path typedFeasible = Files.writeString(temporary.getRoot().toPath().resolve("typed-feasible.cfr"),
+                "abstract Base\n  a ?\nP : Base\n[ G some P ]\n");
+        z3(typedFeasible, "--z3-check-feasibility", "5", "--useuids", "--addtypes", "--exit-code").success()
+                .contains("HAS_RUN:")
+                .contains("P$1 : Base");
+        Path outFile = temporary.getRoot().toPath().resolve("feasibility.out");
+        z3(feasible, "--z3-check-feasibility", "5", "--output", outFile.toString(), "--exit-code").success();
+        String savedOut = Files.readString(outFile);
+        assertTrue(savedOut, savedOut.contains("HAS_RUN:"));
+        assertTrue(savedOut, savedOut.contains("Loop back to state"));
+
+        // Temporal model with objectives (no --z3-temporal-objectives) and model with --tl=2000 both succeed.
+        Path tempWithObj = Files.writeString(temporary.getRoot().toPath().resolve("temp-obj.cfr"),
+                "x -> integer\n[ G (x >= 0 && x <= 2) ]\n<< minimize x >>\n");
+        z3(tempWithObj, "--z3-check-feasibility", "5", "--noprint", "--exit-code").success()
+                .contains("HAS_RUN:");
+        Path largeTlFile = Files.writeString(temporary.getRoot().toPath().resolve("large-tl.cfr"),
+                "//# OPTIONS --tl=2000\nA\n[ G some A ]\n");
+        z3(largeTlFile, "--z3-check-feasibility", "5", "--noprint", "--exit-code").success()
+                .contains("HAS_RUN:");
+
+        // 2. Empty models: NO_RUN -> exit 0 without --exit-code, exit 2 with --exit-code.
+        Path initContradiction = Files.writeString(temporary.getRoot().toPath().resolve("init-contradiction.cfr"),
+                "A ?\n[ initially (1 = 0) ]\n");
+        z3(initContradiction, "--z3-check-feasibility", "5").success()
+                .contains("NO_RUN: Model has no infinite trace within the scopes (NoInitPath at horizon 0).");
+        Run initExit = z3(initContradiction, "--z3-check-feasibility", "5", "--exit-code");
+        assertEquals(initExit.output(), 2, initExit.status());
+        initExit.contains("NO_RUN:");
+
+        Path delayedDeadEnd = Files.writeString(temporary.getRoot().toPath().resolve("delayed-dead-end.cfr"), """
+                x -> integer
+                [ initially x = 0 ]
+                [ let old = x.dref in X (x = old + 1) ]
+                [ x <= 5 ]
+                """);
+        Run delayedExit = z3(delayedDeadEnd, "--z3-check-feasibility", "10", "--exit-code");
+        assertEquals(delayedExit.output(), 2, delayedExit.status());
+        delayedExit.contains("NO_RUN:")
+                .contains("NoInitPath at horizon 6");
+        assertFalse(delayedExit.output(), delayedExit.output().contains("limiting output to 100"));
+
+        // Issue #215 counters model WITHOUT any dummy assert [ 1 = 0 ].
+        Path counters = Files.writeString(temporary.getRoot().toPath().resolve("counters.cfr"), """
+                x -> integer
+                y -> integer
+                [ x >= 0 && x <= 8 ]
+                [ y >= 0 && y <= 8 ]
+                [ initially x = 0 ]
+                [ initially y = 0 ]
+                [ let old = x.dref in X (x = old || (x = old + 1 && old < 7)) ]
+                [ let old = y.dref in X (y = old || y = old + 1) ]
+                [ initially (sometime (x = 8 && y = 8)) ]
+                """);
+        Run countersExit = z3(counters, "--z3-check-feasibility", "3", "--exit-code");
+        assertEquals(countersExit.output(), 2, countersExit.status());
+        countersExit.contains("NO_RUN:")
+                .contains("no fair infinite trace");
+
+        // Finite-state countdown proved empty beyond MAX_K via Spacer CHC.
+        Path boundedCountdown = Files.writeString(temporary.getRoot().toPath().resolve("bounded-countdown.cfr"), """
+                x -> integer
+                [ x >= 0 ]
+                [ initially x = 100 ]
+                [ let old = x.dref in X (x = old - 1) ]
+                """);
+        Run countdownExit = z3(boundedCountdown, "--z3-check-feasibility", "5", "--exit-code");
+        assertEquals(countdownExit.output(), 2, countdownExit.status());
+        countdownExit.contains("NO_RUN:")
+                .contains("finite-state l2s");
+
+        // 3. Inconclusive models: UNKNOWN -> exit 0 without --exit-code, exit 3 with --exit-code.
+        Path diverging = Files.writeString(temporary.getRoot().toPath().resolve("diverging.cfr"), """
+                x -> integer
+                [ initially x = 0 ]
+                [ let old = x.dref in X (x = old + 1) ]
+                """);
+        Run divergingNoExit = z3(diverging, "--z3-check-feasibility", "5").success()
+                .contains("UNKNOWN: Model feasibility is inconclusive");
+        assertFalse(divergingNoExit.output(), divergingNoExit.output().contains("limiting output to 100"));
+        Run divergingExit = z3(diverging, "--z3-check-feasibility", "5", "--exit-code");
+        assertEquals(divergingExit.output(), 3, divergingExit.status());
+        divergingExit.contains("UNKNOWN: Model feasibility is inconclusive");
+
+        Path vacuousFair = Files.writeString(temporary.getRoot().toPath().resolve("vacuous-fair.cfr"), """
+                x -> integer
+                [ initially x = 0 ]
+                [ let old = x.dref in X (x = old + 1) ]
+                b ?
+                [ initially (sometime b) ]
+                [ no b ]
+                """);
+        Run vacuousUnbounded = z3(vacuousFair, "--z3-check-feasibility", "6", "--exit-code");
+        assertEquals(vacuousUnbounded.output(), 3, vacuousUnbounded.status());
+        vacuousUnbounded.contains("UNKNOWN:").contains("finite-state");
+        Run vacuousBounded = z3(vacuousFair, "--z3-check-feasibility", "6", "--minint", "0", "--maxint", "10", "--exit-code");
+        assertEquals(vacuousBounded.output(), 2, vacuousBounded.status());
+        vacuousBounded.contains("NO_RUN:").contains("no fair infinite trace");
+
+        Path unsupportedModel = Files.writeString(temporary.getRoot().toPath().resolve("unsupported-capture.cfr"), """
+                x -> integer
+                [ x = 0 || x = 1 || x = 2 ]
+                [ initially x = 0 ]
+                [ let now = x.dref in X (x = (if X (x = now) then 1 else 2)) ]
+                """);
+        Run unsupportedExit = z3(unsupportedModel, "--z3-check-feasibility", "5", "--exit-code");
+        assertEquals(unsupportedExit.output(), 3, unsupportedExit.status());
+        unsupportedExit.contains("UNKNOWN:").contains("unsupported");
+
+        // 4. CLI option validation and errors (exit 1).
+        Run wrongBackend = run("", "--backend", "alloy", "--z3-check-feasibility", "5", "--file", feasible.toString());
+        assertEquals(wrongBackend.output(), 1, wrongBackend.status());
+        wrongBackend.contains("require the Z3 backend");
+
+        Run autoBackend = run("", "--backend", "auto", "--z3-check-feasibility", "5", "--file", feasible.toString());
+        assertEquals(autoBackend.output(), 1, autoBackend.status());
+        autoBackend.contains("require the Z3 backend");
+
+        Run badDepth = z3(feasible, "--z3-check-feasibility", "0");
+        assertEquals(badDepth.output(), 1, badDepth.status());
+        badDepth.contains("--z3-check-feasibility depth must be positive");
+
+        for (String conflicting : List.of("-v", "--all", "--repl", "--moo")) {
+            Run conflict = z3(feasible, "--z3-check-feasibility", "5", conflicting);
+            assertEquals(conflicting + ": " + conflict.output(), 1, conflict.status());
+            conflict.contains("--z3-check-feasibility cannot be combined");
+        }
+        Run kiConflict = z3(feasible, "--z3-check-feasibility", "5", "--z3-k-induction", "5");
+        assertEquals(kiConflict.output(), 1, kiConflict.status());
+        kiConflict.contains("--z3-check-feasibility cannot be combined");
+
+        Path staticModel = Files.writeString(temporary.getRoot().toPath().resolve("static.cfr"), "A\n");
+        Run staticErr = z3(staticModel, "--z3-check-feasibility", "5");
+        assertEquals(staticErr.output(), 1, staticErr.status());
+        staticErr.contains("requires a temporal model");
+
+        // 5. REPL `feasible` / `feas` command on temporal and static models, including
+        //    safe interaction with `fork`, `config`, `r`, and `ScopedRepl` commands.
+        run("h\nfeasible 5\nfeas\nfeasible 0\nfeasible bad\nfork 99\nr\nfeasible 5\nfork 0\nconfig\nq\n",
+                "--backend", "z3", "--file", feasible.toString(), "--tl", "2", "--repl").success()
+                .contains("feasible [MAX_K]")
+                .contains("HAS_RUN: Model has a certified infinite trace within the scopes")
+                .contains("Loop back to state")
+                .contains("feasibility depth must be positive")
+                .contains("Usage: feasible [MAX_K]")
+                .contains("Fork state must be between 0 and 1.")
+                .contains("No current bounded trace to fork; type 'n' first.")
+                .contains("No current bounded trace for config; type 'n' first.");
+
+        // Three-cycle started at --tl 2 (no bounded trace at startup): `feasible 5` succeeds
+        // without crashing subsequent `fork 0` or `config`.
+        Path threeCycle = Files.writeString(temporary.getRoot().toPath().resolve("three-cycle.cfr"), """
+                xor Phase
+                    s0
+                    s1
+                    s2
+                [ initially some Phase.s0 ]
+                [ G (some Phase.s0 => X some Phase.s1) ]
+                [ G (some Phase.s1 => X some Phase.s2) ]
+                [ G (some Phase.s2 => X some Phase.s0) ]
+                """);
+        run("feasible 5\nfork 0\nconfig\nq\n",
+                "--backend", "z3", "--file", threeCycle.toString(), "--tl", "2", "--repl").success()
+                .contains("No more traces found.")
+                .contains("HAS_RUN: Model has a certified infinite trace within the scopes")
+                .contains("No solution yet: type 'n' for the first one.");
+
+        run("feasible 3\nq\n", "--backend", "z3", "--file", counters.toString(), "--repl").success()
+                .contains("NO_RUN: Model has no fair infinite trace within the scopes (proved by finite-state l2s).");
+
+        // ScopedRepl `m` (maxint) changes feasibility from UNKNOWN (unbounded) to NO_RUN (bounded).
+        run("feasible 6\nm 10\nfeasible 6\nq\n", "--backend", "z3", "--file", vacuousFair.toString(), "--repl").success()
+                .contains("UNKNOWN: Model feasibility is inconclusive")
+                .contains("Max Integer: 10")
+                .contains("NO_RUN: Model has no fair infinite trace within the scopes");
+
+        run("feasible\nq\n", "--backend", "z3", "--file", staticModel.toString(), "--repl").success()
+                .contains("feasible requires a temporal model.");
     }
 
 }
