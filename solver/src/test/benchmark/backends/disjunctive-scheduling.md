@@ -17,8 +17,9 @@ Greedy clique covering avoids exponential maximal-clique enumeration.
 
 For satisfaction problems under the default search settings, models consisting
 only of integer difference comparisons, binary ordering disjunctions, and integer
-registrations can enable Choco's lazy clause generation. Resource-order Booleans
-are searched first with weighted-degree/conflict search and bounded Luby restarts.
+registrations can enable Choco's lazy clause generation. Resource-order Booleans are searched first with weighted-degree/conflict search
+and bounded Luby restarts until the first solution, after which restarts are
+cleared so complete enumeration never revisits reported solutions.
 This restriction avoids enabling learning on Clafer propagators that lack conflict
 explanations. Explicit search choices, branching priorities, optimization, and
 assertion checking retain their existing search paths. Other models may still

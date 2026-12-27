@@ -40,7 +40,10 @@ public final class DisjunctiveScheduling {
      * disjunctions. Other Clafer propagators do not all provide explanations.
      */
     public static boolean supportsLearning(IrModule module) {
-        IrModule optimized = Optimizer.optimize(module);
+        return supportsLearningOptimized(Optimizer.optimize(module));
+    }
+
+    public static boolean supportsLearningOptimized(IrModule optimized) {
         if (find(optimized).isEmpty()) return false;
         for (IrBoolExpr constraint : optimized.getConstraints()) {
             if (constraint instanceof IrRegister register && register.getVariable() instanceof IrIntVar) continue;

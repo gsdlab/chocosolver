@@ -19,6 +19,7 @@ import org.chocosolver.solver.Solver;
 import org.chocosolver.solver.SettingsBuilder;
 import org.chocosolver.solver.search.limits.FailCounter;
 import org.clafer.ir.analysis.DisjunctiveScheduling;
+import org.clafer.ir.analysis.Optimizer;
 import org.chocosolver.solver.search.limits.NodeCounter;
 import org.chocosolver.solver.search.strategy.Search;
 import org.chocosolver.solver.search.strategy.selectors.values.IntDomainMin;
@@ -269,13 +270,14 @@ public class ClaferCompiler {
 
             AstSolutionMap astSolution = AstCompiler.compile(in, scope.toScope(), module,
                     options.isFullSymmetryBreaking());
+            IrModule optimized = Optimizer.optimize(module);
             boolean learning = intStrategyOverride == null
                     && options.getStrategy() == ClaferSearchStrategy.PreferSmallerInstances
                     && options.getBranchingPriority().length == 0
                     && options.isFullOptimizations()
-                    && DisjunctiveScheduling.supportsLearning(module);
+                    && DisjunctiveScheduling.supportsLearningOptimized(optimized);
             Model model = learning ? new Model(SettingsBuilder.init().setLCG(true)) : new Model();
-            IrSolutionMap irSolution = IrCompiler.compile(module, model, options.isFullOptimizations());
+            IrSolutionMap irSolution = IrCompiler.compileOptimized(optimized, model, options.isFullOptimizations());
             ClaferSolutionMap solution = new ClaferSolutionMap(astSolution, irSolution);
 
             Solver solver = model.getSolver();
@@ -287,6 +289,9 @@ public class ClaferCompiler {
                             Search.domOverWDegSearch(model.retrieveIntVars(true)));
                 }
                 solver.setLubyRestart(50, new FailCounter(solver, 50), 5000);
+                // LCG does not record blocking clauses for reported solutions, so stop
+                // restarting once the first solution is found to keep enumeration duplicate-free.
+                solver.onSolution(solver::clearRestarter);
             } else {
                 set(solver, intStrategies(getDecisionVars(in, options, solution), options));
                 restartPolicy(solver, options);

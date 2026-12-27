@@ -136,12 +136,15 @@ public class IrCompiler {
     }
 
     public static IrSolutionMap compile(IrModule in, Model out, boolean coalesceVariables) {
-        IrCompiler compiler = new IrCompiler(out, coalesceVariables);
-        return compiler.compile(in);
+        return compileOptimized(Optimizer.optimize(in), out, coalesceVariables);
     }
 
-    private IrSolutionMap compile(IrModule module) {
-        IrModule optModule = Optimizer.optimize(module);
+    public static IrSolutionMap compileOptimized(IrModule optModule, Model out, boolean coalesceVariables) {
+        IrCompiler compiler = new IrCompiler(out, coalesceVariables);
+        return compiler.compileOptimized(optModule);
+    }
+
+    private IrSolutionMap compileOptimized(IrModule optModule) {
         var schedules = DisjunctiveScheduling.find(optModule);
         Coalesce coalesce = new Coalesce();
         if (coalesceVariables) {
