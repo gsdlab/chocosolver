@@ -1,0 +1,1 @@
+The Alloy backend now treats temporal commands (`maxprefix > 0`, i.e., explicit `steps`) as dynamic even when every clafer and reference is `final`, so trace enumeration blocks previously seen visible relations and enumerates all distinct traces instead of stopping after a single instance (fixes #285).
