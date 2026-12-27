@@ -1027,6 +1027,13 @@ final class TemporalTester {
     }
 
     static int effectiveTimeoutMillis(Z3Options options, int defaultMs, int maxCapMs) {
+        int unclamped = unclampedTimeoutMillis(options, defaultMs, maxCapMs);
+        long remaining = EncodingBudget.remainingMillis();
+        if (remaining >= 0L) return (int) Math.min(unclamped, Math.max(1L, remaining));
+        return unclamped;
+    }
+
+    private static int unclampedTimeoutMillis(Z3Options options, int defaultMs, int maxCapMs) {
         long t = options.timeoutMillis() > 0 ? options.timeoutMillis() : defaultMs;
         if (maxCapMs > 0 && t > maxCapMs) t = maxCapMs;
         return (int) Math.min(Integer.MAX_VALUE, t);
@@ -1034,7 +1041,7 @@ final class TemporalTester {
 
     static int upfrontProbeBudgetMillis() {
         long budgetRem = EncodingBudget.remainingMillis();
-        if (budgetRem == Long.MAX_VALUE) return MAX_UPFRONT_PROBE_TIMEOUT_MS;
+        if (budgetRem < 0L) return MAX_UPFRONT_PROBE_TIMEOUT_MS;
         long share = budgetRem / 4;
         if (share < MIN_UPFRONT_PROBE_BUDGET_MS) return 0;
         return (int) Math.min(MAX_UPFRONT_PROBE_TIMEOUT_MS, share);
@@ -1042,7 +1049,8 @@ final class TemporalTester {
 
     static int upfrontProbeQueryTimeoutMillis(int fullTimeoutMs) {
         long rem = EncodingBudget.remainingMillis();
-        if (rem <= 0) return 0;
+        if (rem < 0L) return fullTimeoutMs;
+        if (rem == 0L) return 0;
         return (int) Math.min(fullTimeoutMs, rem);
     }
 
@@ -1069,10 +1077,17 @@ final class TemporalTester {
     }
 
     static boolean checkSat(Solver solver, Z3Options options, int defaultTimeoutMs, int maxCapMs) {
+        int unclamped = unclampedTimeoutMillis(options, defaultTimeoutMs, maxCapMs);
+        long beforeRemaining = EncodingBudget.remainingMillis();
+        boolean clampedByBudget = beforeRemaining >= 0L && beforeRemaining < unclamped;
+        int effective = clampedByBudget ? (int) Math.max(1L, beforeRemaining) : unclamped;
         Status status = solver.check();
         String reason = solver.getReasonUnknown();
-        int effective = effectiveTimeoutMillis(options, defaultTimeoutMs, maxCapMs);
         if (status == Status.UNKNOWN && SolverSession.isTimeoutReason(reason, effective, options.resourceLimit())) {
+            EncodingBudget.check();
+            if (clampedByBudget) {
+                throw new Z3Backend.Inconclusive("encoding timeout reached during solver search");
+            }
             throw timeoutInconclusive(reason, effective, options.timeoutMillis() == 0);
         }
         return Z3Backend.isSat(status, reason);
