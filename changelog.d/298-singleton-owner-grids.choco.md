@@ -1,0 +1,1 @@
+Choco specializes optional Boolean leaves inherited by mandatory named singleton owners, avoiding pooled child-to-parent joins in shared abstract grids. Models with optional or repeated owners, scalar references, nested children, or explicit atom identities retain the general encoding (fixes #298).

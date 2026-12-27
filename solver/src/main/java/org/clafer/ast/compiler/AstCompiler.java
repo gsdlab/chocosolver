@@ -311,7 +311,8 @@ public class AstCompiler {
         }
         for (AstConcreteClafer concreteClafer : concreteClafers) {
             Vertex<AstClafer> node = dependency.getVertex(concreteClafer);
-            if (Format.ParentGroup.equals(getFormat(concreteClafer))) {
+            if (Format.ParentGroup.equals(getFormat(concreteClafer))
+                    || Format.SingletonGroup.equals(getFormat(concreteClafer))) {
                 /*
                  * Low group does not create the dependency because it does not
                  * require the parent to initialize first. This allows for
@@ -525,6 +526,9 @@ public class AstCompiler {
             case ParentGroup:
                 initParentGroupConcrete(clafer);
                 break;
+            case SingletonGroup:
+                initSingletonGroupConcrete(clafer);
+                break;
             case TargetGroup:
                 initTargetGroupConcrete(clafer);
                 break;
@@ -606,6 +610,11 @@ public class AstCompiler {
     }
 
     private void constrainConcrete(AstConcreteClafer clafer) {
+        if (Format.SingletonGroup.equals(getFormat(clafer))) {
+            module.addConstraint(boolChannel(memberships.get(clafer), sets.get(clafer)));
+            constrainGroupCardinality(clafer);
+            return;
+        }
         if (Format.TargetGroup.equals(getFormat(clafer))) {
             constrainTargetGroupConcrete(clafer);
             return;
@@ -1038,6 +1047,19 @@ public class AstCompiler {
         if (!(childSet.length == 1 && members.length == 1)) {
             module.addConstraint(boolChannel(members, set));
         }
+    }
+
+    private void initSingletonGroupConcrete(AstConcreteClafer clafer) {
+        int scope = getScope(clafer);
+        IrSetVar[] children = new IrSetVar[scope];
+        IrBoolVar[] members = new IrBoolVar[scope];
+        for (int i = 0; i < scope; i++) {
+            children[i] = set(clafer.getName() + "#" + i, enumDomain(i), EmptyDomain, boundDomain(0, 1));
+            members[i] = bool(clafer.getName() + "@Membership#" + i);
+            module.addConstraint(equal(members[i], card(children[i])));
+        }
+        putSiblingSets(clafer, children);
+        memberships.put(clafer, members);
     }
 
     private void initParentGroupConcrete(AstConcreteClafer clafer) {
@@ -2092,6 +2114,7 @@ public class AstCompiler {
                     // fallthrough
                     case LowGroup:
                     case TargetGroup:
+                    case SingletonGroup:
                         IrIntVar[] parents = parentPointers.get(childrenType);
                         if (intChildren.getHighBound() >= parents.length) {
                             // an unused child has no parent: the parent pointer of an unused child
