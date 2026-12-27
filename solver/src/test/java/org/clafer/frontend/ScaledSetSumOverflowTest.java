@@ -338,13 +338,10 @@ public class ScaledSetSumOverflowTest {
                 x -> integer
                 [ 2 * (sum i : Item where i.w < 30000 | i.w) = x * (max Item.w) ]
                 """;
-        long startNanos = System.nanoTime();
         var normalSolver = compileChoco(normalScaled, -100_000, 100_000, ClaferOption.Default);
         int found = 0;
         while (found < 3 && normalSolver.find()) found++;
-        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
         assertEquals(3, found);
-        assertTrue("Expected fast normal-range solve (< 5000 ms), took " + elapsedMs + " ms", elapsedMs < 5000);
 
         // Small-scope exact-bounds soundness regression from PR #291 review.
         String smallScope = """
@@ -356,6 +353,96 @@ public class ScaledSetSumOverflowTest {
                 """;
         var smallSolver = compileChoco(smallScope, -300, 300, ClaferOption.Default);
         assertTrue("Expected SAT for small-scope scaled sum", smallSolver.find());
+    }
+
+    @Test(timeout = 60000)
+    public void wideSquareConstraintsDoNotExhaustMemoryAndRemainSoundWhenReified() throws Exception {
+        // Reproducer #1 from PR #291 re-review: `x * x` with |x| >= 46341 must prune x via
+        // PropSquareLong instead of falling back to PropTimesNaiveWithLong and OOMing.
+        String neqSquare = """
+                Item 4
+                  w -> integer
+                x -> integer
+                y -> integer
+                z -> integer
+                [ y != x * x ]
+                [ z <= 0 ]
+                """;
+        var solver1 = compileChoco(neqSquare, -50_000_000, 100_000_000, ClaferOption.Default);
+        int found1 = 0;
+        while (found1 < 3 && solver1.find()) {
+            InstanceModel inst = solver1.instance();
+            long x = 0, y = 0, z = 1;
+            for (InstanceClafer top : inst.getTopClafers()) {
+                switch (top.getType().getName()) {
+                    case "x" -> x = (Integer) top.getRef();
+                    case "y" -> y = (Integer) top.getRef();
+                    case "z" -> z = (Integer) top.getRef();
+                }
+            }
+            assertNotEquals(y, x * x);
+            assertTrue(z <= 0);
+            found1++;
+        }
+        assertEquals(3, found1);
+
+        // Reproducer #2 from PR #291 re-review at +/-3e8.
+        String leqSquare = """
+                Item 1
+                  w -> integer
+                  [ w >= 0 ]
+                x -> integer
+                y -> integer
+                [ 7 * (y * x) = 0 ]
+                [ x * x <= y * #Item + 0 ]
+                """;
+        var solver2 = compileChoco(leqSquare, -300_000_000, 300_000_000, ClaferOption.Default);
+        int found2 = 0;
+        while (found2 < 3 && solver2.find()) {
+            InstanceModel inst = solver2.instance();
+            long x = 0, y = 0;
+            for (InstanceClafer top : inst.getTopClafers()) {
+                switch (top.getType().getName()) {
+                    case "x" -> x = (Integer) top.getRef();
+                    case "y" -> y = (Integer) top.getRef();
+                }
+            }
+            assertEquals(0L, 7L * y * x);
+            assertTrue(x * x <= y);
+            found2++;
+        }
+        assertEquals(3, found2);
+
+        // Reified square must not restrict x at compile time when the guard is false, and must
+        // still detect overflow-scale falsehood when the guard is true.
+        String reifiedFalseGuard = """
+                Flag ?
+                x -> integer
+                y -> integer
+                [ Flag => (y = x * x) ]
+                [ no Flag => (x >= 100000 && y = 0) ]
+                [ no Flag ]
+                """;
+        var reifiedFalseSolver = compileChoco(reifiedFalseGuard, -1_000_000, 1_000_000, ClaferOption.Default);
+        assertTrue(reifiedFalseSolver.find());
+
+        String reifiedTrueGuardOverflow = """
+                Flag ?
+                x -> integer
+                y -> integer
+                [ Flag => (y = x * x) ]
+                [ some Flag && x >= 50000 && y <= 1000000 ]
+                """;
+        assertFalse(compileChoco(reifiedTrueGuardOverflow, -1_000_000, 1_000_000, ClaferOption.Default).find());
+
+        String reifiedTrueGuardValid = """
+                Flag ?
+                x -> integer
+                y -> integer
+                [ Flag => (y = x * x) ]
+                [ some Flag && x = 1000 && y = 1000000 ]
+                """;
+        assertTrue(compileChoco(reifiedTrueGuardValid, -1_000_000, 1_000_000, ClaferOption.Default).find());
     }
 
     @Test

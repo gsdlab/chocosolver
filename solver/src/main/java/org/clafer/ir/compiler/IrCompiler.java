@@ -12,7 +12,6 @@ import org.chocosolver.solver.constraints.Constraint;
 import org.chocosolver.solver.constraints.Operator;
 import org.chocosolver.solver.constraints.nary.sum.PropScalarWithLong;
 import org.chocosolver.solver.constraints.nary.sum.SumConstraint;
-import org.chocosolver.solver.constraints.ternary.PropTimesNaiveWithLong;
 import org.chocosolver.solver.variables.BoolVar;
 import org.chocosolver.solver.variables.CStringVar;
 import org.chocosolver.solver.variables.IntVar;
@@ -2322,7 +2321,7 @@ public class IrCompiler {
         if (multiplicand == multiplier) {
             long maxAbs = Math.max(Math.abs((long) multiplicand.getLB()), Math.abs((long) multiplicand.getUB()));
             if (maxAbs >= 46341L) {
-                return new Constraint("TIMES", new PropTimesNaiveWithLong(multiplicand, multiplier, product));
+                return Constraints.squareLong(product, multiplicand);
             }
         }
         return model.times(multiplicand, multiplier, product);

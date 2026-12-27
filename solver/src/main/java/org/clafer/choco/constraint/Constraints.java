@@ -74,6 +74,7 @@ import org.clafer.choco.constraint.propagator.PropSetUnion;
 import org.clafer.choco.constraint.propagator.PropSetUnionCard;
 import org.clafer.choco.constraint.propagator.PropSingleton;
 import org.clafer.choco.constraint.propagator.PropSingletonFilter;
+import org.clafer.choco.constraint.propagator.PropSquareLong;
 import org.clafer.choco.constraint.propagator.PropSubsetEqCard;
 import org.clafer.choco.constraint.propagator.PropTernary;
 import org.clafer.choco.constraint.propagator.PropTransitive;
@@ -1247,6 +1248,10 @@ public class Constraints {
                 new PropContainsImpliesEqualCard(cond, z, xCard, yCard),
                 new PropContainsImpliesEqualCard2(x, xCard, y)
         );
+    }
+
+    public static Constraint squareLong(IntVar product, IntVar root) {
+        return new Constraint("SQUARE", new PropSquareLong(product, root));
     }
 
     public static Constraint transitive(SetVar[] relation) {
