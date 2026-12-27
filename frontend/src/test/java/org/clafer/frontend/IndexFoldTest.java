@@ -48,6 +48,9 @@ public class IndexFoldTest {
     @Test public void existingQuantifiersAndAggregatesRemainDistinct() {
         compiles("A 2\n[ some a : A | a = A ]\n[ sum a : A where some a | 1 = 2 ]\n"
                 + "[ some A ]\n[ sum i in 0..2 | 1 = 3 ]\n");
+        // Unary `sum` followed by membership `in` must not be captured by index-fold lookahead,
+        // and SyntaxPrinter's parenthesized round-trip must re-parse cleanly (#308 review).
+        compiles("x -> integer\nxs -> integer 2\n[ sum xs in x ]\n[ (sum xs) in x ]\n");
     }
 
     @Test public void boundsMustBeStaticAndExpansionIsBounded() {

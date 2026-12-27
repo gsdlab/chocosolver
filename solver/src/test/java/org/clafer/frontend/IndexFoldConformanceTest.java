@@ -48,4 +48,14 @@ public class IndexFoldConformanceTest {
         count("A\n[ (sum i in 0..2 | 2) = 2 ]\n", 0);
         count("A\n[ (sum i in 1..3 | (sum j in 1..i | j)) = 10 ]\n", 1);
     }
+
+    @Test public void unarySumFollowedByMembershipMatchesAllBackends() throws Exception {
+        // Regression from PR #308 review: `[ sum xs in x ]` must parse as `(sum xs) in x`.
+        var input = ToIr.toIr("x -> integer\nxs -> integer 2\n[ sum xs in x ]\n");
+        assertEquals(List.of(), input.messages());
+        var parenthesized = ToIr.toIr("x -> integer\nxs -> integer 2\n[ (sum xs) in x ]\n");
+        assertEquals(List.of(), parenthesized.messages());
+        assertEquals(ExplicitPrinter.print(parenthesized.model(), false),
+                ExplicitPrinter.print(input.model(), false));
+    }
 }

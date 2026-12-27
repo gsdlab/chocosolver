@@ -953,8 +953,46 @@ public final class ClaferParser {
     }
 
     private boolean startsIndexFold() {
-        return (at("some") || at("all") || at("sum"))
-                && peek(1).kind() == TokenKind.WORD && is(peek(2), "in");
+        if (!(at("some") || at("all") || at("sum"))
+                || peek(1).kind() != TokenKind.WORD || !is(peek(2), "in")) {
+            return false;
+        }
+        int savedPos = pos;
+        int savedTemplateDepth = templateDepth;
+        Token savedPendingGt = pendingGt;
+        Token savedLastSplitGt = lastSplitGt;
+        boolean savedComma = allowCommaUnion;
+        boolean savedType = inTypeContext;
+        boolean savedCallArg = inCallArg;
+        boolean savedGoal = inGoal;
+        boolean savedFilter = inAggregateFilter;
+        boolean savedDelim = inDelimited;
+        int savedDiagnostics = diagnostics.size();
+        int savedWarnings = warnings.size();
+        try {
+            pos += 3;
+            exp1();
+            return at("..");
+        } catch (ParseError e) {
+            return false;
+        } finally {
+            pos = savedPos;
+            templateDepth = savedTemplateDepth;
+            pendingGt = savedPendingGt;
+            lastSplitGt = savedLastSplitGt;
+            allowCommaUnion = savedComma;
+            inTypeContext = savedType;
+            inCallArg = savedCallArg;
+            inGoal = savedGoal;
+            inAggregateFilter = savedFilter;
+            inDelimited = savedDelim;
+            while (diagnostics.size() > savedDiagnostics) {
+                diagnostics.remove(diagnostics.size() - 1);
+            }
+            while (warnings.size() > savedWarnings) {
+                warnings.remove(warnings.size() - 1);
+            }
+        }
     }
 
     private Exp indexFold() {
