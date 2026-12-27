@@ -506,11 +506,11 @@ final class ExpressionEncoder {
         if (e.op() == BinaryOp.DOMAIN && e.operands().size() == 2) {
             return binary(BinaryOp.DOMAIN,
                     evaluateWithPolarity(e.operands().get(0), env, false, Polarity.MIXED),
-                    evaluateWithPolarity(e.operands().get(1), env, true, Polarity.MIXED), e);
+                    evaluateWithPolarity(e.operands().get(1), env, relation, Polarity.MIXED), e);
         }
         if (e.op() == BinaryOp.RANGE && e.operands().size() == 2) {
             return binary(BinaryOp.RANGE,
-                    evaluateWithPolarity(e.operands().get(0), env, true, Polarity.MIXED),
+                    evaluateWithPolarity(e.operands().get(0), env, relation, Polarity.MIXED),
                     evaluateWithPolarity(e.operands().get(1), env, false, Polarity.MIXED), e);
         }
         Polarity childPolarity = (e.op() == BinaryOp.AND || e.op() == BinaryOp.OR) ? saved : Polarity.MIXED;

@@ -643,9 +643,9 @@ public final class ToAst {
         BinaryOp op = e.op();
         List<AstExpr> operands;
         if (op == BinaryOp.DOMAIN && e.operands().size() == 2) {
-            operands = List.of(convert(e.operands().get(0), false), convert(e.operands().get(1), true));
+            operands = List.of(convert(e.operands().get(0), false), convert(e.operands().get(1), relation));
         } else if (op == BinaryOp.RANGE && e.operands().size() == 2) {
-            operands = List.of(convert(e.operands().get(0), true), convert(e.operands().get(1), false));
+            operands = List.of(convert(e.operands().get(0), relation), convert(e.operands().get(1), false));
         } else {
             operands = e.operands().stream().map(o -> convert(o, relation)).toList();
         }

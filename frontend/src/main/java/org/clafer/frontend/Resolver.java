@@ -1793,13 +1793,25 @@ final class Resolver {
             return new RelNav(p.withExp(new Fun(f.op(), List.of(a.pexp(), b.pexp()))), outDom, outRng);
         }
         if (x instanceof Fun f && f.args().size() == 2 && f.op().equals("<:")) {
-            P domSet = resolvePExp(env, f.args().get(0));
+            P domArg = f.args().get(0);
+            if (domArg.exp() instanceof Fun inner && (inner.op().equals("<:") || inner.op().equals(":>"))) {
+                throw new Abort(domArg.span(), "Domain restriction '<:' requires a set on the left, not '"
+                        + inner.op() + "'; '++', '--', and '**' bind tighter than '<:' and ':>', "
+                        + "so parenthesize like '(A <: r1) ++ (B <: r2)'");
+            }
+            P domSet = resolvePExp(env, domArg);
             RelNav r = resolveRelExp(env, f.args().get(1), expectedDom, expectedRng);
             return new RelNav(p.withExp(new Fun("<:", List.of(domSet, r.pexp()))), r.dom(), r.rng());
         }
         if (x instanceof Fun f && f.args().size() == 2 && f.op().equals(":>")) {
+            P rngArg = f.args().get(1);
+            if (rngArg.exp() instanceof Fun inner && (inner.op().equals("<:") || inner.op().equals(":>"))) {
+                throw new Abort(rngArg.span(), "Range restriction ':>' requires a set on the right, not '"
+                        + inner.op() + "'; '++', '--', and '**' bind tighter than '<:' and ':>', "
+                        + "so parenthesize like '(r1 :> A) ++ (r2 :> B)'");
+            }
             RelNav r = resolveRelExp(env, f.args().get(0), expectedDom, expectedRng);
-            P rngSet = resolvePExp(env, f.args().get(1));
+            P rngSet = resolvePExp(env, rngArg);
             return new RelNav(p.withExp(new Fun(":>", List.of(r.pexp(), rngSet))), r.dom(), r.rng());
         }
         if (x instanceof Fun f && f.args().size() == 2 && f.op().equals(".")) {
@@ -2702,13 +2714,19 @@ final class Resolver {
             return out;
         }
         if (e instanceof Fun f && f.args().size() == 2 && f.op().equals("<:")) {
+            P domArg = f.args().get(0);
+            if (domArg.exp() instanceof Fun inner && (inner.op().equals("<:") || inner.op().equals(":>"))) {
+                return List.of(Alt.err(domArg.span(), "Domain restriction '<:' requires a set on the left, not '"
+                        + inner.op() + "'; '++', '--', and '**' bind tighter than '<:' and ':>', "
+                        + "so parenthesize like '(A <: r1) ++ (B <: r2)'"));
+            }
             Ctx setCtx = cx.withPath(null).withRelation(false);
             Ctx relCtx = cx.withPath(null).withRelation(true);
             List<Alt> out = new ArrayList<>();
-            List<P> doms = resolveTPExp(setCtx, f.args().get(0)).stream()
+            List<P> doms = resolveTPExp(setCtx, domArg).stream()
                     .filter(a -> !isTBoolean(a.type())).toList();
             if (doms.isEmpty()) {
-                return List.of(Alt.err(f.args().get(0).span(), "Domain restriction '<:' requires a set on the left"));
+                return List.of(Alt.err(domArg.span(), "Domain restriction '<:' requires a set on the left"));
             }
             for (P dom : doms) {
                 for (P rel : resolveTPExp(relCtx, f.args().get(1))) {
@@ -2727,13 +2745,19 @@ final class Resolver {
             return out;
         }
         if (e instanceof Fun f && f.args().size() == 2 && f.op().equals(":>")) {
+            P rngArg = f.args().get(1);
+            if (rngArg.exp() instanceof Fun inner && (inner.op().equals("<:") || inner.op().equals(":>"))) {
+                return List.of(Alt.err(rngArg.span(), "Range restriction ':>' requires a set on the right, not '"
+                        + inner.op() + "'; '++', '--', and '**' bind tighter than '<:' and ':>', "
+                        + "so parenthesize like '(r1 :> A) ++ (r2 :> B)'"));
+            }
             Ctx setCtx = cx.withPath(null).withRelation(false);
             Ctx relCtx = cx.withPath(null).withRelation(true);
             List<Alt> out = new ArrayList<>();
-            List<P> rngs = resolveTPExp(setCtx, f.args().get(1)).stream()
+            List<P> rngs = resolveTPExp(setCtx, rngArg).stream()
                     .filter(a -> !isTBoolean(a.type())).toList();
             if (rngs.isEmpty()) {
-                return List.of(Alt.err(f.args().get(1).span(), "Range restriction ':>' requires a set on the right"));
+                return List.of(Alt.err(rngArg.span(), "Range restriction ':>' requires a set on the right"));
             }
             for (P rel : resolveTPExp(relCtx, f.args().get(0))) {
                 for (P rng : rngs) {

@@ -86,22 +86,30 @@ abstract Machine
 ```
 
 `inverse`, `closure`, and `rclosure` are contextual built-in calls recognized
-only when immediately followed by `(`, so they do not become reserved words.
+only when immediately followed by `(` with no space, so they do not become
+reserved words (if a clafer has one of these names and is followed by a
+parenthesized expression on the same line, put a space before `(`).
 Inside the argument `r`:
 
 * A child reference clafer (bare `friend` or owner-qualified `Service.machine`)
   denotes the binary relation from its owner to its target clafer.
 * A non-reference child clafer denotes its containment relation; `C.parent`
-  denotes `C`'s parent relation, and `C.dref` denotes `C`'s reference relation.
+  denotes `C`'s single-step parent relation (not multi-level ancestors), and
+  `C.dref` denotes `C`'s reference relation.
 * Binary relations can be combined with `++`, `--`, `**`, composition `.`,
   domain/range restriction (`<:`, `:>`), and nested `inverse(...)` / `closure(...)` /
   `rclosure(...)` (for example, undirected reachability `this.closure(edge ++ inverse(edge))`).
+  Because `++`, `--`, and `**` bind tighter than `<:` and `:>`, parenthesize
+  restricted operands inside unions/differences/intersections, e.g.
+  `(N1 <: succ) ++ (N2 <: succ)`.
 * `closure(r)` and `rclosure(r)` require compatible clafer domain and range
   types; references to primitive types (`-> integer`, `-> string`, etc.) are
-  rejected.
+  rejected. Binary relations are consumed by joining with a set (`x.r`) or
+  counting with `#`, rather than direct relation equality or subset.
 
 All three operators are supported across the Choco, Z3, and Alloy backends,
-including temporal models where the underlying relations change over time.
+including temporal models where the underlying relations change over time
+(note that Z3's `closure`/`rclosure` encoding is practical up to about 15–20 nodes).
 
 ### Filtered aggregates
 

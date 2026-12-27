@@ -2722,15 +2722,41 @@ public class AstCompiler {
         }
 
         private IrExpr visit(AstDifference ast) {
-            return difference(
-                    asSet(compile(ast.left())),
-                    asSet(compile(ast.right())));
+            ProductType supertype = getCommonSupertype(ast);
+            if (supertype.arity() == 1) {
+                return difference(
+                        asSet(compile(ast.left())),
+                        asSet(compile(ast.right())));
+            }
+            IrExpr left = compile(ast.left());
+            IrExpr right = compile(ast.right());
+            IrSetExpr[] leftArray = IrUtil.asArray(asRelation(left, getCommonSupertype(ast.left())));
+            IrSetExpr[] rightArray = IrUtil.asArray(asRelation(right, getCommonSupertype(ast.right())));
+            assert leftArray.length == rightArray.length;
+            IrSetExpr[] diff = new IrSetExpr[leftArray.length];
+            for (int i = 0; i < diff.length; i++) {
+                diff[i] = difference(leftArray[i], rightArray[i]);
+            }
+            return array(diff);
         }
 
         private IrExpr visit(AstIntersection ast) {
-            return intersection(
-                    asSet(compile(ast.left())),
-                    asSet(compile(ast.right())));
+            ProductType supertype = getCommonSupertype(ast);
+            if (supertype.arity() == 1) {
+                return intersection(
+                        asSet(compile(ast.left())),
+                        asSet(compile(ast.right())));
+            }
+            IrExpr left = compile(ast.left());
+            IrExpr right = compile(ast.right());
+            IrSetExpr[] leftArray = IrUtil.asArray(asRelation(left, getCommonSupertype(ast.left())));
+            IrSetExpr[] rightArray = IrUtil.asArray(asRelation(right, getCommonSupertype(ast.right())));
+            assert leftArray.length == rightArray.length;
+            IrSetExpr[] inter = new IrSetExpr[leftArray.length];
+            for (int i = 0; i < inter.length; i++) {
+                inter[i] = intersection(leftArray[i], rightArray[i]);
+            }
+            return array(inter);
         }
 
         private void collectUnionOperands(AstSetExpr expr, ProductType supertype, List<AstSetExpr> out) {
@@ -2868,6 +2894,19 @@ public class AstCompiler {
 
         private IrExpr visit(AstDowncast ast) {
             AstSetExpr base = ast.base();
+            if (ast.target().arity() == 2) {
+                ProductType baseType = getCommonSupertype(base);
+                int paramOffset = getOffset(baseType.get(0), ast.target().get(0));
+                int returnOffset = getOffset(baseType.get(1), ast.target().get(1));
+                int paramScope = getScope(ast.target().get(0));
+                int returnScope = getScope(ast.target().get(1));
+                IrSetExpr[] baseRows = IrUtil.asArray(asRelation(compile(base), baseType));
+                IrSetExpr[] result = new IrSetExpr[paramScope];
+                for (int i = 0; i < paramScope; i++) {
+                    result[i] = mask(baseRows[i + paramOffset], returnOffset, returnOffset + returnScope);
+                }
+                return array(result);
+            }
             int offset = getOffset((AstAbstractClafer) getCommonSupertype(base).getClaferType(), ast.target().getClaferType());
 
             int scope = getScope(ast.target().getClaferType());

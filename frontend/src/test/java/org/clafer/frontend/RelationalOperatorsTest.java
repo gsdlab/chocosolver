@@ -211,6 +211,28 @@ public class RelationalOperatorsTest {
                 [ some Car.closure(Person.friend) ]
                 """);
         assertTrue(joinErr, joinErr.contains("Cannot join"));
+
+        // Regression (#315 review blocker 4): `<:` binds looser than `++`, so unparenthesized
+        // `N1 <: succ ++ N2 <: succ` parses as `(N1 <: (succ ++ N2)) <: succ` and must be rejected.
+        String precErr = compileError("""
+                abstract Node
+                    succ -> Node *
+                N1 : Node
+                N2 : Node
+                N3 : Node
+                [ N3 in N2.closure(N1 <: succ ++ N2 <: succ) ]
+                """);
+        assertTrue(precErr, precErr.contains("parenthesize") && precErr.contains("'<:'"));
+
+        String mixedPrecErr = compileError("""
+                abstract Node
+                    succ -> Node *
+                N1 : Node
+                N2 : Node
+                N3 : Node
+                [ N3 in N2.closure(succ :> N1 ++ N2 <: succ) ]
+                """);
+        assertTrue(mixedPrecErr, mixedPrecErr.contains("parenthesize") && mixedPrecErr.contains("'<:'"));
     }
 
     @Test

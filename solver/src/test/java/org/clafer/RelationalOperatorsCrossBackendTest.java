@@ -32,7 +32,7 @@ import org.junit.Test;
 public class RelationalOperatorsCrossBackendTest {
 
     private static final int DEFAULT_SCOPE = 4;
-    private static final int INSTANCE_LIMIT = 128;
+    private static final int INSTANCE_LIMIT = 256;
     private static final Repl.Io QUIET = new Repl.Io(null,
             new PrintStream(OutputStream.nullOutputStream()),
             new PrintStream(OutputStream.nullOutputStream()));
@@ -101,7 +101,7 @@ public class RelationalOperatorsCrossBackendTest {
 
     private static boolean alloyHasTrace(String source, int tl) throws Exception {
         ToIr.Result ir = compile(source);
-        AlloyBackend backend = new AlloyBackend(() -> ir, "test.cfr", new AlloyBackend.Options(tl, true, false));
+        AlloyBackend backend = new AlloyBackend(() -> ir, "test.cfr", new AlloyBackend.Options(4, true, false, tl));
         try {
             backend.prepare();
             return backend.next(QUIET) != null;
@@ -123,7 +123,7 @@ public class RelationalOperatorsCrossBackendTest {
 
     private static int alloyCheckStatus(String source, int tl) throws Exception {
         ToIr.Result ir = compile(source);
-        AlloyBackend backend = new AlloyBackend(() -> ir, "test.cfr", new AlloyBackend.Options(tl, true, false));
+        AlloyBackend backend = new AlloyBackend(() -> ir, "test.cfr", new AlloyBackend.Options(4, true, false, tl));
         try {
             backend.prepare();
             return backend.checkStatus(QUIET, null, shown -> {});
@@ -511,5 +511,169 @@ public class RelationalOperatorsCrossBackendTest {
                 """;
         assertTrue("Alloy temporal absent rclosure", alloyHasTrace(optRclosure, 3));
         assertTrue("Z3 temporal absent rclosure", z3HasTrace(optRclosure, 3));
+    }
+
+    @Test
+    public void plainSetDomainAndRangeRestrictionsPreserveBaseSemantics() throws Exception {
+        // Regression (#315 review blocker 1): `<:` and `:>` outside relational calls must not
+        // force relation-mode conversion on their operands.
+        String domPlain = """
+                abstract Node
+                N1 : Node ?
+                N2 : Node ?
+                [ some (N1 <: Node) ]
+                """;
+        assertEquals("Z3 plain N1 <: Node", 2, z3Count(domPlain));
+        assertEquals("Alloy plain N1 <: Node", 2, alloyCount(domPlain));
+
+        String rngPlain = """
+                abstract Node
+                N1 : Node ?
+                N2 : Node ?
+                [ some (Node :> N2) ]
+                """;
+        assertEquals("Z3 plain Node :> N2", 2, z3Count(rngPlain));
+        assertEquals("Alloy plain Node :> N2", 2, alloyCount(rngPlain));
+        org.junit.Assert.assertThrows(org.clafer.ast.analysis.TypeException.class, () -> chocoCount(rngPlain));
+
+        String domRef = """
+                abstract Node
+                    succ -> Node ?
+                N1 : Node
+                N2 : Node
+                [ some (N1 <: succ) ]
+                """;
+        assertEquals("Z3 plain N1 <: succ", 5, z3Count(domRef));
+        assertEquals("Alloy plain N1 <: succ", 5, alloyCount(domRef));
+    }
+
+    @Test
+    public void subclaferDomainAndRangeRestrictionsAgreeAcrossAllBackends() throws Exception {
+        // Regression (#315 review blocker 2): restricting a relation by a non-first subclafer
+        // must upcast the restricting set to the relation's column type in Choco.
+        String rangeClosure = """
+                abstract Node
+                    succ -> Node *
+                N1 : Node
+                N2 : Node
+                [ N2 in N1.closure(succ :> N2) ]
+                """;
+        assertAllThree("closure(succ :> N2)", rangeClosure, 8);
+
+        String rangeRclosure = """
+                abstract Node
+                    succ -> Node *
+                N1 : Node
+                N2 : Node
+                [ N2 in N1.rclosure(succ :> N2) ]
+                """;
+        assertAllThree("rclosure(succ :> N2)", rangeRclosure, 8);
+
+        String rangeInverse = """
+                abstract Node
+                    succ -> Node *
+                N1 : Node
+                N2 : Node
+                [ N1 in N2.inverse(succ :> N2) ]
+                """;
+        assertAllThree("inverse(succ :> N2)", rangeInverse, 8);
+
+        String domClosure = """
+                abstract Node
+                    succ -> Node ?
+                N1 : Node
+                N2 : Node
+                N3 : Node
+                [ N3 in N2.closure(N2 <: succ) ]
+                """;
+        assertAllThree("closure(N2 <: succ)", domClosure, 16);
+
+        String unionDomClosure = """
+                abstract Node
+                    succ -> Node ?
+                N1 : Node
+                N2 : Node
+                N3 : Node
+                [ N3 in N2.closure((N1 <: succ) ++ (N2 <: succ)) ]
+                """;
+        assertAllThree("closure((N1 <: succ) ++ (N2 <: succ))", unionDomClosure, 20);
+
+        String nestedRangeInverse = """
+                abstract Node
+                    succ -> Node *
+                N1 : Node
+                N2 : Node
+                [ #(N1.inverse(inverse(succ) :> N2)) = 1 ]
+                """;
+        assertAllThree("inverse(inverse(succ) :> N2)", nestedRangeInverse, 0);
+    }
+
+    @Test
+    public void relationDifferenceAndIntersectionAgreeAcrossAllBackends() throws Exception {
+        // Regression (#315 review blocker 3): Choco must compile arity-2 relation `--` and `**`.
+        String diffClosure = """
+                abstract Node
+                    a -> Node *
+                    b -> Node *
+                N1 : Node
+                N2 : Node
+                [ no N1.closure(a -- b) ]
+                """;
+        assertAllThree("closure(a -- b)", diffClosure, 144);
+
+        String interClosure = """
+                abstract Node
+                    a -> Node *
+                    b -> Node *
+                N1 : Node
+                N2 : Node
+                [ some N1.closure(a ** b) ]
+                """;
+        assertAllThree("closure(a ** b)", interClosure, 112);
+
+        String diffInverse = """
+                abstract Node
+                    a -> Node *
+                    b -> Node *
+                N1 : Node
+                N2 : Node
+                [ some N1.inverse(a -- b) ]
+                """;
+        assertAllThree("inverse(a -- b)", diffInverse, 112);
+
+        String interInverse = """
+                abstract Node
+                    a -> Node *
+                    b -> Node *
+                N1 : Node
+                N2 : Node
+                [ some N1.inverse(a ** b) ]
+                """;
+        assertAllThree("inverse(a ** b)", interInverse, 112);
+
+        // Subtype vs supertype relation difference & intersection (exercises arity-2 downcast).
+        String subtypeDiffInter = """
+                abstract Node
+                    a -> Node ?
+                abstract Sub : Node
+                    b -> Node ?
+                N1 : Node
+                S1 : Sub
+                [ some S1.inverse(Sub.b -- Node.a) ]
+                """;
+        int expectedSubDiff = z3Count(subtypeDiffInter);
+        assertAllThree("inverse(Sub.b -- Node.a)", subtypeDiffInter, expectedSubDiff);
+
+        String subtypeInter = """
+                abstract Node
+                    a -> Node ?
+                abstract Sub : Node
+                    b -> Node ?
+                N1 : Node
+                S1 : Sub
+                [ some S1.inverse(Sub.b ** Node.a) ]
+                """;
+        int expectedSubInter = z3Count(subtypeInter);
+        assertAllThree("inverse(Sub.b ** Node.a)", subtypeInter, expectedSubInter);
     }
 }

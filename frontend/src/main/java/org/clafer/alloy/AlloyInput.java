@@ -1136,9 +1136,9 @@ final class AlloyInput {
         };
         List<PExp> args;
         if (x.op() == BinaryOp.DOMAIN && x.operands().size() == 2) {
-            args = List.of(conv(x.operands().get(0), ctx, locals, false), conv(x.operands().get(1), ctx, locals, true));
+            args = List.of(conv(x.operands().get(0), ctx, locals, false), conv(x.operands().get(1), ctx, locals, relation));
         } else if (x.op() == BinaryOp.RANGE && x.operands().size() == 2) {
-            args = List.of(conv(x.operands().get(0), ctx, locals, true), conv(x.operands().get(1), ctx, locals, false));
+            args = List.of(conv(x.operands().get(0), ctx, locals, relation), conv(x.operands().get(1), ctx, locals, false));
         } else {
             args = x.operands().stream().map(a -> conv(a, ctx, locals, relation)).toList();
         }
@@ -1148,7 +1148,7 @@ final class AlloyInput {
             IType t = switch (x.op()) {
                 case ADD, SUB, MUL, DIV, MOD -> TPrim.TInteger;
                 case UNION -> unionType(acc.type(), b.type());
-                case DOMAIN -> b.type();
+                case DOMAIN -> relation ? b.type() : acc.type();
                 case DIFF, INTER, RANGE -> acc.type();
                 default -> TPrim.TBoolean;
             };
