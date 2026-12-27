@@ -197,6 +197,9 @@ public class Optimizer {
      */
     private static IrBoolExpr optimizeLoneCompare(IrBoolExpr antecedent, Compare compare) {
         IrIntExpr left = compare.left;
+        if (!left.hasExactIntDomain()) {
+            return null;
+        }
         IrCompare.Op op = compare.op;
         IrIntExpr right = compare.right;
         Domain domain = left.getDomain();
@@ -255,13 +258,20 @@ public class Optimizer {
      */
     private static IrBoolExpr optimizeOrCompare(IrBoolExpr antecedent, Compare compare) {
         IrIntExpr left = compare.left;
+        if (!left.hasExactIntDomain()) {
+            return null;
+        }
         IrCompare.Op op = compare.op;
         IrIntExpr right = compare.right;
         Domain domain = left.getDomain();
         if (right.isConstant()) {
             int constant = right.getLowBound();
             if (constant == domain.getHighBound()) {
-                int span = constant - domain.getLowBound();
+                long spanLong = (long) constant - domain.getLowBound();
+                if (spanLong <= 0 || spanLong >= Integer.MAX_VALUE) {
+                    return null;
+                }
+                int span = (int) spanLong;
                 switch (op) {
                     case Equal:
                         if (domain.size() == 2) {
@@ -283,7 +293,11 @@ public class Optimizer {
                         return lessThanEqual(left, sub(constant, not(antecedent)));
                 }
             } else if (constant == left.getLowBound()) {
-                int span = left.getHighBound() - constant;
+                long spanLong = (long) left.getHighBound() - constant;
+                if (spanLong <= 0 || spanLong >= Integer.MAX_VALUE) {
+                    return null;
+                }
+                int span = (int) spanLong;
                 switch (op) {
                     case Equal:
                         if (domain.size() == 2) {
@@ -320,7 +334,8 @@ public class Optimizer {
         IrIntExpr left2 = compare2.left;
         IrCompare.Op op2 = compare2.op;
         IrIntExpr right2 = compare2.right;
-        if (IrCompare.Op.Equal.equals(op1) && IrCompare.Op.Equal.equals(op2) && left1.equals(left2)) {
+        if (IrCompare.Op.Equal.equals(op1) && IrCompare.Op.Equal.equals(op2) && left1.equals(left2)
+                && right1.hasExactIntDomain() && right2.hasExactIntDomain()) {
             return equal(left1, ternary(condition, right1, right2));
         }
         return null;
@@ -328,12 +343,19 @@ public class Optimizer {
 
     private static IrBoolExpr optimizeIfOnlyIfCompare(IrBoolExpr reify, Compare compare) {
         IrIntExpr left = compare.left;
+        if (!left.hasExactIntDomain()) {
+            return null;
+        }
         IrCompare.Op op = compare.op;
         IrIntExpr right = compare.right;
         if (right.isConstant()) {
             int constant = right.getLowBound();
             if (constant == left.getHighBound()) {
-                int span = constant - left.getLowBound();
+                long spanLong = (long) constant - left.getLowBound();
+                if (spanLong <= 0 || spanLong >= Integer.MAX_VALUE) {
+                    return null;
+                }
+                int span = (int) spanLong;
                 switch (op) {
                     case Equal:
                         if (left.getDomain().size() == 2) {
@@ -359,7 +381,11 @@ public class Optimizer {
                                 greaterThanEqual(left, sub(constant, mul(span, reify, boundDomain(0, span)))));
                 }
             } else if (constant == left.getLowBound()) {
-                int span = left.getHighBound() - constant;
+                long spanLong = (long) left.getHighBound() - constant;
+                if (spanLong <= 0 || spanLong >= Integer.MAX_VALUE) {
+                    return null;
+                }
+                int span = (int) spanLong;
                 switch (op) {
                     case Equal:
                         if (left.getDomain().size() == 2) {

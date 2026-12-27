@@ -192,7 +192,7 @@ import static org.clafer.ir.Irs.min;
 import static org.clafer.ir.Irs.minus;
 import static org.clafer.ir.Irs.mod;
 import static org.clafer.ir.Irs.mul;
-import static org.clafer.ir.Irs.mulBoundDomain;
+import static org.clafer.ir.Irs.requireExactIntDomain;
 import static org.clafer.ir.Irs.not;
 import static org.clafer.ir.Irs.notEqual;
 import static org.clafer.ir.Irs.notMember;
@@ -468,6 +468,7 @@ public class AstCompiler {
         for (Entry<Objective, AstSetExpr> objective : objectives.entrySet()) {
             IrIntExpr objectiveExpr = expressionCompiler.asInt(
                     expressionCompiler.compile(objective.getValue()));
+            requireExactIntDomain(objectiveExpr, "objective expression");
             IrIntVar objectiveVar = domainInt("Objective" + objective.getKey(),
                     objectiveExpr.getDomain());
             module.addConstraint(equal(objectiveVar, objectiveExpr));
@@ -2483,17 +2484,11 @@ public class AstCompiler {
                 case Sub:
                     return sub(operands);
                 case Mul:
-                    IrBoolExpr member = currentGuard();
                     // A decimal times an integer is limited by the range of decimals.
                     Domain mulRange = getType(ast).isDecimal() ? getDecimalRange() : getMulRange();
                     IrIntExpr product = operands[0];
                     for (int i = 1; i < operands.length; i++) {
-                        IrIntExpr operand = operands[i];
-                        Domain mulBoundDomain = mulBoundDomain(product.getDomain(), operand.getDomain());
-                        if (!mulBoundDomain.isSubsetOf(mulRange)) {
-                            operand = ternary(member, operands[i], Zero);
-                        }
-                        product = mul(product, operand, mulRange);
+                        product = mul(product, operands[i], mulRange);
                     }
                     return product;
                 case Div:

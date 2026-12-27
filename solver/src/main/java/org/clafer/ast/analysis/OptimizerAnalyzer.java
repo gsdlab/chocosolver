@@ -3,6 +3,7 @@ package org.clafer.ast.analysis;
 import java.util.HashMap;
 import java.util.Map;
 import org.clafer.assertion.Assertion;
+import org.clafer.ast.AstArithm;
 import org.clafer.ast.AstBoolExpr;
 import org.clafer.ast.AstCard;
 import org.clafer.ast.AstChildRelation;
@@ -13,6 +14,7 @@ import org.clafer.ast.AstConstant;
 import org.clafer.ast.AstConstraint;
 import org.clafer.ast.AstExpr;
 import org.clafer.ast.AstExprRewriter;
+import org.clafer.ast.AstFilteredAggregate;
 import org.clafer.ast.AstGlobal;
 import org.clafer.ast.AstIfThenElse;
 import org.clafer.ast.AstJoin;
@@ -20,6 +22,7 @@ import org.clafer.ast.AstJoinParent;
 import org.clafer.ast.AstJoinRef;
 import org.clafer.ast.AstMembership;
 import org.clafer.ast.AstNot;
+import org.clafer.ast.AstProduct;
 import org.clafer.ast.AstSetExpr;
 import org.clafer.ast.AstSetTest;
 import org.clafer.ast.AstThis;
@@ -176,6 +179,19 @@ public class OptimizerAnalyzer extends AstExprRewriter<Analysis> implements Anal
         return expr;
     }
 
+    private static boolean isProductExpr(AstSetExpr expr) {
+        if (expr instanceof AstArithm arithm) {
+            return AstArithm.Op.Mul.equals(arithm.op());
+        }
+        if (expr instanceof AstProduct) {
+            return true;
+        }
+        if (expr instanceof AstFilteredAggregate agg) {
+            return agg.product();
+        }
+        return false;
+    }
+
     private AstExpr rewriteIfThenElse(AstBoolExpr antecedent,
             AstSetExpr consequentLeft, AstSetExpr consequentRight, AstSetExpr alternativeLeft, AstSetExpr alternativeRight,
             Analysis analysis) {
@@ -184,6 +200,9 @@ public class OptimizerAnalyzer extends AstExprRewriter<Analysis> implements Anal
         // to
         //   b = (if a then c else d)
         if (consequentLeft.equals(alternativeLeft)) {
+            if (isProductExpr(consequentRight) || isProductExpr(alternativeRight)) {
+                return null;
+            }
             ProductType leftType = analysis.getCommonSupertype(consequentLeft);
             if (leftType.isClaferType() && !leftType.isString()) {
                 return equal(rewrite(consequentLeft, analysis),

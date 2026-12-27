@@ -1,5 +1,6 @@
 package org.clafer.ir;
 
+import java.math.BigInteger;
 import org.clafer.common.Check;
 import org.clafer.domain.Domain;
 
@@ -24,12 +25,44 @@ public class IrMul extends IrAbstractInt {
      * typically set by the end user to avoid excessive memory usage.
      */
     private final Domain intRange;
+    private final long exactLow;
+    private final long exactHigh;
+    private final BigInteger exactLowBig;
+    private final BigInteger exactHighBig;
+    private final boolean exactIntDomain;
+
+    private static final BigInteger MIN_LONG = BigInteger.valueOf(Long.MIN_VALUE);
+    private static final BigInteger MAX_LONG = BigInteger.valueOf(Long.MAX_VALUE);
 
     IrMul(IrIntExpr multiplicand, IrIntExpr multiplier, Domain intRange, Domain domain) {
+        this(multiplicand, multiplier, intRange, domain,
+                domain.getLowBound(), domain.getHighBound(), true);
+    }
+
+    IrMul(IrIntExpr multiplicand, IrIntExpr multiplier, Domain intRange, Domain domain,
+            long exactLow, long exactHigh, boolean exactIntDomain) {
         super(domain);
         this.multiplicand = Check.notNull(multiplicand);
         this.multiplier = Check.notNull(multiplier);
         this.intRange = intRange;
+        this.exactLow = exactLow;
+        this.exactHigh = exactHigh;
+        this.exactLowBig = null;
+        this.exactHighBig = null;
+        this.exactIntDomain = exactIntDomain;
+    }
+
+    IrMul(IrIntExpr multiplicand, IrIntExpr multiplier, Domain intRange, Domain domain,
+            BigInteger exactLowBig, BigInteger exactHighBig) {
+        super(domain);
+        this.multiplicand = Check.notNull(multiplicand);
+        this.multiplier = Check.notNull(multiplier);
+        this.intRange = intRange;
+        this.exactLowBig = Check.notNull(exactLowBig);
+        this.exactHighBig = Check.notNull(exactHighBig);
+        this.exactLow = exactLowBig.max(MIN_LONG).min(MAX_LONG).longValue();
+        this.exactHigh = exactHighBig.max(MIN_LONG).min(MAX_LONG).longValue();
+        this.exactIntDomain = false;
     }
 
     public IrIntExpr getMultiplicand() {
@@ -42,6 +75,36 @@ public class IrMul extends IrAbstractInt {
 
     public Domain getIntRange() {
         return intRange;
+    }
+
+    @Override
+    public long getLowBoundLong() {
+        return exactLow;
+    }
+
+    @Override
+    public long getHighBoundLong() {
+        return exactHigh;
+    }
+
+    @Override
+    public BigInteger getLowBoundBig() {
+        return exactLowBig != null ? exactLowBig : BigInteger.valueOf(exactLow);
+    }
+
+    @Override
+    public BigInteger getHighBoundBig() {
+        return exactHighBig != null ? exactHighBig : BigInteger.valueOf(exactHigh);
+    }
+
+    @Override
+    public boolean hasExactIntDomain() {
+        return exactIntDomain;
+    }
+
+    @Override
+    public boolean isConstant() {
+        return exactIntDomain && super.isConstant();
     }
 
     @Override

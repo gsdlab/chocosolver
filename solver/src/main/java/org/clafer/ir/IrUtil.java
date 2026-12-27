@@ -1,5 +1,6 @@
 package org.clafer.ir;
 
+import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
@@ -148,25 +149,44 @@ public class IrUtil {
         if (a.equals(b)) {
             return Ordering.EQ;
         }
-        Domain da = a.getDomain();
-        Domain db = b.getDomain();
-        if (da.isConstant() && db.isConstant() && da.getLowBound() == db.getLowBound()) {
+        if (a.isConstant() && b.isConstant() && a.getLowBound() == b.getLowBound()) {
             return Ordering.EQ;
         }
-        int aLb = da.getLowBound();
-        int aUb = da.getHighBound();
-        int bLb = db.getLowBound();
-        int bUb = db.getHighBound();
-        if (aLb > bUb) {
+        if (a.hasExactIntDomain() && b.hasExactIntDomain()) {
+            int aLb = a.getLowBound();
+            int aUb = a.getHighBound();
+            int bLb = b.getLowBound();
+            int bUb = b.getHighBound();
+            if (aLb > bUb) {
+                return Ordering.GT;
+            }
+            if (aLb >= bUb) {
+                return Ordering.GE;
+            }
+            if (aUb < bLb) {
+                return Ordering.LT;
+            }
+            if (aUb <= bLb) {
+                return Ordering.LE;
+            }
+            return Ordering.UNKNOWN;
+        }
+        BigInteger aLb = a.getLowBoundBig();
+        BigInteger aUb = a.getHighBoundBig();
+        BigInteger bLb = b.getLowBoundBig();
+        BigInteger bUb = b.getHighBoundBig();
+        int lbCmp = aLb.compareTo(bUb);
+        if (lbCmp > 0) {
             return Ordering.GT;
         }
-        if (aLb >= bUb) {
+        if (lbCmp == 0) {
             return Ordering.GE;
         }
-        if (aUb < bLb) {
+        int ubCmp = aUb.compareTo(bLb);
+        if (ubCmp < 0) {
             return Ordering.LT;
         }
-        if (aUb <= bLb) {
+        if (ubCmp == 0) {
             return Ordering.LE;
         }
         return Ordering.UNKNOWN;

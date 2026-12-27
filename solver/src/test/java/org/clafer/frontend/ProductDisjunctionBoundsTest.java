@@ -1,0 +1,711 @@
+package org.clafer.frontend;
+
+import java.io.OutputStream;
+import java.io.PrintStream;
+import java.math.BigInteger;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.chocosolver.solver.Model;
+import org.chocosolver.solver.constraints.Constraint;
+import org.chocosolver.solver.variables.BoolVar;
+import org.chocosolver.solver.variables.IntVar;
+import org.clafer.ast.ToAst;
+import org.clafer.choco.constraint.Constraints;
+import org.clafer.choco.constraint.propagator.PropMulCompareLong;
+import org.clafer.choco.constraint.propagator.PropSquareCompareLong;
+import org.clafer.common.IntegerRangeException;
+import org.clafer.compiler.ClaferCompiler;
+import org.clafer.compiler.ClaferOptimizer;
+import org.clafer.compiler.ClaferOption;
+import org.clafer.compiler.ClaferSolver;
+import org.clafer.ig.Repl;
+import org.clafer.instance.InstanceClafer;
+import org.clafer.instance.InstanceModel;
+import org.clafer.scope.Scope;
+import org.clafer.scope.ScopeFile;
+import org.clafer.z3.Z3Backend;
+import org.clafer.z3.Z3Options;
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+/**
+ * Regression tests for #316: Choco product terms inside disjunctions, negations,
+ * implications, and inequalities must not unconditionally restrict operands to
+ * the integer scope or silently drop out-of-range products.
+ */
+public class ProductDisjunctionBoundsTest {
+
+    private static ClaferSolver compileChoco(String source, int minint, int maxint, ClaferOption option) throws Exception {
+        var input = ToIr.toIr(source);
+        assertEquals(List.of(), input.messages());
+        var ast = ToAst.toAst(input.model());
+        assertEquals(List.of(), ast.diagnostics());
+        var scope = ScopeFile.parse(input.scopes().orElseThrow().scopeFile(), "model.cfr-scope")
+                .applyTo(Scope.defaultScope(1).toScope(), ast.model()).toBuilder()
+                .intLow(minint).intHigh(maxint);
+        return ClaferCompiler.compile(ast.model(), scope, option);
+    }
+
+    private static ClaferOptimizer compileChocoOptimizer(String source, int minint, int maxint, ClaferOption option) throws Exception {
+        var input = ToIr.toIr(source);
+        assertEquals(List.of(), input.messages());
+        var ast = ToAst.toAst(input.model());
+        assertEquals(List.of(), ast.diagnostics());
+        var scope = ScopeFile.parse(input.scopes().orElseThrow().scopeFile(), "model.cfr-scope")
+                .applyTo(Scope.defaultScope(1).toScope(), ast.model()).toBuilder()
+                .intLow(minint).intHigh(maxint);
+        return ClaferCompiler.compile(ast.model(), scope, ast.objectives(), option);
+    }
+
+    private static boolean hasZ3Instance(String source, int minint, int maxint) throws Exception {
+        var input = ToIr.toIr(source);
+        assertEquals(List.of(), input.messages());
+        var options = new Z3Options(
+                Map.of(),
+                BigInteger.valueOf(minint),
+                BigInteger.valueOf(maxint),
+                0,
+                0,
+                10000,
+                false,
+                false,
+                256,
+                1);
+        var quiet = new Repl.Io(null,
+                new PrintStream(OutputStream.nullOutputStream()),
+                new PrintStream(OutputStream.nullOutputStream()));
+        try (var z3 = new Z3Backend(input, options)) {
+            return z3.next(quiet) != null;
+        }
+    }
+
+    private static int getInt(InstanceModel instance, String name) {
+        for (InstanceClafer top : instance.getTopClafers()) {
+            if (top.getType().getName().equals(name)) {
+                return (Integer) top.getRef();
+            }
+        }
+        throw new AssertionError("Missing " + name + " in " + instance);
+    }
+
+    private static boolean hasTop(InstanceModel instance, String name) {
+        for (InstanceClafer top : instance.getTopClafers()) {
+            if (top.getType().getName().equals(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Test(timeout = 60000)
+    public void issue316ReproducerFindsValidInstance() throws Exception {
+        String source = """
+                x -> integer
+                y -> integer
+                [ x >= 60000 ]
+                [ y = x * x || y = 5 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = compileChoco(source, -100_000_000, 100_000_000, option);
+            assertTrue("Expected SAT for " + option, solver.find());
+            InstanceModel inst = solver.instance();
+            assertTrue(getInt(inst, "x") >= 60_000);
+            assertEquals(5, getInt(inst, "y"));
+        }
+        assertTrue(hasZ3Instance(source, -100_000_000, 100_000_000));
+
+        // Small non-constant domain whose squares all exceed int32 must not enter
+        // an enum loop that silently drops out-of-range products.
+        String twoValues = """
+                x -> integer
+                y -> integer
+                [ x >= 60000 && x <= 60001 ]
+                [ y = x * x || y = 5 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = compileChoco(twoValues, -100_000_000, 100_000_000, option);
+            Set<Integer> xs = new HashSet<>();
+            while (solver.find()) {
+                InstanceModel inst = solver.instance();
+                xs.add(getInt(inst, "x"));
+                assertEquals(5, getInt(inst, "y"));
+            }
+            assertEquals("Expected both x values for " + option, Set.of(60_000, 60_001), xs);
+        }
+
+        // Constant x = 46341: PartialIntAnalyzer / FBBT folds x to a constant whose
+        // square overflows int32, raising IntegerRangeException so --backend auto falls back to Z3.
+        String exactOverflow = """
+                x -> integer
+                y -> integer
+                [ x = 46341 ]
+                [ y = x * x || y = 5 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            assertThrows("Expected IntegerRangeException for constant overflow (" + option + ")",
+                    IntegerRangeException.class,
+                    () -> compileChoco(exactOverflow, -100_000_000, 100_000_000, option));
+        }
+        assertTrue(hasZ3Instance(exactOverflow, -100_000_000, 100_000_000));
+    }
+
+    @Test(timeout = 60000)
+    public void productsInDisjunctionsImplicationsAndOptionalClafersDoNotRestrictOperands() throws Exception {
+        // Without a top-level bound on x (FBBT cannot narrow x away before compilation).
+        String noTopBound = """
+                x -> integer
+                y -> integer
+                [ (x >= 60000 && y = 5) || y = x * x ]
+                [ y = 5 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = compileChoco(noTopBound, -100_000_000, 100_000_000, option);
+            assertTrue("Expected SAT for " + option, solver.find());
+            InstanceModel inst = solver.instance();
+            assertTrue(getInt(inst, "x") >= 60_000);
+            assertEquals(5, getInt(inst, "y"));
+        }
+
+        // Common subexpression x * x inside a disjunction.
+        String cse = """
+                x -> integer
+                y -> integer
+                z -> integer
+                [ (x >= 60000 && y = 5 && z = 5) || (y = x * x && z = x * x) ]
+                [ y = 5 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = compileChoco(cse, -100_000_000, 100_000_000, option);
+            assertTrue("Expected SAT for CSE with " + option, solver.find());
+            InstanceModel inst = solver.instance();
+            assertTrue(getInt(inst, "x") >= 60_000);
+            assertEquals(5, getInt(inst, "y"));
+            assertEquals(5, getInt(inst, "z"));
+        }
+
+        // Comparison against offset and scaled exact expressions.
+        String offsetRhs = """
+                x -> integer
+                y -> integer
+                [ (x <= -60000 && y = 5) || y + 1 = x * x ]
+                [ y = 5 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = compileChoco(offsetRhs, -100_000_000, 100_000_000, option);
+            assertTrue("Expected SAT for offset RHS with " + option, solver.find());
+            InstanceModel inst = solver.instance();
+            assertTrue(getInt(inst, "x") <= -60_000);
+            assertEquals(5, getInt(inst, "y"));
+        }
+
+        String scaledRhs = """
+                x -> integer
+                y -> integer
+                [ (x <= -60000 && y = 5) || 2 * y = x * x ]
+                [ y = 5 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = compileChoco(scaledRhs, -100_000_000, 100_000_000, option);
+            assertTrue("Expected SAT for scaled RHS with " + option, solver.find());
+            InstanceModel inst = solver.instance();
+            assertTrue(getInt(inst, "x") <= -60_000);
+            assertEquals(5, getInt(inst, "y"));
+        }
+
+        // Implication without top-level [ no Flag ].
+        String implication = """
+                Flag ?
+                x -> integer
+                y -> integer
+                [ Flag => (y = x * x) ]
+                [ x >= 60000 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = compileChoco(implication, -100_000_000, 100_000_000, option);
+            assertTrue("Expected SAT for implication with " + option, solver.find());
+            InstanceModel inst = solver.instance();
+            assertFalse(hasTop(inst, "Flag"));
+            assertTrue(getInt(inst, "x") >= 60_000);
+        }
+
+        // If-then-else whose consequent has an out-of-scope square.
+        String ite = """
+                Flag ?
+                x -> integer
+                y -> integer
+                [ if Flag then y = x * x else y = 5 ]
+                [ x >= 60000 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = compileChoco(ite, -100_000_000, 100_000_000, option);
+            assertTrue("Expected SAT for ite with " + option, solver.find());
+            InstanceModel inst = solver.instance();
+            assertFalse(hasTop(inst, "Flag"));
+            assertTrue(getInt(inst, "x") >= 60_000);
+            assertEquals(5, getInt(inst, "y"));
+        }
+
+        // Optional clafer whose constraint squares a wide variable.
+        String optionalOwner = """
+                x -> integer
+                y -> integer
+                C ?
+                  [ y = x * x ]
+                [ x >= 60000 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = compileChoco(optionalOwner, -100_000_000, 100_000_000, option);
+            assertTrue("Expected SAT for optional owner with " + option, solver.find());
+            InstanceModel inst = solver.instance();
+            assertFalse(hasTop(inst, "C"));
+            assertTrue(getInt(inst, "x") >= 60_000);
+        }
+    }
+
+    @Test(timeout = 60000)
+    public void generalProductsAndInequalitiesWorkAcrossSmallAndLargeScopes() throws Exception {
+        // Two distinct variables at +/-1e8.
+        String wideBinaryDisj = """
+                x -> integer
+                y -> integer
+                z -> integer
+                [ x >= 60000 && y >= 60000 ]
+                [ z = x * y || z = 5 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = compileChoco(wideBinaryDisj, -100_000_000, 100_000_000, option);
+            assertTrue(solver.find());
+            InstanceModel inst = solver.instance();
+            assertTrue(getInt(inst, "x") >= 60_000);
+            assertTrue(getInt(inst, "y") >= 60_000);
+            assertEquals(5, getInt(inst, "z"));
+        }
+
+        // Small scope +/-100 where product fits in int32 (400..10000) but exceeds intRange.
+        String smallScopeDisj = """
+                x -> integer
+                y -> integer
+                z -> integer
+                [ x >= 20 && y >= 20 ]
+                [ z = x * y || z = 5 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = compileChoco(smallScopeDisj, -100, 100, option);
+            assertTrue(solver.find());
+            InstanceModel inst = solver.instance();
+            assertTrue(getInt(inst, "x") >= 20);
+            assertTrue(getInt(inst, "y") >= 20);
+            assertEquals(5, getInt(inst, "z"));
+        }
+
+        String smallScopeCompound = """
+                x -> integer
+                y -> integer
+                z -> integer
+                [ (x >= 20 && y >= 20 && z = 5) || z = x * y + 1 ]
+                [ x >= 20 && y >= 20 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = compileChoco(smallScopeCompound, -100, 100, option);
+            assertTrue(solver.find());
+            assertEquals(5, getInt(solver.instance(), "z"));
+        }
+
+        // Pre-existing false UNSAT from PR #291 review: product > int32 in top-level >= 0.
+        String positiveProduct = """
+                x -> integer
+                y -> integer
+                [ x >= 50000 ]
+                [ y >= 50000 ]
+                [ x * y >= 0 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = compileChoco(positiveProduct, -100_000_000, 100_000_000, option);
+            assertTrue("Expected SAT for x*y >= 0 with " + option, solver.find());
+            InstanceModel inst = solver.instance();
+            assertTrue(getInt(inst, "x") >= 50_000);
+            assertTrue(getInt(inst, "y") >= 50_000);
+        }
+
+        // Inequalities and disequalities on wide squares and products.
+        for (String constraint : List.of(
+                "[ y <= x * x ]",
+                "[ y < x * x ]",
+                "[ y != x * x ]",
+                "[ x * x <= y || y = 5 ]",
+                "[ x * x < y || y = 5 ]",
+                "[ y >= x * x || y = 5 ]",
+                "[ y > x * x || y = 5 ]")) {
+            String model = "x -> integer\ny -> integer\n[ x >= 60000 ]\n" + constraint + "\n";
+            for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+                var solver = compileChoco(model, -100_000_000, 100_000_000, option);
+                assertTrue("Expected SAT for " + constraint + " (" + option + ")", solver.find());
+                InstanceModel inst = solver.instance();
+                long x = getInt(inst, "x");
+                long y = getInt(inst, "y");
+                assertTrue(x >= 60_000);
+                if (constraint.contains("|| y = 5")) {
+                    assertEquals(5L, y);
+                }
+            }
+        }
+
+        // Truly UNSAT wide inequality.
+        String unsatLeq = """
+                x -> integer
+                y -> integer
+                [ x >= 60000 ]
+                [ x * x <= y ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            assertFalse(compileChoco(unsatLeq, -100_000_000, 100_000_000, option).find());
+        }
+
+        // Top-level disequality on two distinct wide variables.
+        String wideNeq = """
+                x -> integer
+                y -> integer
+                z -> integer
+                [ x >= 60000 && y >= 60000 ]
+                [ z != x * y ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = compileChoco(wideNeq, -100_000_000, 100_000_000, option);
+            assertTrue(solver.find());
+        }
+
+        // N-ary wide product in a disjunction and zero-product with huge intermediate.
+        String naryDisj = """
+                x -> integer
+                y -> integer
+                [ x >= 2000 ]
+                [ y = x * x * x || y = 5 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = compileChoco(naryDisj, -100_000_000, 100_000_000, option);
+            assertTrue("Expected SAT for n-ary wide cube disjunction (" + option + ")", solver.find());
+            InstanceModel inst = solver.instance();
+            assertTrue(getInt(inst, "x") >= 2_000);
+            assertEquals(5, getInt(inst, "y"));
+        }
+
+        String naryZeroProduct = """
+                a -> integer
+                b -> integer
+                c -> integer
+                [ a >= 50000 && b >= 50000 && c >= 0 && c <= 1 ]
+                [ a * b * c = 0 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = compileChoco(naryZeroProduct, -100_000, 100_000, option);
+            assertTrue("a*b*0 = 0 must hold even when a*b > int32 (" + option + ")", solver.find());
+            InstanceModel inst = solver.instance();
+            assertTrue(getInt(inst, "a") >= 50_000);
+            assertTrue(getInt(inst, "b") >= 50_000);
+            assertEquals(0, getInt(inst, "c"));
+        }
+    }
+
+    @Test(timeout = 60000)
+    public void productUpperBoundIsNotSilentlyDroppedAtSmallOrLargeScope() throws Exception {
+        // Previously, IrMul clamped its domain to [-10, 10], causing Irs.compare(x*x, <=, 10)
+        // to simplify to True and accept x = 10 (100 <= 10).
+        String smallSquareBound = """
+                x -> integer
+                [ x * x <= 10 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = compileChoco(smallSquareBound, -10, 10, option);
+            Set<Integer> xs = new HashSet<>();
+            while (solver.find()) {
+                int x = getInt(solver.instance(), "x");
+                assertTrue("x*x <= 10 violated for x=" + x, x * x <= 10);
+                xs.add(x);
+            }
+            assertEquals(Set.of(-3, -2, -1, 0, 1, 2, 3), xs);
+        }
+
+        // Same at +/-1e8: x*x <= 1e8 must reject x >= 60000.
+        String wideSquareBound = """
+                x -> integer
+                [ x >= 60000 ]
+                [ x * x <= 100000000 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            assertFalse(compileChoco(wideSquareBound, -100_000_000, 100_000_000, option).find());
+        }
+    }
+
+    @Test(timeout = 60000)
+    public void int32WraparoundAt65536IsNeverFalselyAccepted() throws Exception {
+        // 65536 * 65536 = 4294967296 wraps to 0 in 32-bit int; Choco's built-in
+        // PropTimesNaiveWithLong.isEntailed() has a 32-bit imul bug and would accept z = 0.
+        String nonConstBinary = """
+                x -> integer
+                y -> integer
+                z -> integer
+                [ x >= 65535 && x <= 65537 ]
+                [ y >= 65535 && y <= 65537 ]
+                [ z = x * y || z = 5 ]
+                [ z = 0 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            assertFalse("65536*65536 must not wrap to 0 (" + option + ")",
+                    compileChoco(nonConstBinary, -100_000_000, 100_000_000, option).find());
+        }
+
+        String nonConstSquare = """
+                x -> integer
+                z -> integer
+                [ x >= 65535 && x <= 65537 ]
+                [ z = x * x || z = 5 ]
+                [ z = 0 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            assertFalse("65536^2 must not wrap to 0 (" + option + ")",
+                    compileChoco(nonConstSquare, -100_000_000, 100_000_000, option).find());
+        }
+
+        // Top-level binary equality near 65536.
+        String topLevelWrap = """
+                x -> integer
+                y -> integer
+                z -> integer
+                [ x >= 65535 && x <= 65537 ]
+                [ y >= 65535 && y <= 65537 ]
+                [ z = x * y ]
+                [ z = 0 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            assertFalse(compileChoco(topLevelWrap, -100_000_000, 100_000_000, option).find());
+        }
+    }
+
+    @Test(timeout = 60000)
+    public void unmaterializableWideProductsThrowRangeErrorInsteadOfFalseUnsat() throws Exception {
+        // Compound expression x * x + 1 at +/-1e8 cannot be represented in Choco's 32-bit
+        // IntVar; must throw IntegerRangeException (allowing --backend auto to fall back to Z3).
+        String addOnWideProduct = """
+                x -> integer
+                y -> integer
+                [ x >= 60000 ]
+                [ y = x * x + 1 || y = 5 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            assertThrows(IntegerRangeException.class,
+                    () -> compileChoco(addOnWideProduct, -100_000_000, 100_000_000, option));
+        }
+        assertTrue(hasZ3Instance(addOnWideProduct, -100_000_000, 100_000_000));
+
+        // Product compared to product when both exceed int32.
+        String prodEqProd = """
+                x -> integer
+                y -> integer
+                [ x >= 60000 ]
+                [ x * x = y * y || y = 5 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            assertThrows(IntegerRangeException.class,
+                    () -> compileChoco(prodEqProd, -100_000_000, 100_000_000, option));
+        }
+        assertTrue(hasZ3Instance(prodEqProd, -100_000_000, 100_000_000));
+
+        // Overflowing constant scaling in a disjunction.
+        String overflowingScale = """
+                x -> integer
+                y -> integer
+                [ x >= 60000000 ]
+                [ y = 50 * x || y = 5 ]
+                """;
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            assertThrows(IntegerRangeException.class,
+                    () -> compileChoco(overflowingScale, -100_000_000, 100_000_000, option));
+        }
+        assertTrue(hasZ3Instance(overflowingScale, -100_000_000, 100_000_000));
+
+        // Objective over wide product throws IntegerRangeException; small scope optimizes exact product.
+        String wideObjective = """
+                x -> integer
+                << maximize (x * x) >>
+                """;
+        assertThrows(IntegerRangeException.class,
+                () -> compileChocoOptimizer(wideObjective, -100_000_000, 100_000_000, ClaferOption.Default));
+
+        var smallOpt = compileChocoOptimizer(wideObjective, -10, 10, ClaferOption.Default);
+        assertTrue(smallOpt.find());
+        assertArrayEquals(new int[]{100}, smallOpt.optimalValues());
+    }
+
+    @Test(timeout = 60000)
+    public void exhaustiveOracleForLongMulAndSquarePropagators() {
+        // Test PropTimesLong and all PropMulCompareLong ops (top-level and reified) against
+        // a brute-force mathematical oracle over mixed-sign domains.
+        int aLo = -3, aHi = 3, bLo = -3, bHi = 3, rLo = -5, rHi = 5;
+
+        // 1. PropTimesLong (EQ) and its opposite (NQ): top-level and reified.
+        verifyMulOracle(aLo, aHi, bLo, bHi, rLo, rHi, "EQ", false);
+        verifyMulOracle(aLo, aHi, bLo, bHi, rLo, rHi, "EQ", true);
+        for (PropMulCompareLong.Op op : PropMulCompareLong.Op.values()) {
+            verifyMulOracle(aLo, aHi, bLo, bHi, rLo, rHi, op.name(), false);
+            verifyMulOracle(aLo, aHi, bLo, bHi, rLo, rHi, op.name(), true);
+        }
+
+        // 2. PropSquareLong (EQ) and all PropSquareCompareLong ops: top-level and reified.
+        verifySquareOracle(-4, 4, -5, 10, "EQ", false);
+        verifySquareOracle(-4, 4, -5, 10, "EQ", true);
+        for (PropSquareCompareLong.Op op : PropSquareCompareLong.Op.values()) {
+            verifySquareOracle(-4, 4, -5, 10, op.name(), false);
+            verifySquareOracle(-4, 4, -5, 10, op.name(), true);
+        }
+
+        // 3. Aliased variables: x * x <= x, x * x = x, x * x >= x, x * x > x.
+        for (String op : List.of("EQ", "LE", "LT", "GE", "GT", "NQ")) {
+            Model model = new Model();
+            IntVar x = model.intVar("x", -5, 5);
+            Constraint c = switch (op) {
+                case "EQ" -> Constraints.squareLong(x, x);
+                default -> Constraints.squareCompareLong(x, PropSquareCompareLong.Op.valueOf(op), x);
+            };
+            c.post();
+            Set<Integer> actual = new HashSet<>();
+            while (model.getSolver().solve()) {
+                actual.add(x.getValue());
+            }
+            Set<Integer> expected = new HashSet<>();
+            for (int v = -5; v <= 5; v++) {
+                if (evalRel((long) v * v, op, v)) {
+                    expected.add(v);
+                }
+            }
+            assertEquals("Aliased square " + op, expected, actual);
+        }
+
+        // 4. PropProductLong (EQ) and all PropProductCompareLong ops (top-level and reified).
+        verifyProductOracle(-2, 2, -2, 2, -2, 2, -4, 4, "EQ", false);
+        verifyProductOracle(-2, 2, -2, 2, -2, 2, -4, 4, "EQ", true);
+        for (PropMulCompareLong.Op op : PropMulCompareLong.Op.values()) {
+            verifyProductOracle(-2, 2, -2, 2, -2, 2, -4, 4, op.name(), false);
+            verifyProductOracle(-2, 2, -2, 2, -2, 2, -4, 4, op.name(), true);
+        }
+    }
+
+    private static void verifyProductOracle(int aLo, int aHi, int bLo, int bHi, int cLo, int cHi,
+            int rLo, int rHi, String op, boolean reified) {
+        Model model = new Model();
+        IntVar a = model.intVar("a", aLo, aHi);
+        IntVar b = model.intVar("b", bLo, bHi);
+        IntVar c = model.intVar("c", cLo, cHi);
+        IntVar r = model.intVar("r", rLo, rHi);
+        IntVar[] factors = new IntVar[]{a, b, c};
+        Constraint constr = "EQ".equals(op)
+                ? Constraints.productLong(factors, r)
+                : Constraints.productCompareLong(factors, PropMulCompareLong.Op.valueOf(op), r);
+        BoolVar flag = reified ? constr.reify() : null;
+        if (!reified) {
+            constr.post();
+        }
+        Set<String> actual = new HashSet<>();
+        while (model.getSolver().solve()) {
+            String key = a.getValue() + "," + b.getValue() + "," + c.getValue() + "," + r.getValue()
+                    + (reified ? "," + flag.getValue() : "");
+            assertTrue("Duplicate solution " + key, actual.add(key));
+        }
+        Set<String> expected = new HashSet<>();
+        for (int av = aLo; av <= aHi; av++) {
+            for (int bv = bLo; bv <= bHi; bv++) {
+                for (int cv = cLo; cv <= cHi; cv++) {
+                    for (int rv = rLo; rv <= rHi; rv++) {
+                        boolean holds = evalRel((long) av * bv * cv, op, rv);
+                        if (reified) {
+                            expected.add(av + "," + bv + "," + cv + "," + rv + "," + (holds ? 1 : 0));
+                        } else if (holds) {
+                            expected.add(av + "," + bv + "," + cv + "," + rv);
+                        }
+                    }
+                }
+            }
+        }
+        assertEquals("Product oracle mismatch for " + op + " (reified=" + reified + ")", expected, actual);
+    }
+
+    private static boolean evalRel(long lhs, String op, long rhs) {
+        return switch (op) {
+            case "EQ" -> lhs == rhs;
+            case "NQ" -> lhs != rhs;
+            case "LE" -> lhs <= rhs;
+            case "LT" -> lhs < rhs;
+            case "GE" -> lhs >= rhs;
+            case "GT" -> lhs > rhs;
+            default -> throw new IllegalArgumentException(op);
+        };
+    }
+
+    private static void verifyMulOracle(int aLo, int aHi, int bLo, int bHi, int rLo, int rHi,
+            String op, boolean reified) {
+        Model model = new Model();
+        IntVar a = model.intVar("a", aLo, aHi);
+        IntVar b = model.intVar("b", bLo, bHi);
+        IntVar r = model.intVar("r", rLo, rHi);
+        Constraint c = "EQ".equals(op)
+                ? Constraints.timesLong(a, b, r)
+                : Constraints.mulCompareLong(a, b, PropMulCompareLong.Op.valueOf(op), r);
+        BoolVar flag = reified ? c.reify() : null;
+        if (!reified) {
+            c.post();
+        }
+        Set<String> actual = new HashSet<>();
+        while (model.getSolver().solve()) {
+            String key = a.getValue() + "," + b.getValue() + "," + r.getValue()
+                    + (reified ? "," + flag.getValue() : "");
+            assertTrue("Duplicate solution " + key, actual.add(key));
+        }
+        Set<String> expected = new HashSet<>();
+        for (int av = aLo; av <= aHi; av++) {
+            for (int bv = bLo; bv <= bHi; bv++) {
+                for (int rv = rLo; rv <= rHi; rv++) {
+                    boolean holds = evalRel((long) av * bv, op, rv);
+                    if (reified) {
+                        expected.add(av + "," + bv + "," + rv + "," + (holds ? 1 : 0));
+                    } else if (holds) {
+                        expected.add(av + "," + bv + "," + rv);
+                    }
+                }
+            }
+        }
+        assertEquals("Mul oracle mismatch for " + op + " (reified=" + reified + ")", expected, actual);
+    }
+
+    private static void verifySquareOracle(int xLo, int xHi, int rLo, int rHi,
+            String op, boolean reified) {
+        Model model = new Model();
+        IntVar x = model.intVar("x", xLo, xHi);
+        IntVar r = model.intVar("r", rLo, rHi);
+        Constraint c = "EQ".equals(op)
+                ? Constraints.squareLong(r, x)
+                : Constraints.squareCompareLong(x, PropSquareCompareLong.Op.valueOf(op), r);
+        BoolVar flag = reified ? c.reify() : null;
+        if (!reified) {
+            c.post();
+        }
+        Set<String> actual = new HashSet<>();
+        while (model.getSolver().solve()) {
+            String key = x.getValue() + "," + r.getValue()
+                    + (reified ? "," + flag.getValue() : "");
+            assertTrue("Duplicate solution " + key, actual.add(key));
+        }
+        Set<String> expected = new HashSet<>();
+        for (int xv = xLo; xv <= xHi; xv++) {
+            for (int rv = rLo; rv <= rHi; rv++) {
+                boolean holds = evalRel((long) xv * xv, op, rv);
+                if (reified) {
+                    expected.add(xv + "," + rv + "," + (holds ? 1 : 0));
+                } else if (holds) {
+                    expected.add(xv + "," + rv);
+                }
+            }
+        }
+        assertEquals("Square oracle mismatch for " + op + " (reified=" + reified + ")", expected, actual);
+    }
+}

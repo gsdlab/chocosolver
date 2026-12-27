@@ -55,9 +55,12 @@ import org.clafer.choco.constraint.propagator.PropLexChainChannel;
 import org.clafer.choco.constraint.propagator.PropLone;
 import org.clafer.choco.constraint.propagator.PropMask;
 import org.clafer.choco.constraint.propagator.PropMaskCard;
+import org.clafer.choco.constraint.propagator.PropMulCompareLong;
 import org.clafer.choco.constraint.propagator.PropNotEqualXY_Z;
 import org.clafer.choco.constraint.propagator.PropOne;
 import org.clafer.choco.constraint.propagator.PropOr;
+import org.clafer.choco.constraint.propagator.PropProductCompareLong;
+import org.clafer.choco.constraint.propagator.PropProductLong;
 import org.clafer.choco.constraint.propagator.PropReflexive;
 import org.clafer.choco.constraint.propagator.PropSamePrefix;
 import org.clafer.choco.constraint.propagator.PropSelectN;
@@ -74,9 +77,11 @@ import org.clafer.choco.constraint.propagator.PropSetUnion;
 import org.clafer.choco.constraint.propagator.PropSetUnionCard;
 import org.clafer.choco.constraint.propagator.PropSingleton;
 import org.clafer.choco.constraint.propagator.PropSingletonFilter;
+import org.clafer.choco.constraint.propagator.PropSquareCompareLong;
 import org.clafer.choco.constraint.propagator.PropSquareLong;
 import org.clafer.choco.constraint.propagator.PropSubsetEqCard;
 import org.clafer.choco.constraint.propagator.PropTernary;
+import org.clafer.choco.constraint.propagator.PropTimesLong;
 import org.clafer.choco.constraint.propagator.PropTransitive;
 import org.clafer.choco.constraint.propagator.PropTransitiveCard;
 import org.clafer.choco.constraint.propagator.PropTransitiveUnreachable;
@@ -1251,7 +1256,63 @@ public class Constraints {
     }
 
     public static Constraint squareLong(IntVar product, IntVar root) {
-        return new Constraint("SQUARE", new PropSquareLong(product, root));
+        return new Constraint("SQUARE", new PropSquareLong(product, root)) {
+            @Override
+            protected Constraint makeOpposite() {
+                return squareCompareLong(root, PropSquareCompareLong.Op.NQ, product);
+            }
+        };
+    }
+
+    public static Constraint timesLong(IntVar a, IntVar b, IntVar product) {
+        return new Constraint("TIMES", new PropTimesLong(a, b, product)) {
+            @Override
+            protected Constraint makeOpposite() {
+                return mulCompareLong(a, b, PropMulCompareLong.Op.NQ, product);
+            }
+        };
+    }
+
+    public static Constraint squareCompareLong(IntVar root, PropSquareCompareLong.Op op, IntVar rhs) {
+        return new Constraint("SQUARE_COMPARE", new PropSquareCompareLong(root, op, rhs)) {
+            @Override
+            protected Constraint makeOpposite() {
+                return op == PropSquareCompareLong.Op.NQ
+                        ? squareLong(rhs, root)
+                        : squareCompareLong(root, op.negate(), rhs);
+            }
+        };
+    }
+
+    public static Constraint mulCompareLong(IntVar a, IntVar b, PropMulCompareLong.Op op, IntVar rhs) {
+        return new Constraint("MUL_COMPARE", new PropMulCompareLong(a, b, op, rhs)) {
+            @Override
+            protected Constraint makeOpposite() {
+                return op == PropMulCompareLong.Op.NQ
+                        ? timesLong(a, b, rhs)
+                        : mulCompareLong(a, b, op.negate(), rhs);
+            }
+        };
+    }
+
+    public static Constraint productLong(IntVar[] factors, IntVar product) {
+        return new Constraint("PRODUCT", new PropProductLong(factors, product)) {
+            @Override
+            protected Constraint makeOpposite() {
+                return productCompareLong(factors, PropMulCompareLong.Op.NQ, product);
+            }
+        };
+    }
+
+    public static Constraint productCompareLong(IntVar[] factors, PropMulCompareLong.Op op, IntVar rhs) {
+        return new Constraint("PRODUCT_COMPARE", new PropProductCompareLong(factors, op, rhs)) {
+            @Override
+            protected Constraint makeOpposite() {
+                return op == PropMulCompareLong.Op.NQ
+                        ? productLong(factors, rhs)
+                        : productCompareLong(factors, op.negate(), rhs);
+            }
+        };
     }
 
     public static Constraint transitive(SetVar[] relation) {

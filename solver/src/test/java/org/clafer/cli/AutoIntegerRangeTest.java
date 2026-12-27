@@ -134,6 +134,39 @@ public class AutoIntegerRangeTest {
         assertTrue(wideScope.out(), wideScope.out().contains("Generated 1 instance(s)"));
     }
 
+    @Test public void productDisjunctionSolvesDirectlyOrFallsBackCleanlyOnCompoundOverflow() throws Exception {
+        String reproducer = """
+                x -> integer
+                y -> integer
+                [ x >= 60000 ]
+                [ y = x * x || y = 5 ]
+                """;
+        var choco = runRaw(reproducer, "", "--backend", "choco", "--minint=-100000000", "--maxint=100000000", "-n", "1");
+        assertEquals(choco.toString(), 0, choco.code());
+        assertTrue(choco.out(), choco.out().contains("Generated 1 instance(s)"));
+        assertTrue(choco.out(), choco.out().contains("y -> int = 5"));
+
+        var auto = runRaw(reproducer, "", "--backend", "auto", "--minint=-100000000", "--maxint=100000000", "-n", "1");
+        assertEquals(auto.toString(), 0, auto.code());
+        assertFalse(auto.err(), auto.err().contains("Falling back"));
+        assertTrue(auto.out(), auto.out().contains("Generated 1 instance(s)"));
+
+        String compoundOverflow = """
+                x -> integer
+                y -> integer
+                [ x >= 60000 ]
+                [ y = x * x + 1 || y = 5 ]
+                """;
+        var chocoErr = runRaw(compoundOverflow, "", "--backend", "choco", "--minint=-100000000", "--maxint=100000000", "-n", "1");
+        assertEquals(chocoErr.toString(), 1, chocoErr.code());
+        assertTrue(chocoErr.err(), chocoErr.err().contains("outside the representable integer range"));
+
+        var autoFallback = runRaw(compoundOverflow, "", "--backend", "auto", "--minint=-100000000", "--maxint=100000000", "-n", "1");
+        assertEquals(autoFallback.toString(), 0, autoFallback.code());
+        assertTrue(autoFallback.err(), autoFallback.err().contains("Falling back to Z3"));
+        assertTrue(autoFallback.out(), autoFallback.out().contains("Generated 1 instance(s)"));
+    }
+
     private record Result(int code, String out, String err) {}
 
     private Result run(String source, String input, String... options) throws Exception {

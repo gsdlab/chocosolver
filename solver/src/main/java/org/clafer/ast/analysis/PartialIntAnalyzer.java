@@ -445,25 +445,52 @@ public class PartialIntAnalyzer {
         }
         switch (ast.op()) {
             case Add:
-                return Optional.of(Domains.constantDomain(Util.sum(operands)));
-            case Sub:
-                int difference = operands[0];
-                for (int i = 1; i < operands.length; i++) {
-                    difference -= operands[i];
-                }
-                return Optional.of(Domains.constantDomain(difference));
-            case Mul:
-                int product = 1;
+                long sum = 0L;
                 for (int operand : operands) {
-                    product *= operand;
+                    try {
+                        sum = Math.addExact(sum, (long) operand);
+                    } catch (ArithmeticException e) {
+                        return Optional.empty();
+                    }
                 }
-                return Optional.of(Domains.constantDomain(product));
-            case Div:
-                int quotient = operands[0];
+                return sum >= Integer.MIN_VALUE && sum < Integer.MAX_VALUE
+                        ? Optional.of(Domains.constantDomain((int) sum))
+                        : Optional.empty();
+            case Sub:
+                long difference = operands[0];
                 for (int i = 1; i < operands.length; i++) {
+                    try {
+                        difference = Math.subtractExact(difference, (long) operands[i]);
+                    } catch (ArithmeticException e) {
+                        return Optional.empty();
+                    }
+                }
+                return difference >= Integer.MIN_VALUE && difference < Integer.MAX_VALUE
+                        ? Optional.of(Domains.constantDomain((int) difference))
+                        : Optional.empty();
+            case Mul:
+                long product = 1L;
+                for (int operand : operands) {
+                    try {
+                        product = Math.multiplyExact(product, (long) operand);
+                    } catch (ArithmeticException e) {
+                        return Optional.empty();
+                    }
+                }
+                return product >= Integer.MIN_VALUE && product < Integer.MAX_VALUE
+                        ? Optional.of(Domains.constantDomain((int) product))
+                        : Optional.empty();
+            case Div:
+                long quotient = operands[0];
+                for (int i = 1; i < operands.length; i++) {
+                    if (operands[i] == 0) {
+                        return Optional.empty();
+                    }
                     quotient /= operands[i];
                 }
-                return Optional.of(Domains.constantDomain(quotient));
+                return quotient >= Integer.MIN_VALUE && quotient < Integer.MAX_VALUE
+                        ? Optional.of(Domains.constantDomain((int) quotient))
+                        : Optional.empty();
             default:
                 return Optional.empty();
         }

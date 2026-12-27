@@ -1,5 +1,6 @@
 package org.clafer.ir.analysis.deduction;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -139,7 +140,14 @@ class Deduction {
         }
     }
 
+    private static final BigInteger MIN_INT_BIG = BigInteger.valueOf(Integer.MIN_VALUE);
+    private static final BigInteger MAX_INT_BIG = BigInteger.valueOf(Integer.MAX_VALUE);
+
     public void equal(IrIntExpr left, IrIntExpr right) {
+        if (left.getLowBoundBig().compareTo(right.getHighBoundBig()) > 0
+                || left.getHighBoundBig().compareTo(right.getLowBoundBig()) < 0) {
+            fail();
+        }
         if (left.isConstant()) {
             within(right, left.getDomain());
         } else if (right.isConstant()) {
@@ -153,8 +161,30 @@ class Deduction {
                     intEquals.union((IrIntVar) left, (IrIntVar) right);
                 }
             }
-            within(left, right.getDomain());
-            within(right, left.getDomain());
+            if (right.hasExactIntDomain()) {
+                within(left, right.getDomain());
+            } else {
+                constrainToBigBounds(left, right.getLowBoundBig(), right.getHighBoundBig());
+            }
+            if (left.hasExactIntDomain()) {
+                within(right, left.getDomain());
+            } else {
+                constrainToBigBounds(right, left.getLowBoundBig(), left.getHighBoundBig());
+            }
+        }
+    }
+
+    private void constrainToBigBounds(IrIntExpr expr, BigInteger low, BigInteger high) {
+        if (low.compareTo(expr.getHighBoundBig()) > 0 || high.compareTo(expr.getLowBoundBig()) < 0) {
+            fail();
+        }
+        if (low.compareTo(expr.getLowBoundBig()) > 0
+                && low.compareTo(MIN_INT_BIG) >= 0 && low.compareTo(MAX_INT_BIG) < 0) {
+            greaterThanEqual(expr, low.intValue());
+        }
+        if (high.compareTo(expr.getHighBoundBig()) < 0
+                && high.compareTo(MIN_INT_BIG) >= 0 && high.compareTo(MAX_INT_BIG) < 0) {
+            lessThanEqual(expr, high.intValue());
         }
     }
 
@@ -164,9 +194,13 @@ class Deduction {
 
     public void notEqual(IrIntExpr left, IrIntExpr right) {
         if (left.isConstant()) {
-            within(right, right.getDomain().remove(left.getDomain().getLowBound()));
+            if (right.hasExactIntDomain()) {
+                within(right, right.getDomain().remove(left.getDomain().getLowBound()));
+            }
         } else if (right.isConstant()) {
-            within(left, left.getDomain().remove(right.getDomain().getLowBound()));
+            if (left.hasExactIntDomain()) {
+                within(left, left.getDomain().remove(right.getDomain().getLowBound()));
+            }
         } else if (left instanceof IrIntVar && right instanceof IrIntVar) {
             if (intNotEquals == null) {
                 intNotEquals = new DisjointSets<>();
@@ -188,6 +222,12 @@ class Deduction {
     }
 
     public void greaterThanEqual(IrIntExpr expr, int lb) {
+        if (!expr.hasExactIntDomain()) {
+            if (expr.getHighBoundBig().compareTo(BigInteger.valueOf(lb)) < 0) {
+                fail();
+            }
+            return;
+        }
         Domain domain = expr.getDomain();
         if (domain.getLowBound() < lb) {
             within(expr, domain.boundLow(lb));
@@ -195,28 +235,60 @@ class Deduction {
     }
 
     public void lessThan(IrIntExpr left, IrIntExpr right) {
-        Domain leftDomain = left.getDomain();
-        Domain rightDomain = right.getDomain();
-        if (leftDomain.getHighBound() >= rightDomain.getHighBound()) {
-            within(left, leftDomain.boundHigh(rightDomain.getHighBound() - 1));
+        BigInteger leftLow = left.getLowBoundBig();
+        BigInteger leftHigh = left.getHighBoundBig();
+        BigInteger rightLow = right.getLowBoundBig();
+        BigInteger rightHigh = right.getHighBoundBig();
+        if (leftLow.compareTo(rightHigh) >= 0) {
+            fail();
         }
-        if (rightDomain.getLowBound() <= leftDomain.getLowBound()) {
-            within(right, rightDomain.boundLow(leftDomain.getLowBound() + 1));
+        if (leftHigh.compareTo(rightHigh) >= 0) {
+            BigInteger ub = rightHigh.subtract(BigInteger.ONE);
+            if (ub.compareTo(MIN_INT_BIG) < 0) {
+                if (leftLow.compareTo(ub) > 0) {
+                    fail();
+                }
+            } else if (ub.compareTo(MAX_INT_BIG) < 0) {
+                lessThanEqual(left, ub.intValue());
+            }
+        }
+        if (rightLow.compareTo(leftLow) <= 0) {
+            BigInteger lb = leftLow.add(BigInteger.ONE);
+            if (lb.compareTo(MAX_INT_BIG) >= 0) {
+                if (rightHigh.compareTo(lb) < 0) {
+                    fail();
+                }
+            } else if (lb.compareTo(MIN_INT_BIG) >= 0) {
+                greaterThanEqual(right, lb.intValue());
+            }
         }
     }
 
     public void lessThanEqual(IrIntExpr left, IrIntExpr right) {
-        Domain leftDomain = left.getDomain();
-        Domain rightDomain = right.getDomain();
-        if (leftDomain.getHighBound() > rightDomain.getHighBound()) {
-            within(left, leftDomain.boundHigh(rightDomain.getHighBound()));
+        BigInteger leftLow = left.getLowBoundBig();
+        BigInteger leftHigh = left.getHighBoundBig();
+        BigInteger rightLow = right.getLowBoundBig();
+        BigInteger rightHigh = right.getHighBoundBig();
+        if (leftLow.compareTo(rightHigh) > 0) {
+            fail();
         }
-        if (rightDomain.getLowBound() < leftDomain.getLowBound()) {
-            within(right, rightDomain.boundLow(leftDomain.getLowBound()));
+        if (leftHigh.compareTo(rightHigh) > 0
+                && rightHigh.compareTo(MIN_INT_BIG) >= 0 && rightHigh.compareTo(MAX_INT_BIG) < 0) {
+            lessThanEqual(left, rightHigh.intValue());
+        }
+        if (rightLow.compareTo(leftLow) < 0
+                && leftLow.compareTo(MIN_INT_BIG) >= 0 && leftLow.compareTo(MAX_INT_BIG) < 0) {
+            greaterThanEqual(right, leftLow.intValue());
         }
     }
 
     public void lessThanEqual(IrIntExpr expr, int ub) {
+        if (!expr.hasExactIntDomain()) {
+            if (expr.getLowBoundBig().compareTo(BigInteger.valueOf(ub)) > 0) {
+                fail();
+            }
+            return;
+        }
         Domain domain = expr.getDomain();
         if (domain.getHighBound() > ub) {
             within(expr, domain.boundHigh(ub));
@@ -249,6 +321,18 @@ class Deduction {
     }
 
     public void within(IrIntExpr expr, Domain domain) {
+        if (!expr.hasExactIntDomain()) {
+            if (domain.isEmpty()
+                    || BigInteger.valueOf(domain.getHighBound()).compareTo(expr.getLowBoundBig()) < 0
+                    || BigInteger.valueOf(domain.getLowBound()).compareTo(expr.getHighBoundBig()) > 0) {
+                fail();
+            }
+            IntDeducer intDeducer = intDeducers.get(expr.getClass());
+            if (intDeducer != null) {
+                intDeducer.deduce(expr, domain, this);
+            }
+            return;
+        }
         if (!domain.isSupersetOf(expr.getDomain())) {
             if (expr instanceof IrIntVar) {
                 IrIntVar var = (IrIntVar) expr;
@@ -278,6 +362,9 @@ class Deduction {
     }
 
     public void notWithin(IrIntExpr expr, Domain domain) {
+        if (!expr.hasExactIntDomain()) {
+            return;
+        }
         within(expr, expr.getDomain().difference(domain));
     }
 
