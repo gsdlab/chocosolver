@@ -50,6 +50,9 @@ public class Domain {
     }
 
     public static Domain boundDomain(int low, int high) {
+        if (high == Integer.MAX_VALUE && low <= high) {
+            throw new IntegerRangeException("integer domain", low, high);
+        }
         return new Domain(low, high + 1);
     }
 
@@ -247,16 +250,28 @@ public class Domain {
     }
 
     /**
-     * Returns how many values are contained in this domain.
+     * Returns how many values are contained in this domain as a {@code long},
+     * avoiding 32-bit overflow on domains wider than {@link Integer#MAX_VALUE}.
+     *
+     * @return the exact size of this domain
+     */
+    public long sizeLong() {
+        long size = 0;
+        for (int i = 0; i < bounds.length; i += 2) {
+            size += (long) bounds[i + 1] - (long) bounds[i];
+        }
+        return size;
+    }
+
+    /**
+     * Returns how many values are contained in this domain, saturated at
+     * {@link Integer#MAX_VALUE} when the domain contains more values.
      *
      * @return the size of this domain
      */
     public int size() {
-        int size = 0;
-        for (int i = 0; i < bounds.length; i += 2) {
-            size += bounds[i + 1] - bounds[i];
-        }
-        return size;
+        long size = sizeLong();
+        return size > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) size;
     }
 
     /**
@@ -436,9 +451,17 @@ public class Domain {
     }
 
     public Domain minus() {
+        if (isEmpty()) {
+            return this;
+        }
+        long low = -(long) getHighBound();
+        long high = -(long) getLowBound();
+        if (low < Integer.MIN_VALUE || high >= Integer.MAX_VALUE) {
+            throw new IntegerRangeException("integer negation", low, high);
+        }
         int[] newBounds = new int[bounds.length];
         for (int i = 0; i < newBounds.length; i++) {
-            newBounds[i] = -bounds[bounds.length - i - 1] + 1;
+            newBounds[i] = (int) (-(long) bounds[bounds.length - i - 1] + 1);
         }
         return new Domain(newBounds);
     }
@@ -719,7 +742,7 @@ public class Domain {
 
     public IntStream stream() {
         Spliterator.OfInt spliterator = Spliterators.spliterator(
-                iterator(), size(),
+                iterator(), sizeLong(),
                 Spliterator.DISTINCT | Spliterator.IMMUTABLE
                 | Spliterator.ORDERED | Spliterator.SORTED | Spliterator.SIZED);
         return StreamSupport.intStream(spliterator, false);

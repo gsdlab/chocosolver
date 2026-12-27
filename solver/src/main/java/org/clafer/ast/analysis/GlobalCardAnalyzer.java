@@ -52,11 +52,16 @@ public class GlobalCardAnalyzer implements Analyzer {
         return GraphUtil.computeStronglyConnectedComponents(dependency);
     }
 
+    private static Card primitiveCard(int low, int high) {
+        long size = (long) high - (long) low + 1;
+        return size >= Integer.MAX_VALUE ? new Card(0) : new Card(0, (int) size);
+    }
+
     @Override
     public Analysis analyze(Analysis analysis) {
         Map<AstClafer, Card> globalCardMap = new HashMap<>();
-        globalCardMap.put(IntType, new Card(0, analysis.getScope().getIntHigh() - analysis.getScope().getIntLow() + 1));
-        globalCardMap.put(DecimalType, new Card(0, analysis.getScope().getDecimalHigh() - analysis.getScope().getDecimalLow() + 1));
+        globalCardMap.put(IntType, primitiveCard(analysis.getScope().getIntLow(), analysis.getScope().getIntHigh()));
+        globalCardMap.put(DecimalType, primitiveCard(analysis.getScope().getDecimalLow(), analysis.getScope().getDecimalHigh()));
         List<Pair<AstClafer, Integer>> insufficientScopes = new ArrayList<>();
 
         // Step 1. Simple pass.

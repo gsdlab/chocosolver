@@ -111,15 +111,44 @@ public class AutoIntegerRangeTest {
         assertEquals(10, bounds.maxInt().orElseThrow());
     }
 
+    @Test public void autoFallsBackToZ3OnScaledSetSumAndWideScopeRangeErrors() throws Exception {
+        String scaled = """
+                Item 3
+                  w -> integer
+                x -> integer
+                [ x <= 3 * Item.w ]
+                [ x >= 100000000 ]
+                """;
+        var choco = runRaw(scaled, "", "--backend", "choco", "--minint=-300000000", "--maxint=300000000", "-n", "1");
+        assertEquals(choco.toString(), 1, choco.code());
+        assertTrue(choco.err(), choco.err().contains("outside the representable integer range"));
+
+        var auto = runRaw(scaled, "", "--backend", "auto", "--minint=-300000000", "--maxint=300000000", "-n", "1");
+        assertEquals(auto.toString(), 0, auto.code());
+        assertTrue(auto.err(), auto.err().contains("Falling back to Z3"));
+        assertTrue(auto.out(), auto.out().contains("Generated 1 instance(s)"));
+
+        var wideScope = runRaw("w -> integer\n", "", "--backend", "auto", "--minint=-2000000000", "--maxint=2000000000", "-n", "1");
+        assertEquals(wideScope.toString(), 0, wideScope.code());
+        assertTrue(wideScope.err(), wideScope.err().contains("Falling back to Z3"));
+        assertTrue(wideScope.out(), wideScope.out().contains("Generated 1 instance(s)"));
+    }
+
     private record Result(int code, String out, String err) {}
 
     private Result run(String source, String input, String... options) throws Exception {
+        var all = new ArrayList<String>(List.of("--maxint", "100000000", "-n", "3"));
+        Collections.addAll(all, options);
+        return runRaw(source, input, all.toArray(String[]::new));
+    }
+
+    private Result runRaw(String source, String input, String... options) throws Exception {
         Path dir = temporary.newFolder().toPath();
         Path file = Files.writeString(dir.resolve("model.cfr"), source);
         Path stdout = dir.resolve("stdout.txt"), stderr = dir.resolve("stderr.txt");
         var command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "--enable-native-access=ALL-UNNAMED", "-cp", System.getProperty("java.class.path"), Main.class.getName(),
-                "--file", file.toString(), "--maxint", "100000000", "-n", "3"));
+                "--file", file.toString()));
         Collections.addAll(command, options);
         Process process = new ProcessBuilder(command).redirectOutput(stdout.toFile()).redirectError(stderr.toFile()).start();
         try {
