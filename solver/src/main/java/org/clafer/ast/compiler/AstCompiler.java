@@ -127,6 +127,7 @@ import org.clafer.ir.IrMask;
 import org.clafer.ir.IrModule;
 import org.clafer.ir.IrOffset;
 import org.clafer.ir.IrSetArrayExpr;
+import org.clafer.ir.IrSetArrayVar;
 import org.clafer.ir.IrSetDifference;
 import org.clafer.ir.IrSetElement;
 import org.clafer.ir.IrSetExpr;
@@ -1373,7 +1374,7 @@ public class AstCompiler {
     }
 
     private Pair<AstClafer, Domain> indexedSiblingOrigin(Domain indices, IrSetArrayExpr array) {
-        if (indices.isEmpty() || array.length() == 0) {
+        if (!(array instanceof IrSetArrayVar) || indices.isEmpty() || array.length() == 0) {
             return null;
         }
         Domain valid = indices.boundBetween(0, array.length() - 1);

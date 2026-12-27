@@ -9,6 +9,9 @@ import java.util.Set;
 import org.chocosolver.solver.Model;
 import org.chocosolver.solver.constraints.Constraint;
 import org.clafer.alloy.solve.AlloyBackend;
+import org.clafer.ast.AstConcreteClafer;
+import org.clafer.ast.AstModel;
+import org.clafer.ast.Asts;
 import org.clafer.ast.ToAst;
 import org.clafer.compiler.ClaferCompiler;
 import org.clafer.compiler.ClaferOption;
@@ -485,5 +488,30 @@ public class UnionCardinalityTest {
                 }
             }
         }
+    }
+
+    @Test
+    public void unionWithInverseOrTransitiveClosureDoesNotStackOverflow() {
+        // Regressions from PR #297 review: non-IrSetArrayVar relations (IrInverse,
+        // IrTransitiveClosure) must not recurse infinitely in indexedSiblingOrigin.
+        AstModel inverseModel = Asts.newModel();
+        AstConcreteClafer a1 = inverseModel.addChild("A").withCard(2, 2);
+        AstConcreteClafer r1 = a1.addChild("R").withCard(0, 1);
+        r1.refTo(a1);
+        a1.addConstraint(Asts.one(Asts.union(
+                Asts.join(Asts.$this(), Asts.inverse(Asts.ref(r1))),
+                Asts.global(r1))));
+        ClaferSolver inverseSolver = ClaferCompiler.compile(inverseModel, Scope.defaultScope(3));
+        assertEquals(2, inverseSolver.allInstances().length);
+
+        AstModel tcModel = Asts.newModel();
+        AstConcreteClafer a2 = tcModel.addChild("A").withCard(2, 2);
+        AstConcreteClafer r2 = a2.addChild("R").withCard(0, 1);
+        r2.refTo(a2);
+        a2.addConstraint(Asts.lone(Asts.union(
+                Asts.join(Asts.$this(), Asts.transitiveClosure(Asts.join(Asts.relation(r2), Asts.ref(r2)))),
+                Asts.global(a2))));
+        ClaferSolver tcSolver = ClaferCompiler.compile(tcModel, Scope.defaultScope(3));
+        assertEquals(0, tcSolver.allInstances().length);
     }
 }
