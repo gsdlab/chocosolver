@@ -24,12 +24,12 @@ public class IrUtil {
         if (is.length == 0) {
             return new int[0];
         }
-        if (is[0].getDomain().isConstant()) {
+        if (is[0].isConstant()) {
             int[] constant = new int[is.length];
-            constant[0] = is[0].getDomain().getLowBound();
+            constant[0] = is[0].getLowBound();
             for (int i = 1; i < is.length; i++) {
-                if (is[i].getDomain().isConstant()) {
-                    constant[i] = is[i].getDomain().getLowBound();
+                if (is[i].isConstant()) {
+                    constant[i] = is[i].getLowBound();
                 } else {
                     return null;
                 }

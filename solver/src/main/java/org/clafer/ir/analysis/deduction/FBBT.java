@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.clafer.collection.Pair;
+import org.clafer.common.IntegerRangeException;
 import org.clafer.common.UnsatisfiableException;
 import org.clafer.domain.Domain;
 import org.clafer.ir.IllegalIntException;
@@ -181,6 +182,9 @@ public class FBBT {
             }
         } catch (UnsatisfiableException e) {
             deduction.contradiction(case1);
+        } catch (IntegerRangeException e) {
+            // Speculative tightening hit an unrepresentable constant intermediate;
+            // fall back to propagating only the non-speculative deduction.
         }
 
         CoalesceBuilder total = new CoalesceBuilder();
@@ -204,6 +208,11 @@ public class FBBT {
             }
         } catch (UnsatisfiableException e) {
             deduction.contradiction(case1);
+        } catch (IntegerRangeException e) {
+            // Speculative tightening hit an unrepresentable constant intermediate
+            // (e.g. a branch narrowing x to 60000 inside x * x); skip constructive
+            // disjunction for this boolean rather than aborting compilation.
+            return;
         }
 
         if (!deduction.isEmpty()) {

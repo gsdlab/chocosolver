@@ -197,7 +197,7 @@ public class Optimizer {
      */
     private static IrBoolExpr optimizeLoneCompare(IrBoolExpr antecedent, Compare compare) {
         IrIntExpr left = compare.left;
-        if (!left.hasExactIntDomain()) {
+        if (!Irs.hasRepresentableIntSpan(left)) {
             return null;
         }
         IrCompare.Op op = compare.op;
@@ -258,7 +258,7 @@ public class Optimizer {
      */
     private static IrBoolExpr optimizeOrCompare(IrBoolExpr antecedent, Compare compare) {
         IrIntExpr left = compare.left;
-        if (!left.hasExactIntDomain()) {
+        if (!Irs.hasRepresentableIntSpan(left)) {
             return null;
         }
         IrCompare.Op op = compare.op;
@@ -335,7 +335,7 @@ public class Optimizer {
         IrCompare.Op op2 = compare2.op;
         IrIntExpr right2 = compare2.right;
         if (IrCompare.Op.Equal.equals(op1) && IrCompare.Op.Equal.equals(op2) && left1.equals(left2)
-                && right1.hasExactIntDomain() && right2.hasExactIntDomain()) {
+                && Irs.hasRepresentableIntSpan(right1) && Irs.hasRepresentableIntSpan(right2)) {
             return equal(left1, ternary(condition, right1, right2));
         }
         return null;
@@ -343,7 +343,7 @@ public class Optimizer {
 
     private static IrBoolExpr optimizeIfOnlyIfCompare(IrBoolExpr reify, Compare compare) {
         IrIntExpr left = compare.left;
-        if (!left.hasExactIntDomain()) {
+        if (!Irs.hasRepresentableIntSpan(left)) {
             return null;
         }
         IrCompare.Op op = compare.op;

@@ -950,7 +950,7 @@ public class IrCompiler {
             IrCompare.Op op = ir.getOp();
             IrIntExpr left = ir.getLeft();
             IrIntExpr right = ir.getRight();
-            List<IrIntExpr> leftFactors = flattenNonConstantMulFactors(left);
+            List<IrIntExpr> leftFactors = flattenMulFactors(left);
             if (leftFactors != null
                     && (!canMaterializeIntVar(left)
                         || ((IrCompare.Op.Equal.equals(op) || IrCompare.Op.NotEqual.equals(op))
@@ -958,7 +958,7 @@ public class IrCompiler {
                     && canMaterializeIntVar(right)) {
                 return compileMulCompare(leftFactors, op, right, false, a);
             }
-            List<IrIntExpr> rightFactors = flattenNonConstantMulFactors(right);
+            List<IrIntExpr> rightFactors = flattenMulFactors(right);
             if (rightFactors != null
                     && (!canMaterializeIntVar(right)
                         || ((IrCompare.Op.Equal.equals(op) || IrCompare.Op.NotEqual.equals(op))
@@ -1324,7 +1324,7 @@ public class IrCompiler {
                 }
             }
             if (reify != null) {
-                List<IrIntExpr> factors = flattenNonConstantMulFactors(ir);
+                List<IrIntExpr> factors = flattenMulFactors(ir);
                 if (factors != null) {
                     if (factors.size() == 2) {
                         return _times(compile(factors.get(0)), compile(factors.get(1)), reify);
@@ -1945,39 +1945,35 @@ public class IrCompiler {
         return value > Integer.MIN_VALUE && value < Integer.MAX_VALUE;
     }
 
-    private static List<IrIntExpr> flattenNonConstantMulFactors(IrIntExpr expr) {
+    private static List<IrIntExpr> flattenMulFactors(IrIntExpr expr) {
         if (!(expr instanceof IrMul)) {
             return null;
         }
         List<IrIntExpr> factors = new ArrayList<>();
-        if (!collectNonConstantMulFactors(expr, factors) || factors.size() < 2) {
+        int[] nonConstCount = new int[]{0};
+        if (!collectMulFactors(expr, factors, nonConstCount) || nonConstCount[0] < 2) {
             return null;
         }
         return factors;
     }
 
-    private static boolean collectNonConstantMulFactors(IrIntExpr expr, List<IrIntExpr> out) {
+    private static boolean collectMulFactors(IrIntExpr expr, List<IrIntExpr> out, int[] nonConstCount) {
         if (expr instanceof IrMul mul) {
-            if (mul.getMultiplicand().isConstant() || mul.getMultiplier().isConstant()) {
-                return false;
-            }
-            return collectNonConstantMulFactors(mul.getMultiplicand(), out)
-                    && collectNonConstantMulFactors(mul.getMultiplier(), out);
+            return collectMulFactors(mul.getMultiplicand(), out, nonConstCount)
+                    && collectMulFactors(mul.getMultiplier(), out, nonConstCount);
         }
         if (!canMaterializeIntVar(expr)) {
             return false;
+        }
+        if (!expr.isConstant()) {
+            nonConstCount[0]++;
         }
         out.add(expr);
         return true;
     }
 
     private static boolean canMaterializeIntVar(IrIntExpr expr) {
-        if (!expr.hasExactIntDomain()) {
-            return false;
-        }
-        long lb = expr.getLowBound();
-        long ub = expr.getHighBound();
-        return lb > Integer.MIN_VALUE && ub < Integer.MAX_VALUE && ub - lb < Integer.MAX_VALUE;
+        return Irs.hasRepresentableIntSpan(expr);
     }
 
     private Object compileMulCompare(List<IrIntExpr> factors, IrCompare.Op op, IrIntExpr other, boolean mulOnRight, BoolArg a) {

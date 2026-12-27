@@ -20,9 +20,12 @@ import org.clafer.compiler.ClaferCompiler;
 import org.clafer.compiler.ClaferOptimizer;
 import org.clafer.compiler.ClaferOption;
 import org.clafer.compiler.ClaferSolver;
+import org.clafer.domain.Domains;
 import org.clafer.ig.Repl;
 import org.clafer.instance.InstanceClafer;
 import org.clafer.instance.InstanceModel;
+import org.clafer.ir.IrIntExpr;
+import org.clafer.ir.Irs;
 import org.clafer.scope.Scope;
 import org.clafer.scope.ScopeFile;
 import org.clafer.z3.Z3Backend;
@@ -589,6 +592,222 @@ public class ProductDisjunctionBoundsTest {
             verifyProductOracle(-2, 2, -2, 2, -2, 2, -4, 4, op.name(), false);
             verifyProductOracle(-2, 2, -2, 2, -2, 2, -4, 4, op.name(), true);
         }
+
+        // 5. Aliased powers and scaled powers in PropProductLong / PropProductCompareLong.
+        for (String op : List.of("EQ", "LE", "LT", "GE", "GT", "NQ")) {
+            for (boolean reified : new boolean[]{false, true}) {
+                verifyPowerOracle(-3, 3, -10, 10, 3, 1, op, reified);
+                verifyPowerOracle(-2, 2, -5, 18, 4, 1, op, reified);
+                verifyPowerOracle(-3, 3, -10, 10, 2, 2, op, reified);
+                verifyPowerOracle(-3, 3, -10, 10, 2, -2, op, reified);
+            }
+            // Aliased rhs: x * x * x <op> x.
+            Model model = new Model();
+            IntVar x = model.intVar("x", -3, 3);
+            IntVar[] factors = new IntVar[]{x, x, x};
+            Constraint c = "EQ".equals(op)
+                    ? Constraints.productLong(factors, x)
+                    : Constraints.productCompareLong(factors, PropMulCompareLong.Op.valueOf(op), x);
+            c.post();
+            Set<Integer> actual = new HashSet<>();
+            while (model.getSolver().solve()) {
+                actual.add(x.getValue());
+            }
+            Set<Integer> expected = new HashSet<>();
+            for (int v = -3; v <= 3; v++) {
+                if (evalRel((long) v * v * v, op, v)) {
+                    expected.add(v);
+                }
+            }
+            assertEquals("Aliased cube " + op, expected, actual);
+        }
+    }
+
+    @Test(timeout = 60000)
+    public void wideAliasedPowersMixedChainsSpanBoundsAndFbbtRegressions() throws Exception {
+        // 1. Wide aliased powers must prune via grouped k-th roots instead of OOMing.
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var cubeEqY = compileChoco("""
+                    x -> integer
+                    y -> integer
+                    [ y = x * x * x ]
+                    """, -100_000_000, 100_000_000, option);
+            assertTrue(cubeEqY.find());
+            long cx = getInt(cubeEqY.instance(), "x");
+            long cy = getInt(cubeEqY.instance(), "y");
+            assertEquals(cx * cx * cx, cy);
+
+            var cubeEqX = compileChoco("""
+                    x -> integer
+                    [ x * x * x = x ]
+                    """, -100_000_000, 100_000_000, option);
+            Set<Integer> cubeRoots = new HashSet<>();
+            while (cubeEqX.find()) {
+                cubeRoots.add(getInt(cubeEqX.instance(), "x"));
+            }
+            assertEquals(Set.of(-1, 0, 1), cubeRoots);
+
+            assertFalse(compileChoco("""
+                    x -> integer
+                    [ x * x * x * x < 0 ]
+                    """, -100_000_000, 100_000_000, option).find());
+
+            var cubeGe10 = compileChoco("""
+                    x -> integer
+                    [ x * x * x >= 10 ]
+                    """, -100_000_000, 100_000_000, option);
+            assertTrue(cubeGe10.find());
+            assertTrue(getInt(cubeGe10.instance(), "x") >= 3);
+
+            var fourthLe10 = compileChoco("""
+                    x -> integer
+                    [ x * x * x * x <= 10 ]
+                    """, -100_000_000, 100_000_000, option);
+            Set<Integer> fourthRoots = new HashSet<>();
+            while (fourthLe10.find()) {
+                fourthRoots.add(getInt(fourthLe10.instance(), "x"));
+            }
+            assertEquals(Set.of(-1, 0, 1), fourthRoots);
+        }
+
+        // 2. Irs.mul small-domain square enumeration must not insert cross-sign products.
+        IrIntExpr xTwo = Irs.enumInt("xTwo", -2, 2);
+        IrIntExpr sqTwo = Irs.mul(xTwo, xTwo, Domains.boundDomain(-10, 10));
+        assertTrue(sqTwo.isConstant());
+        assertEquals(4, sqTwo.getLowBound());
+        assertEquals(4L, sqTwo.getLowBoundLong());
+
+        IrIntExpr xThree = Irs.enumInt("xThree", -3, -2, 2);
+        IrIntExpr sqThree = Irs.mul(xThree, xThree, Domains.boundDomain(-10, 10));
+        assertTrue(sqThree.hasExactIntDomain());
+        assertEquals(Domains.enumDomain(4, 9), sqThree.getDomain());
+        assertEquals(4L, sqThree.getLowBoundLong());
+        assertEquals(9L, sqThree.getHighBoundLong());
+
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = compileChoco("""
+                    x -> integer
+                    [ x = -46340 || x = 46340 ]
+                    [ x * x + 1 >= 0 ]
+                    """, -50_000, 50_000, option);
+            assertTrue(solver.find());
+        }
+
+        // 3. Span-exceeding exact products (+/-40000 -> [-1.6e9, 1.6e9]), x*x < x*x, and ite with optional ref.
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var lt40k = compileChoco("""
+                    x -> integer
+                    y -> integer
+                    z -> integer
+                    [ x * y < z ]
+                    """, -40_000, 40_000, option);
+            assertTrue(lt40k.find());
+            InstanceModel inst = lt40k.instance();
+            assertTrue((long) getInt(inst, "x") * getInt(inst, "y") < getInt(inst, "z"));
+
+            var ite40k = compileChoco("""
+                    Flag ?
+                    x -> integer
+                    y -> integer
+                    z -> integer
+                    [ if Flag then z = x * y else z = 5 ]
+                    """, -40_000, 40_000, option);
+            assertTrue(ite40k.find());
+
+            assertFalse(compileChoco("""
+                    x -> integer
+                    [ x * x < x * x ]
+                    """, -100_000_000, 100_000_000, option).find());
+
+            var iteOpt = compileChoco("""
+                    Flag ?
+                    x -> integer
+                    y -> integer ?
+                    [ if Flag then y = x * x else no y ]
+                    [ x >= 60000 ]
+                    """, -100_000_000, 100_000_000, option);
+            assertTrue(iteOpt.find());
+            InstanceModel optInst = iteOpt.instance();
+            assertFalse(hasTop(optInst, "Flag"));
+            assertFalse(hasTop(optInst, "y"));
+            assertTrue(getInt(optInst, "x") >= 60_000);
+        }
+
+        // 4. Mixed constant & variable wide product chains (2 * x * x, x * x * 2).
+        for (String model : List.of(
+                "x -> integer\ny -> integer\n[ (x >= 60000 && y = 5) || y = 2 * x * x ]\n[ y >= 4 && y <= 6 ]\n",
+                "x -> integer\ny -> integer\n[ (x >= 60000 && y = 5) || 2 * x * x <= y ]\n[ y >= 4 && y <= 6 ]\n",
+                "x -> integer\ny -> integer\n[ (x >= 60000 && y = 5) || x * x * 2 <= y ]\n[ y >= 4 && y <= 6 ]\n",
+                "x -> integer\ny -> integer\n[ y != 2 * x * x ]\n")) {
+            for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+                var solver = compileChoco(model, -100_000_000, 100_000_000, option);
+                assertTrue("Expected SAT for mixed chain (" + option + "): " + model, solver.find());
+            }
+        }
+
+        // 5. FBBT constructive disjunction must not abort compilation on speculative constant overflow.
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Basic)) {
+            var solver = compileChoco("""
+                    Flag ?
+                    x -> integer
+                    y -> integer
+                    [ Flag => x = 60000 ]
+                    [ y = x * x || y = 5 ]
+                    """, -100_000_000, 100_000_000, option);
+            assertTrue("Expected SAT for speculative constant overflow (" + option + ")", solver.find());
+            InstanceModel inst = solver.instance();
+            long x = getInt(inst, "x");
+            long y = getInt(inst, "y");
+            assertTrue(y == x * x || y == 5L);
+            if (hasTop(inst, "Flag")) {
+                assertEquals(60_000L, x);
+            }
+        }
+    }
+
+    private static void verifyPowerOracle(int xLo, int xHi, int rLo, int rHi,
+            int exp, int scale, String op, boolean reified) {
+        Model model = new Model();
+        IntVar x = model.intVar("x", xLo, xHi);
+        IntVar r = model.intVar("r", rLo, rHi);
+        IntVar[] factors = new IntVar[scale == 1 ? exp : exp + 1];
+        int idx = 0;
+        if (scale != 1) {
+            factors[idx++] = model.intVar(scale);
+        }
+        for (int i = 0; i < exp; i++) {
+            factors[idx++] = x;
+        }
+        Constraint constr = "EQ".equals(op)
+                ? Constraints.productLong(factors, r)
+                : Constraints.productCompareLong(factors, PropMulCompareLong.Op.valueOf(op), r);
+        BoolVar flag = reified ? constr.reify() : null;
+        if (!reified) {
+            constr.post();
+        }
+        Set<String> actual = new HashSet<>();
+        while (model.getSolver().solve()) {
+            String key = x.getValue() + "," + r.getValue()
+                    + (reified ? "," + flag.getValue() : "");
+            assertTrue("Duplicate solution " + key, actual.add(key));
+        }
+        Set<String> expected = new HashSet<>();
+        for (int xv = xLo; xv <= xHi; xv++) {
+            long lhs = scale;
+            for (int i = 0; i < exp; i++) {
+                lhs *= xv;
+            }
+            for (int rv = rLo; rv <= rHi; rv++) {
+                boolean holds = evalRel(lhs, op, rv);
+                if (reified) {
+                    expected.add(xv + "," + rv + "," + (holds ? 1 : 0));
+                } else if (holds) {
+                    expected.add(xv + "," + rv);
+                }
+            }
+        }
+        assertEquals("Power oracle mismatch (scale=" + scale + ", exp=" + exp + ", op=" + op
+                + ", reified=" + reified + ")", expected, actual);
     }
 
     private static void verifyProductOracle(int aLo, int aHi, int bLo, int bHi, int cLo, int cHi,

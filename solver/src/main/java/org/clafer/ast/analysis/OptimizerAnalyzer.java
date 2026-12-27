@@ -180,6 +180,9 @@ public class OptimizerAnalyzer extends AstExprRewriter<Analysis> implements Anal
     }
 
     private static boolean isProductExpr(AstSetExpr expr) {
+        while (expr instanceof AstUpcast upcast) {
+            expr = upcast.base();
+        }
         if (expr instanceof AstArithm arithm) {
             return AstArithm.Op.Mul.equals(arithm.op());
         }
@@ -217,6 +220,9 @@ public class OptimizerAnalyzer extends AstExprRewriter<Analysis> implements Anal
         // to
         //   b = (if a then c else {})
         if (consequentLeft instanceof AstJoinRef) {
+            if (isProductExpr(consequentRight)) {
+                return null;
+            }
             AstJoinRef joinRef = (AstJoinRef) consequentLeft;
             if (alternativeLeft instanceof AstCard && isZero(alternativeRight)) {
                 AstCard card = (AstCard) alternativeLeft;
