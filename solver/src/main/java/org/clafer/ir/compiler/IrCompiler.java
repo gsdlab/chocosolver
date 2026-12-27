@@ -107,6 +107,8 @@ import org.clafer.ir.IrVar;
 import org.clafer.ir.Irs;
 import static org.clafer.ir.Irs.not;
 import org.clafer.ir.analysis.CommonSubexpression;
+import org.clafer.ir.analysis.DisjunctiveScheduling;
+import org.chocosolver.solver.variables.Task;
 import org.clafer.ir.analysis.DuplicateConstraints;
 import org.clafer.ir.analysis.LinearEquationOptimizer;
 import org.clafer.ir.analysis.Optimizer;
@@ -134,12 +136,16 @@ public class IrCompiler {
     }
 
     public static IrSolutionMap compile(IrModule in, Model out, boolean coalesceVariables) {
-        IrCompiler compiler = new IrCompiler(out, coalesceVariables);
-        return compiler.compile(in);
+        return compileOptimized(Optimizer.optimize(in), out, coalesceVariables);
     }
 
-    private IrSolutionMap compile(IrModule module) {
-        IrModule optModule = Optimizer.optimize(module);
+    public static IrSolutionMap compileOptimized(IrModule optModule, Model out, boolean coalesceVariables) {
+        IrCompiler compiler = new IrCompiler(out, coalesceVariables);
+        return compiler.compileOptimized(optModule);
+    }
+
+    private IrSolutionMap compileOptimized(IrModule optModule) {
+        var schedules = DisjunctiveScheduling.find(optModule);
         Coalesce coalesce = new Coalesce();
         if (coalesceVariables) {
             Pair<Coalesce, IrModule> coalescePair = new FBBT().propagateAndConstructiveDisjunction(optModule);
@@ -163,6 +169,16 @@ public class IrCompiler {
             }
         }
 
+        for (var schedule : schedules) {
+            Task[] tasks = new Task[schedule.size()];
+            IntVar[] heights = new IntVar[tasks.length];
+            for (int i = 0; i < tasks.length; i++) {
+                var activity = schedule.get(i);
+                tasks[i] = new Task(compile(coalesce.get(activity.start())), activity.duration());
+                heights[i] = model.intVar(1);
+            }
+            model.cumulative(tasks, heights, model.intVar(1), false, false).post();
+        }
         return new IrSolutionMap(coalesce, intVarMap, setVarMap);
     }
 
