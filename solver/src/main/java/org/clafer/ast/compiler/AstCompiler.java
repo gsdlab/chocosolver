@@ -619,11 +619,16 @@ public class AstCompiler {
         // Two ids a and b are in the same partition if symmetry breaking guarantees
         // that ref[a] and ref[b] are different when they are live siblings.
         DisjointSets<Integer> refPartitions = null;
-        // If the Clafer either needs children or reference to be introduce symmetry.
+        boolean fullBreakableRef = ref != null && analysis.isBreakableRef(ref);
+        boolean siblingBreakableRef = ref != null && !fullBreakableRef
+                && analysis.isSiblingBreakableRef(ref)
+                && !(ref.getTargetType() instanceof AstStringClafer);
+        boolean hasParentSymmetry = analysis.hasInteritedBreakableChildren(clafer)
+                || fullBreakableRef
+                || analysis.isInheritedBreakableTarget(clafer);
+        // If the Clafer either needs children or reference to introduce symmetry.
         if (fullSymmetryBreaking && scope > 1
-                && (analysis.hasInteritedBreakableChildren(clafer)
-                || (ref != null && analysis.isBreakableRef(ref))
-                || analysis.isInheritedBreakableTarget(clafer))) {
+                && (hasParentSymmetry || (siblingBreakableRef && getCard(clafer).getHigh() > 1))) {
 
             IrIntExpr[] weight = new IrIntExpr[scope];
             IrIntExpr[][] index = indices.get(clafer);
@@ -643,7 +648,7 @@ public class AstCompiler {
                     }
                 }
                 int referenceStart = childIndex.size();
-                if (ref != null && analysis.isBreakableRef(ref)) {
+                if (fullBreakableRef) {
                     breakableRefIds[i] = analysis.isBreakableRefId(ref, i + refOffset);
                     if (ref.getTargetType() instanceof AstStringClafer) {
                         childIndex.addAll(Arrays.asList(IrUtil.pad(
@@ -682,37 +687,39 @@ public class AstCompiler {
                 referenceOnlyIndices[i] = referenceStart == 0 && referenceEnd == childIndex.size();
                 childIndices[i] = childIndex.toArray(new IrIntExpr[childIndex.size()]);
             }
-            for (int i = 0; i < weight.length; i++) {
-                weight[i]
-                        = childIndices[i].length == 0 ? Zero
-                                : boundInt(clafer.getName() + "#" + i + "@Weight", 0, scope - 1);
-            }
-            if (getScope(clafer.getParent()) > 1) {
-                module.addConstraint(sortChannel(childIndices, weight));
-                IrIntVar[] bounds = siblingBounds.get(clafer);
-                for (int i = 0; i < siblingSet.length; i++) {
-                    assert index[i].length <= weight.length;
-                    IrIntExpr bound;
-                    if (i == 0) {
-                        bound = Zero;
-                    } else if (bounds == null) {
-                        Card card = getCard(clafer);
-                        assert card.isExact();
-                        assert getFormat(clafer).equals(Format.ParentGroup);
-                        bound = mul(members[i], card.getLow() * i, enumDomain(0, card.getLow() * i));
-                    } else {
-                        bound = bounds[i - 1];
+            if (hasParentSymmetry) {
+                for (int i = 0; i < weight.length; i++) {
+                    weight[i]
+                            = childIndices[i].length == 0 ? Zero
+                                    : boundInt(clafer.getName() + "#" + i + "@Weight", 0, scope - 1);
+                }
+                if (getScope(clafer.getParent()) > 1) {
+                    module.addConstraint(sortChannel(childIndices, weight));
+                    IrIntVar[] bounds = siblingBounds.get(clafer);
+                    for (int i = 0; i < siblingSet.length; i++) {
+                        assert index[i].length <= weight.length;
+                        IrIntExpr bound;
+                        if (i == 0) {
+                            bound = Zero;
+                        } else if (bounds == null) {
+                            Card card = getCard(clafer);
+                            assert card.isExact();
+                            assert getFormat(clafer).equals(Format.ParentGroup);
+                            bound = mul(members[i], card.getLow() * i, enumDomain(0, card.getLow() * i));
+                        } else {
+                            bound = bounds[i - 1];
+                        }
+                        int start = index[i].length;
+                        IrIntExpr[] indexTo = Arrays.copyOf(index[i], weight.length + 1);
+                        for (int j = start; j < indexTo.length; j++) {
+                            indexTo[j] = constant(-1);
+                        }
+                        IrIntExpr[] weightTo = Arrays.copyOf(weight, weight.length + 1);
+                        weightTo[weight.length] = constant(-1);
+                        module.addConstraint(equal(
+                                array(indexTo),
+                                subarray(array(weightTo), bound, card(siblingSet[i]))));
                     }
-                    int start = index[i].length;
-                    IrIntExpr[] indexTo = Arrays.copyOf(index[i], weight.length + 1);
-                    for (int j = start; j < indexTo.length; j++) {
-                        indexTo[j] = constant(-1);
-                    }
-                    IrIntExpr[] weightTo = Arrays.copyOf(weight, weight.length + 1);
-                    weightTo[weight.length] = constant(-1);
-                    module.addConstraint(equal(
-                            array(indexTo),
-                            subarray(array(weightTo), bound, card(siblingSet[i]))));
                 }
             }
             if (getCard(clafer).getHigh() > 1) {
@@ -734,39 +741,57 @@ public class AstCompiler {
                      * children can swap around creating many isomorphic
                      * solutions.
                      */
-                    if (ref != null && analysis.isBreakableRef(ref) && ref.isUnique()) {
+                    boolean orderByRef = fullBreakableRef || siblingBreakableRef;
+                    if (orderByRef && ref.isUnique()) {
                         IrIntExpr[][] parentChildIndices = new IrIntExpr[childIndices.length][];
+                        int extraCols = siblingBreakableRef ? 3 : 2;
                         for (int i = 0; i < parentChildIndices.length; i++) {
-                            parentChildIndices[i] = new IrIntExpr[childIndices[i].length + 2];
+                            parentChildIndices[i] = new IrIntExpr[childIndices[i].length + extraCols];
                             parentChildIndices[i][0] = parents[i];
-                            for (int j = 1; j < parentChildIndices[i].length - 1; j++) {
-                                parentChildIndices[i][j] = minus(childIndices[i][j - 1]);
+                            for (int j = 0; j < childIndices[i].length; j++) {
+                                parentChildIndices[i][j + 1] = minus(childIndices[i][j]);
+                            }
+                            if (siblingBreakableRef) {
+                                parentChildIndices[i][childIndices[i].length + 1] = refPointers.get(clafer)[i];
                             }
                             parentChildIndices[i][parentChildIndices[i].length - 1] = mul(not(members[i]), i, enumDomain(0, i));
                         }
-                        // Refs are unique and part of the weight. It is impossible for
-                        // two weights to be the same. Enforce a strict order.
+                        // Refs are unique and part of the sibling key. It is impossible for
+                        // two live siblings under the same parent to have equal keys. Enforce a strict order.
                         module.addConstraint(sortStrict(parentChildIndices));
-                        if (getScope(clafer.getParent()) > 1) {
-                            IrIntExpr[][] parentChildWeights = new IrIntExpr[parents.length][3];
-                            for (int i = 0; i < parentChildWeights.length; i++) {
-                                parentChildWeights[i][0] = parents[i];
-                                parentChildWeights[i][1] = minus(weight[i]);
-                                parentChildWeights[i][2] = mul(not(members[i]), i, enumDomain(0, i));
+                        if (hasParentSymmetry && getScope(clafer.getParent()) > 1) {
+                            if (fullBreakableRef) {
+                                IrIntExpr[][] parentChildWeights = new IrIntExpr[parents.length][3];
+                                for (int i = 0; i < parentChildWeights.length; i++) {
+                                    parentChildWeights[i][0] = parents[i];
+                                    parentChildWeights[i][1] = minus(weight[i]);
+                                    parentChildWeights[i][2] = mul(not(members[i]), i, enumDomain(0, i));
+                                }
+                                module.addConstraint(sortStrict(parentChildWeights));
+                            } else {
+                                IrIntExpr[][] parentChildWeights = new IrIntExpr[parents.length][2];
+                                for (int i = 0; i < parentChildWeights.length; i++) {
+                                    parentChildWeights[i][0] = parents[i];
+                                    parentChildWeights[i][1] = minus(weight[i]);
+                                }
+                                module.addConstraint(sort(parentChildWeights));
                             }
-                            module.addConstraint(sortStrict(parentChildWeights));
                         }
                     } else {
                         IrIntExpr[][] parentChildIndices = new IrIntExpr[childIndices.length][];
+                        int extraCols = siblingBreakableRef ? 2 : 1;
                         for (int i = 0; i < parentChildIndices.length; i++) {
-                            parentChildIndices[i] = new IrIntExpr[childIndices[i].length + 1];
+                            parentChildIndices[i] = new IrIntExpr[childIndices[i].length + extraCols];
                             parentChildIndices[i][0] = parents[i];
-                            for (int j = 1; j < parentChildIndices[i].length; j++) {
-                                parentChildIndices[i][j] = minus(childIndices[i][j - 1]);
+                            for (int j = 0; j < childIndices[i].length; j++) {
+                                parentChildIndices[i][j + 1] = minus(childIndices[i][j]);
+                            }
+                            if (siblingBreakableRef) {
+                                parentChildIndices[i][childIndices[i].length + 1] = refPointers.get(clafer)[i];
                             }
                         }
                         module.addConstraint(sort(parentChildIndices));
-                        if (getScope(clafer.getParent()) > 1) {
+                        if (hasParentSymmetry && getScope(clafer.getParent()) > 1) {
                             IrIntExpr[][] parentChildWeights = new IrIntExpr[parents.length][2];
                             for (int i = 0; i < parentChildWeights.length; i++) {
                                 parentChildWeights[i][0] = parents[i];
@@ -777,13 +802,20 @@ public class AstCompiler {
                     }
                 }
                 for (int i = 0; i < parents.length - 1; i++) {
-                    if (ref != null && analysis.isBreakableRef(ref) && ref.isUnique()) {
+                    if (fullBreakableRef && ref.isUnique()) {
                         assert childIndices[i + 1].length == childIndices[i].length;
                         // Strict ordering implies distinct references only if no
                         // child shape or incoming-reference count can distinguish
                         // the rows instead. Both rows must contain their actual ref.
                         if (breakableRefIds[i] && breakableRefIds[i + 1]
                                 && referenceOnlyIndices[i] && referenceOnlyIndices[i + 1]) {
+                            if (refPartitions == null) {
+                                refPartitions = new DisjointSets<>();
+                            }
+                            refPartitions.union(i, i + 1);
+                        }
+                    } else if (siblingBreakableRef && ref.isUnique()) {
+                        if (childIndices[i].length == 0 && childIndices[i + 1].length == 0) {
                             if (refPartitions == null) {
                                 refPartitions = new DisjointSets<>();
                             }
