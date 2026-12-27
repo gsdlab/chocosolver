@@ -952,7 +952,7 @@ public class Z3KInductionTest {
             for (InductionResult result : certified) {
                 assertFairCycle(result.witness(), 8);
                 assertTrue(result.detail(), result.detail().contains("certified fair infinite lasso"));
-                assertTrue(result.toString(), result.depth() > 3);
+                assertTrue(result.toString(), result.witness().states().size() > 3);
             }
         }
     }

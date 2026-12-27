@@ -32,6 +32,17 @@ import org.clafer.z3.SlotAllocator.Slot;
  * (e.g. IEEE floating-point or strings) never claim a proof or a certified counterexample.
  */
 final class SpacerChcChecker {
+    enum Outcome {
+        /** Spacer proved {@code Bad} unreachable ({@code Status.UNSATISFIABLE}). */
+        PROVED,
+        /** Spacer found a CHC derivation of {@code Bad} ({@code Status.SATISFIABLE}). */
+        REFUTED,
+        /** Spacer hit its timeout, rlimit, or cancellation limit. */
+        TIMEOUT,
+        /** Model or formula is outside Spacer's supported fragment or returned non-timeout UNKNOWN. */
+        UNSUPPORTED
+    }
+
     private final ToIr.Result source;
     private final Ir.Model core;
     private final GuardedLowering lowering;
@@ -59,6 +70,18 @@ final class SpacerChcChecker {
     boolean tryProve(Ir.Assertion assertion, boolean checkDefined,
             List<Ir.Assertion> provedDefinedAssertions, List<Ir.Assertion> provedTruthAssertions,
             List<LemmaTemplate> houdiniLemmas) {
+        return tryProveStatus(assertion, checkDefined, provedDefinedAssertions, provedTruthAssertions, houdiniLemmas)
+                == Outcome.PROVED;
+    }
+
+    /**
+     * Attempts to prove {@code assertion}'s {@code defined} (if {@code checkDefined}) or
+     * {@code truth} property invariant over all infinite runs via Z3 Spacer CHC, distinguishing
+     * proof, refutation, resource timeout, and unsupported-theory fallback.
+     */
+    Outcome tryProveStatus(Ir.Assertion assertion, boolean checkDefined,
+            List<Ir.Assertion> provedDefinedAssertions, List<Ir.Assertion> provedTruthAssertions,
+            List<LemmaTemplate> houdiniLemmas) {
         EncodingBudget.check();
         try (Context ctx = new Context()) {
             NumericEncoding numeric = new NumericEncoding(ctx, source.scopes().orElseThrow().decimalDigits());
@@ -68,7 +91,7 @@ final class SpacerChcChecker {
             Map<Ir.Assertion, CompiledAssertion> cache = new IdentityHashMap<>();
             CompiledAssertion compiled = cache.computeIfAbsent(assertion, compiler::compile);
             Monitor target = checkDefined ? compiled.defined() : compiled.truth();
-            if (target == null) return false;
+            if (target == null) return Outcome.UNSUPPORTED;
 
             List<Monitor> extraMonitors = new ArrayList<>();
             for (Ir.Assertion a : provedDefinedAssertions) {
@@ -118,9 +141,10 @@ final class SpacerChcChecker {
 
             BoolExpr bad0 = tester.not1(target.holds()[0]);
             BoolExpr bad1 = target.oneStepEdge() ? tester.not1(target.holds()[1]) : null;
-            return solveReachability(tester, extraVars0, extraVars1, extraInit, extraTrans, bad0, bad1, "", options);
+            return solveReachabilityStatus(tester, extraVars0, extraVars1, extraInit, extraTrans, bad0, bad1, "", options);
         } catch (Z3Exception | UnsupportedModel e) {
-            return false;
+            EncodingBudget.check();
+            return Outcome.UNSUPPORTED;
         }
     }
 
@@ -141,8 +165,22 @@ final class SpacerChcChecker {
             BoolExpr bad1,
             String prefix,
             Z3Options options) {
+        return solveReachabilityStatus(tester, extraVars0, extraVars1, extraInit, extraTrans,
+                bad0, bad1, prefix, options) == Outcome.PROVED;
+    }
+
+    static Outcome solveReachabilityStatus(
+            TemporalTester tester,
+            List<Expr<?>> extraVars0,
+            List<Expr<?>> extraVars1,
+            List<BoolExpr> extraInit,
+            List<BoolExpr> extraTrans,
+            BoolExpr bad0,
+            BoolExpr bad1,
+            String prefix,
+            Z3Options options) {
         Context ctx = tester.ctx;
-        if (!slotsEligibleForSpacer(tester.frames.getFirst())) return false;
+        if (!slotsEligibleForSpacer(tester.frames.getFirst())) return Outcome.UNSUPPORTED;
 
         boolean hasCapturedPrev = tester.usesCapturedPrevious();
         if (hasCapturedPrev) tester.ensurePrevFrame0();
@@ -217,10 +255,10 @@ final class SpacerChcChecker {
         if (!checkFormulaEligible(initBody, checked) || !checkFormulaEligible(transBody, checked)
                 || !checkFormulaEligible(bad0, checked)
                 || (bad1 != null && !checkFormulaEligible(bad1, checked))) {
-            return false;
+            return Outcome.UNSUPPORTED;
         }
-        for (Expr<?> v : vars0) if (!checkFormulaEligible(v, checked)) return false;
-        for (Expr<?> v : vars1) if (!checkFormulaEligible(v, checked)) return false;
+        for (Expr<?> v : vars0) if (!checkFormulaEligible(v, checked)) return Outcome.UNSUPPORTED;
+        for (Expr<?> v : vars1) if (!checkFormulaEligible(v, checked)) return Outcome.UNSUPPORTED;
 
         Sort[] sorts = new Sort[vars0.size()];
         for (int i = 0; i < vars0.size(); i++) sorts[i] = vars0.get(i).getSort();
@@ -241,7 +279,11 @@ final class SpacerChcChecker {
             params.add("spacer.gg.subsume", false);
             params.add("spacer.gg.concretize", false);
         }
-        params.add("timeout", TemporalTester.effectiveTimeoutMillis(options, TemporalTester.DEFAULT_SPACER_TIMEOUT_MS, 0));
+        int unclamped = options.timeoutMillis() > 0 ? options.timeoutMillis() : TemporalTester.DEFAULT_SPACER_TIMEOUT_MS;
+        long remaining = EncodingBudget.remainingMillis();
+        boolean clampedByBudget = remaining >= 0L && remaining < unclamped;
+        int timeout = clampedByBudget ? (int) Math.max(1L, remaining) : unclamped;
+        params.add("timeout", timeout);
         if (options.resourceLimit() > 0) params.add("rlimit", options.resourceLimit());
         fp.setParameters(params);
         fp.registerRelation(inv);
@@ -261,9 +303,23 @@ final class SpacerChcChecker {
 
         EncodingBudget.check();
         try {
-            return fp.query(badApp) == Status.UNSATISFIABLE;
+            Status status = fp.query(badApp);
+            if (status == Status.UNSATISFIABLE) return Outcome.PROVED;
+            if (status == Status.SATISFIABLE) return Outcome.REFUTED;
+            EncodingBudget.check();
+            String reason = fp.getReasonUnknown();
+            if (isBudgetStopReason(reason, timeout, options.resourceLimit())) {
+                if (clampedByBudget) throw new Z3Backend.Inconclusive("encoding timeout reached during Spacer CHC search");
+                return Outcome.TIMEOUT;
+            }
+            return Outcome.UNSUPPORTED;
         } catch (Z3Exception e) {
-            return false;
+            EncodingBudget.check();
+            if (isBudgetStopReason(e.getMessage(), timeout, options.resourceLimit())) {
+                if (clampedByBudget) throw new Z3Backend.Inconclusive("encoding timeout reached during Spacer CHC search");
+                return Outcome.TIMEOUT;
+            }
+            return Outcome.UNSUPPORTED;
         }
     }
 
@@ -278,6 +334,17 @@ final class SpacerChcChecker {
 
     static boolean isAffectedSpacerGlobalVersion(int major, int minor, int build) {
         return major < 5 || (major == 5 && (minor < 4 || (minor == 4 && build < 1)));
+    }
+
+    private static boolean isBudgetStopReason(String reason, int timeout, int rlimit) {
+        if (SolverSession.isTimeoutReason(reason, timeout, rlimit)) return true;
+        if (reason == null) return false;
+        String lower = reason.toLowerCase(java.util.Locale.ROOT);
+        if (lower.contains("timeout") || lower.contains("canceled") || lower.contains("cancelled")
+                || lower.contains("interrupted") || lower.contains("memory")) {
+            return true;
+        }
+        return rlimit > 0 && (lower.contains("rlimit") || lower.contains("resource"));
     }
 
     private static boolean slotsEligibleForSpacer(SlotAllocator f0) {
