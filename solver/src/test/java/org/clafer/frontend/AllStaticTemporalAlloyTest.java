@@ -151,6 +151,26 @@ public class AllStaticTemporalAlloyTest {
     }
 
     @Test(timeout = 60000)
+    public void exhaustedAllStaticModelsDoNotCrashPardinusAtHigherTraceLengths() throws Exception {
+        // Regressions from PR #289 review: re-solving after the last trace of an all-static model
+        // at tl=2/3 previously threw a NullPointerException inside TemporalPardinusSolver.unsat.
+        List<String> singleTraceModels = List.of(
+                "final A ?\n[ always some A ]\n",
+                "final A ?\nfinal B ?\n[ always (some A && some B) ]\n",
+                "final A ?\n[ eventually some A ]\n");
+        for (String source : singleTraceModels) {
+            for (int tl : new int[]{1, 2, 3}) {
+                assertEquals("Z3 at tl=" + tl + ":\n" + source, 1, countZ3Traces(source, tl, 0, 1, 5));
+                assertEquals("Alloy at tl=" + tl + ":\n" + source, 1, countAlloyTraces(source, tl, 4, 5));
+            }
+        }
+        String unsatModel = "final A ?\n[ always some A ]\n[ always no A ]\n";
+        for (int tl : new int[]{1, 2, 3}) {
+            assertEquals("Alloy UNSAT at tl=" + tl, 0, countAlloyTraces(unsatModel, tl, 4, 5));
+        }
+    }
+
+    @Test(timeout = 60000)
     public void pureStaticModelsStillUseStaticInstanceMode() throws Exception {
         var input = ToIr.toIr("A -> integer\nB ?\n[ A >= 0 && A <= 1 ]\n", ToIr.LetMode.CAPTURE);
         assertEquals(List.of(), input.messages());

@@ -111,6 +111,7 @@ public final class AlloySession {
     private A4Solution proverResolved;
     private int proverCoreMinimization = -1;
     private boolean dynamic;
+    private boolean allStaticTemporal;
     // In a dynamic model, the traces given so far are excluded from the next solutions, and the
     // configurations given so far from the next configuration. The next trace is solved for
     // when it is asked for, after the trace shown last.
@@ -185,7 +186,9 @@ public final class AlloySession {
         sigs = world.getAllSigs();
         Util.splitFacts(world.getAllReachableSigs());
         command = world.getAllCommands().get(0);
-        dynamic = isDynamic(sigs, command);
+        boolean mutable = hasMutableRelations(sigs);
+        dynamic = mutable || command.maxprefix > 0;
+        allStaticTemporal = dynamic && !mutable;
         modelFile = command.pos.filename;
         this.symmetryMetadata = symmetryMetadata;
         this.constraintsMutated = false;
@@ -590,6 +593,12 @@ public final class AlloySession {
     // ancestor's scope prevents derive_abstract_scope() from re-inferring n and guarantees
     // upper.size() <= scope without allocating any extra atoms or relaxing any constraint.
     private Command prepareCommand(Command c) throws Err {
+        // Every trace of an all-static temporal model is a one-state lasso; capping solves to
+        // steps 1..1 avoids Pardinus's TemporalPardinusSolver.unsat NPE at higher trace lengths
+        // when a model, blocked re-solve, or negated assertion is unsatisfiable.
+        if (allStaticTemporal && c.minprefix <= 1 && c.maxprefix > 1) {
+            c = withTraceLength(c, 1, 1);
+        }
         if (sigs == null) {
             return c;
         }
@@ -781,13 +790,8 @@ public final class AlloySession {
         return xml.toString();
     }
 
-    // A dynamic model has mutable sigs or fields, or a temporal trace bound (`steps`);
-    // Alloy 6 solves any command with maxprefix > 0 in temporal mode, so its solutions
-    // are traces enumerated by blocking previously seen visible relations.
-    private static boolean isDynamic(SafeList<Sig> sigs, Command command) {
-        if (command.maxprefix > 0) {
-            return true;
-        }
+    // Whether the model declares any mutable (`var`) sigs or fields.
+    private static boolean hasMutableRelations(SafeList<Sig> sigs) {
         for (Sig sig : sigs) {
             if (sig.isVariable != null) {
                 return true;
