@@ -67,6 +67,7 @@ import org.clafer.ir.IrStringVar;
 import org.clafer.ir.IrSubsetEq;
 import org.clafer.ir.IrTernary;
 import org.clafer.ir.IrTraverser;
+import org.clafer.ir.IrUtil;
 import org.clafer.ir.IrVar;
 import org.clafer.ir.Irs;
 
@@ -84,6 +85,8 @@ public class FBBT {
     private static final IrBoolExpr SATISFIED = Irs.True;
     private static final int MAX_OR_DISJUNCTION_OPERANDS = 8;
     private static final int MAX_OR_DISJUNCTION_PASSES = 4;
+    private static final int MAX_DISJUNCTION_SPECULATIVE_REWRITES = 256;
+    private static final int MAX_DISJUNCTION_SPECULATIVE_ITERS = 32;
     private static final long MAX_DISJUNCTION_ENUM_SIZE = 1L << 16;
     private static final long MAX_DISJUNCTION_ENUM_SPAN = 1L << 28;
 
@@ -277,17 +280,35 @@ public class FBBT {
         return !allProcessedBoolLiterals;
     }
 
+    private static boolean allBoolLiterals(IrBoolExpr[] operands) {
+        for (IrBoolExpr operand : operands) {
+            if (boolLiteralVar(operand) == null) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static IrBoolExpr[] extractDisjunctionBranches(IrBoolExpr expr, Set<IrVar> processed) {
         if (expr instanceof IrOr or) {
-            return shouldRunOrConstructiveDisjunction(or, processed) ? or.getOperands() : null;
+            IrBoolExpr[] operands = or.getOperands();
+            if (!shouldRunOrConstructiveDisjunction(or, processed) || allBoolLiterals(operands)
+                    || !IrUtil.containsWideMul(or)) {
+                return null;
+            }
+            return operands;
         }
         if (expr instanceof IrOne one) {
             IrBoolExpr[] operands = one.getOperands();
-            return operands.length >= 2 && operands.length <= MAX_OR_DISJUNCTION_OPERANDS ? operands : null;
+            if (operands.length < 2 || operands.length > MAX_OR_DISJUNCTION_OPERANDS
+                    || allBoolLiterals(operands) || !IrUtil.containsWideMul(one)) {
+                return null;
+            }
+            return operands;
         }
         if (expr instanceof IrIfThenElse ite) {
             IrBoolVar condVar = boolLiteralVar(ite.getAntecedent());
-            if (condVar != null && processed.contains(condVar)) {
+            if ((condVar != null && processed.contains(condVar)) || !IrUtil.containsWideMul(ite)) {
                 return null;
             }
             return new IrBoolExpr[]{
@@ -298,8 +319,10 @@ public class FBBT {
         if (expr instanceof IrIfOnlyIf iff) {
             IrBoolVar leftVar = boolLiteralVar(iff.getLeft());
             IrBoolVar rightVar = boolLiteralVar(iff.getRight());
-            if ((leftVar != null && processed.contains(leftVar))
-                    || (rightVar != null && processed.contains(rightVar))) {
+            if ((leftVar != null && rightVar != null)
+                    || (leftVar != null && processed.contains(leftVar))
+                    || (rightVar != null && processed.contains(rightVar))
+                    || !IrUtil.containsWideMul(iff)) {
                 return null;
             }
             return new IrBoolExpr[]{
@@ -369,7 +392,14 @@ public class FBBT {
                 continue;
             }
             try {
-                Coalesce c = propagateSpeculativeWithDeduction(state, initDeductions[j], operands[j]);
+                Coalesce c = propagateSpeculativeWithDeduction(
+                        state, initDeductions[j], operands[j],
+                        MAX_DISJUNCTION_SPECULATIVE_REWRITES,
+                        MAX_DISJUNCTION_SPECULATIVE_ITERS);
+                if (c == null) {
+                    // Hit speculative work budget; skip narrowing for this disjunction.
+                    return false;
+                }
                 coalesces.add(c);
                 survivingOps.add(operands[j]);
                 if (coalesces.size() == 1) {
@@ -561,7 +591,8 @@ public class FBBT {
                 return new Coalesce();
             }
 
-            return propagateSpeculativeWithDeduction(base, deduction, hypothesis);
+            return propagateSpeculativeWithDeduction(base, deduction, hypothesis,
+                    Integer.MAX_VALUE, Integer.MAX_VALUE);
         } catch (IllegalIntException | IllegalSetException | IllegalStringException e) {
             throw new UnsatisfiableException(e);
         }
@@ -570,7 +601,9 @@ public class FBBT {
     private Coalesce propagateSpeculativeWithDeduction(
             IndexedState base,
             Deduction deduction,
-            IrBoolExpr hypothesis) {
+            IrBoolExpr hypothesis,
+            int maxRewrites,
+            int maxIterations) {
         try {
             SpeculativeOverlay overlay = new SpeculativeOverlay(base, hypothesis);
             Coalesce cur = deduction.applyIndexed(
@@ -586,17 +619,29 @@ public class FBBT {
 
             List<IrBoolExpr> changed = new ArrayList<>();
             TIntHashSet affectedIds = new TIntHashSet();
+            int remainingBudget = maxRewrites;
+            int iterations = 0;
             while (!cur.isEmpty()) {
+                if (iterations++ >= maxIterations) {
+                    return null;
+                }
                 changed.clear();
                 affectedIds.clear();
+                int rewritten;
                 try {
-                    overlay.apply(cur, affectedIds, changed);
+                    rewritten = overlay.apply(cur, affectedIds, changed, remainingBudget);
                 } catch (IntegerRangeException e) {
                     // Substituting a branch's narrowed constant into an unrelated
                     // constraint (e.g. z = 100000000 into z * z <= 3) can overflow
                     // constant folding. Everything already in acc is a sound
                     // over-approximation for this branch, so stop propagating here.
                     break;
+                }
+                if (rewritten < 0) {
+                    return null;
+                }
+                if (remainingBudget != Integer.MAX_VALUE) {
+                    remainingBudget -= rewritten;
                 }
                 if (changed.isEmpty()) {
                     break;
@@ -1176,7 +1221,7 @@ public class FBBT {
             traverser.traverse(expr, id);
         }
 
-        void apply(Coalesce coalesce, TIntHashSet affectedIds, List<IrBoolExpr> changed) {
+        int apply(Coalesce coalesce, TIntHashSet affectedIds, List<IrBoolExpr> changed, int maxRewrites) {
             Map<IrIntVar, IrIntVar> intMap = coalesce.intMap();
             Map<IrSetVar, IrSetVar> setMap = coalesce.setMap();
 
@@ -1211,6 +1256,9 @@ public class FBBT {
                         }
                     }
                 }
+            }
+            if (affectedIds.size() > maxRewrites) {
+                return -1;
             }
 
             if (!setMap.isEmpty()) {
@@ -1321,6 +1369,7 @@ public class FBBT {
                 }
             }
 
+            int rewritten = 0;
             TIntIterator iter = affectedIds.iterator();
             while (iter.hasNext()) {
                 int id = iter.next();
@@ -1328,6 +1377,7 @@ public class FBBT {
                     if (hypExpr == null) {
                         continue;
                     }
+                    rewritten++;
                     IrBoolExpr newHyp = coalesce.rewrite(hypExpr, null);
                     if (newHyp.getDomain().isFalse()) {
                         throw new UnsatisfiableException();
@@ -1352,6 +1402,7 @@ public class FBBT {
                         continue;
                     }
                 }
+                rewritten++;
                 IrBoolExpr newExpr = coalesce.rewrite(oldExpr, null);
                 if (newExpr.getDomain().isFalse()) {
                     throw new UnsatisfiableException();
@@ -1365,6 +1416,7 @@ public class FBBT {
                     }
                 }
             }
+            return rewritten;
         }
     }
 }

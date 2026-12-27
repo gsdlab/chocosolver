@@ -918,6 +918,28 @@ public class ProductDisjunctionBoundsTest {
         assertEquals(3, found);
     }
 
+    @Test(timeout = 15000)
+    public void powerWindowModelCompilesAndSolvesWithoutFbbtDisjunctionBlowup() throws Exception {
+        java.nio.file.Path p = java.nio.file.Path.of("../reference/clafer/test/positive/EAST-ADL-PowerWindow.cfr");
+        if (!java.nio.file.Files.isRegularFile(p)) {
+            p = java.nio.file.Path.of("reference/clafer/test/positive/EAST-ADL-PowerWindow.cfr");
+        }
+        assertTrue("Expected tracked EAST-ADL-PowerWindow.cfr fixture", java.nio.file.Files.isRegularFile(p));
+        String source = java.nio.file.Files.readString(p);
+        var input = ToIr.toIr(source);
+        assertEquals(List.of(), input.messages());
+        var ast = ToAst.toAst(input.model());
+        assertEquals(List.of(), ast.diagnostics());
+        var scope = ScopeFile.parse(input.scopes().orElseThrow().scopeFile(), "EAST-ADL-PowerWindow.cfr-scope")
+                .applyTo(Scope.defaultScope(1).toScope(), ast.model());
+        var solver = ClaferCompiler.compile(ast.model(), scope, ClaferOption.Default);
+        int count = 0;
+        while (count < 5 && solver.find()) {
+            count++;
+        }
+        assertEquals(5, count);
+    }
+
     private static void verifyPowerOracle(int xLo, int xHi, int rLo, int rHi,
             int exp, int scale, String op, boolean reified) {
         Model model = new Model();

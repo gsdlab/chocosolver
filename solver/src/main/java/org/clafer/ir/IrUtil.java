@@ -251,6 +251,93 @@ public class IrUtil {
         return variables;
     }
 
+    private static final long WIDE_MUL_OPERAND_SIZE = 1L << 10;
+
+    /**
+     * Returns {@code true} if {@code mul} has non-exact/unrepresentable bounds
+     * or multiplies two non-constant operands where at least one has a wide domain.
+     */
+    public static boolean isWideMul(IrMul mul) {
+        if (!mul.hasExactIntDomain() || !Irs.hasRepresentableIntSpan(mul)) {
+            return true;
+        }
+        IrIntExpr a = mul.getMultiplicand();
+        IrIntExpr b = mul.getMultiplier();
+        if (!a.isConstant() && !b.isConstant()) {
+            long aSize = a.hasExactIntDomain() ? a.getDomain().sizeLong() : Long.MAX_VALUE;
+            long bSize = b.hasExactIntDomain() ? b.getDomain().sizeLong() : Long.MAX_VALUE;
+            return aSize > WIDE_MUL_OPERAND_SIZE || bSize > WIDE_MUL_OPERAND_SIZE;
+        }
+        return false;
+    }
+
+    public static boolean containsWideMul(IrBoolExpr expr) {
+        boolean[] found = new boolean[]{false};
+        WideMulFinder.traverse(expr, found);
+        return found[0];
+    }
+
+    private static final IrTraverser<boolean[]> WideMulFinder
+            = new IrTraverser<boolean[]>() {
+
+                @Override
+                public void traverse(IrBoolExpr expr, boolean[] found) {
+                    if (!found[0]) {
+                        super.traverse(expr, found);
+                    }
+                }
+
+                @Override
+                public void traverse(IrIntExpr expr, boolean[] found) {
+                    if (!found[0]) {
+                        super.traverse(expr, found);
+                    }
+                }
+
+                @Override
+                public void traverse(IrSetExpr expr, boolean[] found) {
+                    if (!found[0]) {
+                        super.traverse(expr, found);
+                    }
+                }
+
+                @Override
+                public void traverse(IrStringExpr expr, boolean[] found) {
+                    if (!found[0]) {
+                        super.traverse(expr, found);
+                    }
+                }
+
+                @Override
+                public Void visit(IrNot ir, boolean[] found) {
+                    traverse(ir.getExpr(), found);
+                    return null;
+                }
+
+                @Override
+                public Void visit(IrSortSets ir, boolean[] found) {
+                    traverse(ir.getSets(), found);
+                    traverse(ir.getBounds(), found);
+                    return null;
+                }
+
+                @Override
+                public Void visit(IrConnected ir, boolean[] found) {
+                    traverse(ir.getNodes(), found);
+                    traverse(ir.getRelation(), found);
+                    return null;
+                }
+
+                @Override
+                public Void visit(IrMul ir, boolean[] found) {
+                    if (isWideMul(ir)) {
+                        found[0] = true;
+                        return null;
+                    }
+                    return super.visit(ir, found);
+                }
+            };
+
     public static enum Ordering {
 
         LT,

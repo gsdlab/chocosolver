@@ -232,4 +232,50 @@ public class FBBTTest {
         assertEquals(Domains.constantDomain(7),
                 new FBBT().propagateAndConstructiveDisjunction(m5).getFst().get(z5).getDomain());
     }
+
+    @Test(timeout = 5000)
+    public void disjunctionPassSkipsNonWideMulAndRespectsSpeculativeBudget() {
+        // 1. Many IrOr / IrOne / IrIfOnlyIf constraints coupled with large sums and no wide IrMul
+        // must not trigger speculative disjunction blowup.
+        IrModule nonWide = new IrModule();
+        int n = 400;
+        IrIntVar[] vars = new IrIntVar[n];
+        IrBoolVar[] bools = new IrBoolVar[n];
+        for (int i = 0; i < n; i++) {
+            vars[i] = boundInt("v" + i, 0, 20);
+            bools[i] = bool("b" + i);
+            nonWide.addConstraint(org.clafer.ir.Irs.or(
+                    equal(vars[i], constant(0)),
+                    equal(vars[i], constant(10))));
+            nonWide.addConstraint(org.clafer.ir.Irs.one(bools[i], bools[i].negate()));
+        }
+        for (int i = 0; i + 20 <= n; i += 5) {
+            IrIntVar[] slice = java.util.Arrays.copyOfRange(vars, i, i + 20);
+            nonWide.addConstraint(lessThanEqual(add(slice), constant(200)));
+        }
+        long t0 = System.nanoTime();
+        new FBBT().propagateAndConstructiveDisjunction(nonWide);
+        long nonWideMs = (System.nanoTime() - t0) / 1_000_000L;
+        assertTrue("Expected fast FBBT on non-wide disjunctions, took " + nonWideMs + " ms",
+                nonWideMs < 2000L);
+
+        // 2. A wide-IrMul disjunction whose variable appears in >300 constraints hits the
+        // speculative rewrite budget cleanly instead of rewriting the whole state.
+        Domain wideRange = Domains.boundDomain(-100_000_000, 100_000_000);
+        IrModule budgeted = new IrModule();
+        IrIntVar z = boundInt("z", -100_000_000, 100_000_000);
+        budgeted.addConstraint(org.clafer.ir.Irs.or(
+                lessThanEqual(org.clafer.ir.Irs.mul(z, z, wideRange), constant(3)),
+                equal(z, constant(7))));
+        for (int i = 0; i < 320; i++) {
+            IrIntVar w = boundInt("w" + i, 0, 100);
+            budgeted.addConstraint(lessThanEqual(add(z, w), constant(100_000_050)));
+        }
+        long t1 = System.nanoTime();
+        Coalesce c = new FBBT().propagateAndConstructiveDisjunction(budgeted).getFst();
+        long budgetMs = (System.nanoTime() - t1) / 1_000_000L;
+        assertTrue("Expected fast budget bailout on huge wide-mul state, took " + budgetMs + " ms",
+                budgetMs < 2000L);
+        assertEquals(z.getDomain(), c.get(z).getDomain());
+    }
 }
