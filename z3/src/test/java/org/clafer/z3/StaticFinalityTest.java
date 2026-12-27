@@ -20,7 +20,7 @@ public class StaticFinalityTest {
                 final system
                   final choice -> integer ?
                 abstract finalref Ref -> integer
-                final ref : Ref
+                final link : Ref
                 """);
         var lowering = new GuardedLowering();
         var core = lowering.lower(input, true);
@@ -72,7 +72,7 @@ public class StaticFinalityTest {
     }
 
     @Test public void finaltargetIsNeverDischarged() {
-        var input = input("target ?\nfinaltarget ref -> target ?\n");
+        var input = input("target ?\nfinaltarget link -> target ?\n");
         var lowering = new GuardedLowering();
         var core = lowering.lower(input, true);
         try (var ctx = new Context()) {
@@ -81,10 +81,10 @@ public class StaticFinalityTest {
             var first = tester.frames.getFirst();
             var finality = new StaticFinality(first);
             int targets = 0;
-            for (var element : first.declarations.get("ref").elements()) if (element instanceof Ir.Constraint c
+            for (var element : first.declarations.get("link").elements()) if (element instanceof Ir.Constraint c
                     && c.origin().map(o -> o.construct().equals("finaltarget")).orElse(false)) {
                 targets++;
-                assertFalse(finality.contexts(c, "ref").isEmpty());
+                assertFalse(finality.contexts(c, "link").isEmpty());
             }
             assertTrue(targets > 0);
             assertFalse(tester.allLatches().isEmpty());

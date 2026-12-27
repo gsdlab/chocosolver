@@ -48,7 +48,7 @@ public class AlloyStaticFinalityTest {
     @Test public void explicitPastConstraintsAndFinaltargetSurvive() throws Exception {
         String code = compile("final feature ?\n[ previous (some feature) ]\n");
         assertTrue(code, code.contains("before "));
-        code = compile("target ?\nfinaltarget ref -> target ?\n");
+        code = compile("target ?\nfinaltarget link -> target ?\n");
         assertTrue(code, code.contains("before "));
         assertTrue(code, code.contains("after "));
     }
