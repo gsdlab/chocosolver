@@ -45,7 +45,7 @@ final class ModelChecks {
      */
     static final Set<String> KeywordIdents = Set.of(
             "clafer",
-            "this", "parent", "dref", "root", "children", "noclafer",
+            "this", "parent", "dref", "ref", "root", "children", "noclafer",
             "string", "int", "integer", "decimal", "double", "real",
             "max", "min", "maximize", "minimize", "sum", "product",
             "xor", "in",

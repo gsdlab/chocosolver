@@ -145,7 +145,7 @@ public class StaticAlloyBackendTest {
                   child ?
                     [ some parent.flag ]
                 B : Base
-                ref -> Base
+                link -> Base
                 """;
         var ir = ToIr.toIr(model);
         assertTrue(ir.messages().toString(), ir.messages().isEmpty());
@@ -153,7 +153,7 @@ public class StaticAlloyBackendTest {
         assertTrue(als, als.contains("p_A"));
         assertTrue(als, als.contains("fun alive_Base"));
         assertTrue(als, als.contains("Empty = alive_Empty"));
-        // A.flag=0 => child=0 (1); A.flag=1 => child in {0,1} (2); B.flag in {0,1} (2); ref in {A,B} (2) => 3*2*2 = 12
+        // A.flag=0 => child=0 (1); A.flag=1 => child in {0,1} (2); B.flag in {0,1} (2); link in {A,B} (2) => 3*2*2 = 12
         count(model, 12);
 
         // Raw Alloy escapes can still refer to alive_* functions.

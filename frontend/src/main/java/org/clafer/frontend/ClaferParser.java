@@ -335,6 +335,19 @@ public final class ClaferParser {
     private Ident ident(String what) {
         Token t = peek();
         if (t.kind() != TokenKind.WORD) {
+            String temporal = switch (t.text()) {
+                case "G" -> "Globally";
+                case "F" -> "Eventually";
+                case "X" -> "Next";
+                case "U" -> "Until";
+                case "W" -> "Weak Until";
+                default -> null;
+            };
+            if (temporal != null) {
+                throw new ParseError(new Diagnostic(t.span(), "Expected " + what + " but found " + show(t)
+                        + "; '" + t.text() + "' is a reserved LTL temporal operator (" + temporal
+                        + "); choose another name"));
+            }
             throw error(t, "Expected " + what + " but found " + show(t));
         }
         pos++;
@@ -585,6 +598,10 @@ public final class ClaferParser {
             groupCard = Optional.of(ncardExp());
         }
         Ident name = ident("the name of a clafer");
+        if (name.text().equals("ref")) {
+            throw new ParseError(new Diagnostic(name.span(),
+                    "'ref' is reserved for reference dereferencing; choose another clafer name"));
+        }
         List<Ident> typeParams = List.of();
         if (at("<")) {
             typeParams = typeParams();

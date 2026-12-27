@@ -65,7 +65,7 @@ public class ChocoTextTest {
                 s -> string = hello\s
                 A\s
                 B\s
-                  ref -> A = A\s
+                  link -> A = A\s
                 """, first("""
                 i -> integer = 4294967296
                 d -> decimal = 0.15
@@ -78,13 +78,13 @@ public class ChocoTextTest {
                 s -> string = "hello"
                 A
                 B
-                    ref -> A
+                    link -> A
                 """));
     }
 
     @Test public void aliasesAreNumberedLikeTheirTargets() throws Exception {
-        String text = first("A 2\nB\n  ref -> A\n");
-        assertTrue(text, text.matches("A \nA\\$1 \nB \n  ref -> A = A(\\$1)? \n"));
+        String text = first("A 2\nB\n  link -> A\n");
+        assertTrue(text, text.matches("A \nA\\$1 \nB \n  link -> A = A(\\$1)? \n"));
     }
 
     @Test public void rationalsHaveTheirFiniteDecimalExpansionOrStayExact() {
