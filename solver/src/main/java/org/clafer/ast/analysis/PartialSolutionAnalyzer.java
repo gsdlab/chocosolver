@@ -112,6 +112,11 @@ public class PartialSolutionAnalyzer implements Analyzer {
                         }
                     }
                     break;
+                case SingletonGroup:
+                    for (int i = 0; i < partialParentSolution.size(); i++) {
+                        parents[i].add(i);
+                    }
+                    break;
                 case TargetGroup:
                     // Finalized after all target Clafers have been analyzed.
                     return;

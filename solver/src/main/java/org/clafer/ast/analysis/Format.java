@@ -33,6 +33,8 @@ public enum Format {
 
     LowGroup,
     ParentGroup,
+    /** Optional Boolean leaves have one fixed candidate identity per singleton owner. */
+    SingletonGroup,
     /**
      * Each element is indexed directly by its reference target id (for a
      * unique-reference concrete Clafer functionally partitioned over its target
