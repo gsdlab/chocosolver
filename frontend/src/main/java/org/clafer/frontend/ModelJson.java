@@ -211,6 +211,7 @@ final class ModelJson {
             case DoubleE d -> tag("IDouble", "_idouble", Double.isFinite(d.value()) ? d.value() : null);
             case DecimalE d -> tag("IDecimal", "_idecimal", d.text());
             case StrE s -> tag("IStr", "_istr", s.text());
+            case RelOfE r -> tag("IRelationOf", "_isDref", r.isDref(), "_clafer", r.claferUid());
         };
         return object("_iType", type(p.type(), hierarchy), "_pid", id, "_inPos", span(p.span()), "_exp", e);
     }
@@ -238,6 +239,7 @@ final class ModelJson {
             case TClafer c -> tag("TClafer", "_hi", hierarchy && c.hi().size() == 1 ? hierarchy(c.hi()) : c.hi());
             case TMap m -> tag("TMap", "_so", type(m.so(), hierarchy), "_ta", type(m.ta(), hierarchy));
             case TUnion u -> tag("TUnion", "_un", u.un().stream().map(x -> type(x, hierarchy)).toList());
+            case TRel r -> tag("TRel", "_dom", type(r.dom(), hierarchy), "_rng", type(r.rng(), hierarchy));
         };
     }
 

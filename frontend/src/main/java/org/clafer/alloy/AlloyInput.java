@@ -807,10 +807,52 @@ final class AlloyInput {
     private static IType unionType(IType a, IType b) {
         if (a == null || a instanceof TClafer c && c.hi().isEmpty()) return b;
         if (b == null || b instanceof TClafer c && c.hi().isEmpty()) return a;
+        if (a instanceof TMap m1 && b instanceof TMap m2) {
+            return new TMap(unionType(m1.so(), m2.so()), unionType(m1.ta(), m2.ta()));
+        }
         Set<IType> alternatives = new LinkedHashSet<>();
         alternatives.addAll(a instanceof TUnion u ? u.alternatives() : List.of(a));
         alternatives.addAll(b instanceof TUnion u ? u.alternatives() : List.of(b));
         return alternatives.size() == 1 ? alternatives.iterator().next() : new TUnion(List.copyOf(alternatives));
+    }
+
+    private List<String> superChain(String alloyName) {
+        List<String> chain = new ArrayList<>();
+        String uid = original(alloyName);
+        Set<String> seen = new HashSet<>();
+        while (uid != null && seen.add(uid)) {
+            chain.add(r(uid));
+            ClaferDecl d = decls.get(uid);
+            uid = d == null ? null : d.superName().map(Ir.Name::text).orElse(null);
+        }
+        return chain;
+    }
+
+    private IType closureDomainType(IType relType) {
+        IType dom = relType instanceof TMap m ? m.so() : relType;
+        IType rng = relType instanceof TMap m ? m.ta() : relType;
+        List<String> all = new ArrayList<>();
+        all.addAll(objectTypes(dom));
+        all.addAll(objectTypes(rng));
+        if (all.isEmpty()) {
+            return unionType(dom, rng);
+        }
+        List<List<String>> chains = all.stream().map(this::superChain).toList();
+        for (String candidate : chains.getFirst()) {
+            if (chains.stream().allMatch(ch -> ch.contains(candidate))) {
+                return clafer(candidate);
+            }
+        }
+        return unionType(dom, rng);
+    }
+
+    private PExp aliveSetExp(IType type, Exp x, SourceSpan s) {
+        List<String> types = objectTypes(type);
+        PExp acc = null;
+        for (String u : types) {
+            acc = union(acc, new PExp(clafer(u), x, s, new IClaferId(u, true, false)));
+        }
+        return acc != null ? acc : new PExp(new TClafer(List.of()), x, s, new IClaferId("noclafer", true, false));
     }
 
     private static List<String> objectTypes(IType type) {
@@ -849,18 +891,25 @@ final class AlloyInput {
      * context of a clafer (Alloy name).
      */
     private PExp conv(Exp e, String ctx, Map<String, IType> locals) {
+        return conv(e, ctx, locals, false);
+    }
+
+    private PExp conv(Exp e, String ctx, Map<String, IType> locals, boolean relation) {
         try {
-            return convert(e, ctx, locals);
+            return convert(e, ctx, locals, relation);
         } catch (Unsupported failure) {
             throw failure.at(e.span());
         }
     }
 
-    private PExp convert(Exp e, String ctx, Map<String, IType> locals) {
+    private PExp convert(Exp e, String ctx, Map<String, IType> locals, boolean relation) {
         SourceSpan s = e.span();
         return switch (e) {
             case Ir.This x -> new PExp(clafer(ctx), x, s, new IClaferId(AlloyLtl.thisIdent, true, false));
-            case NameExp x -> name(x, x.name(), locals);
+            case NameExp x -> relation && !locals.containsKey(x.name()) && !x.name().equals("root")
+                    && !AlloyLtl.isPrimitive(x.name())
+                    ? childRelation(x, x.name())
+                    : name(x, x.name(), locals);
             // the compiler keeps a negative number as the negation of a literal, -(1)
             case Ir.IntLit x when x.value() < 0 -> new PExp(TPrim.TInteger, x, s, new IFunExp("-",
                     List.of(new PExp(TPrim.TInteger, x, s, new IInt(-x.value())))));
@@ -875,25 +924,32 @@ final class AlloyInput {
             }
             case Ir.NoClafer x -> new PExp(new TClafer(List.of()), x, s, new IClaferId("noclafer", true, false));
             case Join x -> {
-                PExp l = conv(x.left(), ctx, locals);
-                PExp r;
+                if (relation) {
+                    PExp l = conv(x.left(), ctx, locals, true);
+                    PExp r = conv(x.right(), ctx, locals, true);
+                    IType dom = l.type() instanceof TMap m ? m.so() : l.type();
+                    IType rng = r.type() instanceof TMap m ? m.ta() : r.type();
+                    yield new PExp(new TMap(dom, rng), x, s, new IFunExp(".", List.of(l, r)));
+                }
+                PExp l = conv(x.left(), ctx, locals, false);
                 if (x.right() instanceof NameExp n && !locals.containsKey(n.name())) {
                     String u = r(n.name());
                     // root.x: the compiler's x is a top-level name
                     boolean top = x.left() instanceof NameExp ln && ln.name().equals(AlloyLtl.rootIdent)
                             && !locals.containsKey(ln.name());
-                    r = new PExp(clafer(u), n, n.span(), new IClaferId(u, top, false));
-                } else {
-                    r = conv(x.right(), ctx, locals);
+                    PExp r = new PExp(clafer(u), n, n.span(), new IClaferId(u, top, false));
+                    yield new PExp(r.type(), x, s, new IFunExp(".", List.of(l, r)));
                 }
-                yield new PExp(r.type(), x, s, new IFunExp(".", List.of(l, r)));
+                PExp r = conv(x.right(), ctx, locals, true);
+                IType outType = r.type() instanceof TMap m ? m.ta() : r.type();
+                yield new PExp(outType, x, s, new IFunExp(".", List.of(l, r)));
             }
             case Ir.Dref x -> {
-                PExp l = conv(x.left(), ctx, locals);
+                PExp l = conv(x.left(), ctx, locals, false);
                 yield dref(x, l);
             }
             case Ir.ParentOf x -> {
-                PExp l = conv(x.left(), ctx, locals);
+                PExp l = conv(x.left(), ctx, locals, false);
                 PExp result = null;
                 for (String c : objectTypes(l.type())) {
                     IType t = parentType(c);
@@ -904,7 +960,28 @@ final class AlloyInput {
                 yield result == null ? l : result;
             }
             case Ir.Unary x -> {
-                PExp a = conv(x.arg(), ctx, locals);
+                if (x.op() == Ir.UnaryOp.INVERSE) {
+                    PExp a = conv(x.arg(), ctx, locals, true);
+                    IType dom = a.type() instanceof TMap m ? m.ta() : a.type();
+                    IType rng = a.type() instanceof TMap m ? m.so() : a.type();
+                    yield new PExp(new TMap(dom, rng), x, s, new IFunExp("~", List.of(a)));
+                }
+                if (x.op() == Ir.UnaryOp.CLOSURE) {
+                    PExp a = conv(x.arg(), ctx, locals, true);
+                    IType common = closureDomainType(a.type());
+                    yield new PExp(new TMap(common, common), x, s, new IFunExp("^", List.of(a)));
+                }
+                if (x.op() == Ir.UnaryOp.REFLEXIVE_CLOSURE) {
+                    PExp a = conv(x.arg(), ctx, locals, true);
+                    IType common = closureDomainType(a.type());
+                    IType relType = new TMap(common, common);
+                    PExp tc = new PExp(relType, x, s, new IFunExp("^", List.of(a)));
+                    PExp alive = aliveSetExp(common, x, s);
+                    PExp iden = new PExp(relType, x, s, new IClaferId("iden", true, false));
+                    PExp refl = new PExp(relType, x, s, new IFunExp("<:", List.of(alive, iden)));
+                    yield new PExp(relType, x, s, new IFunExp("++", List.of(refl, tc)));
+                }
+                PExp a = conv(x.arg(), ctx, locals, false);
                 yield switch (x.op()) {
                     case NOT -> new PExp(TPrim.TBoolean, x, s, new IFunExp("!", List.of(a)));
                     case CARD -> new PExp(TPrim.TInteger, x, s, new IFunExp("#", List.of(a)));
@@ -916,7 +993,7 @@ final class AlloyInput {
                     default -> throw new Unsupported("the operator " + x.op().syntax().trim());
                 };
             }
-            case Binary x -> binary(x, ctx, locals);
+            case Binary x -> binary(x, ctx, locals, relation);
             case Ir.IfThenElse x -> {
                 PExp c = conv(x.condition(), ctx, locals);
                 PExp a = conv(x.then(), ctx, locals);
@@ -963,7 +1040,22 @@ final class AlloyInput {
                 PExp body = conv(x.args().get(2), ctx, inner);
                 yield new PExp(body.type(), x, s, new ILet(name, value, body));
             }
-            case Ir.RelationOf x -> throw new Unsupported("a relation of a clafer");
+            case Ir.RelationOf x -> {
+                String u = r(x.clafer().text());
+                if (x.isDref()) {
+                    String owner = owner(u);
+                    IType target = refTarget(u);
+                    PExp drefRel = new PExp(new TMap(clafer(owner), target), x, s, new IClaferId("dref", true, false));
+                    if (owner.equals(u)) {
+                        yield drefRel;
+                    }
+                    PExp dom = new PExp(clafer(u), x, s, new IClaferId(u, true, false));
+                    yield new PExp(new TMap(clafer(u), target), x, s, new IFunExp("<:", List.of(dom, drefRel)));
+                }
+                IType par = parentType(u);
+                yield new PExp(new TMap(clafer(u), par), x, s,
+                        new IFunExp("$parentRel", List.of(new PExp(clafer(u), x, s, new IClaferId(u, true, false)))));
+            }
             case Ir.Cast x -> throw new Unsupported("a cast");
             case Ir.Connected x -> throw new Unsupported("connected");
             case Ir.ConstantSet x -> throw new Unsupported("a constant set");
@@ -971,6 +1063,11 @@ final class AlloyInput {
             case Ir.Pattern x -> throw new Unsupported("a pattern in the core");
             case Ir.Transition x -> throw new Unsupported("a transition in the core");
         };
+    }
+
+    private PExp childRelation(Exp x, String n) {
+        String u = r(n);
+        return new PExp(new TMap(parentType(u), clafer(u)), x, x.span(), new IClaferId(u, false, false));
     }
 
     private PExp name(Exp x, String n, Map<String, IType> locals) {
@@ -1010,7 +1107,7 @@ final class AlloyInput {
         return new PExp(target, x, x.span(), new IFunExp(".", List.of(l, relation)));
     }
 
-    private PExp binary(Binary x, String ctx, Map<String, IType> locals) {
+    private PExp binary(Binary x, String ctx, Map<String, IType> locals, boolean relation) {
         String op = switch (x.op()) {
             case ADD -> "+";
             case SUB -> "-";
@@ -1037,14 +1134,22 @@ final class AlloyInput {
             case RANGE -> ":>";
             case DECIMAL_MUL, DECIMAL_DIV -> throw new Unsupported("a decimal operator");
         };
-        List<PExp> args = x.operands().stream().map(a -> conv(a, ctx, locals)).toList();
+        List<PExp> args;
+        if (x.op() == BinaryOp.DOMAIN && x.operands().size() == 2) {
+            args = List.of(conv(x.operands().get(0), ctx, locals, false), conv(x.operands().get(1), ctx, locals, true));
+        } else if (x.op() == BinaryOp.RANGE && x.operands().size() == 2) {
+            args = List.of(conv(x.operands().get(0), ctx, locals, true), conv(x.operands().get(1), ctx, locals, false));
+        } else {
+            args = x.operands().stream().map(a -> conv(a, ctx, locals, relation)).toList();
+        }
         PExp acc = args.get(0);
         for (int i = 1; i < args.size(); i++) {
             PExp b = args.get(i);
             IType t = switch (x.op()) {
                 case ADD, SUB, MUL, DIV, MOD -> TPrim.TInteger;
                 case UNION -> unionType(acc.type(), b.type());
-                case DIFF, INTER, DOMAIN, RANGE -> acc.type();
+                case DOMAIN -> b.type();
+                case DIFF, INTER, RANGE -> acc.type();
                 default -> TPrim.TBoolean;
             };
             acc = new PExp(t, x, x.span(), new IFunExp(op, List.of(acc, b)));

@@ -72,6 +72,11 @@ final class Index {
      * The clafers of this document's tree, in pre-order.
      */
     private final List<Syntax.Clafer> syntaxClafers = new ArrayList<>();
+    private final List<Syntax.Ident> relationalCalls = new ArrayList<>();
+
+    private static boolean isRelationalCall(String name) {
+        return name.equals("inverse") || name.equals("closure") || name.equals("rclosure");
+    }
 
     /**
      * @param uri the document's URI
@@ -183,7 +188,22 @@ final class Index {
      * @return the range of the name at a position
      */
     Optional<Range> rangeAt(Position position) {
-        return at(position).map(o -> self.positions().toLsp(o.span()));
+        Optional<Range> direct = at(position).map(o -> self.positions().toLsp(o.span()));
+        if (direct.isPresent()) {
+            return direct;
+        }
+        return relationalCallAt(position).map(id -> self.positions().toLsp(id.span()));
+    }
+
+    private Optional<Syntax.Ident> relationalCallAt(Position position) {
+        int[] lc = self.positions().fromLsp(position);
+        for (Syntax.Ident id : relationalCalls) {
+            SourceSpan s = id.span();
+            if (s.line() == lc[0] && s.column() <= lc[1] && lc[1] <= s.endColumn()) {
+                return Optional.of(id);
+            }
+        }
+        return Optional.empty();
     }
 
     /**
@@ -249,9 +269,18 @@ final class Index {
      * @return the hover text of the name at a position, in Markdown
      */
     Optional<String> hover(Position position) {
-        return targetAt(position).map(t -> switch (t) {
+        Optional<String> targetHover = targetAt(position).map(t -> switch (t) {
             case Clafer c -> hover(c.symbol());
             case Local l -> "```clafer\n" + localText(l) + "\n```\nlocal";
+        });
+        if (targetHover.isPresent()) {
+            return targetHover;
+        }
+        return relationalCallAt(position).map(id -> switch (id.text()) {
+            case "inverse" -> "```clafer\ninverse(r)\n```\nRelational inverse of binary relation `r` (flips domain and range).";
+            case "closure" -> "```clafer\nclosure(r)\n```\nTransitive closure of binary relation `r` (one or more steps).";
+            case "rclosure" -> "```clafer\nrclosure(r)\n```\nReflexive transitive closure of binary relation `r` (zero or more steps).";
+            default -> "";
         });
     }
 
@@ -528,6 +557,12 @@ final class Index {
             }
             if (!of.isEmpty()) {
                 items.add(new Completion("parent", org.eclipse.lsp4j.CompletionItemKind.Keyword, "the parent", 1));
+                items.add(new Completion("inverse", org.eclipse.lsp4j.CompletionItemKind.Function,
+                        "inverse(r) — relational inverse", 2));
+                items.add(new Completion("closure", org.eclipse.lsp4j.CompletionItemKind.Function,
+                        "closure(r) — transitive closure", 2));
+                items.add(new Completion("rclosure", org.eclipse.lsp4j.CompletionItemKind.Function,
+                        "rclosure(r) — reflexive transitive closure", 2));
             }
             return items;
         }
@@ -563,6 +598,18 @@ final class Index {
             if (seen.add(k)) {
                 items.add(new Completion(k, org.eclipse.lsp4j.CompletionItemKind.Keyword, null, 4));
             }
+        }
+        if (seen.add("inverse")) {
+            items.add(new Completion("inverse", org.eclipse.lsp4j.CompletionItemKind.Function,
+                    "inverse(r) — relational inverse", 4));
+        }
+        if (seen.add("closure")) {
+            items.add(new Completion("closure", org.eclipse.lsp4j.CompletionItemKind.Function,
+                    "closure(r) — transitive closure", 4));
+        }
+        if (seen.add("rclosure")) {
+            items.add(new Completion("rclosure", org.eclipse.lsp4j.CompletionItemKind.Function,
+                    "rclosure(r) — reflexive transitive closure", 4));
         }
         return items;
     }
@@ -868,7 +915,12 @@ final class Index {
                     }
                 }
                 case Syntax.TemplateApp t -> t.args().forEach(this::exp);
-                case Syntax.Call c -> c.args().forEach(this::exp);
+                case Syntax.Call c -> {
+                    if (isRelationalCall(c.function().text())) {
+                        relationalCalls.add(c.function());
+                    }
+                    c.args().forEach(this::exp);
+                }
                 case Syntax.Literal l -> {
                 }
             }

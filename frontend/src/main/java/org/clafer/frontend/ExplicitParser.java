@@ -643,7 +643,7 @@ public final class ExplicitParser {
             case WORD -> !BinaryOps.containsKey(t.text()) && !BinaryTemporal.containsKey(t.text())
                     && !Set.of("not", "must", "then", "else", "before", "after", "between", "and", "until").contains(t.text());
             case INT, DECIMAL, DOUBLE, STRING -> true;
-            case SYMBOL -> Set.of("(", "!", "#", "~", "^", "{").contains(t.text())
+            case SYMBOL -> Set.of("(", "!", "#", "~", "^", "*", "{").contains(t.text())
                     || (t.text().equals("-") && pos + 2 < end);
             default -> false;
         };

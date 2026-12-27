@@ -41,7 +41,10 @@ final class Resolver {
     // ======================================================================
     // Types (TypeSystem.hs)
     // ======================================================================
-    sealed interface Type permits Prim, TBitVec, TClafer, TMap, TUnion {
+    sealed interface Type permits Prim, TBitVec, TClafer, TMap, TUnion, TRel {
+    }
+
+    record TRel(Type dom, Type rng) implements Type {
     }
 
     enum Prim implements Type {
@@ -86,6 +89,11 @@ final class Resolver {
     private static final Set<String> LtlUnOps = Set.of("X", "G", "F", "initially", "finally", "previous", "once",
             "historically");
     private static final Set<String> SetBinOps = Set.of("++", "--", "**", "<:", ":>", ".");
+    private static final Set<String> RelationalOps = Set.of("inverse", "closure", "rclosure");
+
+    private static boolean isRelationalOp(String op) {
+        return RelationalOps.contains(op);
+    }
     private static final Set<String> TransitionOps = Set.of("-->", "-[]->", "-->>", "-[]->>");
     private static final List<String> PatternKinds = List.of("never", "sometime", "lonce", "always", "precede", "follow");
     private static final List<String> PatternScopes = List.of("", "before", "after", "between", "after until");
@@ -117,6 +125,7 @@ final class Resolver {
                     + "]}";
             case TMap m -> "TMap {_so = " + show(m.so()) + ", _ta = " + show(m.ta()) + "}";
             case TUnion u -> "TUnion {_un = [" + String.join(",", u.un().stream().map(Resolver::show).toList()) + "]}";
+            case TRel r -> show(r.dom()) + " -> " + show(r.rng());
         };
     }
 
@@ -187,6 +196,7 @@ final class Resolver {
             case TClafer c -> c.hi();
             case TUnion u -> u.un().stream().flatMap(x -> unionType(x).stream()).toList();
             case TMap m -> unionType(m.ta());
+            case TRel r -> List.of();
         };
     }
 
@@ -242,6 +252,9 @@ final class Resolver {
         if (t1 instanceof TBitVec b1 && t2 instanceof TBitVec b2 && b1.width() == b2.width()) {
             return t1;
         }
+        if (t1 instanceof TRel r1 && t2 instanceof TRel r2) {
+            return new TRel(union(r1.dom(), r2.dom()), union(r1.rng(), r2.rng()));
+        }
         if (t1 instanceof TClafer c1 && t2 instanceof TClafer c2) {
             if (t1.equals(t2)) {
                 return t1;
@@ -279,6 +292,10 @@ final class Resolver {
     }
 
     private static boolean compatibleUnion(Type left, Type right) {
+        if (left instanceof TRel r1 && right instanceof TRel r2) {
+            return compatibleUnion(r1.dom(), r2.dom()) && compatibleUnion(r1.rng(), r2.rng());
+        }
+        if (left instanceof TRel || right instanceof TRel) return false;
         if (left.equals(NoClaferT) || right.equals(NoClaferT)) return true;
         if (left instanceof TMap map) return compatibleUnion(map.ta(), right);
         if (right instanceof TMap map) return compatibleUnion(left, map.ta());
@@ -320,6 +337,14 @@ final class Resolver {
         }
         if (t1 instanceof TBitVec a && t2 instanceof TBitVec b) {
             return a.width() == b.width() ? Optional.of(a) : Optional.empty();
+        }
+        if (t1 instanceof TRel r1 && t2 instanceof TRel r2) {
+            Optional<Type> d = intersection(r1.dom(), r2.dom());
+            Optional<Type> r = intersection(r1.rng(), r2.rng());
+            return d.isPresent() && r.isPresent() ? Optional.of(new TRel(d.get(), r.get())) : Optional.empty();
+        }
+        if (t1 instanceof TRel || t2 instanceof TRel) {
+            return Optional.empty();
         }
         if (t2.equals(ClaferT)) {
             return Optional.of(t1);
@@ -383,6 +408,14 @@ final class Resolver {
         }
         if (t1 instanceof TBitVec a && t2 instanceof TBitVec b) {
             return a.width() == b.width() ? Optional.of(a) : Optional.empty();
+        }
+        if (t1 instanceof TRel r1 && t2 instanceof TRel r2) {
+            Optional<Type> d = ifThenElseType(r1.dom(), r2.dom());
+            Optional<Type> r = ifThenElseType(r1.rng(), r2.rng());
+            return d.isPresent() && r.isPresent() ? Optional.of(new TRel(d.get(), r.get())) : Optional.empty();
+        }
+        if (t1 instanceof TRel || t2 instanceof TRel) {
+            return Optional.empty();
         }
         if (t1.equals(NoClaferT) && (t2 instanceof TClafer || t2 instanceof TUnion)) {
             return Optional.of(t2);
@@ -731,7 +764,10 @@ final class Resolver {
         }
     }
 
-    sealed interface E permits Id, Fun, Q, FoldE, LetE, IntE, BigIntE, BitVecE, DoubleE, DecimalE, StrE {
+    sealed interface E permits Id, Fun, Q, FoldE, LetE, IntE, BigIntE, BitVecE, DoubleE, DecimalE, StrE, RelOfE {
+    }
+
+    record RelOfE(boolean isDref, String claferUid) implements E {
     }
 
     record Id(String mod, String id, boolean top, Bind bind, String bound) implements E {
@@ -837,6 +873,7 @@ final class Resolver {
             case DoubleE d -> "IDouble " + d.value();
             case DecimalE d -> "IDecimal \"" + d.text() + "\"";
             case StrE s -> "IStr " + s.text();
+            case RelOfE r -> (r.isDref() ? "dref(" : "parent(") + r.claferUid() + ")";
         };
     }
 
@@ -1011,7 +1048,7 @@ final class Resolver {
     }
 
     private static boolean isSetExp(E e) {
-        return e instanceof Id || e instanceof Fun f && SetBinOps.contains(f.op());
+        return e instanceof Id || e instanceof Fun f && (SetBinOps.contains(f.op()) || isRelationalOp(f.op()));
     }
 
     // ----------------------------------------------------------------------
@@ -1333,8 +1370,10 @@ final class Resolver {
                 yield pexp.withExp(new Q(q.quant(), decls, resolvePExp(env2, q.body())));
             }
             case Fun f when f.op().equals(".") -> resolveNav(env, pexp, true).pexp();
+            case Fun f when isRelationalOp(f.op()) -> resolveRelExp(env, pexp, List.of(), List.of()).pexp();
             case Fun f -> pexp.withExp(new Fun(f.op(), f.args().stream().map(a -> resolvePExp(env, a)).toList()));
             case Id i -> resolveNav(env, pexp, true).pexp();
+            case RelOfE r -> pexp;
             default -> pexp;
         };
     }
@@ -1386,6 +1425,10 @@ final class Resolver {
             Nav n1 = resolveNav(env, pexp1, true);
             P pexp1r = n1.pexp();
             List<C> path1 = n1.path();
+            if (isRelExpr(pexp2)) {
+                RelNav rn = resolveRelExp(env, pexp2, path1, List.of());
+                return new Nav(pexp0.withExp(join(pexp1r, rn.pexp())), bindingPath(rn.rng()));
+            }
             Nav n2 = resolveNav(env.withPath(path1.isEmpty() ? null : path1.get(0), path1), pexp2, false);
             P pexp2r = n2.pexp();
             if (pexp2r.exp() instanceof Fun g && g.op().equals(".") && g.args().size() == 2) {
@@ -1434,6 +1477,524 @@ final class Resolver {
             return new Nav(pexp0.withExp(n.pexp().exp()), derefPath(id, n.path()));
         }
         throw new Abort(pos, "Cannot resolve nav of " + showExp(x));
+    }
+
+    // ------------------------------------------------------------------
+    // Relational operators: inverse(r), closure(r), rclosure(r)
+    // ------------------------------------------------------------------
+    private record RelNav(P pexp, Type dom, Type rng) {
+    }
+
+    private static boolean isRelExpr(P p) {
+        if (p.exp() instanceof RelOfE) {
+            return true;
+        }
+        if (p.exp() instanceof Fun f) {
+            if (isRelationalOp(f.op())) {
+                return true;
+            }
+            if (f.args().size() == 2 && Set.of("++", "--", "**", "<:", ":>").contains(f.op())) {
+                return isRelExpr(f.args().get(0)) || isRelExpr(f.args().get(1));
+            }
+        }
+        return false;
+    }
+
+    private void recordClaferUse(SourceSpan pos, C c) {
+        if (pos != null && c != null && c.symbol != null) {
+            nameUses.put(pos, c.symbol);
+        }
+    }
+
+    private Type effectiveRefType(C c) {
+        for (C h : superHierarchy(c)) {
+            Type t = refType(h);
+            if (t != null) {
+                return t;
+            }
+        }
+        return null;
+    }
+
+    private C refDeclaringOwner(C c) {
+        for (C h : superHierarchy(c)) {
+            if (h.symbol != null && h.symbol.reference().isPresent()) {
+                return h;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isObjectType(Type t) {
+        return switch (t) {
+            case TClafer c -> !c.hi().isEmpty() && c.hi().stream()
+                    .noneMatch(u -> u.equals(RootIdent) || u.equals(BaseClafer) || u.equals(NoClaferIdent));
+            case TUnion u -> !u.un().isEmpty() && u.un().stream().allMatch(Resolver::isObjectType);
+            default -> false;
+        };
+    }
+
+    private String showUserType(Type t) {
+        return switch (t) {
+            case Prim p -> switch (p) {
+                case TInteger -> "integer";
+                case TString -> "string";
+                case TDecimal -> "decimal";
+                case TDouble -> "double";
+                case TReal -> "real";
+                case TBoolean -> "boolean";
+            };
+            case TBitVec b -> BitVec.typeName(b.width());
+            case TClafer c -> c.hi().stream().map(u -> {
+                C cl = find(u);
+                return cl != null ? cl.ident : u;
+            }).distinct().collect(java.util.stream.Collectors.joining(" ++ "));
+            case TUnion u -> u.un().stream().map(this::showUserType)
+                    .distinct().collect(java.util.stream.Collectors.joining(" ++ "));
+            case TMap m -> showUserType(m.ta());
+            case TRel r -> showUserType(r.dom()) + " -> " + showUserType(r.rng());
+        };
+    }
+
+    private Type commonObjectSuper(Type a, Type b) {
+        if (!isObjectType(a) || !isObjectType(b)) {
+            return null;
+        }
+        List<String> all = new ArrayList<>();
+        all.addAll(unionType(a));
+        all.addAll(unionType(b));
+        if (all.isEmpty()) {
+            return null;
+        }
+        List<List<String>> hierarchies = new ArrayList<>();
+        for (String u : all) {
+            C c = find(u);
+            if (c == null || c == root || c.uid.equals(BaseClafer)) {
+                return null;
+            }
+            List<String> h = superHierarchy(c).stream()
+                    .map(x -> x.uid)
+                    .filter(uid -> !uid.equals(RootIdent) && !uid.equals(BaseClafer))
+                    .toList();
+            if (h.isEmpty()) {
+                return null;
+            }
+            hierarchies.add(h);
+        }
+        for (String candidate : hierarchies.get(0)) {
+            if (hierarchies.stream().allMatch(h -> h.contains(candidate))) {
+                return getTClafer(find(candidate));
+            }
+        }
+        return null;
+    }
+
+    private List<C> findOwnedChildren(C owner, String ident) {
+        List<C> found = new ArrayList<>();
+        for (C h : superHierarchy(owner)) {
+            for (C ch : h.children) {
+                if (ch.ident.equals(ident)) {
+                    found.add(ch);
+                }
+            }
+            if (!found.isEmpty()) {
+                return found;
+            }
+        }
+        return found;
+    }
+
+    private boolean typeMatchesHint(Type t, List<C> hint) {
+        if (hint.isEmpty()) {
+            return true;
+        }
+        C h = hint.get(0);
+        if (intersection(t, getTClafer(h)).isPresent()) {
+            return true;
+        }
+        Type ref = effectiveRefType(h);
+        return ref != null && isObjectType(ref) && intersection(t, ref).isPresent();
+    }
+
+    private RelNav relOfChild(C child, SourceSpan span) {
+        C parent = find(child.parentUid);
+        if (parent == null || child.isTopLevel()) {
+            throw new Abort(span, "'" + child.ident + "' is a top-level clafer, not a binary relation");
+        }
+        Type dom = getTClafer(parent);
+        Type ref = effectiveRefType(child);
+        if (ref != null) {
+            if (!isObjectType(ref)) {
+                throw new Abort(span, "Relational operator cannot be applied to primitive reference '"
+                        + child.ident + " -> " + showUserType(ref) + "'; both domain and range must be clafers");
+            }
+            P childId = pexp(span, id(child.uid, false, Bind.GLOBAL, child.uid));
+            P drefRel = pexp(span, new RelOfE(true, child.uid));
+            return new RelNav(pexp(span, join(childId, drefRel)), dom, ref);
+        }
+        P childId = pexp(span, id(child.uid, false, Bind.GLOBAL, child.uid));
+        return new RelNav(childId, dom, getTClafer(child));
+    }
+
+    private RelNav relOfDref(C c, SourceSpan span) {
+        Type ref = effectiveRefType(c);
+        if (ref == null) {
+            throw new Abort(span, "'" + c.ident + "' is not a reference clafer");
+        }
+        if (!isObjectType(ref)) {
+            throw new Abort(span, "Relational operator cannot be applied to primitive reference '"
+                    + c.ident + " -> " + showUserType(ref) + "'; both domain and range must be clafers");
+        }
+        return new RelNav(pexp(span, new RelOfE(true, c.uid)), getTClafer(c), ref);
+    }
+
+    private List<C> concreteSubclafers(C c) {
+        if (!c.isAbstract) {
+            return List.of(c);
+        }
+        List<C> out = new ArrayList<>();
+        for (C cand : modelClafers.values()) {
+            if (!cand.isAbstract && superHierarchy(cand).contains(c)) {
+                out.add(cand);
+            }
+        }
+        return out;
+    }
+
+    private RelNav relOfParent(C c, SourceSpan span) {
+        if (!c.isAbstract) {
+            if (c.isTopLevel()) {
+                throw new Abort(span, "'" + c.ident + "' is a top-level clafer and has no parent relation");
+            }
+            C parent = find(c.parentUid);
+            return new RelNav(pexp(span, new RelOfE(false, c.uid)), getTClafer(c), getTClafer(parent));
+        }
+        List<C> nestedSubs = concreteSubclafers(c).stream().filter(s -> !s.isTopLevel()).toList();
+        if (nestedSubs.isEmpty()) {
+            throw new Abort(span, "'" + c.ident + "' has no nested concrete subclafers with a parent relation");
+        }
+        P acc = null;
+        Type dom = null;
+        Type rng = null;
+        for (C sub : nestedSubs) {
+            P rel = pexp(span, new RelOfE(false, sub.uid));
+            Type subDom = getTClafer(sub);
+            Type subRng = getTClafer(find(sub.parentUid));
+            acc = acc == null ? rel : pexp(span, new Fun("++", List.of(acc, rel)));
+            dom = dom == null ? subDom : union(dom, subDom);
+            rng = rng == null ? subRng : union(rng, subRng);
+        }
+        return new RelNav(acc, dom, rng);
+    }
+
+    private record ClaferPath(C target, boolean pureContainment, List<Map.Entry<SourceSpan, C>> uses) {
+    }
+
+    private Optional<ClaferPath> tryResolveClaferPath(Env env, P p) {
+        if (p.exp() instanceof Id i) {
+            if (SpecialNames.contains(i.id()) || isPrimitiveType(i.id())
+                    || env.bindings().stream().anyMatch(b -> b.names().contains(i.id()))) {
+                return Optional.empty();
+            }
+            // Prefer top-level or lexically enclosing/child clafer
+            List<C> matches = new ArrayList<>();
+            for (C top : topLevel) {
+                if (top.ident.equals(i.id())) {
+                    matches.add(top);
+                }
+            }
+            if (matches.size() == 1) {
+                C c = matches.get(0);
+                return Optional.of(new ClaferPath(c, true, List.of(Map.entry(p.span(), c))));
+            }
+            if (env.context() != null && env.context() != root) {
+                for (C anc = env.context(); anc != null && anc != root; anc = find(anc.parentUid)) {
+                    List<C> ch = findOwnedChildren(anc, i.id());
+                    if (ch.size() == 1) {
+                        C c = ch.get(0);
+                        return Optional.of(new ClaferPath(c, true, List.of(Map.entry(p.span(), c))));
+                    }
+                    if (anc.ident.equals(i.id())) {
+                        return Optional.of(new ClaferPath(anc, true, List.of(Map.entry(p.span(), anc))));
+                    }
+                }
+            }
+            List<C> all = modelClafers.values().stream().filter(c -> c.ident.equals(i.id())).toList();
+            if (all.size() == 1) {
+                C c = all.get(0);
+                return Optional.of(new ClaferPath(c, true, List.of(Map.entry(p.span(), c))));
+            }
+            return Optional.empty();
+        }
+        if (p.exp() instanceof Fun f && f.op().equals(".") && f.args().size() == 2
+                && f.args().get(1).exp() instanceof Id ri) {
+            Optional<ClaferPath> left = tryResolveClaferPath(env, f.args().get(0));
+            if (left.isEmpty()) {
+                return Optional.empty();
+            }
+            C owner = left.get().target();
+            List<C> ch = findOwnedChildren(owner, ri.id());
+            if (ch.size() != 1) {
+                return Optional.empty();
+            }
+            C child = ch.get(0);
+            List<Map.Entry<SourceSpan, C>> uses = new ArrayList<>(left.get().uses());
+            uses.add(Map.entry(f.args().get(1).span(), child));
+            boolean pure = left.get().pureContainment() && effectiveRefType(owner) == null;
+            return Optional.of(new ClaferPath(child, pure, uses));
+        }
+        return Optional.empty();
+    }
+
+    private RelNav resolveRelExp(Env env, P p, List<C> expectedDom, List<C> expectedRng) {
+        SourceSpan pos = p.span();
+        E x = p.exp();
+        if (x instanceof Fun f && isRelationalOp(f.op())) {
+            String op = f.op();
+            if (f.args().size() != 1) {
+                String hint = f.args().size() > 1 ? "; use '++' for relation union, not ','" : "";
+                throw new Abort(pos, "'" + op + "' requires 1 argument, got " + f.args().size() + hint);
+            }
+            P arg = f.args().get(0);
+            if (op.equals("inverse")) {
+                RelNav inner = resolveRelExp(env, arg, expectedRng, expectedDom);
+                return new RelNav(p.withExp(new Fun("inverse", List.of(inner.pexp()))), inner.rng(), inner.dom());
+            }
+            RelNav inner = resolveRelExp(env, arg, expectedDom, expectedRng);
+            Type common = commonObjectSuper(inner.dom(), inner.rng());
+            if (common == null) {
+                throw new Abort(pos, "'" + op + "' requires compatible domain and range types, got '"
+                        + showUserType(inner.dom()) + " -> " + showUserType(inner.rng()) + "'");
+            }
+            return new RelNav(p.withExp(new Fun(op, List.of(inner.pexp()))), common, common);
+        }
+        if (x instanceof Fun f && f.args().size() == 2 && Set.of("++", "--", "**").contains(f.op())) {
+            RelNav a = resolveRelExp(env, f.args().get(0), expectedDom, expectedRng);
+            RelNav b = resolveRelExp(env, f.args().get(1), expectedDom, expectedRng);
+            if (f.op().equals("++")) {
+                Type dom = commonObjectSuper(a.dom(), b.dom());
+                Type rng = commonObjectSuper(a.rng(), b.rng());
+                if (dom == null || rng == null) {
+                    throw new Abort(pos, "Relation union '++' requires compatible domain and range types, got '"
+                            + showUserType(a.dom()) + " -> " + showUserType(a.rng()) + "' and '"
+                            + showUserType(b.dom()) + " -> " + showUserType(b.rng()) + "'");
+                }
+                return new RelNav(p.withExp(new Fun("++", List.of(a.pexp(), b.pexp()))), dom, rng);
+            }
+            Optional<Type> dom = intersection(a.dom(), b.dom());
+            Optional<Type> rng = intersection(a.rng(), b.rng());
+            if (dom.isEmpty() || rng.isEmpty()) {
+                throw new Abort(pos, "Relation '" + f.op() + "' requires compatible domain and range types, got '"
+                        + showUserType(a.dom()) + " -> " + showUserType(a.rng()) + "' and '"
+                        + showUserType(b.dom()) + " -> " + showUserType(b.rng()) + "'");
+            }
+            Type outDom = f.op().equals("--") ? a.dom() : dom.get();
+            Type outRng = f.op().equals("--") ? a.rng() : rng.get();
+            return new RelNav(p.withExp(new Fun(f.op(), List.of(a.pexp(), b.pexp()))), outDom, outRng);
+        }
+        if (x instanceof Fun f && f.args().size() == 2 && f.op().equals("<:")) {
+            P domSet = resolvePExp(env, f.args().get(0));
+            RelNav r = resolveRelExp(env, f.args().get(1), expectedDom, expectedRng);
+            return new RelNav(p.withExp(new Fun("<:", List.of(domSet, r.pexp()))), r.dom(), r.rng());
+        }
+        if (x instanceof Fun f && f.args().size() == 2 && f.op().equals(":>")) {
+            RelNav r = resolveRelExp(env, f.args().get(0), expectedDom, expectedRng);
+            P rngSet = resolvePExp(env, f.args().get(1));
+            return new RelNav(p.withExp(new Fun(":>", List.of(r.pexp(), rngSet))), r.dom(), r.rng());
+        }
+        if (x instanceof Fun f && f.args().size() == 2 && f.op().equals(".")) {
+            P lhs = f.args().get(0);
+            P rhs = f.args().get(1);
+            if (rhs.exp() instanceof Id ri && (ri.id().equals("dref") || ri.id().equals("parent"))) {
+                Optional<ClaferPath> ownerOpt = tryResolveClaferPath(env, lhs);
+                if (ownerOpt.isPresent()) {
+                    ownerOpt.get().uses().forEach(u -> recordClaferUse(u.getKey(), u.getValue()));
+                    C target = ownerOpt.get().target();
+                    return ri.id().equals("dref") ? relOfDref(target, pos) : relOfParent(target, pos);
+                }
+            }
+            if (rhs.exp() instanceof Id ri && !SpecialNames.contains(ri.id())) {
+                Optional<ClaferPath> ownerOpt = tryResolveClaferPath(env, lhs);
+                if (ownerOpt.isPresent()) {
+                    C owner = ownerOpt.get().target();
+                    boolean ownerIsTopSingle = lhs.exp() instanceof Id && owner.isTopLevel();
+                    boolean ownerIsPureNested = !(lhs.exp() instanceof Id) && ownerOpt.get().pureContainment()
+                            && effectiveRefType(owner) == null
+                            && (expectedDom.isEmpty() || !ownerOpt.get().uses().get(0).getValue().equals(expectedDom.get(0)));
+                    if (ownerIsTopSingle || ownerIsPureNested) {
+                        List<C> ch = findOwnedChildren(owner, ri.id());
+                        if (ch.size() == 1) {
+                            ownerOpt.get().uses().forEach(u -> recordClaferUse(u.getKey(), u.getValue()));
+                            C child = ch.get(0);
+                            recordClaferUse(rhs.span(), child);
+                            RelNav base = relOfChild(child, pos);
+                            if (!owner.uid.equals(child.parentUid)) {
+                                P domExpr = instancesOf(lhs.span(), owner);
+                                return new RelNav(p.withExp(new Fun("<:", List.of(domExpr, base.pexp()))),
+                                        getTClafer(owner), base.rng());
+                            }
+                            return base;
+                        }
+                        if (ownerIsTopSingle) {
+                            throw new Abort(rhs.span(), "'" + ri.id() + "' is not a child of '" + owner.ident + "'");
+                        }
+                    }
+                }
+            }
+            RelNav r1 = resolveRelExp(env, lhs, expectedDom, List.of());
+            RelNav r2 = resolveRelExp(env, rhs, bindingPath(r1.rng()), expectedRng);
+            if (intersection(r1.rng(), r2.dom()).isEmpty()) {
+                throw new Abort(pos, "Cannot compose relations '" + showUserType(r1.dom()) + " -> "
+                        + showUserType(r1.rng()) + "' and '" + showUserType(r2.dom()) + " -> "
+                        + showUserType(r2.rng()) + "'");
+            }
+            return new RelNav(p.withExp(join(r1.pexp(), r2.pexp())), r1.dom(), r2.rng());
+        }
+        if (x instanceof Id i) {
+            String name = i.id();
+            if (name.equals("dref")) {
+                C target = null;
+                if (!expectedDom.isEmpty() && effectiveRefType(expectedDom.get(0)) != null) {
+                    target = refDeclaringOwner(expectedDom.get(0));
+                } else if (!expectedRng.isEmpty() && effectiveRefType(expectedRng.get(0)) != null) {
+                    target = refDeclaringOwner(expectedRng.get(0));
+                } else if (env.context() != null && env.context() != root && effectiveRefType(env.context()) != null) {
+                    target = refDeclaringOwner(env.context());
+                }
+                if (target == null) {
+                    throw new Abort(pos, "Cannot determine which reference clafer 'dref' refers to; qualify it as 'Clafer.dref'");
+                }
+                return relOfDref(target, pos);
+            }
+            if (name.equals("parent")) {
+                C target = !expectedDom.isEmpty() ? expectedDom.get(0)
+                        : env.context() != null && env.context() != root ? env.context() : null;
+                if (target == null) {
+                    throw new Abort(pos, "Cannot determine which clafer 'parent' refers to; qualify it as 'Child.parent'");
+                }
+                return relOfParent(target, pos);
+            }
+            if (SpecialNames.contains(name) || isPrimitiveType(name)
+                    || env.bindings().stream().anyMatch(b -> b.names().contains(name))) {
+                throw new Abort(pos, "'" + name + "' is not a binary relation");
+            }
+            // Priority 1: child of expectedDom (or of its reference target)
+            if (!expectedDom.isEmpty()) {
+                C domC = expectedDom.get(0);
+                List<C> direct = findOwnedChildren(domC, name);
+                if (direct.isEmpty()) {
+                    Type domRef = effectiveRefType(domC);
+                    if (domRef != null && isObjectType(domRef)) {
+                        for (String u : unionType(domRef)) {
+                            C rc = find(u);
+                            if (rc != null) {
+                                direct = findOwnedChildren(rc, name);
+                                if (!direct.isEmpty()) {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (direct.size() == 1) {
+                    C child = direct.get(0);
+                    recordClaferUse(pos, child);
+                    return relOfChild(child, pos);
+                }
+            }
+            // Priority 2: child of lexical enclosing context (or ancestor)
+            if (env.context() != null && env.context() != root) {
+                for (C anc = env.context(); anc != null && anc != root; anc = find(anc.parentUid)) {
+                    List<C> ch = findOwnedChildren(anc, name);
+                    if (ch.size() == 1) {
+                        C child = ch.get(0);
+                        Type ref = effectiveRefType(child);
+                        if (ref != null && !isObjectType(ref)) {
+                            recordClaferUse(pos, child);
+                            return relOfChild(child, pos); // triggers clear primitive-ref error
+                        }
+                        Type d = getTClafer(find(child.parentUid));
+                        Type r = ref != null ? ref : getTClafer(child);
+                        if (typeMatchesHint(d, expectedDom) && typeMatchesHint(r, expectedRng)) {
+                            recordClaferUse(pos, child);
+                            return relOfChild(child, pos);
+                        }
+                    }
+                }
+            }
+            // Priority 3: global search across all non-top-level clafers named `name`
+            List<C> compatible = new ArrayList<>();
+            List<C> primMatches = new ArrayList<>();
+            List<C> otherChildren = new ArrayList<>();
+            for (C cand : modelClafers.values()) {
+                if (!cand.ident.equals(name) || cand.isTopLevel()) {
+                    continue;
+                }
+                C par = find(cand.parentUid);
+                if (par == null) {
+                    continue;
+                }
+                Type d = getTClafer(par);
+                Type ref = effectiveRefType(cand);
+                if (ref != null && !isObjectType(ref)) {
+                    if (typeMatchesHint(d, expectedDom)) {
+                        primMatches.add(cand);
+                    }
+                    continue;
+                }
+                Type r = ref != null ? ref : getTClafer(cand);
+                if (typeMatchesHint(d, expectedDom) && typeMatchesHint(r, expectedRng)) {
+                    compatible.add(cand);
+                } else {
+                    otherChildren.add(cand);
+                }
+            }
+            if (compatible.size() == 1) {
+                C child = compatible.get(0);
+                recordClaferUse(pos, child);
+                return relOfChild(child, pos);
+            }
+            if (compatible.size() > 1) {
+                String examples = compatible.stream()
+                        .map(c -> find(c.parentUid).ident + "." + c.ident)
+                        .distinct().sorted().collect(java.util.stream.Collectors.joining(", "));
+                throw new Abort(pos, "Relation '" + name + "' is ambiguous; qualify it with its owner clafer ("
+                        + examples + ")");
+            }
+            if (!primMatches.isEmpty()) {
+                C child = primMatches.get(0);
+                recordClaferUse(pos, child);
+                return relOfChild(child, pos); // emits clear primitive-ref error
+            }
+            for (C top : topLevel) {
+                if (top.ident.equals(name)) {
+                    Type ref = effectiveRefType(top);
+                    if (ref != null && isObjectType(ref)) {
+                        throw new Abort(pos, "'" + name + "' is a top-level clafer, not a binary relation; use '"
+                                + name + ".dref' for its reference relation");
+                    }
+                    if (ref != null) {
+                        throw new Abort(pos, "Relational operator cannot be applied to primitive reference '"
+                                + name + " -> " + showUserType(ref) + "'; both domain and range must be clafers");
+                    }
+                    throw new Abort(pos, "'" + name + "' is a top-level clafer, not a binary relation");
+                }
+            }
+            if (otherChildren.size() == 1) {
+                C child = otherChildren.get(0);
+                recordClaferUse(pos, child);
+                return relOfChild(child, pos);
+            }
+            if (otherChildren.size() > 1) {
+                String examples = otherChildren.stream()
+                        .map(c -> find(c.parentUid).ident + "." + c.ident)
+                        .distinct().sorted().collect(java.util.stream.Collectors.joining(", "));
+                throw new Abort(pos, "Relation '" + name + "' is ambiguous; qualify it with its owner clafer ("
+                        + examples + ")");
+            }
+            throw new Abort(pos, "Relation '" + name + "' is not defined");
+        }
+        throw new Abort(pos, "Relational operator requires a binary relation");
     }
 
     /**
@@ -1773,28 +2334,32 @@ final class Resolver {
     }
 
     private record Ctx(C curThis, Type curPath, List<Map.Entry<String, Type>> decls,
-            Map<String, BoundVal> letValues, boolean refTarget) {
+            Map<String, BoundVal> letValues, boolean refTarget, boolean inRelation) {
 
         Ctx(C curThis, Type curPath, List<Map.Entry<String, Type>> decls) {
-            this(curThis, curPath, decls, Map.of(), false);
+            this(curThis, curPath, decls, Map.of(), false, false);
         }
 
         Ctx(C curThis, Type curPath, List<Map.Entry<String, Type>> decls, Map<String, BoundVal> letValues) {
-            this(curThis, curPath, decls, letValues, false);
+            this(curThis, curPath, decls, letValues, false, false);
         }
 
         static Ctx referenceTarget(C curThis) {
-            return new Ctx(curThis, null, List.of(), Map.of(), true);
+            return new Ctx(curThis, null, List.of(), Map.of(), true, false);
         }
 
         Ctx withPath(Type t) {
-            return new Ctx(curThis, t, decls, letValues, refTarget);
+            return new Ctx(curThis, t, decls, letValues, refTarget, inRelation);
+        }
+
+        Ctx withRelation(boolean rel) {
+            return new Ctx(curThis, curPath, decls, letValues, refTarget, rel);
         }
 
         Ctx withDecls(List<Map.Entry<String, Type>> extra) {
             List<Map.Entry<String, Type>> d = new ArrayList<>(extra);
             d.addAll(decls);
-            return new Ctx(curThis, curPath, d, letValues, refTarget);
+            return new Ctx(curThis, curPath, d, letValues, refTarget, inRelation);
         }
 
         Ctx withLet(String local, P value) {
@@ -1803,7 +2368,7 @@ final class Resolver {
             d.addAll(decls);
             Map<String, BoundVal> lets = new HashMap<>(letValues);
             lets.put(local, new BoundVal(value, letValues));
-            return new Ctx(curThis, curPath, d, Map.copyOf(lets), refTarget);
+            return new Ctx(curThis, curPath, d, Map.copyOf(lets), refTarget, inRelation);
         }
     }
 
@@ -1887,6 +2452,7 @@ final class Resolver {
             }
             case TMap m -> new TMap(addHierarchy(m.so()), addHierarchy(m.ta()));
             case TUnion u -> new TUnion(u.un().stream().map(this::addHierarchy).toList());
+            case TRel r -> new TRel(addHierarchy(r.dom()), addHierarchy(r.rng()));
             default -> t;
         };
     }
@@ -2031,10 +2597,14 @@ final class Resolver {
     }
 
     private List<Alt> resolveTPExpPrime(Ctx cx, P p) {
+        if (cx.inRelation()) {
+            return resolveRelTExp(cx, p);
+        }
         if (p.exp() instanceof Id i) {
             return resolveId(cx, p, i);
         }
         if (p.exp() instanceof Fun f && f.op().equals(".") && f.args().size() == 2) {
+            boolean relRight = isRelExpr(f.args().get(1));
             List<Alt> out = new ArrayList<>();
             for (P arg1 : resolveTPExp(cx, f.args().get(0))) {
                 // Implicit presence is an alternative of a navigable set, but a
@@ -2045,18 +2615,33 @@ final class Resolver {
                     out.add(Alt.err(p.span(), "Cannot navigate from a Boolean expression"));
                     continue;
                 }
-                Ctx inner = cx.withPath(arg1.type());
-                List<Alt> results = liftError(inner, f.args().get(1), arg2 -> {
-                    Type t = switch (arg2.type()) {
-                        case TClafer c -> c;
-                        case TMap m -> m.ta();
-                        default -> null;
-                    };
-                    if (t == null) {
-                        return List.of();
-                    }
-                    return List.of(Alt.ok(new P(t, p.span(), join(arg1, arg2))));
-                });
+                List<Alt> results;
+                if (relRight) {
+                    Ctx relCtx = cx.withPath(null).withRelation(true);
+                    results = liftError(relCtx, f.args().get(1), arg2 -> {
+                        if (!(arg2.type() instanceof TRel rel)) {
+                            return List.of(Alt.err(f.args().get(1).span(), "Expected a binary relation"));
+                        }
+                        if (intersection(arg1.type(), rel.dom()).isEmpty()) {
+                            return List.of(Alt.err(p.span(), "Cannot join '" + showUserType(arg1.type())
+                                    + "' with relation '" + showUserType(rel) + "'"));
+                        }
+                        return List.of(Alt.ok(new P(rel.rng(), p.span(), join(arg1, arg2))));
+                    });
+                } else {
+                    Ctx inner = cx.withPath(arg1.type());
+                    results = liftError(inner, f.args().get(1), arg2 -> {
+                        Type t = switch (arg2.type()) {
+                            case TClafer c -> c;
+                            case TMap m -> m.ta();
+                            default -> null;
+                        };
+                        if (t == null) {
+                            return List.of();
+                        }
+                        return List.of(Alt.ok(new P(t, p.span(), join(arg1, arg2))));
+                    });
+                }
                 for (Alt r : results) {
                     if (r.err() != null) {
                         out.add(r);
@@ -2070,6 +2655,162 @@ final class Resolver {
             return out;
         }
         return resolveTExp(cx, p);
+    }
+
+    private List<Alt> resolveRelTExp(Ctx cx, P p) {
+        SourceSpan pos = p.span();
+        E e = p.exp();
+        if (e instanceof Id i) {
+            C c = find(i.id());
+            if (c == null || c.isTopLevel()) {
+                return List.of(Alt.err(pos, "'" + i.id() + "' is not a binary relation"));
+            }
+            C par = find(c.parentUid);
+            return List.of(typed(p, new TRel(getTClafer(par), getTClafer(c)), i));
+        }
+        if (e instanceof RelOfE r) {
+            C c = find(r.claferUid());
+            if (c == null) {
+                return List.of(Alt.err(pos, "Unknown clafer '" + r.claferUid() + "'"));
+            }
+            Type rng = r.isDref() ? effectiveRefType(c) : getTClafer(find(c.parentUid));
+            if (rng == null) {
+                return List.of(Alt.err(pos, "'" + c.ident + "' has no " + (r.isDref() ? "reference" : "parent") + " relation"));
+            }
+            return List.of(typed(p, new TRel(getTClafer(c), rng), r));
+        }
+        if (e instanceof Fun f && isRelationalOp(f.op())) {
+            return resolveRelUnary(cx, p, f);
+        }
+        if (e instanceof Fun f && f.args().size() == 2 && f.op().equals(".")) {
+            Ctx relCtx = cx.withPath(null).withRelation(true);
+            List<Alt> out = new ArrayList<>();
+            for (P a1 : resolveTPExp(relCtx, f.args().get(0))) {
+                for (P a2 : resolveTPExp(relCtx, f.args().get(1))) {
+                    if (!(a1.type() instanceof TRel r1) || !(a2.type() instanceof TRel r2)) {
+                        out.add(Alt.err(pos, "Relation composition requires binary relations"));
+                        continue;
+                    }
+                    if (intersection(r1.rng(), r2.dom()).isEmpty()) {
+                        out.add(Alt.err(pos, "Cannot compose relations '" + showUserType(r1)
+                                + "' and '" + showUserType(r2) + "'"));
+                        continue;
+                    }
+                    out.add(typed(p, new TRel(r1.dom(), r2.rng()), join(a1, a2)));
+                }
+            }
+            return out;
+        }
+        if (e instanceof Fun f && f.args().size() == 2 && f.op().equals("<:")) {
+            Ctx setCtx = cx.withPath(null).withRelation(false);
+            Ctx relCtx = cx.withPath(null).withRelation(true);
+            List<Alt> out = new ArrayList<>();
+            List<P> doms = resolveTPExp(setCtx, f.args().get(0)).stream()
+                    .filter(a -> !isTBoolean(a.type())).toList();
+            if (doms.isEmpty()) {
+                return List.of(Alt.err(f.args().get(0).span(), "Domain restriction '<:' requires a set on the left"));
+            }
+            for (P dom : doms) {
+                for (P rel : resolveTPExp(relCtx, f.args().get(1))) {
+                    if (!(rel.type() instanceof TRel r)) {
+                        out.add(Alt.err(rel.span(), "Domain restriction '<:' requires a binary relation on the right"));
+                        continue;
+                    }
+                    if (intersection(dom.type(), r.dom()).isEmpty()) {
+                        out.add(Alt.err(pos, "Cannot restrict domain '" + showUserType(r.dom())
+                                + "' by '" + showUserType(dom.type()) + "'"));
+                        continue;
+                    }
+                    out.add(typed(p, r, new Fun("<:", List.of(dom, rel))));
+                }
+            }
+            return out;
+        }
+        if (e instanceof Fun f && f.args().size() == 2 && f.op().equals(":>")) {
+            Ctx setCtx = cx.withPath(null).withRelation(false);
+            Ctx relCtx = cx.withPath(null).withRelation(true);
+            List<Alt> out = new ArrayList<>();
+            List<P> rngs = resolveTPExp(setCtx, f.args().get(1)).stream()
+                    .filter(a -> !isTBoolean(a.type())).toList();
+            if (rngs.isEmpty()) {
+                return List.of(Alt.err(f.args().get(1).span(), "Range restriction ':>' requires a set on the right"));
+            }
+            for (P rel : resolveTPExp(relCtx, f.args().get(0))) {
+                for (P rng : rngs) {
+                    if (!(rel.type() instanceof TRel r)) {
+                        out.add(Alt.err(rel.span(), "Range restriction ':>' requires a binary relation on the left"));
+                        continue;
+                    }
+                    if (intersection(r.rng(), rng.type()).isEmpty()) {
+                        out.add(Alt.err(pos, "Cannot restrict range '" + showUserType(r.rng())
+                                + "' by '" + showUserType(rng.type()) + "'"));
+                        continue;
+                    }
+                    out.add(typed(p, r, new Fun(":>", List.of(rel, rng))));
+                }
+            }
+            return out;
+        }
+        if (e instanceof Fun f && f.args().size() == 2 && Set.of("++", "--", "**").contains(f.op())) {
+            Ctx relCtx = cx.withPath(null).withRelation(true);
+            List<Alt> out = new ArrayList<>();
+            for (P a1 : resolveTPExp(relCtx, f.args().get(0))) {
+                for (P a2 : resolveTPExp(relCtx, f.args().get(1))) {
+                    if (!(a1.type() instanceof TRel r1) || !(a2.type() instanceof TRel r2)) {
+                        out.add(Alt.err(pos, "Relation '" + f.op() + "' requires binary relations"));
+                        continue;
+                    }
+                    if (f.op().equals("++")) {
+                        Type d = commonObjectSuper(r1.dom(), r2.dom());
+                        Type r = commonObjectSuper(r1.rng(), r2.rng());
+                        if (d == null || r == null) {
+                            out.add(Alt.err(pos, "Relation union '++' requires compatible domain and range types"));
+                            continue;
+                        }
+                        out.add(typed(p, new TRel(d, r), new Fun("++", List.of(a1, a2))));
+                    } else {
+                        Optional<Type> d = intersection(r1.dom(), r2.dom());
+                        Optional<Type> r = intersection(r1.rng(), r2.rng());
+                        if (d.isEmpty() || r.isEmpty()) {
+                            out.add(Alt.err(pos, "Relation '" + f.op() + "' requires compatible domain and range types"));
+                            continue;
+                        }
+                        Type outT = f.op().equals("--") ? r1 : new TRel(d.get(), r.get());
+                        out.add(typed(p, outT, new Fun(f.op(), List.of(a1, a2))));
+                    }
+                }
+            }
+            return out;
+        }
+        return List.of(Alt.err(pos, "Expected a binary relation"));
+    }
+
+    private List<Alt> resolveRelUnary(Ctx cx, P p, Fun f) {
+        SourceSpan pos = p.span();
+        String op = f.op();
+        if (f.args().size() != 1) {
+            return List.of(Alt.err(pos, "'" + op + "' requires 1 argument, got " + f.args().size()));
+        }
+        Ctx relCtx = cx.withPath(null).withRelation(true);
+        List<Alt> out = new ArrayList<>();
+        for (P arg : resolveTPExp(relCtx, f.args().get(0))) {
+            if (!(arg.type() instanceof TRel rel)) {
+                out.add(Alt.err(pos, "'" + op + "' requires a binary relation, got '" + showUserType(arg.type()) + "'"));
+                continue;
+            }
+            if (op.equals("inverse")) {
+                out.add(typed(p, new TRel(rel.rng(), rel.dom()), new Fun("inverse", List.of(arg))));
+            } else {
+                Type common = commonObjectSuper(rel.dom(), rel.rng());
+                if (common == null) {
+                    out.add(Alt.err(pos, "'" + op + "' requires compatible domain and range types, got '"
+                            + showUserType(rel) + "'"));
+                    continue;
+                }
+                out.add(typed(p, new TRel(common, common), new Fun(op, List.of(arg))));
+            }
+        }
+        return out;
     }
 
     private List<Alt> resolveId(Ctx cx, P p, Id i) {
@@ -2165,6 +2906,12 @@ final class Resolver {
     }
 
     private List<Alt> addDref(Ctx cx, P pexp) {
+        Set<List<String>> seen = new java.util.HashSet<>();
+        seen.add(unionType(pexp.type()));
+        return addDref(cx, pexp, seen);
+    }
+
+    private List<Alt> addDref(Ctx cx, P pexp, Set<List<String>> seen) {
         Ctx inner = cx.withPath(pexp.type());
         List<Alt> derefs = resolveId(inner, pexp(pexp.span(), id("dref", false, Bind.NONE, null)),
                 id("dref", false, Bind.NONE, null));
@@ -2175,7 +2922,9 @@ final class Resolver {
             }
             P result = new P(d.ok().type(), pexp.span(), join(pexp, d.ok()));
             out.add(Alt.ok(result));
-            out.addAll(addDref(cx, result));
+            if (seen.add(unionType(result.type()))) {
+                out.addAll(addDref(cx, result, seen));
+            }
         }
         return out;
     }
@@ -2268,6 +3017,12 @@ final class Resolver {
             }
             case Fun f when BitVec.isIrCall(f.op()) -> {
                 return resolveBitVecCall(cx, p, f);
+            }
+            case Fun f when isRelationalOp(f.op()) -> {
+                return resolveRelUnary(cx, p, f);
+            }
+            case RelOfE r -> {
+                return resolveRelTExp(cx.withRelation(true), p);
             }
             case Fun f when f.args().size() == 1 -> {
                 return unary(cx, p, f);
@@ -3005,9 +3760,17 @@ final class Resolver {
                 }
                 if (result == null) {
                     if (hintedErr == null && IntersectOps.contains(op)) {
-                        String hint = decimalDoubleHint(a1, a2, cx.letValues());
-                        if (hint != null) {
-                            hintedErr = Alt.err(pos, msg + "\n" + hint);
+                        if ((t1 instanceof TRel) != (t2 instanceof TRel)) {
+                            Type setT = t1 instanceof TRel ? t2 : t1;
+                            Type relT = t1 instanceof TRel ? t1 : t2;
+                            hintedErr = Alt.err(pos, "Cannot use '" + op + "' between set '" + showUserType(setT)
+                                    + "' and binary relation '" + showUserType(relT)
+                                    + "'; join the relation with a set first (e.g., 'this.closure(...)')");
+                        } else {
+                            String hint = decimalDoubleHint(a1, a2, cx.letValues());
+                            if (hint != null) {
+                                hintedErr = Alt.err(pos, msg + "\n" + hint);
+                            }
                         }
                     }
                     out.add(err);
@@ -3446,7 +4209,7 @@ final class Resolver {
             case Fun f when BitVec.isIrCall(f.op()) -> f.args().stream().allMatch(this::atMostOne);
             case Fun f when f.args().size() == 1 -> switch (f.op()) {
                 case "#", "sum", "product", "max", "min" -> true;
-                case "-", "~" -> atMostOne(f.args().get(0));
+                case "-", "bvnot" -> atMostOne(f.args().get(0));
                 default -> false;
             };
             case Fun f when f.args().size() == 2 -> {
@@ -3523,7 +4286,9 @@ final class Resolver {
             case DoubleE d -> new Syntax.Literal(s, Syntax.LiteralKind.Double, Double.toString(d.value()));
             case DecimalE d -> new Syntax.Literal(s, Syntax.LiteralKind.Real, d.text());
             case StrE t -> new Syntax.Literal(s, Syntax.LiteralKind.Str, t.text());
-            case Fun f when BitVec.isIrCall(f.op()) -> new Syntax.Call(s, new Syntax.Ident(s, f.op()),
+            case RelOfE r -> new Syntax.Call(s, new Syntax.Ident(s, r.isDref() ? "dref" : "parent"),
+                    List.of(new Syntax.ClaferId(s, new Syntax.Name(s, List.of(new Syntax.Ident(s, r.claferUid()))))));
+            case Fun f when BitVec.isIrCall(f.op()) || isRelationalOp(f.op()) -> new Syntax.Call(s, new Syntax.Ident(s, f.op()),
                     f.args().stream().map(Resolver::sugar).toList());
             case Fun f when f.op().equals("ifthenelse") && f.args().size() == 3 ->
                 new Syntax.IfThenElse(s, sugar(f.args().get(0)), sugar(f.args().get(1)), sugar(f.args().get(2)));
@@ -3640,7 +4405,8 @@ final class Resolver {
         return switch (p.exp()) {
             case LetE l -> unionType(p.type());
             case Id i -> List.of(i.id());
-            case Fun f when f.args().size() == 2 && f.op().equals(".") -> getRefIds(f.args().get(1));
+            case Fun f when f.args().size() == 2 && f.op().equals(".") ->
+                f.args().get(1).type() instanceof TRel rel ? unionType(rel.rng()) : getRefIds(f.args().get(1));
             case Fun f when f.args().size() == 2 && Set.of("++", "--", "**").contains(f.op()) -> {
                 List<String> l = new ArrayList<>(getRefIds(f.args().get(0)));
                 l.addAll(getRefIds(f.args().get(1)));
@@ -4293,6 +5059,10 @@ final class Resolver {
                 if (r.exp() instanceof Id i) {
                     yield new Ir.Join(span, gen(l), new Ir.NameExp(r.span(), i.id()));
                 }
+                if (r.type() instanceof TRel || r.exp() instanceof RelOfE
+                        || (r.exp() instanceof Fun rf && isRelationalOp(rf.op()))) {
+                    yield new Ir.Join(span, gen(l), gen(r));
+                }
                 throw new Abort(span, "Did not rewrite all joins to left joins.");
             }
             case Fun f when f.op().equals("-") && f.args().size() == 1 -> new Ir.Unary(span, Ir.UnaryOp.MINUS,
@@ -4328,6 +5098,7 @@ final class Resolver {
             }
             case BitVecE b -> new Ir.BitVecLit(span, b.width(), b.value());
             case StrE s -> new Ir.StringLit(span, s.text());
+            case RelOfE r -> new Ir.RelationOf(span, r.isDref(), new Ir.Name(span, r.claferUid()));
             case DoubleE d -> new Ir.DoubleLit(span, showEFloat(d.value()));
             case DecimalE d -> new Ir.DecimalLit(span, genDecimal(d.text()));
         };
@@ -4402,6 +5173,12 @@ final class Resolver {
                 return new Ir.Unary(span, Ir.UnaryOp.NOT, args.get(0));
             case "#":
                 return new Ir.Unary(span, Ir.UnaryOp.CARD, args.get(0));
+            case "inverse":
+                return new Ir.Unary(span, Ir.UnaryOp.INVERSE, args.get(0));
+            case "closure":
+                return new Ir.Unary(span, Ir.UnaryOp.CLOSURE, args.get(0));
+            case "rclosure":
+                return new Ir.Unary(span, Ir.UnaryOp.REFLEXIVE_CLOSURE, args.get(0));
             case "min":
                 return new Ir.Unary(span, Ir.UnaryOp.MIN, args.get(0));
             case "max":

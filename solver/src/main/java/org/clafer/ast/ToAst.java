@@ -568,10 +568,14 @@ public final class ToAst {
             case Ir.RelationOf e -> {
                 AstClafer source = clafer(e.clafer().span(), e.clafer().text());
                 if (e.isDref()) {
-                    if (!source.hasRef()) {
-                        throw error(e.clafer(), e.clafer().text() + " has no reference of its own");
+                    if (source.hasRef()) {
+                        yield new AstRefRelation(source.getRef());
                     }
-                    yield new AstRefRelation(source.getRef());
+                    org.clafer.ast.AstRef inherited = org.clafer.ast.AstUtil.getInheritedRef(source);
+                    if (inherited == null) {
+                        throw error(e.clafer(), e.clafer().text() + " has no reference");
+                    }
+                    yield Asts.domainRestriction(Asts.global(source), new AstRefRelation(inherited));
                 }
                 if (!(source instanceof AstConcreteClafer concrete)) {
                     throw error(e.clafer(), e.clafer().text() + " is not a concrete clafer");
@@ -614,7 +618,9 @@ public final class ToAst {
     }
 
     private AstExpr unary(Ir.Unary e, boolean relation) {
-        AstExpr arg = convert(e.arg(), relation);
+        boolean argRel = relation || e.op() == Ir.UnaryOp.INVERSE
+                || e.op() == Ir.UnaryOp.CLOSURE || e.op() == Ir.UnaryOp.REFLEXIVE_CLOSURE;
+        AstExpr arg = convert(e.arg(), argRel);
         return switch (e.op()) {
             case NOT -> new AstNot(bool(e, arg));
             case MINUS -> new AstMinus(set(e, arg));
@@ -634,8 +640,15 @@ public final class ToAst {
     }
 
     private AstExpr binary(Ir.Binary e, boolean relation) {
-        List<AstExpr> operands = e.operands().stream().map(o -> convert(o, relation)).toList();
         BinaryOp op = e.op();
+        List<AstExpr> operands;
+        if (op == BinaryOp.DOMAIN && e.operands().size() == 2) {
+            operands = List.of(convert(e.operands().get(0), false), convert(e.operands().get(1), true));
+        } else if (op == BinaryOp.RANGE && e.operands().size() == 2) {
+            operands = List.of(convert(e.operands().get(0), true), convert(e.operands().get(1), false));
+        } else {
+            operands = e.operands().stream().map(o -> convert(o, relation)).toList();
+        }
         if (filteredDepth > 0 && (op == BinaryOp.DIV || op == BinaryOp.MOD)) {
             List<AstExpr> safe = new ArrayList<>(operands);
             for (int i = 1; i < safe.size(); i++) {

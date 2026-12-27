@@ -850,7 +850,7 @@ final class AlloyLtl {
 
     private static final List<String> ltlOps = List.of(iW, iU, iX, iG, iF, iInitially, iFinally, iPrevious, iOnce,
             iHistorically, iSince, iTriggered);
-    private static final List<String> unOps = List.of(iNot, "#", iMin, "max", "min", "maximize", "minimize",
+    private static final List<String> unOps = List.of(iNot, "#", iMin, "~", "^", "max", "min", "maximize", "minimize",
             iSumSet, iProdSet, iX, iF, iG, iInitially, iFinally, iPrevious, iOnce, iHistorically, iWeakPrevious);
     private static final List<String> logBinOps = List.of(iIff, iImpl, iOr, iXor, iAnd, iU, iW, iSince, iTriggered);
     private static final List<String> relBinOps = List.of("<", ">", "=", "<=", ">=", "!=", "in", "not in");
@@ -1002,6 +1002,9 @@ final class AlloyLtl {
                     case "noclafer" -> {
                         return cs("none");
                     }
+                    case "iden" -> {
+                        return cs("iden");
+                    }
                     case "dref" -> {
                         if (iType instanceof TMap m && m.so() instanceof TClafer c && !c.hi().isEmpty()) {
                             return cs("@" + genRefName(c.hi().get(0)));
@@ -1107,6 +1110,10 @@ final class AlloyLtl {
         if (op.equals("$comprehension")) return cconcat(cs("{"), genPExp2(resPath, exps.get(0)),
                 cs(" : "), genPExp2(resPath, exps.get(1)), cs(" | "), genPExp(resPath, exps.get(2)), cs("}"));
         if (op.equals("$guard")) return genIFunExp(pid, resPath, new IFunExp(iImpl, exps));
+        if (op.equals("$parentRel") && exps.size() == 1 && exps.get(0).exp() instanceof IClaferId cid) {
+            String u = cid.sident();
+            return cat(trace, List.of(cs("(" + aliveName(u) + " <: " + parentRel(u) + ")")));
+        }
         if (op.equals("min") && exps.size() == 1) {
             return cat(trace, List.of(cs("min["), genPExp2(resPath, exps.get(0)), cs("]")));
         }

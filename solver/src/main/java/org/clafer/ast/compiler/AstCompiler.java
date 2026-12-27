@@ -2795,7 +2795,7 @@ public class AstCompiler {
             IrExpr left = compile(ast.left());
             IrExpr right = compile(ast.right());
             IrSetExpr[] leftArray = IrUtil.asArray(asRelation(left, getCommonSupertype(ast.left())));
-            IrSetExpr[] rightArray = IrUtil.asArray(asRelation(right, getCommonSupertype(ast.left())));
+            IrSetExpr[] rightArray = IrUtil.asArray(asRelation(right, getCommonSupertype(ast.right())));
             assert leftArray.length == rightArray.length;
             IrSetExpr[] union = new IrSetExpr[leftArray.length];
             for (int i = 0; i < union.length; i++) {
@@ -2897,12 +2897,19 @@ public class AstCompiler {
                 int paramOffset = getOffset(ast.target().get(0), getCommonSupertype(ast.base()).get(0));
                 int returnOffset = getOffset(ast.target().get(1), getCommonSupertype(ast.base()).get(1));
                 int scope = getScope(ast.target().get(0));
+                int baseUninit = getUninitalizedRef(getCommonSupertype(ast.base()).get(1));
                 int uninitializedRef = getUninitalizedRef(ast.target().get(1));
                 IrIntArrayExpr baseArray = (IrIntArrayExpr) base;
                 IrIntExpr[] array = new IrIntExpr[scope];
                 Arrays.fill(array, constant(uninitializedRef));
                 for (int i = 0; i < baseArray.length(); i++) {
-                    array[i + paramOffset] = add(get(baseArray, i), returnOffset);
+                    IrIntExpr elem = get(baseArray, i);
+                    if (elem.getDomain().contains(baseUninit) && baseUninit + returnOffset != uninitializedRef) {
+                        array[i + paramOffset] = ternary(equal(elem, constant(baseUninit)),
+                                constant(uninitializedRef), add(elem, returnOffset));
+                    } else {
+                        array[i + paramOffset] = add(elem, returnOffset);
+                    }
                 }
                 return array(array);
             } else if (base instanceof IrSetArrayExpr) {
@@ -3096,17 +3103,20 @@ public class AstCompiler {
 
         private IrExpr visit(AstParentRelation ast) {
             AstConcreteClafer child = ast.parentRelation();
-            if (Format.SingletonGroup.equals(getFormat(child))) {
-                // Slot i is fixed to owner i; an absent slot has no parent.
-                IrBoolVar[] members = memberships.get(child);
-                IrIntExpr unused = constant(getScope(child.getParent()));
-                IrIntExpr[] parents = new IrIntExpr[members.length];
-                for (int i = 0; i < parents.length; i++) {
-                    parents[i] = ternary(members[i], constant(i), unused);
+            IrIntVar[] parents = parentPointers.get(child);
+            IrBoolVar[] members = memberships.get(child);
+            int uninit = getUninitalizedRef(child.getParent());
+            IrIntExpr[] guarded = new IrIntExpr[parents.length];
+            boolean needsGuard = false;
+            for (int i = 0; i < parents.length; i++) {
+                if (!members[i].getDomain().isTrue()) {
+                    guarded[i] = ternary(members[i], parents[i], constant(uninit));
+                    needsGuard = true;
+                } else {
+                    guarded[i] = parents[i];
                 }
-                return array(parents);
             }
-            return array(parentPointers.get(child));
+            return needsGuard ? array(guarded) : array(parents);
         }
 
         private IrExpr visit(AstRefRelation ast) {
@@ -3142,17 +3152,26 @@ public class AstCompiler {
 
         private IrExpr visit(AstTransitiveClosure ast) {
             IrExpr relation = compile(ast.relation());
+            IrSetArrayExpr tc;
             if (relation instanceof IrIntArrayExpr) {
                 Type type = getType(ast.relation());
                 AstClafer returnType = type.getCommonSupertype().get(1);
                 // TODO use asRelation
-                return transitiveClosure(filterNotEqual((IrIntArrayExpr) relation, getUninitalizedRef(returnType)), ast.reflexive());
+                tc = transitiveClosure(filterNotEqual((IrIntArrayExpr) relation, getUninitalizedRef(returnType)), ast.reflexive());
+            } else if (relation instanceof IrSetArrayExpr) {
+                tc = transitiveClosure((IrSetArrayExpr) relation, ast.reflexive());
+            } else {
+                // Bug.
+                throw new AstException("Should not have passed type checking.");
             }
-            if (relation instanceof IrSetArrayExpr) {
-                return transitiveClosure((IrSetArrayExpr) relation, ast.reflexive());
+            if (ast.reflexive()) {
+                AstClafer domainType = getType(ast).getCommonSupertype().get(0);
+                IrSetVar alive = sets.get(domainType);
+                if (alive != null) {
+                    return domainRestriction(alive, tc);
+                }
             }
-            // Bug.
-            throw new AstException("Should not have passed type checking.");
+            return tc;
         }
 
         private IrExpr visit(AstConnected ast) {

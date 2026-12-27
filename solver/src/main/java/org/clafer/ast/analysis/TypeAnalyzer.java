@@ -508,6 +508,20 @@ public class TypeAnalyzer implements Analyzer {
                         if (leftReturnType.equals(rightParamType)) {
                             return put(leftParamType, rightReturnType, join(left.getExpr(), right.getExpr()));
                         }
+                        if (AstUtil.isAssignable(leftReturnType, rightParamType)) {
+                            return put(leftParamType, rightReturnType, join(
+                                    upcastTo(left, new ProductType(leftParamType, rightParamType)), right.getExpr()));
+                        }
+                        if (AstUtil.isAssignable(rightParamType, leftReturnType)) {
+                            return put(leftParamType, rightReturnType, join(
+                                    left.getExpr(), upcastTo(right, new ProductType(leftReturnType, rightReturnType))));
+                        }
+                        if (!isDisjoint(Type.basicType(leftReturnType), Type.basicType(rightParamType))) {
+                            AstClafer common = AstUtil.getLowestCommonSupertype(leftReturnType, rightReturnType);
+                            return put(leftParamType, rightReturnType, join(
+                                    upcastTo(left, new ProductType(leftParamType, common)),
+                                    upcastTo(right, new ProductType(common, rightReturnType))));
+                        }
                         break;
                 }
             }
@@ -1031,8 +1045,15 @@ public class TypeAnalyzer implements Analyzer {
         private TypedExpr<?> visit(AstTransitiveClosure ast) {
             TypedExpr<AstSetExpr> relation = typeCheck(ast.relation());
             if (relation.getCommonSupertype().arity() == 2) {
-                if (relation.getCommonSupertype().get(0).equals(relation.getCommonSupertype().get(1))) {
+                AstClafer dom = relation.getCommonSupertype().get(0);
+                AstClafer rng = relation.getCommonSupertype().get(1);
+                if (dom.equals(rng)) {
                     return put(relation.getType(), transitiveClosure(relation.getExpr(), ast.reflexive()));
+                }
+                AstClafer common = AstUtil.getLowestCommonSupertype(dom, rng);
+                if (common != null && !common.isPrimitive()) {
+                    ProductType pt = new ProductType(common, common);
+                    return put(common, common, transitiveClosure(upcastTo(relation, pt), ast.reflexive()));
                 }
             }
             throw new TypeException(relation + " cannot be transitively closed");

@@ -423,7 +423,7 @@ final class ExpressionEncoder {
                     : lowering.markers.contains(e.function()) ? evaluate(e.args().getFirst(), env) : call(e, env);
             case Cast e -> cast(e, env);
             case RelationOf e -> e.isDref() ? refRelation(objectType(e.clafer().text()), e)
-                    : parentRelation(objectType(e.clafer().text()));
+                    : aliveParentRelation(objectType(e.clafer().text()));
             case Connected e -> connected(e, env);
             case ConstantSet e -> constant(e);
             case Temporal e -> throw new UnsupportedModel(e.span(), "temporal operators in a static evaluation");
@@ -503,6 +503,16 @@ final class ExpressionEncoder {
             finally { finiteSets.setDefining(wasDefining); }
             return binary(BinaryOp.IMPLIES, lhs, rhs, e);
         }
+        if (e.op() == BinaryOp.DOMAIN && e.operands().size() == 2) {
+            return binary(BinaryOp.DOMAIN,
+                    evaluateWithPolarity(e.operands().get(0), env, false, Polarity.MIXED),
+                    evaluateWithPolarity(e.operands().get(1), env, true, Polarity.MIXED), e);
+        }
+        if (e.op() == BinaryOp.RANGE && e.operands().size() == 2) {
+            return binary(BinaryOp.RANGE,
+                    evaluateWithPolarity(e.operands().get(0), env, true, Polarity.MIXED),
+                    evaluateWithPolarity(e.operands().get(1), env, false, Polarity.MIXED), e);
+        }
         Polarity childPolarity = (e.op() == BinaryOp.AND || e.op() == BinaryOp.OR) ? saved : Polarity.MIXED;
         Value result = evaluateWithPolarity(e.operands().getFirst(), env, relation,
                 e.op() == BinaryOp.IMPLIES ? saved.flip() : childPolarity);
@@ -535,6 +545,17 @@ final class ExpressionEncoder {
         }
         if (parent == null) parent = declaredParents(objectType(child.name().text()));
         return new Value(List.of(parent, objectType(child.name().text())), terms, ctx.mkTrue());
+    }
+    private Value aliveParentRelation(Type source) {
+        if (temporal == null) return parentRelation(source);
+        List<Term> terms = new ArrayList<>();
+        Type target = null;
+        for (Slot s : pool(source)) if (s != slots.root) {
+            Type t = object(s.parent()).types().getFirst();
+            target = target == null ? t : common(target, t);
+            terms.add(new Term(s.alive(), List.of(slotIdExpr(s), slotIdExpr(s.parent()))));
+        }
+        return indexRelation(new Value(List.of(source, target == null ? declaredParents(source) : target), terms, ctx.mkTrue()));
     }
     private Value parentRelation(Type source) {
         return parents.computeIfAbsent(source, type -> indexRelation(buildParentRelation(type)));
@@ -848,7 +869,9 @@ final class ExpressionEncoder {
             try { return foldOccurrences(occurrences(e.arg(), env), e.op() == UnaryOp.PRODUCT_VALUES, e); }
             finally { currentPolarity = saved; }
         }
-        Value a = evaluateWithPolarity(e.arg(), env, relation, e.op() == UnaryOp.NOT ? saved.flip() : Polarity.MIXED);
+        boolean argRel = relation || e.op() == UnaryOp.INVERSE
+                || e.op() == UnaryOp.CLOSURE || e.op() == UnaryOp.REFLEXIVE_CLOSURE;
+        Value a = evaluateWithPolarity(e.arg(), env, argRel, e.op() == UnaryOp.NOT ? saved.flip() : Polarity.MIXED);
         return switch (e.op()) {
             case NOT -> bool(not1(truth(a)), a.defined());
             case CARD -> single(INTEGER, cardinality(a), a.defined());

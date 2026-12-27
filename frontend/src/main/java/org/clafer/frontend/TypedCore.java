@@ -270,6 +270,7 @@ final class TypedCore {
             }
             case TMap m -> new TMap(referenceType(m.so()), referenceType(m.ta()));
             case TUnion u -> new TUnion(u.un().stream().map(this::referenceType).toList());
+            case TRel r -> new TRel(referenceType(r.dom()), referenceType(r.rng()));
             default -> t;
         };
     }
