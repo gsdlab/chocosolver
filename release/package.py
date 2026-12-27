@@ -169,8 +169,16 @@ def assemble(root, cache, additions=()):
         for source, destination in (
             ('LICENSE', 'LICENSE'), ('CHANGES.md', 'CHANGES.md'), ('README.md', 'clafersg-README.md'),
             ('release/README.md', 'README.md'), ('release/THIRD_PARTY.md', 'THIRD_PARTY.md'),
-            ('release/ECORE-LICENSE', 'ECORE-LICENSE')):
-            shutil.copyfile(root / source, staging / destination)
+            ('release/ECORE-LICENSE', 'ECORE-LICENSE'), ('lsp/README.md', 'lsp/README.md')):
+            target = staging / destination
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(root / source, target)
+        docs = sorted((root / 'docs').glob('*.md'))
+        if not docs:
+            raise ValueError('Missing documentation guides under docs/')
+        (staging / 'docs').mkdir(parents=True, exist_ok=True)
+        for doc in docs:
+            shutil.copyfile(doc, staging / 'docs' / doc.name)
         for destination, source in additions:
             add(staging, destination, source)
         files = {relative: digest(path) for relative, path in bundle_files(staging)}

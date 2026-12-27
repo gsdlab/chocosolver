@@ -98,6 +98,11 @@ git range-diff <old-base>..<approved-sha> <new-base>..HEAD -- ':!CHANGES.md' ':!
 - **Fast path (merge directly):** No post-approval push was needed, **or** the refresh changed only `CHANGES.md` / `changelog.d/*` (`fast-path` above), **and** `verify (ubuntu-latest)` and `Changelog fragment` are green on the new head (plus full Linux/macOS/Windows matrix if flagged cross-platform) → squash-merge directly.
 - **Re-test path (wait before merging):** Any post-approval push or rebase onto a moved base touches a non-changelog file → push, comment with the non-changelog delta since `<approved_sha>`, and wait for reviewer confirmation / automated re-test before merging.
 
+## Documentation
+
+- Keep `README.md` as a concise landing page (overview, installation, quick start, and documentation index). Do **not** append per-PR feature descriptions, full `--help` dumps, or CI details directly to `README.md`.
+- Put user-facing documentation in the appropriate guide under `docs/` (`docs/cli.md`, `docs/java-api.md`, `docs/language-and-backends.md`, `docs/web-backends.md`) or the relevant module doc (`z3/README.md`, `lsp/README.md`, `frontend/*.md`, `release/README.md`), and add a link to `README.md`'s documentation table if you create a new guide.
+
 ## Build and Verification
 
 - Build and test everything: `mvn -B -ntp verify`

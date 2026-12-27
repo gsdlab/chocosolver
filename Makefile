@@ -18,8 +18,10 @@ clean:
 	mvn clean
 
 install:
-	mkdir -p "$(to)"
+	mkdir -p "$(to)" "$(to)/docs" "$(to)/lsp"
 	cp -f README.md "$(to)/clafersg-README.md"
+	cp -f docs/*.md "$(to)/docs/"
+	cp -f lsp/README.md "$(to)/lsp/README.md"
 	cp -f solver/target/clafersg-0.6.2-jar-with-dependencies.jar "$(to)/clafersg.jar"
 	cp -f solver/clafersg "$(to)/clafersg"
 	cp -f lsp/target/clafer-language-server-0.6.2-jar-with-dependencies.jar "$(to)/clafer-ls.jar"
@@ -28,8 +30,9 @@ install:
 	cp -f frontend/claferc "$(to)/claferc"
 
 snapshotInstall:
-	mkdir -p "$(to)"
+	mkdir -p "$(to)" "$(to)/docs"
 	cp -f README.md "$(to)/clafersg-README.md"
+	cp -f docs/*.md "$(to)/docs/"
 	cp -f solver/target/clafersg-0.6.2-SNAPSHOT-jar-with-dependencies.jar "$(to)/clafersg.jar"
 
 # Assemble an already-built Maven release; no Haskell compiler is packaged.
