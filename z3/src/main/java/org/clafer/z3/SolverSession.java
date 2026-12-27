@@ -156,125 +156,156 @@ final class SolverSession implements AutoCloseable {
                 premises.add(t.condition());
             }
         }
-        HornClosure closure = HornClosure.build(premises);
-        for (Tracked d : defs) {
-            if (!closure.isImplied(d.condition())) return true;
+        // Fast path: check obligations against unconditional `and`-only unit facts first (never
+        // descending into `=>` consequents), matching the base precheck cost on large models.
+        Set<Expr<?>> shallowUnits = new HashSet<>();
+        for (BoolExpr premise : premises) {
+            HornClosure.collectShallowUnits(premise, shallowUnits);
         }
-        return false;
+        List<Tracked> unresolved = null;
+        for (Tracked d : defs) {
+            if (!HornClosure.isShallowlyImplied(d.condition(), shallowUnits)) {
+                if (unresolved == null) unresolved = new ArrayList<>();
+                unresolved.add(d);
+            }
+        }
+        if (unresolved == null) return false;
+
+        try {
+            HornClosure closure = HornClosure.build(premises);
+            for (Tracked d : unresolved) {
+                if (!closure.isImplied(d.condition())) return true;
+            }
+            return false;
+        } catch (HornClosure.BudgetExceeded e) {
+            // Fall back conservatively to unsat-core extraction when the AST budget is exceeded.
+            return true;
+        }
     }
 
     /**
-     * Linear-time positive Horn closure built in one JNI pass over premises.
+     * Lazy, budgeted positive Horn closure for definedness redundancy checks.
      *
-     * <p>Global facts are closed once via an indexed worklist. Scoped guards ({@code => guard body})
-     * propagate only from newly assumed atoms using a sparse delta overlay over global counts, and
-     * top-level guard closures are memoized by guard expression so repeated clauses under the same
-     * optional parent reuse the closure in O(1).
+     * <p>Implication consequents are deferred until all of their antecedent atoms become true,
+     * so untriggered guarded premises are never traversed. Global facts are closed once via an
+     * indexed worklist; scoped guards ({@code => guard body}) propagate only from newly assumed
+     * atoms using a sparse delta overlay, and top-level guard closures are memoized by guard.
      */
     private static final class HornClosure {
-        private record ScopedState(Set<Expr<?>> added, Map<Integer, Integer> remaining) {
-            static final ScopedState EMPTY = new ScopedState(Set.of(), Map.of());
+        private static final int MAX_VISITED_NODES = 250_000;
+
+        private static final class BudgetExceeded extends RuntimeException {
+            private static final long serialVersionUID = 1L;
+            static final BudgetExceeded INSTANCE = new BudgetExceeded();
+
+            private BudgetExceeded() { super(null, null, false, false); }
+        }
+
+        private record ScopedState(
+                Set<Expr<?>> added,
+                Map<Integer, Integer> remaining,
+                List<Expr<?>> localConsequents,
+                List<Integer> localRemaining,
+                Map<Expr<?>, List<Integer>> localByAntecedent) {
+            static final ScopedState EMPTY = new ScopedState(Set.of(), Map.of(), List.of(), List.of(), Map.of());
         }
 
         private final Set<Expr<?>> baseTrue;
-        private final int[] baseRemaining;
-        private final List<List<Expr<?>>> ruleConsequents;
+        private final List<Expr<?>> ruleConsequents;
+        private final List<Integer> baseRemaining;
         private final Map<Expr<?>, List<Integer>> rulesByAntecedent;
         private final Map<Expr<?>, ScopedState> guardCache = new HashMap<>();
+        private int visitedNodes;
 
-        private HornClosure(Set<Expr<?>> baseTrue, int[] baseRemaining,
-                List<List<Expr<?>>> ruleConsequents, Map<Expr<?>, List<Integer>> rulesByAntecedent) {
+        private HornClosure(Set<Expr<?>> baseTrue, List<Expr<?>> ruleConsequents,
+                List<Integer> baseRemaining, Map<Expr<?>, List<Integer>> rulesByAntecedent, int visitedNodes) {
             this.baseTrue = baseTrue;
-            this.baseRemaining = baseRemaining;
             this.ruleConsequents = ruleConsequents;
+            this.baseRemaining = baseRemaining;
             this.rulesByAntecedent = rulesByAntecedent;
+            this.visitedNodes = visitedNodes;
+        }
+
+        private void countNode() {
+            if (++visitedNodes > MAX_VISITED_NODES) throw BudgetExceeded.INSTANCE;
+        }
+
+        static void collectShallowUnits(Expr<?> expr, Set<Expr<?>> out) {
+            if (expr.isAnd()) {
+                for (Expr<?> arg : expr.getArgs()) collectShallowUnits(arg, out);
+            } else if (isBoolAtom(expr)) {
+                out.add(expr);
+            }
+        }
+
+        static boolean isShallowlyImplied(Expr<?> expr, Set<Expr<?>> units) {
+            if (units.contains(expr) || isKnownLiteralTrue(expr)) return true;
+            if (expr.isAnd()) {
+                for (Expr<?> arg : expr.getArgs()) if (!isShallowlyImplied(arg, units)) return false;
+                return true;
+            }
+            if (expr.isImplies()) {
+                return isShallowlyImplied(expr.getArgs()[1], units);
+            }
+            return false;
         }
 
         static HornClosure build(List<BoolExpr> premises) {
-            Set<Expr<?>> baseFacts = new HashSet<>();
-            List<List<Expr<?>>> ruleConsequents = new ArrayList<>();
-            List<Integer> ruleCounts = new ArrayList<>();
-            Map<Expr<?>, List<Integer>> rulesByAntecedent = new HashMap<>();
-
+            HornClosure closure = new HornClosure(
+                    new HashSet<>(), new ArrayList<>(), new ArrayList<>(), new HashMap<>(), 0);
+            ArrayDeque<Expr<?>> queue = new ArrayDeque<>();
             for (BoolExpr premise : premises) {
-                extractRules(premise, List.of(), baseFacts, ruleConsequents, ruleCounts, rulesByAntecedent);
-            }
-
-            int[] baseRemaining = new int[ruleCounts.size()];
-            for (int i = 0; i < baseRemaining.length; i++) baseRemaining[i] = ruleCounts.get(i);
-
-            Set<Expr<?>> baseTrue = new HashSet<>(baseFacts.size() * 2);
-            ArrayDeque<Expr<?>> queue = new ArrayDeque<>(baseFacts.size());
-            for (Expr<?> fact : baseFacts) {
-                if (baseTrue.add(fact)) queue.add(fact);
+                closure.ingestGlobal(premise, queue);
             }
             while (!queue.isEmpty()) {
                 Expr<?> atom = queue.poll();
-                List<Integer> triggers = rulesByAntecedent.get(atom);
+                List<Integer> triggers = closure.rulesByAntecedent.get(atom);
                 if (triggers == null) continue;
-                for (int ruleIdx : triggers) {
-                    if (--baseRemaining[ruleIdx] == 0) {
-                        for (Expr<?> cons : ruleConsequents.get(ruleIdx)) {
-                            if (baseTrue.add(cons)) queue.add(cons);
-                        }
+                // Index-based loop: firing a deferred rule may append new triggers to the list.
+                for (int i = 0; i < triggers.size(); i++) {
+                    int ruleIdx = triggers.get(i);
+                    int rem = closure.baseRemaining.get(ruleIdx) - 1;
+                    closure.baseRemaining.set(ruleIdx, rem);
+                    if (rem == 0) {
+                        closure.ingestGlobal(closure.ruleConsequents.get(ruleIdx), queue);
                     }
                 }
             }
-            return new HornClosure(baseTrue, baseRemaining, ruleConsequents, rulesByAntecedent);
+            return closure;
         }
 
-        private static void extractRules(Expr<?> expr, List<Expr<?>> antPrefix,
-                Set<Expr<?>> baseFacts, List<List<Expr<?>>> ruleConsequents,
-                List<Integer> ruleCounts, Map<Expr<?>, List<Integer>> rulesByAntecedent) {
-            List<Expr<?>> directAtoms = antPrefix.isEmpty() ? null : new ArrayList<>();
-            collectConsequent(expr, antPrefix, directAtoms, baseFacts, ruleConsequents, ruleCounts, rulesByAntecedent);
-            if (directAtoms == null || directAtoms.isEmpty()) return;
-
-            Set<Expr<?>> antSet = new HashSet<>(antPrefix);
-            List<Expr<?>> filtered = new ArrayList<>(directAtoms.size());
-            for (Expr<?> atom : directAtoms) {
-                if (!antSet.contains(atom)) filtered.add(atom);
-            }
-            if (filtered.isEmpty()) return;
-
-            int ruleIdx = ruleConsequents.size();
-            ruleConsequents.add(filtered);
-            ruleCounts.add(antSet.size());
-            for (Expr<?> ant : antSet) {
-                rulesByAntecedent.computeIfAbsent(ant, ignored -> new ArrayList<>()).add(ruleIdx);
-            }
-        }
-
-        private static void collectConsequent(Expr<?> expr, List<Expr<?>> antPrefix,
-                List<Expr<?>> directAtoms, Set<Expr<?>> baseFacts,
-                List<List<Expr<?>>> ruleConsequents, List<Integer> ruleCounts,
-                Map<Expr<?>, List<Integer>> rulesByAntecedent) {
+        private void ingestGlobal(Expr<?> expr, ArrayDeque<Expr<?>> queue) {
+            countNode();
             if (expr.isAnd()) {
-                for (Expr<?> arg : expr.getArgs()) {
-                    collectConsequent(arg, antPrefix, directAtoms, baseFacts, ruleConsequents, ruleCounts, rulesByAntecedent);
-                }
+                for (Expr<?> arg : expr.getArgs()) ingestGlobal(arg, queue);
             } else if (expr.isImplies()) {
                 Expr<?>[] args = expr.getArgs();
-                List<Expr<?>> req = new ArrayList<>();
+                Set<Expr<?>> req = new HashSet<>();
                 if (!collectRequiredAtoms(args[0], req)) return;
-                List<Expr<?>> nextPrefix;
-                if (req.isEmpty()) {
-                    nextPrefix = antPrefix;
-                } else if (antPrefix.isEmpty()) {
-                    nextPrefix = req;
-                } else {
-                    nextPrefix = new ArrayList<>(antPrefix.size() + req.size());
-                    nextPrefix.addAll(antPrefix);
-                    nextPrefix.addAll(req);
+                List<Expr<?>> pending = null;
+                for (Expr<?> ant : req) {
+                    if (!baseTrue.contains(ant)) {
+                        if (pending == null) pending = new ArrayList<>();
+                        pending.add(ant);
+                    }
                 }
-                extractRules(args[1], nextPrefix, baseFacts, ruleConsequents, ruleCounts, rulesByAntecedent);
+                if (pending == null) {
+                    ingestGlobal(args[1], queue);
+                    return;
+                }
+                int ruleIdx = ruleConsequents.size();
+                ruleConsequents.add(args[1]);
+                baseRemaining.add(pending.size());
+                for (Expr<?> ant : pending) {
+                    rulesByAntecedent.computeIfAbsent(ant, ignored -> new ArrayList<>()).add(ruleIdx);
+                }
             } else if (isBoolAtom(expr)) {
-                if (directAtoms == null) baseFacts.add(expr);
-                else directAtoms.add(expr);
+                if (baseTrue.add(expr)) queue.add(expr);
             }
         }
 
-        private static boolean collectRequiredAtoms(Expr<?> expr, List<Expr<?>> out) {
+        private boolean collectRequiredAtoms(Expr<?> expr, Set<Expr<?>> out) {
+            countNode();
             if (isKnownLiteralTrue(expr)) return true;
             if (expr.isAnd()) {
                 for (Expr<?> arg : expr.getArgs()) if (!collectRequiredAtoms(arg, out)) return false;
@@ -292,6 +323,7 @@ final class SolverSession implements AutoCloseable {
         }
 
         private boolean isImplied(Expr<?> expr, ScopedState state) {
+            countNode();
             if (isKnownTrue(expr, state)) return true;
             if (expr.isAnd()) {
                 for (Expr<?> arg : expr.getArgs()) if (!isImplied(arg, state)) return false;
@@ -329,6 +361,7 @@ final class SolverSession implements AutoCloseable {
         }
 
         private void collectGuardAtoms(Expr<?> expr, ScopedState parent, Set<Expr<?>> newAtoms) {
+            countNode();
             if (expr.isAnd()) {
                 for (Expr<?> arg : expr.getArgs()) collectGuardAtoms(arg, parent, newAtoms);
             } else if (expr.isImplies()) {
@@ -357,26 +390,96 @@ final class SolverSession implements AutoCloseable {
             added.addAll(seeds);
             Map<Integer, Integer> remaining = parent.remaining.isEmpty()
                     ? new HashMap<>() : new HashMap<>(parent.remaining);
+            List<Expr<?>> localConsequents = parent.localConsequents.isEmpty()
+                    ? null : new ArrayList<>(parent.localConsequents);
+            List<Integer> localRemaining = parent.localRemaining.isEmpty()
+                    ? null : new ArrayList<>(parent.localRemaining);
+            Map<Expr<?>, List<Integer>> localByAntecedent = null;
+            if (!parent.localByAntecedent.isEmpty()) {
+                localByAntecedent = new HashMap<>(parent.localByAntecedent.size() * 2);
+                for (var entry : parent.localByAntecedent.entrySet()) {
+                    localByAntecedent.put(entry.getKey(), new ArrayList<>(entry.getValue()));
+                }
+            }
+
             ArrayDeque<Expr<?>> queue = new ArrayDeque<>(seeds);
             while (!queue.isEmpty()) {
                 Expr<?> atom = queue.poll();
                 List<Integer> triggers = rulesByAntecedent.get(atom);
-                if (triggers == null) continue;
-                for (int ruleIdx : triggers) {
-                    int cur = remaining.getOrDefault(ruleIdx, baseRemaining[ruleIdx]);
-                    if (cur <= 0) continue;
-                    int next = cur - 1;
-                    remaining.put(ruleIdx, next);
-                    if (next == 0) {
-                        for (Expr<?> cons : ruleConsequents.get(ruleIdx)) {
-                            if (!baseTrue.contains(cons) && added.add(cons)) queue.add(cons);
+                if (triggers != null) {
+                    for (int ruleIdx : triggers) {
+                        int cur = remaining.getOrDefault(ruleIdx, baseRemaining.get(ruleIdx));
+                        if (cur <= 0) continue;
+                        int next = cur - 1;
+                        remaining.put(ruleIdx, next);
+                        if (next == 0) {
+                            if (localConsequents == null) {
+                                localConsequents = new ArrayList<>();
+                                localRemaining = new ArrayList<>();
+                                localByAntecedent = new HashMap<>();
+                            }
+                            expandScoped(ruleConsequents.get(ruleIdx), added, queue,
+                                    localConsequents, localRemaining, localByAntecedent);
+                        }
+                    }
+                }
+                if (localByAntecedent != null) {
+                    List<Integer> localTriggers = localByAntecedent.get(atom);
+                    if (localTriggers != null) {
+                        for (int i = 0; i < localTriggers.size(); i++) {
+                            int localIdx = localTriggers.get(i);
+                            int rem = localRemaining.get(localIdx) - 1;
+                            localRemaining.set(localIdx, rem);
+                            if (rem == 0) {
+                                expandScoped(localConsequents.get(localIdx), added, queue,
+                                        localConsequents, localRemaining, localByAntecedent);
+                            }
                         }
                     }
                 }
             }
-            ScopedState result = new ScopedState(added, remaining);
+            ScopedState result = new ScopedState(
+                    added,
+                    remaining,
+                    localConsequents == null || localConsequents.isEmpty() ? List.of() : localConsequents,
+                    localRemaining == null || localRemaining.isEmpty() ? List.of() : localRemaining,
+                    localByAntecedent == null || localByAntecedent.isEmpty() ? Map.of() : localByAntecedent);
             if (topLevel) guardCache.put(guard, result);
             return result;
+        }
+
+        private void expandScoped(Expr<?> expr, Set<Expr<?>> added, ArrayDeque<Expr<?>> queue,
+                List<Expr<?>> localConsequents, List<Integer> localRemaining,
+                Map<Expr<?>, List<Integer>> localByAntecedent) {
+            countNode();
+            if (expr.isAnd()) {
+                for (Expr<?> arg : expr.getArgs()) {
+                    expandScoped(arg, added, queue, localConsequents, localRemaining, localByAntecedent);
+                }
+            } else if (expr.isImplies()) {
+                Expr<?>[] args = expr.getArgs();
+                Set<Expr<?>> req = new HashSet<>();
+                if (!collectRequiredAtoms(args[0], req)) return;
+                List<Expr<?>> pending = null;
+                for (Expr<?> ant : req) {
+                    if (!baseTrue.contains(ant) && !added.contains(ant)) {
+                        if (pending == null) pending = new ArrayList<>();
+                        pending.add(ant);
+                    }
+                }
+                if (pending == null) {
+                    expandScoped(args[1], added, queue, localConsequents, localRemaining, localByAntecedent);
+                    return;
+                }
+                int localIdx = localConsequents.size();
+                localConsequents.add(args[1]);
+                localRemaining.add(pending.size());
+                for (Expr<?> ant : pending) {
+                    localByAntecedent.computeIfAbsent(ant, ignored -> new ArrayList<>()).add(localIdx);
+                }
+            } else if (isBoolAtom(expr)) {
+                if (!baseTrue.contains(expr) && added.add(expr)) queue.add(expr);
+            }
         }
 
         private static boolean isBoolAtom(Expr<?> expr) {

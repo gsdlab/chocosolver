@@ -158,6 +158,66 @@ public class SolverSessionTest {
         }
     }
 
+    @Test public void definednessHandlesNestedPremiseImplicationsWithoutLeakingAcrossSiblingGuards() {
+        try (var session = new SolverSession(Z3Options.DEFAULT)) {
+            var ctx = session.context;
+            var a = ctx.mkBoolConst("a");
+            var b = ctx.mkBoolConst("b");
+            var c = ctx.mkBoolConst("c");
+            var d = ctx.mkBoolConst("d");
+            track(session, ctx.mkImplies(a, ctx.mkImplies(b, c)), "nested rule");
+            // Satisfied under nested guard (=> a (=> b c)) and flat guard (=> (and a b) c).
+            track(session, ctx.mkAnd(
+                    ctx.mkImplies(a, ctx.mkImplies(b, c)),
+                    ctx.mkImplies(ctx.mkAnd(a, b), c)), "definedness of constraint valid");
+            assertFalse(session.hasNonTrivialDefinedness());
+            // Sibling guard (=> d c) under a must not inherit b's assumption.
+            track(session, ctx.mkImplies(a, ctx.mkAnd(ctx.mkImplies(b, c), ctx.mkImplies(d, c))),
+                    "definedness of constraint sibling leak");
+            assertTrue(session.hasNonTrivialDefinedness());
+        }
+    }
+
+    @Test public void definednessSkipsLargeUntriggeredImplicationsViaFastPathAndLazyExpansion() {
+        try (var session = new SolverSession(Z3Options.DEFAULT)) {
+            var ctx = session.context;
+            var root = ctx.mkBoolConst("root");
+            var guard = ctx.mkBoolConst("active_guard");
+            var derived = ctx.mkBoolConst("active_derived");
+            track(session, root, "mandatory root");
+            track(session, ctx.mkImplies(guard, derived), "active guarded rule");
+
+            // Build 4,000 tracked implications whose guards never become true, each carrying a
+            // wide nested consequent tree (mimicking tomography/social-golfer models).
+            BoolExpr[] leafAtoms = new BoolExpr[16];
+            for (int j = 0; j < leafAtoms.length; j++) leafAtoms[j] = ctx.mkBoolConst("leaf_" + j);
+            BoolExpr wideConseq = ctx.mkAnd(leafAtoms);
+            for (int d = 0; d < 4; d++) {
+                wideConseq = ctx.mkImplies(ctx.mkBoolConst("inner_" + d), ctx.mkAnd(wideConseq, wideConseq));
+            }
+            for (int i = 0; i < 4000; i++) {
+                track(session, ctx.mkImplies(ctx.mkBoolConst("inactive_" + i), wideConseq),
+                        "large guarded constraint " + i);
+            }
+
+            // 1. Shallow fast path proves unconditional obligations without descending into `=>`.
+            track(session, ctx.mkAnd(root, ctx.mkNot(ctx.mkEq(ctx.mkInt(5), ctx.mkInt(0)))),
+                    "definedness of constraint shallow");
+            long t0 = System.nanoTime();
+            assertFalse(session.hasNonTrivialDefinedness());
+            long fastMs = (System.nanoTime() - t0) / 1_000_000L;
+            assertTrue("Expected fast-path precheck (< 1000 ms), took " + fastMs + " ms", fastMs < 1000);
+
+            // 2. Adding a guarded obligation triggers HornClosure, which defers all 4,000
+            // untriggered consequents lazily instead of traversing their nested trees.
+            track(session, ctx.mkImplies(guard, derived), "definedness of constraint guarded");
+            long t1 = System.nanoTime();
+            assertFalse(session.hasNonTrivialDefinedness());
+            long lazyMs = (System.nanoTime() - t1) / 1_000_000L;
+            assertTrue("Expected lazy HornClosure precheck (< 1000 ms), took " + lazyMs + " ms", lazyMs < 1000);
+        }
+    }
+
     @Test public void coreConditionsAreLazyAndRetainFoldedTrueClauses() {
         try (var session = new SolverSession(Z3Options.DEFAULT)) {
             var ctx = session.context;
