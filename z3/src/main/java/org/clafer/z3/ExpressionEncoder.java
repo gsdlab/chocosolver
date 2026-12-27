@@ -177,6 +177,9 @@ final class ExpressionEncoder {
     private final Map<Type, Value> references = new HashMap<>();
     private final Map<Type, Value> parents = new HashMap<>();
     private final Map<String, Value> children = new HashMap<>();
+    private final Map<String, List<Term>> extentTerms = new HashMap<>();
+    private final Map<ClaferDecl, Map<ClaferDecl, Boolean>> parentsInExtentCache = new IdentityHashMap<>();
+    private final Map<Slot, Map<ClaferDecl, List<Slot>>> childrenByDecl = new IdentityHashMap<>();
     private Set<BoolExpr> mandatoryAlives;
 
     private Set<BoolExpr> mandatoryAlives() {
@@ -390,8 +393,7 @@ final class ExpressionEncoder {
                 ClaferDecl d = slots.declarations.get(e.name());
                 if (d == null) throw new UnsupportedModel(e.span(), "name " + e.name());
                 if (relation) yield childRelation(d);
-                yield new Value(OBJECT, slots.extent(d).stream()
-                        .map(s -> new Term(s.alive(), slotIdExpr(s))).toList(), ctx.mkTrue(), e.name());
+                yield extentValue(d);
             }
             case IntLit e -> single(INTEGER, ctx.mkInt(e.value()), ctx.mkTrue());
             case BitVecLit e -> single(BITVEC, e.width(), ctx.mkBV(e.value().toString(), e.width()), ctx.mkTrue());
@@ -400,12 +402,9 @@ final class ExpressionEncoder {
             case DoubleLit e -> single(DOUBLE, ctx.mkFP(Double.parseDouble(e.text()), ctx.mkFPSort64()), ctx.mkTrue());
             case StringLit e -> single(STRING, stringLiteral(ctx, Lexer.unescape(e.text())), ctx.mkTrue());
             case NoClafer e -> empty(objectType(null));
-            case Join e -> compose(temporal != null && e.left() instanceof This ? identity(env.self())
-                    : evaluateWithPolarity(e.left(), env, relation, Polarity.MIXED),
-                    evaluateWithPolarity(e.right(), env, true, Polarity.MIXED));
+            case Join e -> evaluateJoin(e, env, relation);
             case Dref e -> dereference(evaluateWithPolarity(e.left(), env, relation, Polarity.MIXED), e);
-            case ParentOf e -> parent(temporal != null && e.left() instanceof This ? identity(env.self())
-                    : evaluateWithPolarity(e.left(), env, relation, Polarity.MIXED));
+            case ParentOf e -> evaluateParentOf(e, env, relation);
             case Unary e -> unary(e, env, relation);
             case Binary e -> evaluateBinary(e, env, relation);
             case IfThenElse e -> conditional(e, env, relation);
@@ -530,6 +529,149 @@ final class ExpressionEncoder {
             relationIndices.put(value.terms(), index);
         }
         return value;
+    }
+
+    private List<Term> extentTerms(ClaferDecl d) {
+        return extentTerms.computeIfAbsent(d.name().text(), uid ->
+                slots.extent(d).stream().map(s -> new Term(s.alive(), slotIdExpr(s))).toList());
+    }
+    private Value extentValue(ClaferDecl d) {
+        return new Value(List.of(objectType(d.name().text())), extentTerms(d), ctx.mkTrue());
+    }
+    private boolean allParentsInExtent(ClaferDecl child, ClaferDecl parentDecl) {
+        Map<ClaferDecl, Boolean> byParent = parentsInExtentCache.computeIfAbsent(child, k -> new IdentityHashMap<>());
+        Boolean cached = byParent.get(parentDecl);
+        if (cached != null) return cached;
+        boolean ok = true;
+        for (Slot s : slots.extent(child)) {
+            if (s.parent() == slots.root || !slots.isA(s.parent().declaration(), parentDecl)) {
+                ok = false;
+                break;
+            }
+        }
+        byParent.put(parentDecl, ok);
+        return ok;
+    }
+    private boolean allParentsEqual(ClaferDecl child, Slot self) {
+        for (Slot s : slots.extent(child)) if (s.parent() != self) return false;
+        return true;
+    }
+    private List<Slot> childrenOfDecl(Slot parent, ClaferDecl childDecl) {
+        return childrenByDecl.computeIfAbsent(parent, k -> new IdentityHashMap<>())
+                .computeIfAbsent(childDecl, d -> {
+                    List<Slot> matched = null;
+                    for (Slot ch : slots.childrenOf(parent)) {
+                        if (slots.isA(ch.declaration(), d)) {
+                            if (matched == null) matched = new ArrayList<>(1);
+                            matched.add(ch);
+                        }
+                    }
+                    return matched == null ? List.of() : List.copyOf(matched);
+                });
+    }
+    private ClaferDecl fullExtentTarget(Exp exp, Environment env) {
+        if (exp instanceof NameExp n && !env.locals().containsKey(n.name()) && !n.name().equals("root"))
+            return slots.declarations.get(n.name());
+        if (exp instanceof Join j && j.right() instanceof NameExp rn && !env.locals().containsKey(rn.name())) {
+            ClaferDecl c = slots.declarations.get(rn.name());
+            if (c == null) return null;
+            ClaferDecl leftDecl = fullExtentTarget(j.left(), env);
+            if (leftDecl != null && allParentsInExtent(c, leftDecl)) return c;
+            if (j.left() instanceof This && allParentsEqual(c, env.self())) return c;
+        }
+        return null;
+    }
+    private record DirectSlots(List<Slot> slots, boolean elidedParentAlive) {}
+    private DirectSlots resolveDirectSlots(Exp exp, Environment env) {
+        return switch (exp) {
+            case This ignored -> new DirectSlots(List.of(env.self()), temporal == null && !env.self().alive().isTrue());
+            case NameExp n -> {
+                if (env.locals().containsKey(n.name())) {
+                    Value v = env.locals().get(n.name());
+                    if (v.types().size() != 1 || v.kind() != OBJECT || !v.defined().isTrue() || v.terms().size() != 1)
+                        yield null;
+                    Term t = v.terms().getFirst();
+                    Slot s = slotOf(t.value());
+                    if (s == null) yield null;
+                    if (t.active().isTrue()) yield new DirectSlots(List.of(s), false);
+                    if (t.active().equals(s.alive())) yield new DirectSlots(List.of(s), true);
+                    yield null;
+                }
+                if (n.name().equals("root")) yield new DirectSlots(List.of(slots.root), false);
+                ClaferDecl d = slots.declarations.get(n.name());
+                yield d == null ? null : new DirectSlots(slots.extent(d), true);
+            }
+            case ParentOf p -> {
+                if (temporal != null && p.left() instanceof This) {
+                    yield env.self() == slots.root
+                            ? new DirectSlots(List.of(), false)
+                            : new DirectSlots(List.of(env.self().parent()), true);
+                }
+                yield null;
+            }
+            case Join j -> {
+                if (!(j.right() instanceof NameExp rn) || env.locals().containsKey(rn.name())) yield null;
+                ClaferDecl c = slots.declarations.get(rn.name());
+                if (c == null) yield null;
+                if (fullExtentTarget(j, env) == c) yield new DirectSlots(slots.extent(c), true);
+                DirectSlots left = resolveDirectSlots(j.left(), env);
+                if (left == null) yield null;
+                if (left.slots().isEmpty()) yield new DirectSlots(List.of(), true);
+                if (left.slots().size() == 1)
+                    yield new DirectSlots(childrenOfDecl(left.slots().getFirst(), c), true);
+                List<Slot> out = new ArrayList<>();
+                for (Slot p : left.slots()) out.addAll(childrenOfDecl(p, c));
+                yield new DirectSlots(out, true);
+            }
+            default -> null;
+        };
+    }
+    /**
+     * Direct slot-level navigation for unary child joins {@code left.child}: collapses global
+     * declaring-parent chains ({@code a.b.d.e -> extent(e)}) and avoids building intermediate
+     * relation tables and redundant {@code parent.alive() && child.alive()} conjunctions when
+     * structural parent presence implies parent liveness. Static unsat cores re-encode lazily
+     * with {@code allowFixedRefPruning = false} to retain exact parent-presence provenance.
+     */
+    private Value evaluateJoin(Join e, Environment env, boolean relation) {
+        if (!relation && e.right() instanceof NameExp rn && !env.locals().containsKey(rn.name())) {
+            ClaferDecl child = slots.declarations.get(rn.name());
+            if (child != null) {
+                if (allowFixedRefPruning && fullExtentTarget(e, env) == child) {
+                    boolean elided = !(e.left() instanceof This && (temporal != null || env.self().alive().isTrue()));
+                    if (elided && temporal == null) usedNonWeakeningPruning = true;
+                    return extentValue(child);
+                }
+                DirectSlots left = resolveDirectSlots(e.left(), env);
+                if (left != null && (!left.elidedParentAlive() || allowFixedRefPruning)) {
+                    if (left.elidedParentAlive() && temporal == null) usedNonWeakeningPruning = true;
+                    List<Slot> targetSlots;
+                    if (left.slots().isEmpty()) targetSlots = List.of();
+                    else if (left.slots().size() == 1) targetSlots = childrenOfDecl(left.slots().getFirst(), child);
+                    else {
+                        targetSlots = new ArrayList<>();
+                        for (Slot p : left.slots()) targetSlots.addAll(childrenOfDecl(p, child));
+                    }
+                    List<Term> terms = new ArrayList<>(targetSlots.size());
+                    for (Slot s : targetSlots) terms.add(new Term(s.alive(), slotIdExpr(s)));
+                    return new Value(List.of(objectType(child.name().text())), terms, ctx.mkTrue());
+                }
+            }
+        }
+        return compose(temporal != null && e.left() instanceof This ? identity(env.self())
+                : evaluateWithPolarity(e.left(), env, relation, Polarity.MIXED),
+                evaluateWithPolarity(e.right(), env, true, Polarity.MIXED));
+    }
+    private Value evaluateParentOf(ParentOf e, Environment env, boolean relation) {
+        if (!relation && e.left() instanceof This) {
+            if (env.self() == slots.root) return empty(objectType("root"));
+            Slot p = env.self().parent();
+            BoolExpr active = temporal != null ? p.alive() : env.self().alive();
+            Type parentType = objectType(p == slots.root ? "root" : p.declaration().name().text());
+            return new Value(List.of(parentType), List.of(new Term(active, slotIdExpr(p))), ctx.mkTrue());
+        }
+        return parent(temporal != null && e.left() instanceof This ? identity(env.self())
+                : evaluateWithPolarity(e.left(), env, relation, Polarity.MIXED));
     }
 
     private Value childRelation(ClaferDecl child) {
