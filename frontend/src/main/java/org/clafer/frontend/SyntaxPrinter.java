@@ -283,6 +283,15 @@ public final class SyntaxPrinter {
             inAggregateFilter = false;
         }
         switch (e) {
+            case IndexFold f -> {
+                doc(f.kind().syntax()); doc(f.local().text()); doc("in");
+                exp(10, f.low()); doc("..");
+                boolean outerFilter = inAggregateFilter;
+                inAggregateFilter = true;
+                exp(10, f.high());
+                inAggregateFilter = outerFilter;
+                doc("|"); exp(f.level(), f.body());
+            }
             case TransitionExp t -> {
                 exp(10, t.from());
                 arrow(t.arrow());

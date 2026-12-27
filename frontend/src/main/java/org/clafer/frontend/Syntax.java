@@ -480,7 +480,7 @@ public final class Syntax {
     /**
      * An expression.
      */
-    public sealed interface Exp extends Node permits TransitionExp, FilteredAggregate, Quantified, IfThenElse, Let, Pattern, Anchor,
+    public sealed interface Exp extends Node permits TransitionExp, IndexFold, FilteredAggregate, Quantified, IfThenElse, Let, Pattern, Anchor,
             Binary, Unary, QuantExp, IndexExp, TemplateApp, ClaferId, Literal, Call {
 
         /**
@@ -542,6 +542,17 @@ public final class Syntax {
         public int level() {
             return 10;
         }
+    }
+
+    /** A compile-time fold over an inclusive integer range, eliminated before resolution. */
+    public record IndexFold(SourceSpan span, IndexFoldKind kind, Ident local, Exp low, Exp high, Exp body)
+            implements Exp {
+        @Override public int level() { return kind == IndexFoldKind.Sum ? 160 : 10; }
+    }
+
+    public enum IndexFoldKind {
+        Some, All, Sum;
+        public String syntax() { return name().toLowerCase(java.util.Locale.ROOT); }
     }
 
     /** A scalar integer fold with a strict filter and a selection-guarded body. */

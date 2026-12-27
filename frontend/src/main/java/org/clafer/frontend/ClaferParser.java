@@ -4,6 +4,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -89,8 +90,13 @@ public final class ClaferParser {
             "F", "eventually", "G", "globally", "X", "next", "previous", "once", "historically",
             "max", "min", "sum", "product", "no", "not", "lone", "one", "some");
 
+    private record IndexFoldLookaheadKey(
+            int pos, int templateDepth, boolean allowCommaUnion, boolean inTypeContext,
+            boolean inCallArg, boolean inGoal, boolean inAggregateFilter, boolean inDelimited) {}
+
     private final List<Token> tokens;
     private int pos = 0;
+    private final Map<IndexFoldLookaheadKey, Boolean> indexFoldLookahead = new HashMap<>();
     private final List<Diagnostic> diagnostics = new ArrayList<>();
     private final List<Diagnostic> warnings = new ArrayList<>();
     // Parentheses are deliberately absent from Syntax. Remember them only while parsing.
@@ -911,6 +917,7 @@ public final class ClaferParser {
      * The quantifiers with a declaration, {@code if}, {@code let}.
      */
     private Exp exp1() {
+        if (!at("sum") && startsIndexFold()) return indexFold();
         Token t = peek();
         boolean all = is(t, "all");
         if (all || (t.kind() == TokenKind.KEYWORD && Quants.containsKey(t.text()) && startsDecl(peek(1), peek(2)))) {
@@ -949,6 +956,91 @@ public final class ClaferParser {
      */
     private static boolean startsDecl(Token next, Token afterNext) {
         return is(next, "disj") || (next.kind() == TokenKind.WORD && (is(afterNext, ":") || is(afterNext, ";")));
+    }
+
+    private boolean startsIndexFold() {
+        if (!(at("some") || at("all") || at("sum"))
+                || peek(1).kind() != TokenKind.WORD || !is(peek(2), "in")) {
+            return false;
+        }
+        IndexFoldLookaheadKey key = new IndexFoldLookaheadKey(
+                pos, templateDepth, allowCommaUnion, inTypeContext,
+                inCallArg, inGoal, inAggregateFilter, inDelimited);
+        Boolean cached = indexFoldLookahead.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        int savedPos = pos;
+        int savedTemplateDepth = templateDepth;
+        Token savedPendingGt = pendingGt;
+        Token savedLastSplitGt = lastSplitGt;
+        boolean savedComma = allowCommaUnion;
+        boolean savedType = inTypeContext;
+        boolean savedCallArg = inCallArg;
+        boolean savedGoal = inGoal;
+        boolean savedFilter = inAggregateFilter;
+        boolean savedDelim = inDelimited;
+        int savedDiagnostics = diagnostics.size();
+        int savedWarnings = warnings.size();
+        boolean result = false;
+        try {
+            pos += 3;
+            exp1();
+            result = at("..");
+        } catch (ParseError e) {
+            result = false;
+        } finally {
+            pos = savedPos;
+            templateDepth = savedTemplateDepth;
+            pendingGt = savedPendingGt;
+            lastSplitGt = savedLastSplitGt;
+            allowCommaUnion = savedComma;
+            inTypeContext = savedType;
+            inCallArg = savedCallArg;
+            inGoal = savedGoal;
+            inAggregateFilter = savedFilter;
+            inDelimited = savedDelim;
+            while (diagnostics.size() > savedDiagnostics) {
+                diagnostics.remove(diagnostics.size() - 1);
+            }
+            while (warnings.size() > savedWarnings) {
+                warnings.remove(warnings.size() - 1);
+            }
+        }
+        indexFoldLookahead.put(key, result);
+        return result;
+    }
+
+    private Exp indexFold() {
+        Token start = take();
+        IndexFoldKind kind = switch (start.text()) {
+            case "some" -> IndexFoldKind.Some;
+            case "all" -> IndexFoldKind.All;
+            default -> IndexFoldKind.Sum;
+        };
+        Ident local = ident("the name of an index variable");
+        if (ModelChecks.isKeywordIdent(local.text())) {
+            throw new ParseError(new Diagnostic(local.span(), "Reserved index variable name '" + local.text() + "'"));
+        }
+        expect("in");
+        Exp low = exp1();
+        expect("..");
+        boolean previousFilter = inAggregateFilter;
+        inAggregateFilter = true;
+        Exp high;
+        try {
+            high = exp1();
+        } finally {
+            inAggregateFilter = previousFilter;
+        }
+        expect("|");
+        activeParamScopes.push(Set.of(local.text()));
+        try {
+            Exp body = kind == IndexFoldKind.Sum ? exp16() : exp1();
+            return new IndexFold(from(start), kind, local, low, high, body);
+        } finally {
+            activeParamScopes.pop();
+        }
     }
 
     private Decl decl() {
@@ -1147,6 +1239,7 @@ public final class ClaferParser {
     }
 
     private Exp exp16() {
+        if (startsIndexFold()) return indexFold();
         Token t = peek();
         if ((is(t, "sum") || is(t, "product")) && peek(1).kind() == TokenKind.WORD && is(peek(2), ":")) {
             take();
@@ -1291,6 +1384,7 @@ public final class ClaferParser {
     }
 
     private Exp exp20() {
+        if (startsIndexFold()) return indexFold();
         Token t = peek();
         UnaryOp op = is(t, "sum") ? UnaryOp.Sum : is(t, "product") ? UnaryOp.Product : is(t, "#") ? UnaryOp.Card
                 : is(t, "-") ? UnaryOp.Minus : null;

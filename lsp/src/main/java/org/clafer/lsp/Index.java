@@ -318,6 +318,8 @@ final class Index {
     private String localText(Local l) {
         Positions p = self.positions();
         return switch (l.declaredBy()) {
+            case Syntax.IndexFold f -> f.kind().syntax() + " " + l.declaration().text() + " in "
+                    + text(p, f.low().span()) + ".." + text(p, f.high().span());
             case Syntax.FilteredAggregate a -> l.declaration().text() + " : " + text(p, a.domain().span());
             case Syntax.Quantified q -> l.declaration().text() + " : " + text(p, q.decl().exp().span());
             case Syntax.Let let -> "let " + l.declaration().text() + " = " + text(p, let.value().span());
@@ -784,6 +786,13 @@ final class Index {
 
         private void exp(Syntax.Exp e) {
             switch (e) {
+                case Syntax.IndexFold f -> {
+                    exp(f.low()); exp(f.high());
+                    int mark = scope.size();
+                    declare(f.local(), f, f.body().span());
+                    exp(f.body());
+                    unwind(mark);
+                }
                 case Syntax.FilteredAggregate a -> {
                     exp(a.domain());
                     int mark = scope.size();
