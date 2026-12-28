@@ -1,0 +1,1 @@
+Release temporary type-resolution caches after each quantified declaration alternative, including captured `let` and navigation contexts. Deeply nested invalid quantifiers now report their type error without retaining every failed attempt until the enclosing expression finishes.

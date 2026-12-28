@@ -660,7 +660,11 @@ from false counterexamples; neither is reported as an assertion holding.
   `bv64`, `bv65`, `bv128`) lower directly to Z3's native `BitVecSort(N)` (`QF_BV`).
   Hex (`0x...`) and binary (`0b...`) integer literals with optional `_` digit separators
   are supported and contextually coerced to the expected `bv<N>` width when in
-  `[-2^(N-1), 2^N - 1]`. Widths never coerce implicitly and cannot mix with symbolic
+  `[-2^(N-1), 2^N - 1]`. Closed constant integer expressions using `+`, `-`, `*`, `/`,
+  `%`, and unary `-` are folded with exact integer arithmetic before range-checking (so
+  `255 + 1` is rejected for `bv8`), whereas expressions containing bitvector or
+  conditional subexpressions (such as `(255 ^ 0) + 1` or
+  `(if f then 255 else 255) + 1`) wrap modulo $2^N$. Widths never coerce implicitly and cannot mix with symbolic
   `integer` without explicit `bv<N>(expr)`, `toUInt(x)`, `toSInt(x)`, `zext(x, W)`,
   `sext(x, W)`, `extract(x, hi, lo)`, or `bvconcat(a, b, ...)`.
   The indices of `extract` and target widths of `zext`/`sext` accept constant integer
@@ -677,8 +681,11 @@ from false counterexamples; neither is reported as an assertion holding.
   require an immediately adjacent `(` (`extract(x, 7, 0)`) so whitespace-separated
   constraints such as `[ extract (a = b) ]` remain unambiguous. `&` has bitwise precedence
   (below `+`, `-`, shifts, `.`, and `++`) while retaining deprecated set intersection on
-  non-bitvectors (including `some A & B`); use `**` when mixing set intersection with `#`,
-  `++`, or `.`. Division and remainder by zero are strictly undefined,
+  non-bitvectors outside a bitvector context (including `some A & B`); inside an expected
+  `bv<N>` context or `bv<N>(...)` call, `&` is always bitwise `bvand` (so `bv8(6 & 3)` is
+  `0x02`, and `bv8(n & 5)` with an `integer` `n` is rejected rather than interpreted as
+  set intersection). Use `**` when mixing set intersection with `#`, `++`, or `.`.
+  Division and remainder by zero are strictly undefined,
   as is scalar extraction of an empty or multi-valued bitvector collection. `sum` and
   `product` fold modulo $2^N$ with identities `0` and `1`; `min`, `max`, and Pareto
   objectives compare unsigned. Bitvector values print in zero-padded hex (`0x...`) and
