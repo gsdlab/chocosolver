@@ -1,0 +1,1 @@
+Static loop and template elaboration now constant-folds closed integer arithmetic expressions (`+`, `-`, `*`, `/`, `%`, unary `-`) introduced by static parameter/index substitution, avoiding unfolded expressions like `(0 + 1)` in generated IR (fixes #319).

@@ -1355,6 +1355,60 @@ public class IndexedSequencesTest {
         assertEquals(List.of(), ToIr.toIr(source).messages());
     }
 
+    @Test
+    public void loopSubstitutionFoldsClosedIntegerArithmetic() {
+        String loopSource = """
+                abstract Golfer
+                    rank -> integer
+                p[4] : Golfer
+                for i in 0..3
+                    [ p[i].rank = i + 1 ]
+                """;
+        String literalSource = """
+                abstract Golfer
+                    rank -> integer
+                p[4] : Golfer
+                [ p[0].rank = 1 ]
+                [ p[1].rank = 2 ]
+                [ p[2].rank = 3 ]
+                [ p[3].rank = 4 ]
+                """;
+        assertSameModel(literalSource, loopSource);
+
+        String complexOps = """
+                a[4] -> integer
+                for i in 0..3
+                    [ a[i] = (i * 2 + (3 - 1)) / 2 + (i % 2) ]
+                b[3] -> integer
+                for i in -1..1
+                    [ b[i + 1] = -i ]
+                """;
+        ToIr.Result res = ToIr.toIr(complexOps);
+        assertEquals(List.of(), res.messages());
+        String explicit = ExplicitPrinter.print(res.model(), false);
+        assertFalse("Unfolded loop arithmetic leaked into explicit IR:\n" + explicit,
+                explicit.contains(" + ") || explicit.contains(" * ") || explicit.contains(" / ")
+                        || explicit.contains(" % ") || explicit.contains("-(-"));
+        assertTrue(explicit, explicit.contains("b_0.dref = 1"));
+        assertTrue(explicit, explicit.contains("b_1.dref = 0"));
+        assertTrue(explicit, explicit.contains("b_2.dref = -1"));
+
+        // Division/remainder by zero must not crash static expansion (remains unfolded).
+        String divByZero = """
+                x -> integer
+                for i in 0..0
+                    [ x = 1 / i ]
+                """;
+        assertEquals(List.of(), ToIr.toIr(divByZero).messages());
+
+        // Bitvector contextual range checks still fail on folded out-of-range constants.
+        assertDiagnostic("""
+                x -> bv8
+                for i in 1..1
+                    [ x = 255 + i ]
+                """, "does not fit in bv8");
+    }
+
     private static void assertSameModel(String expected, String actual) {
         ToIr.Result a = ToIr.toIr(expected), b = ToIr.toIr(actual);
         assertEquals(List.of(), a.messages());

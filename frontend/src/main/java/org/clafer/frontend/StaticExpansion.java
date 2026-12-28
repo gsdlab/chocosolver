@@ -1137,9 +1137,27 @@ final class StaticExpansion {
                         p.scope().map(s -> new PatternScope(s.span(), s.kind(),
                                 s.exps().stream().map(x -> substExp(x, scope, env)).toList())));
                 case Anchor a -> new Anchor(a.span(), a.initially(), substExp(a.exp(), scope, env));
-                case Binary b -> new Binary(b.span(), b.op(),
-                        substExp(b.left(), scope, env), substExp(b.right(), scope, env));
-                case Unary u -> new Unary(u.span(), u.op(), substExp(u.exp(), scope, env));
+                case Binary b -> {
+                    Exp left = substExp(b.left(), scope, env);
+                    Exp right = substExp(b.right(), scope, env);
+                    if (!env.isEmpty() && (left != b.left() || right != b.right())) {
+                        Exp folded = tryFoldStaticIntBinary(b.span(), b.op(), left, right);
+                        if (folded != null) {
+                            yield folded;
+                        }
+                    }
+                    yield new Binary(b.span(), b.op(), left, right);
+                }
+                case Unary u -> {
+                    Exp inner = substExp(u.exp(), scope, env);
+                    if (!env.isEmpty() && inner != u.exp() && u.op() == UnaryOp.Minus) {
+                        java.math.BigInteger v = tryEvalFoldableInt(inner);
+                        if (v != null && v.bitLength() <= MAX_FOLD_INT_BITS) {
+                            yield bigIntToSyntaxExp(u.span(), v.negate());
+                        }
+                    }
+                    yield new Unary(u.span(), u.op(), inner);
+                }
                 case QuantExp q -> new QuantExp(q.span(), q.quant(), substExp(q.exp(), scope, env));
                 case Call c -> new Call(c.span(), c.function(),
                         c.args().stream().map(x -> substExp(x, scope, env)).toList());
@@ -3763,6 +3781,84 @@ final class StaticExpansion {
 
         private static ClaferId claferIdAt(SourceSpan span, String name) {
             return new ClaferId(span, new Name(span, List.of(new Ident(span, name))));
+        }
+
+        private static final int MAX_FOLD_INT_BITS = 256;
+
+        private static Exp tryFoldStaticIntBinary(SourceSpan span, BinaryOp op, Exp left, Exp right) {
+            if (op != BinaryOp.Add && op != BinaryOp.Sub && op != BinaryOp.Mul
+                    && op != BinaryOp.Div && op != BinaryOp.Rem) {
+                return null;
+            }
+            java.math.BigInteger l = tryEvalFoldableInt(left);
+            if (l == null) {
+                return null;
+            }
+            java.math.BigInteger r = tryEvalFoldableInt(right);
+            if (r == null) {
+                return null;
+            }
+            java.math.BigInteger result = switch (op) {
+                case Add -> l.add(r);
+                case Sub -> l.subtract(r);
+                case Mul -> l.multiply(r);
+                case Div -> r.signum() == 0 ? null : l.divide(r);
+                case Rem -> r.signum() == 0 ? null : l.remainder(r);
+                default -> null;
+            };
+            if (result == null || result.bitLength() > MAX_FOLD_INT_BITS) {
+                return null;
+            }
+            return bigIntToSyntaxExp(span, result);
+        }
+
+        private static java.math.BigInteger tryEvalFoldableInt(Exp exp) {
+            return switch (exp) {
+                case Literal l -> {
+                    if (l.kind() != LiteralKind.Int) {
+                        yield null;
+                    }
+                    try {
+                        java.math.BigInteger v = BitVec.parseIntegerLiteral(l.text());
+                        yield v.bitLength() <= MAX_FOLD_INT_BITS ? v : null;
+                    } catch (NumberFormatException e) {
+                        yield null;
+                    }
+                }
+                case Unary u when u.op() == UnaryOp.Minus -> {
+                    java.math.BigInteger v = tryEvalFoldableInt(u.exp());
+                    yield v != null && v.bitLength() <= MAX_FOLD_INT_BITS ? v.negate() : null;
+                }
+                case Binary b when b.op() == BinaryOp.Add || b.op() == BinaryOp.Sub
+                        || b.op() == BinaryOp.Mul || b.op() == BinaryOp.Div || b.op() == BinaryOp.Rem -> {
+                    java.math.BigInteger l = tryEvalFoldableInt(b.left());
+                    if (l == null) {
+                        yield null;
+                    }
+                    java.math.BigInteger r = tryEvalFoldableInt(b.right());
+                    if (r == null) {
+                        yield null;
+                    }
+                    java.math.BigInteger res = switch (b.op()) {
+                        case Add -> l.add(r);
+                        case Sub -> l.subtract(r);
+                        case Mul -> l.multiply(r);
+                        case Div -> r.signum() == 0 ? null : l.divide(r);
+                        case Rem -> r.signum() == 0 ? null : l.remainder(r);
+                        default -> null;
+                    };
+                    yield res != null && res.bitLength() <= MAX_FOLD_INT_BITS ? res : null;
+                }
+                default -> null;
+            };
+        }
+
+        private static Exp bigIntToSyntaxExp(SourceSpan span, java.math.BigInteger value) {
+            if (value.signum() < 0) {
+                return new Unary(span, UnaryOp.Minus,
+                        new Literal(span, LiteralKind.Int, value.negate().toString()));
+            }
+            return new Literal(span, LiteralKind.Int, value.toString());
         }
 
         private static Exp withSpan(Exp exp, SourceSpan span) {
