@@ -451,6 +451,73 @@ public class SetElementBoundsRegressionTest {
         assertEquals(2, countIrSolutions(mIte, true));
     }
 
+    @Test
+    public void zeroScaledPartialMulPrefixSuffixAndSharedDagWorkSoundly() throws Exception {
+        // Real .cfr regression: 0 * (6 / x) <= 0 and (6 / x) * 0 <= 0 must not NPE in IrCompiler.visit(IrMul).
+        String[] zeroMulModels = {
+            "x -> integer\n[ x >= -1 && x <= 1 ]\na ?\n    [ 0 * (6 / x) <= 0 ]\n",
+            "x -> integer\n[ x >= -1 && x <= 1 ]\na ?\n    [ (6 / x) * 0 <= 0 ]\n",
+            "x -> integer\n[ x >= -1 && x <= 1 ]\na ?\n    [ 0 * (6 / x) < 1 ]\n"
+        };
+        for (String model : zeroMulModels) {
+            assertEquals("Zero-scaled division mismatch for:\n" + model,
+                    countZ3(model), countChoco(model, ClaferOption.Default));
+        }
+
+        // IR-level: 0 * partial and partial * 0 must keep side-conditions even when reified or inside IrAdd.
+        IrIntVar idx = Irs.boundInt("idx", -2, 2);
+        IrIntExpr singleInt = Irs.element(new IrIntExpr[]{Irs.constant(7)}, idx);
+        var range = Domains.boundDomain(-16, 15);
+        IrBoolExpr[] zeroMulConstraints = {
+            Irs.equal(Irs.mul(Irs.Zero, singleInt, range), 0),
+            Irs.equal(Irs.mul(singleInt, Irs.Zero, range), 0),
+            Irs.equal(Irs.add(Irs.mul(Irs.Zero, singleInt, range), 1), 1),
+            Irs.lessThanEqual(Irs.mul(Irs.Zero, singleInt, range), 0)
+        };
+        for (IrBoolExpr c : zeroMulConstraints) {
+            IrModule m = new IrModule();
+            m.addVariable(idx);
+            m.addConstraint(c);
+            Model choco = new Model();
+            var map = IrCompiler.compile(m, choco);
+            int sols = 0;
+            while (choco.getSolver().solve()) {
+                assertEquals("Constraint " + c + " must keep idx == 0", 0, map.getValue(idx));
+                sols++;
+            }
+            assertEquals("Expected single solution for " + c, 1, sols);
+        }
+
+        // Prefix/suffix with empty partial string element must keep idx == 0.
+        IrStringExpr emptyStrElem = Irs.element(new IrStringExpr[]{Irs.EmptyString}, idx);
+        for (IrBoolExpr c : new IrBoolExpr[]{
+            Irs.prefix(emptyStrElem, Irs.constant("abc")),
+            Irs.suffix(emptyStrElem, Irs.constant("abc"))
+        }) {
+            assertNotEquals(Irs.True, c);
+            IrModule m = new IrModule();
+            m.addVariable(idx);
+            m.addConstraint(c);
+            Model choco = new Model();
+            var map = IrCompiler.compile(m, choco);
+            int sols = 0;
+            while (choco.getSolver().solve()) {
+                assertEquals(0, map.getValue(idx));
+                sols++;
+            }
+            assertEquals(1, sols);
+        }
+
+        // Deep shared DAG (30 levels -> 2^30 paths without memoization) must resolve in linear time.
+        IrIntExpr dag = Irs.boundInt("leaf", 0, 1);
+        for (int i = 0; i < 30; i++) {
+            IrBoolVar flag = Irs.bool("f" + i);
+            dag = Irs.ternary(flag, Irs.add(dag, 1), Irs.add(dag, 2));
+        }
+        assertTrue(IrUtil.isAlwaysDefined(dag));
+        assertTrue(IrUtil.isAlwaysDefined(dag));
+    }
+
     private static int countIrSolutions(IrModule module, boolean optimize) {
         Model choco = new Model();
         if (optimize) {

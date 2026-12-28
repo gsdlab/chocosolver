@@ -10,6 +10,7 @@ import org.clafer.domain.BoolDomain;
 public abstract class IrAbstractBool implements IrBoolExpr {
 
     private final BoolDomain domain;
+    byte alwaysDefined;
 
     public IrAbstractBool(BoolDomain domain) {
         this.domain = Check.notNull(domain);

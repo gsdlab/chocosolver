@@ -13,6 +13,7 @@ public abstract class IrAbstractSetArray implements IrSetArrayExpr {
 
     private final Domain[] envDomains, kerDomains, cardDomains;
     private final boolean isConstant;
+    byte alwaysDefined;
 
     IrAbstractSetArray(Domain[] envDomains, Domain[] kerDomains, Domain[] cardDomains) {
         if (envDomains.length != kerDomains.length) {
@@ -49,7 +50,7 @@ public abstract class IrAbstractSetArray implements IrSetArrayExpr {
 
     @Override
     public boolean isConstant() {
-        return isConstant;
+        return isConstant && IrUtil.isAlwaysDefined(this);
     }
 
     @Override

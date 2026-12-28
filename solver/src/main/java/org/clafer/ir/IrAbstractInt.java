@@ -10,6 +10,7 @@ import org.clafer.domain.Domain;
 public abstract class IrAbstractInt implements IrIntExpr {
 
     private final Domain domain;
+    byte alwaysDefined;
 
     public IrAbstractInt(Domain domain) {
         this.domain = Check.notNull(domain);

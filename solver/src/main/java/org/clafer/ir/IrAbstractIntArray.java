@@ -12,6 +12,7 @@ public abstract class IrAbstractIntArray implements IrIntArrayExpr {
 
     private final Domain[] domains;
     private final boolean isConstant;
+    byte alwaysDefined;
 
     IrAbstractIntArray(Domain[] domains) {
         this.domains = Check.noNulls(domains);
@@ -30,7 +31,7 @@ public abstract class IrAbstractIntArray implements IrIntArrayExpr {
 
     @Override
     public boolean isConstant() {
-        return isConstant;
+        return isConstant && IrUtil.isAlwaysDefined(this);
     }
 
     @Override
