@@ -388,12 +388,12 @@ final class ExpressionEncoder {
         Value evaluated = switch (exp) {
             case This e -> object(env.self());
             case NameExp e -> {
-                if (env.locals().containsKey(e.name())) yield env.locals().get(e.name());
+                if (!relation && env.locals().containsKey(e.name())) yield env.locals().get(e.name());
                 if (e.name().equals("root")) yield object(slots.root);
                 ClaferDecl d = slots.declarations.get(e.name());
-                if (d == null) throw new UnsupportedModel(e.span(), "name " + e.name());
-                if (relation) yield childRelation(d);
-                yield extentValue(d);
+                if (d != null) yield relation ? childRelation(d) : extentValue(d);
+                if (relation && env.locals().containsKey(e.name())) yield env.locals().get(e.name());
+                throw new UnsupportedModel(e.span(), "name " + e.name());
             }
             case IntLit e -> single(INTEGER, ctx.mkInt(e.value()), ctx.mkTrue());
             case BitVecLit e -> single(BITVEC, e.width(), ctx.mkBV(e.value().toString(), e.width()), ctx.mkTrue());
@@ -572,7 +572,7 @@ final class ExpressionEncoder {
     private ClaferDecl fullExtentTarget(Exp exp, Environment env) {
         if (exp instanceof NameExp n && !env.locals().containsKey(n.name()) && !n.name().equals("root"))
             return slots.declarations.get(n.name());
-        if (exp instanceof Join j && j.right() instanceof NameExp rn && !env.locals().containsKey(rn.name())) {
+        if (exp instanceof Join j && j.right() instanceof NameExp rn) {
             ClaferDecl c = slots.declarations.get(rn.name());
             if (c == null) return null;
             ClaferDecl leftDecl = fullExtentTarget(j.left(), env);
@@ -610,7 +610,7 @@ final class ExpressionEncoder {
                 yield null;
             }
             case Join j -> {
-                if (!(j.right() instanceof NameExp rn) || env.locals().containsKey(rn.name())) yield null;
+                if (!(j.right() instanceof NameExp rn)) yield null;
                 ClaferDecl c = slots.declarations.get(rn.name());
                 if (c == null) yield null;
                 if (fullExtentTarget(j, env) == c) yield new DirectSlots(slots.extent(c), true);
@@ -634,7 +634,7 @@ final class ExpressionEncoder {
      * with {@code allowFixedRefPruning = false} to retain exact parent-presence provenance.
      */
     private Value evaluateJoin(Join e, Environment env, boolean relation) {
-        if (!relation && e.right() instanceof NameExp rn && !env.locals().containsKey(rn.name())) {
+        if (!relation && e.right() instanceof NameExp rn) {
             ClaferDecl child = slots.declarations.get(rn.name());
             if (child != null) {
                 if (allowFixedRefPruning && fullExtentTarget(e, env) == child) {
@@ -1919,7 +1919,7 @@ final class ExpressionEncoder {
                 Slot refSlot;
                 boolean parentLive;
                 Type leftType;
-                if (d.left() instanceof Join j && j.right() instanceof NameExp child && !env.locals().containsKey(child.name())) {
+                if (d.left() instanceof Join j && j.right() instanceof NameExp child) {
                     SlotAccess parent = resolveSlotAccess(j.left(), env);
                     if (parent == null) yield null;
                     refSlot = analysis.uniqueChild(parent.slot(), child.name());
@@ -1977,7 +1977,7 @@ final class ExpressionEncoder {
                 yield slots.declarations.containsKey(e.name()) ? objectType(e.name()) : null;
             }
             case Join e -> {
-                if (!(e.right() instanceof NameExp child) || env.locals().containsKey(child.name())
+                if (!(e.right() instanceof NameExp child)
                         || !slots.declarations.containsKey(child.name())) yield null;
                 yield objectType(child.name());
             }
@@ -2023,7 +2023,7 @@ final class ExpressionEncoder {
                 yield new SlotAccess(inner.slot().parent(), live, usedFact);
             }
             case Join e -> {
-                if (!(e.right() instanceof NameExp child) || env.locals().containsKey(child.name())) yield null;
+                if (!(e.right() instanceof NameExp child)) yield null;
                 SlotAccess parent = resolveSlotAccess(e.left(), env);
                 if (parent == null) yield null;
                 Slot c = analysis.uniqueChild(parent.slot(), child.name());

@@ -995,6 +995,9 @@ final class AlloyLtl {
             }
             case IClaferId id -> {
                 String sid = id.sident();
+                if (id.local()) {
+                    return cs(sid);
+                }
                 switch (sid) {
                     case "integer", "int", "string" -> {
                         return cs("Int");
@@ -1013,9 +1016,6 @@ final class AlloyLtl {
                     }
                     default -> {
                     }
-                }
-                if (id.local()) {
-                    return cs(sid);
                 }
                 if (!sid.isEmpty() && "~@(".indexOf(sid.charAt(0)) >= 0) {
                     return cs(sid);
@@ -1341,7 +1341,7 @@ final class AlloyLtl {
             return new Nav(adjustIExp(resPath, x), resPath);
         }
         if (x instanceof IClaferId id) {
-            if (id.sident().equals(parentIdent)) {
+            if (!id.local() && id.sident().equals(parentIdent)) {
                 List<String> parentPath;
                 IClafer c = findIClafer(resPath.get(0));
                 Optional<IClafer> p = c == null ? Optional.empty() : parentOf(c);

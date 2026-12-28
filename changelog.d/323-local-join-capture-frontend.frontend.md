@@ -1,0 +1,1 @@
+The frontend type resolver no longer lets a local variable shadow the child clafer type on the right-hand side of a join (such as `c.c.dref` or implicit dereference `c.c = 1` when a local is also named `c`) (fixes #323).

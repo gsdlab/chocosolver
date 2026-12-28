@@ -2929,7 +2929,7 @@ final class Resolver {
                         return List.of(Alt.err(pos, "'" + i.id() + "' is not a child of type '" + parentId + "'"));
                     }
                 }
-                P result = p.withType(typeOfUid(cx, i.id()));
+                P result = p.withType(cx.curPath() != null ? new TClafer(List.of(i.id())) : typeOfUid(cx, i.id()));
                 List<Alt> out = new ArrayList<>();
                 out.add(Alt.ok(result));
                 if (i.top()) {

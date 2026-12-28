@@ -1,0 +1,1 @@
+Z3 no longer lets quantifier, `let`, or comprehension locals capture child clafer names on the right-hand side of joins or inside relational operators (`inverse`, `closure`, `rclosure`) when a local has the same name as a child clafer (fixes #323).

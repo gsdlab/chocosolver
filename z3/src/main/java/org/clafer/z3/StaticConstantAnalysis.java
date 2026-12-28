@@ -404,7 +404,7 @@ final class StaticConstantAnalysis {
             case Join e -> {
                 Type left = staticDefinedType(e.left(), selfType, localTypes);
                 if (left == null || left.kind() != Kind.OBJECT) yield null;
-                if (!(e.right() instanceof NameExp n) || localTypes.containsKey(n.name())
+                if (!(e.right() instanceof NameExp n)
                         || !slots.declarations.containsKey(n.name())) yield null;
                 yield new Type(Kind.OBJECT, n.name());
             }

@@ -162,6 +162,10 @@ final class TemporalEncoding {
     }
     private static Ir.Exp restoreThis(Ir.Exp expression, String local) {
         if (expression instanceof Ir.NameExp n && n.name().equals(local)) return new Ir.This(n.span());
+        if (expression instanceof Ir.Join j) {
+            return new Ir.Join(j.span(), restoreThis(j.left(), local),
+                    j.right() instanceof Ir.NameExp ? j.right() : restoreThis(j.right(), local));
+        }
         if (expression instanceof Ir.Call c && c.isLet() && ((Ir.NameExp) c.args().getFirst()).name().equals(local))
             return new Ir.Call(c.span(), c.function(), List.of(c.args().getFirst(),
                     restoreThis(c.args().get(1), local), c.args().get(2)));

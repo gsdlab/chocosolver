@@ -607,10 +607,12 @@ public final class ToAst {
     }
 
     private AstExpr name(Ir.NameExp e, boolean relation) {
-        for (Map<String, AstExpr> scope : locals) {
-            AstExpr local = scope.get(e.name());
-            if (local != null) {
-                return local;
+        if (!relation) {
+            for (Map<String, AstExpr> scope : locals) {
+                AstExpr local = scope.get(e.name());
+                if (local != null) {
+                    return local;
+                }
             }
         }
         AstClafer clafer = clafer(e.span(), e.name());

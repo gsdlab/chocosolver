@@ -135,9 +135,10 @@ final class AlloyInput {
         }
 
         Map<String, String> names = AlloyNames.alloyNames(uids(elements));
-        AlloyInput in = new AlloyInput(names);
+        AlloyInput in = new AlloyInput(names, literals);
         in.lowering = lowering;
         in.collect(elements, null);
+        in.collectLocalNames(elements, coreAssertions);
         IClafer root = new IClafer(AlloyLtl.rootIdent, false, null, null, new Interval(1, 1), new Interval(0, -1), "");
         in.uidMap.put(root.uid, root);
         for (Element e : elements) {
@@ -212,6 +213,10 @@ final class AlloyInput {
     private static Exp localToThis(Exp e) {
         if (e instanceof NameExp n && n.name().equals(ThisLocal)) {
             return new Ir.This(n.span());
+        }
+        if (e instanceof Join j) {
+            return new Join(j.span(), localToThis(j.left()),
+                    j.right() instanceof NameExp ? j.right() : localToThis(j.right()));
         }
         return mapChildren(e, AlloyInput::localToThis);
     }
@@ -596,6 +601,9 @@ final class AlloyInput {
     // ----------------------------------------------------------------------
     private org.clafer.frontend.GuardedCore lowering;
     private final Map<String, String> names;
+    private final Set<String> enumLiterals;
+    private final Set<String> aliveNames = new HashSet<>();
+    private final Set<String> rawLocalNames = new HashSet<>();
     private final Map<String, IClafer> uidMap = new HashMap<>();
     /**
      * The clafers of the core by their UIDs, for the types.
@@ -608,12 +616,92 @@ final class AlloyInput {
      */
     private final Map<String, Integer> strings = new LinkedHashMap<>();
 
-    private AlloyInput(Map<String, String> names) {
+    private record Local(IType type, String alloyName) {
+    }
+
+    private AlloyInput(Map<String, String> names, Set<String> rawEnumLiterals) {
         this.names = names;
+        this.enumLiterals = new HashSet<>();
+        rawEnumLiterals.forEach(lit -> this.enumLiterals.add(names.getOrDefault(lit, lit)));
     }
 
     private String r(String uid) {
         return names.getOrDefault(uid, uid);
+    }
+
+    private void collectLocalNames(List<Element> elements, List<NestedAssertion> assertions) {
+        for (String uid : decls.keySet()) {
+            aliveNames.add(AlloyLtl.aliveName(r(uid)));
+        }
+        collectLocalNamesInElements(elements);
+        for (NestedAssertion a : assertions) {
+            collectLocalNamesInExp(a.exp());
+        }
+    }
+
+    private void collectLocalNamesInElements(List<Element> elements) {
+        for (Element e : elements) {
+            switch (e) {
+                case ClaferDecl c -> collectLocalNamesInElements(c.elements());
+                case Constraint k -> collectLocalNamesInExp(k.exp());
+                case RootBlock b -> b.constraints().forEach(k -> collectLocalNamesInExp(k.exp()));
+                default -> {
+                }
+            }
+        }
+    }
+
+    private void collectLocalNamesInExp(Exp e) {
+        switch (e) {
+            case Quantified q -> {
+                for (Ir.Decl d : q.decls()) {
+                    d.locals().forEach(l -> rawLocalNames.add(l.text()));
+                    collectLocalNamesInExp(d.set());
+                }
+                collectLocalNamesInExp(q.body());
+            }
+            case Ir.FilteredAggregate a -> {
+                rawLocalNames.add(a.local().text());
+                collectLocalNamesInExp(a.domain());
+                collectLocalNamesInExp(a.filter());
+                collectLocalNamesInExp(a.body());
+            }
+            case Ir.Call c when c.isLet() -> {
+                rawLocalNames.add(((NameExp) c.args().getFirst()).name());
+                collectLocalNamesInExp(c.args().get(1));
+                collectLocalNamesInExp(c.args().get(2));
+            }
+            default -> {
+                List<Exp> children = new ArrayList<>();
+                mapChildren(e, x -> {
+                    children.add(x);
+                    return x;
+                });
+                children.forEach(this::collectLocalNamesInExp);
+            }
+        }
+    }
+
+    private boolean localCollides(String candidate) {
+        return AlloyNames.alloyReserved.contains(candidate)
+                || AlloyNames.looksGenerated(candidate)
+                || candidate.equals(AlloyLtl.rootIdent)
+                || aliveNames.contains(candidate)
+                || enumLiterals.contains(candidate);
+    }
+
+    private String safeLocal(String raw, Map<String, Local> locals) {
+        if (!localCollides(raw)) {
+            return raw;
+        }
+        Set<String> active = new HashSet<>();
+        locals.values().forEach(l -> active.add(l.alloyName()));
+        for (int n = 1; ; n++) {
+            String candidate = raw + "_" + n;
+            if (!localCollides(candidate) && !rawLocalNames.contains(candidate) && !active.contains(candidate)) {
+                return candidate;
+            }
+        }
     }
 
     private static List<String> uids(List<Element> elements) {
@@ -902,11 +990,11 @@ final class AlloyInput {
      * The compiler's typed expression of an explicit expression in the
      * context of a clafer (Alloy name).
      */
-    private PExp conv(Exp e, String ctx, Map<String, IType> locals) {
+    private PExp conv(Exp e, String ctx, Map<String, Local> locals) {
         return conv(e, ctx, locals, false);
     }
 
-    private PExp conv(Exp e, String ctx, Map<String, IType> locals, boolean relation) {
+    private PExp conv(Exp e, String ctx, Map<String, Local> locals, boolean relation) {
         try {
             return convert(e, ctx, locals, relation);
         } catch (Unsupported failure) {
@@ -914,12 +1002,12 @@ final class AlloyInput {
         }
     }
 
-    private PExp convert(Exp e, String ctx, Map<String, IType> locals, boolean relation) {
+    private PExp convert(Exp e, String ctx, Map<String, Local> locals, boolean relation) {
         SourceSpan s = e.span();
         return switch (e) {
             case Ir.This x -> new PExp(clafer(ctx), x, s, new IClaferId(AlloyLtl.thisIdent, true, false));
-            case NameExp x -> relation && !locals.containsKey(x.name()) && !x.name().equals("root")
-                    && !AlloyLtl.isPrimitive(x.name())
+            case NameExp x -> relation && !x.name().equals("root") && !AlloyLtl.isPrimitive(x.name())
+                    && decls.containsKey(x.name())
                     ? childRelation(x, x.name())
                     : name(x, x.name(), locals);
             // the compiler keeps a negative number as the negation of a literal, -(1)
@@ -944,7 +1032,7 @@ final class AlloyInput {
                     yield new PExp(new TMap(dom, rng), x, s, new IFunExp(".", List.of(l, r)));
                 }
                 PExp l = conv(x.left(), ctx, locals, false);
-                if (x.right() instanceof NameExp n && !locals.containsKey(n.name())) {
+                if (x.right() instanceof NameExp n && decls.containsKey(n.name())) {
                     String u = r(n.name());
                     // root.x: the compiler's x is a top-level name
                     boolean top = x.left() instanceof NameExp ln && ln.name().equals(AlloyLtl.rootIdent)
@@ -1015,20 +1103,25 @@ final class AlloyInput {
             }
             case Ir.FilteredAggregate a -> {
                 PExp domain = conv(a.domain(), ctx, locals);
-                Map<String, IType> inner = new HashMap<>(locals);
-                inner.put(a.local().text(), domain.type());
-                PExp local = new PExp(domain.type(), a, s, new IClaferId(a.local().text(), false, true));
+                Map<String, Local> inner = new HashMap<>(locals);
+                String alloyLocal = safeLocal(a.local().text(), inner);
+                inner.put(a.local().text(), new Local(domain.type(), alloyLocal));
+                PExp local = new PExp(domain.type(), a, s, new IClaferId(alloyLocal, false, true));
                 yield new PExp(TPrim.TInteger, a, s, new IFunExp(a.product() ? "$filteredProduct" : "$filteredSum",
                         List.of(local, domain, conv(a.filter(), ctx, inner), conv(a.body(), ctx, inner))));
             }
             case Quantified x -> {
-                Map<String, IType> inner = new HashMap<>(locals);
+                Map<String, Local> inner = new HashMap<>(locals);
                 List<IDecl> ds = new ArrayList<>();
                 for (Ir.Decl d : x.decls()) {
                     PExp set = conv(d.set(), ctx, inner);
-                    List<String> ls = d.locals().stream().map(Ir.Name::text).toList();
-                    ds.add(new IDecl(d.disjoint(), ls, set));
-                    ls.forEach(l -> inner.put(l, set.type()));
+                    List<String> alloyLocals = new ArrayList<>(d.locals().size());
+                    for (Ir.Name l : d.locals()) {
+                        String alloyLocal = safeLocal(l.text(), inner);
+                        alloyLocals.add(alloyLocal);
+                        inner.put(l.text(), new Local(set.type(), alloyLocal));
+                    }
+                    ds.add(new IDecl(d.disjoint(), alloyLocals, set));
                 }
                 yield new PExp(TPrim.TBoolean, x, s, new IDeclPExp(x.quantifier(), ds, conv(x.body(), ctx, inner)));
             }
@@ -1047,10 +1140,11 @@ final class AlloyInput {
                 if (!x.isLet()) throw new Unsupported("the function " + x.function());
                 String name = ((NameExp) x.args().getFirst()).name();
                 PExp value = conv(x.args().get(1), ctx, locals);
-                Map<String, IType> inner = new HashMap<>(locals);
-                inner.put(name, value.type());
+                Map<String, Local> inner = new HashMap<>(locals);
+                String alloyLocal = safeLocal(name, inner);
+                inner.put(name, new Local(value.type(), alloyLocal));
                 PExp body = conv(x.args().get(2), ctx, inner);
-                yield new PExp(body.type(), x, s, new ILet(name, value, body));
+                yield new PExp(body.type(), x, s, new ILet(alloyLocal, value, body));
             }
             case Ir.RelationOf x -> {
                 String u = r(x.clafer().text());
@@ -1082,10 +1176,11 @@ final class AlloyInput {
         return new PExp(new TMap(parentType(u), clafer(u)), x, x.span(), new IClaferId(u, false, false));
     }
 
-    private PExp name(Exp x, String n, Map<String, IType> locals) {
+    private PExp name(Exp x, String n, Map<String, Local> locals) {
         SourceSpan s = x.span();
         if (locals.containsKey(n)) {
-            return new PExp(locals.get(n), x, s, new IClaferId(n, false, true));
+            Local local = locals.get(n);
+            return new PExp(local.type(), x, s, new IClaferId(local.alloyName(), false, true));
         }
         return switch (n) {
             case "root" -> new PExp(clafer(AlloyLtl.rootIdent), x, s, new IClaferId(n, true, false));
@@ -1119,7 +1214,7 @@ final class AlloyInput {
         return new PExp(target, x, x.span(), new IFunExp(".", List.of(l, relation)));
     }
 
-    private PExp binary(Binary x, String ctx, Map<String, IType> locals, boolean relation) {
+    private PExp binary(Binary x, String ctx, Map<String, Local> locals, boolean relation) {
         String op = switch (x.op()) {
             case ADD -> "+";
             case SUB -> "-";
