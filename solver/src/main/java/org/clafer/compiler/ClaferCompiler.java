@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -149,8 +150,89 @@ public class ClaferCompiler {
         return vars;
     }
 
-    private static List<IntVar> getDecisionVars(List<AstClafer> clafer, ClaferSolutionMap map) {
-        return clafer.stream().flatMap(x -> getDecisionVars(x, map).stream()).collect(Collectors.toList());
+    private static List<IntVar> getDecisionVars(List<AstClafer> clafers, ClaferSolutionMap map) {
+        var analysis = map.getAstSolution().getAnalysis();
+        Map<AstClafer, List<AstConcreteClafer>> singletonGroupsByParent = null;
+        for (AstClafer clafer : clafers) {
+            if (clafer instanceof AstConcreteClafer concrete
+                    && Format.SingletonGroup.equals(analysis.getFormat(concrete))) {
+                if (singletonGroupsByParent == null) {
+                    singletonGroupsByParent = new HashMap<>();
+                }
+                singletonGroupsByParent
+                        .computeIfAbsent(concrete.getParent(), unused -> new ArrayList<>())
+                        .add(concrete);
+            }
+        }
+        if (singletonGroupsByParent == null) {
+            return clafers.stream().flatMap(x -> getDecisionVars(x, map).stream()).collect(Collectors.toList());
+        }
+        Set<AstClafer> emittedParents = new HashSet<>();
+        List<IntVar> vars = new ArrayList<>();
+        for (AstClafer clafer : clafers) {
+            if (clafer instanceof AstConcreteClafer concrete
+                    && Format.SingletonGroup.equals(analysis.getFormat(concrete))) {
+                AstClafer parent = concrete.getParent();
+                if (emittedParents.add(parent)) {
+                    appendSingletonGroupDecisionVars(parent, singletonGroupsByParent.get(parent), map, vars);
+                }
+            } else {
+                vars.addAll(getDecisionVars(clafer, map));
+            }
+        }
+        return vars;
+    }
+
+    /**
+     * Groups {@link Format#SingletonGroup} children of the same parent owner-major
+     * (row-major) rather than field-major (column-major), matching the inline model
+     * layout and ordering owners and fields by descending constraint degree so
+     * deterministic tie-breaking in FRBA starts on the most constrained owners/cells.
+     */
+    private static void appendSingletonGroupDecisionVars(
+            AstClafer parent, List<AstConcreteClafer> group, ClaferSolutionMap map, List<IntVar> out) {
+        List<AstConcreteClafer> parentChildren = parent.getChildren();
+        Map<AstConcreteClafer, Integer> declOrder = new HashMap<>(parentChildren.size());
+        for (int i = 0; i < parentChildren.size(); i++) {
+            declOrder.put(parentChildren.get(i), i);
+        }
+        group.sort(Comparator.comparingInt(c -> declOrder.getOrDefault(c, Integer.MAX_VALUE)));
+
+        int ownerCount = map.getAstSolution().getAnalysis().getScope(parent);
+        IrBoolVar[][] memberArrays = new IrBoolVar[group.size()][];
+        for (int i = 0; i < group.size(); i++) {
+            memberArrays[i] = map.getAstSolution().getMemberVars(group.get(i));
+            if (memberArrays[i].length != ownerCount) {
+                for (AstConcreteClafer c : group) {
+                    out.addAll(getDecisionVars(c, map));
+                }
+                return;
+            }
+        }
+
+        record OwnerGroup(int owner, int totalDegree, List<IntVar> vars) {}
+        List<OwnerGroup> owners = new ArrayList<>(ownerCount);
+        for (int owner = 0; owner < ownerCount; owner++) {
+            List<IntVar> ownerVars = new ArrayList<>(group.size());
+            int totalDegree = 0;
+            for (int c = 0; c < group.size(); c++) {
+                Either<Boolean, BoolVar> var = map.getIrSolution().getVar(memberArrays[c][owner]);
+                if (var.isRight()) {
+                    assert !var.getRight().isInstantiated();
+                    IntVar iv = var.getRight();
+                    ownerVars.add(iv);
+                    totalDegree += iv.getNbProps();
+                }
+            }
+            if (!ownerVars.isEmpty()) {
+                ownerVars.sort(Comparator.comparingInt((IntVar v) -> v.getNbProps()).reversed());
+                owners.add(new OwnerGroup(owner, totalDegree, ownerVars));
+            }
+        }
+        owners.sort(Comparator.comparingInt(OwnerGroup::totalDegree).reversed());
+        for (OwnerGroup og : owners) {
+            out.addAll(og.vars());
+        }
     }
 
     private static List<List<IntVar>> getDecisionVars(AstModel model, ClaferOption option, ClaferSolutionMap map) {

@@ -1,9 +1,11 @@
 package org.clafer.frontend;
 
 import java.util.List;
+import java.util.Set;
 import org.clafer.ast.*;
 import org.clafer.ast.analysis.Format;
 import org.clafer.compiler.ClaferCompiler;
+import org.clafer.compiler.ClaferOption;
 import org.clafer.compiler.ClaferSolver;
 import org.clafer.scope.Scope;
 import org.clafer.scope.ScopeFile;
@@ -141,5 +143,90 @@ public class SingletonOwnerGridTest {
         var absentSolver = absentOwner.solver();
         assertEquals(Format.SingletonGroup, format(absentSolver, absentOwner.cell));
         assertEquals(2, count(absentSolver));
+    }
+
+    @Test(timeout = 30000) public void balancedGrayCodeWithAbstractRowSolvesQuicklyAndMatchesInlineConstraints() {
+        String source = """
+                //# OPTIONS --minint=0 --maxint=20
+                abstract Row
+                  b[4] ?
+                  ch[4] ?
+                  [ one ch ]
+                r[16] : Row
+                for i in 0..14
+                  for j in (i + 1)..15
+                    [ some bit in 0..3 | (r[i].b[bit] && no r[j].b[bit]) || (no r[i].b[bit] && r[j].b[bit]) ]
+                for row in 0..15
+                  for bit in 0..3
+                    [ r[row].ch[bit] <=> ((r[row].b[bit] && no r[(row + 1) % 16].b[bit]) || (no r[row].b[bit] && r[(row + 1) % 16].b[bit])) ]
+                for bit in 0..3
+                  [ #r[*].ch[bit] <= 4 ]
+                """;
+        var solver = compile(source);
+        var model = solver.getInternalSolver().getModel();
+        for (var c : model.getCstrs()) {
+            assertNotEquals("Unused SingletonGroup union constraint should not be emitted", "union", c.getName());
+            assertNotEquals("Unused SingletonGroup boolChannel constraint should not be emitted",
+                    "SETBOOLCHANNELING", c.getName());
+        }
+        assertTrue("Balanced 4-bit Gray code with abstract Row must solve quickly", solver.find());
+        var inst = solver.instance();
+        int[] bits = new int[16];
+        int[] flipCounts = new int[4];
+        java.util.Set<Integer> seen = new java.util.HashSet<>();
+        for (var top : inst.getTopClafers()) {
+            String name = top.getType().getName();
+            if (!name.startsWith("r_")) continue;
+            int row = Integer.parseInt(name.substring(2));
+            int bMask = 0;
+            int chCount = 0;
+            for (var child : top.getChildren()) {
+                String cn = child.getType().getName();
+                int idx = cn.lastIndexOf('_');
+                int bit = Integer.parseInt(cn.substring(idx + 1));
+                if (cn.contains("b_")) bMask |= (1 << bit);
+                else if (cn.contains("ch_")) { chCount++; flipCounts[bit]++; }
+            }
+            assertEquals("Each row must flip exactly one bit", 1, chCount);
+            bits[row] = bMask;
+            assertTrue("Duplicate Gray-code row " + bMask, seen.add(bMask));
+        }
+        assertEquals(16, seen.size());
+        for (int row = 0; row < 16; row++) {
+            int diff = bits[row] ^ bits[(row + 1) % 16];
+            assertEquals("Adjacent rows must differ in exactly 1 bit", 1, Integer.bitCount(diff));
+        }
+        for (int bit = 0; bit < 4; bit++) {
+            assertEquals("Balanced 4-bit Gray code flips each bit 4 times", 4, flipCounts[bit]);
+        }
+    }
+
+    @Test public void globalSetReferencesAndBranchingPrioritiesRemainSoundOnSingletonGroup() {
+        // Explicit global set references (union, cardinality, existential) still channel the global SetVar.
+        String globalRef = """
+                abstract Row
+                  a ?
+                  b ?
+                r[2] : Row
+                [ some a ]
+                [ #(a ++ b) = 2 ]
+                """;
+        String globalInline = """
+                r[2]
+                  a ?
+                  b ?
+                [ some (r[0].a ++ r[1].a) ]
+                [ #(r[0].a ++ r[1].a ++ r[0].b ++ r[1].b) = 2 ]
+                """;
+        assertEquals(count(compile(globalInline)), count(compile(globalRef)));
+
+        // Custom branchingPriority separating two SingletonGroup children stays respected.
+        var f = fixture();
+        var other = f.row.addChild("other").withCard(0, 1);
+        var opt = ClaferOption.Default.setBranchingPriority(Set.of(f.cell), Set.of(other));
+        var solver = ClaferCompiler.compile(f.model, f.scope(), opt);
+        assertEquals(Format.SingletonGroup, format(solver, f.cell));
+        assertEquals(Format.SingletonGroup, format(solver, other));
+        assertEquals(16, count(solver));
     }
 }
