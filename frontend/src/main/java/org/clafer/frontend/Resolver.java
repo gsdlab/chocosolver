@@ -3346,16 +3346,26 @@ final class Resolver {
                     extra.add(Map.entry(l, d.body().type()));
                 }
             }
-            for (Alt a : liftError(cx.withDecls(extra), q.body(), body -> isTBoolean(body.type())
-                    ? List.of(typed(p, Prim.TBoolean, new Q(q.quant(), done, body)))
-                    : List.of(Alt.err(pos, "The type of body of a quantified expression with local declarations must be"
-                            + " 'TBoolean', instead it is\n" + showType(body))))) {
-                out.add(a);
-                if (a.ok() != null) {
-                    return true;
+            // Each declaration alternative creates a fresh scope that cannot
+            // be reused by another attempt. Keep its derived let/navigation
+            // contexts in the same short-lived session, while preserving the
+            // enclosing expression's cached successes and failures.
+            TypeResolutionSession parentSession = typeResolutionSession;
+            typeResolutionSession = new TypeResolutionSession();
+            try {
+                for (Alt a : liftError(cx.withDecls(extra), q.body(), body -> isTBoolean(body.type())
+                        ? List.of(typed(p, Prim.TBoolean, new Q(q.quant(), done, body)))
+                        : List.of(Alt.err(pos, "The type of body of a quantified expression with local declarations must be"
+                                + " 'TBoolean', instead it is\n" + showType(body))))) {
+                    out.add(a);
+                    if (a.ok() != null) {
+                        return true;
+                    }
                 }
+                return false;
+            } finally {
+                typeResolutionSession = parentSession;
             }
-            return false;
         }
         D d = q.decls().get(i);
         for (P body : resolveTPExp(cx, d.body())) {
