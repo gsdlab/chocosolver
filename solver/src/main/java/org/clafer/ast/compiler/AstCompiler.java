@@ -446,21 +446,16 @@ public class AstCompiler {
                         }
                     }
                 }
-                for (AstClafer clafer : component) {
-                    if (clafer instanceof AstConcreteClafer) {
-                        IrBoolExpr[] members = memberships.get(clafer);
-                        int offset = getOffset(unionType, clafer);
-                        for (int i = 0; i < members.length; i++) {
-                            for (int j = i + 1; j < members.length; j++) {
-                                /*
-                                 * Symmetry breaking. The lower indexed element
-                                 * appears on top of the higher indexed element.
-                                 */
-                                module.addConstraint(unreachable(edges, i + offset, j + offset));
-                            }
-                        }
-                    }
-                }
+                /*
+                 * Acyclicity is required for recursive inheritance/containment
+                 * hierarchies. Do not force lower-indexed instances above
+                 * higher-indexed ones via unreachable(edges, i, j): when a
+                 * recursive concrete subtype precedes another subtype of its
+                 * abstract parent in abstract offsets, parent-order sorting
+                 * (SortSet) legitimately assigns nested descendants lower ids
+                 * than their ancestors, which would contradict unreachable and
+                 * cause false UNSAT (#322).
+                 */
                 module.addConstraint(acyclic(edges));
             }
         }
