@@ -229,7 +229,8 @@ public class ClaferCompiler {
                 owners.add(new OwnerGroup(owner, totalDegree, ownerVars));
             }
         }
-        owners.sort(Comparator.comparingInt(OwnerGroup::totalDegree).reversed());
+        owners.sort(Comparator.comparingInt(OwnerGroup::totalDegree).reversed()
+                .thenComparingInt(OwnerGroup::owner));
         for (OwnerGroup og : owners) {
             out.addAll(og.vars());
         }

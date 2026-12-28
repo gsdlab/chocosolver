@@ -519,15 +519,18 @@ public class AstCompiler {
         for (AstConcreteClafer concreteClafer : analysis.getConcreteClafers()) {
             if (Format.SingletonGroup.equals(getFormat(concreteClafer))) {
                 IrSetVar set = sets.get(concreteClafer);
-                if (set != null && !set.isConstant()) {
-                    if (finalVars == null) {
-                        finalVars = module.getVariables();
-                    }
+                if (set != null) {
                     Card globalCard = getGlobalCard(concreteClafer);
-                    if (finalVars.contains(set)
-                            || finalVars.contains(set.getCardVar())
-                            || globalCard.getLow() > 0
-                            || (globalCard.hasHigh() && globalCard.getHigh() < getScope(concreteClafer))) {
+                    boolean tightenedGlobalCard = globalCard.getLow() > 0
+                            || (globalCard.hasHigh() && globalCard.getHigh() < getScope(concreteClafer));
+                    boolean referenced = false;
+                    if (!set.isConstant() && !tightenedGlobalCard) {
+                        if (finalVars == null) {
+                            finalVars = module.getVariables();
+                        }
+                        referenced = finalVars.contains(set) || finalVars.contains(set.getCardVar());
+                    }
+                    if (tightenedGlobalCard || referenced) {
                         module.addConstraint(boolChannel(memberships.get(concreteClafer), set));
                     }
                 }

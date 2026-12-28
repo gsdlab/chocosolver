@@ -2,11 +2,15 @@ package org.clafer.frontend;
 
 import java.util.List;
 import java.util.Set;
+import org.chocosolver.solver.search.strategy.strategy.StrategiesSequencer;
+import org.clafer.assertion.Assertion;
 import org.clafer.ast.*;
 import org.clafer.ast.analysis.Format;
+import org.clafer.compiler.ClaferAsserter;
 import org.clafer.compiler.ClaferCompiler;
 import org.clafer.compiler.ClaferOption;
 import org.clafer.compiler.ClaferSolver;
+import org.clafer.compiler.ClaferUnsat;
 import org.clafer.scope.Scope;
 import org.clafer.scope.ScopeFile;
 import org.junit.Test;
@@ -220,13 +224,55 @@ public class SingletonOwnerGridTest {
                 """;
         assertEquals(count(compile(globalInline)), count(compile(globalRef)));
 
-        // Custom branchingPriority separating two SingletonGroup children stays respected.
+        // Negated global set / cardinality constraints (IrNot) must still channel the global SetVar.
+        assertEquals(2, count(compile("abstract Row\n  a ?\nr[2] : Row\n[ a not in r[0].a ]\n")));
+        assertEquals(0, count(compile("abstract Row\n  a ?\nr[2] : Row\n[ r[0].a not in a ]\n")));
+        assertEquals(3, count(compile("abstract Row\n  a ?\nr[2] : Row\n[ (a in r[0].a) => no r[0].a ]\n")));
+        assertEquals(12, count(compile(
+                "abstract Row\n  a ?\n  b ?\nr[2] : Row\n[ (a not in r[0].a) || (b not in r[1].b) ]\n")));
+
+        // Assertions (compiled via IrNot / xor) over SingletonGroup global sets and cardinalities must hold.
+        for (String assertSource : List.of(
+                "abstract Row\n  a ?\nr[2] : Row\nassert [ r[0].a in a ]\n",
+                "abstract Row\n  a ?\nr[2] : Row\n[ no r[1].a ]\nassert [ a in r[0].a ]\n",
+                "abstract Row\n  a ?\n  k -> integer\nr[2] : Row\n[ r[0].k = 1 ]\n[ r[1].k = 2 ]\n[ r[0].a ]\n[ no r[1].a ]\nassert [ one row : Row | row.k = #a ]\n")) {
+            var input = ToIr.toIr(assertSource);
+            assertEquals(List.of(), input.messages());
+            var ast = ToAst.toAst(input.model());
+            assertEquals(List.of(), ast.diagnostics());
+            var scope = ScopeFile.parse(input.scopes().orElseThrow().scopeFile(), "model.cfr-scope")
+                    .applyTo(Scope.defaultScope(4).intLow(-10).intHigh(10).toScope(), ast.model());
+            ClaferAsserter asserter = ClaferCompiler.compile(ast.model(), scope, ast.assertions());
+            assertFalse("Assertion must hold without counterexample:\n" + assertSource, asserter.find());
+        }
+
+        // Unsat core over negated SingletonGroup global set membership must not be empty.
+        var unsatFixture = fixture();
+        AstConstraint bad = unsatFixture.model.addConstraint(
+                not(in(join(global(unsatFixture.a), unsatFixture.cell), global(unsatFixture.cell))));
+        ClaferUnsat unsat = ClaferCompiler.compileUnsat(unsatFixture.model, unsatFixture.scope());
+        assertEquals(Set.of(bad), unsat.unsatCore());
+        ClaferUnsat minUnsat = ClaferCompiler.compileUnsat(unsatFixture.model, unsatFixture.scope());
+        assertEquals(Set.of(bad), minUnsat.minUnsat().getFst());
+
+        // Custom branchingPriority separating two SingletonGroup children stays respected in distinct buckets.
         var f = fixture();
         var other = f.row.addChild("other").withCard(0, 1);
         var opt = ClaferOption.Default.setBranchingPriority(Set.of(f.cell), Set.of(other));
         var solver = ClaferCompiler.compile(f.model, f.scope(), opt);
         assertEquals(Format.SingletonGroup, format(solver, f.cell));
         assertEquals(Format.SingletonGroup, format(solver, other));
+        var search = solver.getInternalSolver().getSearch();
+        assertTrue("Expected StrategiesSequencer for split branching priorities",
+                search instanceof StrategiesSequencer);
+        var buckets = ((StrategiesSequencer) search).getStrategies();
+        assertEquals(2, buckets.length);
+        for (var v : buckets[0].getVariables()) {
+            assertTrue("First priority bucket must contain only cell vars: " + v, v.getName().contains("cell"));
+        }
+        for (var v : buckets[1].getVariables()) {
+            assertTrue("Second priority bucket must contain only other vars: " + v, v.getName().contains("other"));
+        }
         assertEquals(16, count(solver));
     }
 }
