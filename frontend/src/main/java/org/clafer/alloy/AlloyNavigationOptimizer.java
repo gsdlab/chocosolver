@@ -318,21 +318,22 @@ final class AlloyNavigationOptimizer {
                     Exp r = rewrite(j.right(), ctxUid, underTemporal, true, false, locals);
                     yield l == j.left() && r == j.right() ? j : new Join(j.span(), l, r);
                 }
-                boolean isChildName = j.right() instanceof NameExp rn
-                        && !locals.contains(rn.name()) && decls.containsKey(rn.name());
+                boolean isChildName = j.right() instanceof NameExp rn && decls.containsKey(rn.name());
                 Exp l = rewrite(j.left(), ctxUid, underTemporal, false, isChildName, locals);
                 Exp r = isChildName ? j.right()
                         : rewrite(j.right(), ctxUid, underTemporal, true, false, locals);
                 if (isChildName) {
                     String childUid = ((NameExp) r).name();
-                    if (l instanceof NameExp ln && !locals.contains(ln.name())
-                            && isSafeChild(childUid, ln.name())) {
-                        yield new NameExp(j.span(), childUid);
-                    }
-                    if (allowSingletonContext && inChildJoinLeft && l instanceof Ir.This
-                            && isSafeChild(childUid, ctxUid) && glHigh(ctxUid) <= 1
-                            && (staticModel || !underTemporal || statics.contains(ctxUid))) {
-                        yield new NameExp(j.span(), childUid);
+                    if (!locals.contains(childUid)) {
+                        if (l instanceof NameExp ln && !locals.contains(ln.name())
+                                && isSafeChild(childUid, ln.name())) {
+                            yield new NameExp(j.span(), childUid);
+                        }
+                        if (allowSingletonContext && inChildJoinLeft && l instanceof Ir.This
+                                && isSafeChild(childUid, ctxUid) && glHigh(ctxUid) <= 1
+                                && (staticModel || !underTemporal || statics.contains(ctxUid))) {
+                            yield new NameExp(j.span(), childUid);
+                        }
                     }
                 }
                 yield l == j.left() && r == j.right() ? j : new Join(j.span(), l, r);

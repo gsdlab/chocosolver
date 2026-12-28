@@ -1,0 +1,1 @@
+Alloy translation and navigation optimization no longer let quantifier, `let`, or comprehension locals capture child clafer relations on the right-hand side of joins or inside relational operators, and rename Alloy locals that collide with Alloy keywords or generated `alive_*` helpers (fixes #323).

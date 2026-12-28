@@ -1060,6 +1060,8 @@ final class Resolver {
             Syntax.Exp go(Syntax.Exp x) {
                 return switch (x) {
                     case Syntax.ClaferId c when c.name().path().size() == 1 && c.name().path().get(0).text().equals(v) -> e;
+                    case Syntax.Binary b when binOp(b.op()).equals(".") && b.right() instanceof Syntax.ClaferId ->
+                        new Syntax.Binary(b.span(), b.op(), go(b.left()), b.right());
                     case Syntax.Quantified q -> {
                         Bound b = bound(q.decl().locals(), q.body());
                         yield new Syntax.Quantified(q.span(), q.quant(), q.disj(),
@@ -1898,8 +1900,7 @@ final class Resolver {
                 }
                 return relOfParent(target, pos);
             }
-            if (SpecialNames.contains(name) || isPrimitiveType(name)
-                    || env.bindings().stream().anyMatch(b -> b.names().contains(name))) {
+            if (SpecialNames.contains(name) || isPrimitiveType(name)) {
                 throw new Abort(pos, "'" + name + "' is not a binary relation");
             }
             // Priority 1: child of expectedDom (or of its reference target)
@@ -2015,6 +2016,9 @@ final class Resolver {
                         .distinct().sorted().collect(java.util.stream.Collectors.joining(", "));
                 throw new Abort(pos, "Relation '" + name + "' is ambiguous; qualify it with its owner clafer ("
                         + examples + ")");
+            }
+            if (env.bindings().stream().anyMatch(b -> b.names().contains(name))) {
+                throw new Abort(pos, "'" + name + "' is not a binary relation");
             }
             throw new Abort(pos, "Relation '" + name + "' is not defined");
         }
@@ -2904,7 +2908,7 @@ final class Resolver {
                 return List.of(Alt.ok(p.withType(ClaferT)));
             }
             case "this" -> {
-                P result = p.withType(typeOfUid(cx, cx.curThis().uid));
+                P result = p.withType(new TClafer(List.of(cx.curThis().uid)));
                 List<Alt> out = new ArrayList<>();
                 out.add(Alt.ok(result));
                 out.addAll(addDref(cx, result));
@@ -2929,7 +2933,7 @@ final class Resolver {
                         return List.of(Alt.err(pos, "'" + i.id() + "' is not a child of type '" + parentId + "'"));
                     }
                 }
-                P result = p.withType(typeOfUid(cx, i.id()));
+                P result = p.withType(cx.curPath() != null ? new TClafer(List.of(i.id())) : typeOfUid(cx, i.id()));
                 List<Alt> out = new ArrayList<>();
                 out.add(Alt.ok(result));
                 if (i.top()) {
