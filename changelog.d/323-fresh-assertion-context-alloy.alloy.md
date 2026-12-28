@@ -1,0 +1,1 @@
+Keep nested temporal assertions attached to their owner when the generated context name is freshened to avoid a user name. In particular, `initially` checks the owner's birth even when it occurs after the first state, preserving counterexamples that were previously missed.

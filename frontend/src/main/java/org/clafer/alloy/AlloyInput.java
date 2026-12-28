@@ -180,8 +180,6 @@ final class AlloyInput {
     record NestedAssertion(SourceSpan span, String clafer, Exp exp) {
     }
 
-    private static final String ThisLocal = "this_";
-
     /**
      * The clafer and body of an assertion that {@code ToIr} quantified over
      * the instances of its clafer ({@code all this_ : A.b | ...}, the
@@ -191,11 +189,11 @@ final class AlloyInput {
         if (a.exp() instanceof Quantified q && q.quantifier() == Ir.Quantifier.ALL && q.decls().size() == 1
                 && q.span().equals(a.span())) {
             Ir.Decl d = q.decls().get(0);
-            if (!d.disjoint() && d.locals().size() == 1 && d.locals().get(0).text().equals(ThisLocal)
+            if (!d.disjoint() && d.locals().size() == 1 && d.locals().get(0).text().matches("this_+")
                     && d.span().equals(a.span())) {
                 String clafer = lastName(d.set());
                 if (clafer != null) {
-                    return new NestedAssertion(a.span(), clafer, localToThis(q.body()));
+                    return new NestedAssertion(a.span(), clafer, localToThis(q.body(), d.locals().getFirst().text()));
                 }
             }
         }
@@ -210,22 +208,22 @@ final class AlloyInput {
         };
     }
 
-    private static Exp localToThis(Exp e) {
-        return localToThis(e, false);
+    private static Exp localToThis(Exp e, String local) {
+        return localToThis(e, local, false);
     }
 
-    private static Exp localToThis(Exp e, boolean relation) {
+    private static Exp localToThis(Exp e, String local, boolean relation) {
         if (e instanceof NameExp n) {
-            return !relation && n.name().equals(ThisLocal) ? new Ir.This(n.span()) : n;
+            return !relation && n.name().equals(local) ? new Ir.This(n.span()) : n;
         }
         if (e instanceof Join j) {
-            return new Join(j.span(), localToThis(j.left(), relation), localToThis(j.right(), true));
+            return new Join(j.span(), localToThis(j.left(), local, relation), localToThis(j.right(), local, true));
         }
         if (e instanceof Ir.Unary u) {
             boolean argRelation = u.op() == Ir.UnaryOp.INVERSE
                     || u.op() == Ir.UnaryOp.CLOSURE
                     || u.op() == Ir.UnaryOp.REFLEXIVE_CLOSURE;
-            return new Ir.Unary(u.span(), u.op(), localToThis(u.arg(), argRelation));
+            return new Ir.Unary(u.span(), u.op(), localToThis(u.arg(), local, argRelation));
         }
         if (e instanceof Binary b) {
             List<Exp> ops = new ArrayList<>(b.operands().size());
@@ -236,50 +234,50 @@ final class AlloyInput {
                     case UNION, INTER, DIFF -> relation;
                     default -> false;
                 };
-                ops.add(localToThis(b.operands().get(i), argRelation));
+                ops.add(localToThis(b.operands().get(i), local, argRelation));
             }
             return new Binary(b.span(), b.op(), List.copyOf(ops));
         }
         if (e instanceof Ir.Connected c) {
-            return new Ir.Connected(c.span(), localToThis(c.nodes(), false),
-                    localToThis(c.relation(), true), c.directed());
+            return new Ir.Connected(c.span(), localToThis(c.nodes(), local, false),
+                    localToThis(c.relation(), local, true), c.directed());
         }
         if (e instanceof Ir.IfThenElse ite) {
-            return new Ir.IfThenElse(ite.span(), localToThis(ite.condition(), false),
-                    localToThis(ite.then(), relation), localToThis(ite.otherwise(), relation));
+            return new Ir.IfThenElse(ite.span(), localToThis(ite.condition(), local, false),
+                    localToThis(ite.then(), local, relation), localToThis(ite.otherwise(), local, relation));
         }
         if (e instanceof Quantified q) {
             List<Ir.Decl> decls = new ArrayList<>(q.decls().size());
             boolean shadowed = false;
             for (Ir.Decl d : q.decls()) {
-                decls.add(shadowed ? d : new Ir.Decl(d.span(), d.disjoint(), d.locals(), localToThis(d.set(), false)));
-                if (d.locals().stream().anyMatch(l -> l.text().equals(ThisLocal))) {
+                decls.add(shadowed ? d : new Ir.Decl(d.span(), d.disjoint(), d.locals(), localToThis(d.set(), local, false)));
+                if (d.locals().stream().anyMatch(l -> l.text().equals(local))) {
                     shadowed = true;
                 }
             }
             return new Quantified(q.span(), q.quantifier(), List.copyOf(decls),
-                    shadowed ? q.body() : localToThis(q.body(), false));
+                    shadowed ? q.body() : localToThis(q.body(), local, false));
         }
         if (e instanceof Ir.FilteredAggregate a) {
-            Exp domain = localToThis(a.domain(), false);
-            if (a.local().text().equals(ThisLocal)) {
+            Exp domain = localToThis(a.domain(), local, false);
+            if (a.local().text().equals(local)) {
                 return new Ir.FilteredAggregate(a.span(), a.product(), a.local(), domain, a.filter(), a.body());
             }
             return new Ir.FilteredAggregate(a.span(), a.product(), a.local(), domain,
-                    localToThis(a.filter(), false), localToThis(a.body(), false));
+                    localToThis(a.filter(), local, false), localToThis(a.body(), local, false));
         }
         if (e instanceof Ir.Call c && c.isLet()) {
-            Exp value = localToThis(c.args().get(1), false);
-            if (((NameExp) c.args().getFirst()).name().equals(ThisLocal)) {
+            Exp value = localToThis(c.args().get(1), local, false);
+            if (((NameExp) c.args().getFirst()).name().equals(local)) {
                 return new Ir.Call(c.span(), c.function(), List.of(c.args().getFirst(), value, c.args().get(2)));
             }
             return new Ir.Call(c.span(), c.function(),
-                    List.of(c.args().getFirst(), value, localToThis(c.args().get(2), relation)));
+                    List.of(c.args().getFirst(), value, localToThis(c.args().get(2), local, relation)));
         }
         if (e instanceof Ir.Cast c) {
-            return new Ir.Cast(c.span(), c.up(), localToThis(c.base(), relation), c.type());
+            return new Ir.Cast(c.span(), c.up(), localToThis(c.base(), local, relation), c.type());
         }
-        return mapChildren(e, child -> localToThis(child, false));
+        return mapChildren(e, child -> localToThis(child, local, false));
     }
 
     private static Exp mapChildren(Exp e, java.util.function.Function<Exp, Exp> t) {
