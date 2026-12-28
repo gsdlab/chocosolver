@@ -2517,6 +2517,24 @@ final class Resolver {
     private record RefAltKey(Type type, boolean refNav, boolean hasRefDref) {
     }
 
+    private record TypeResolution(List<P> alternatives, Abort error) {
+    }
+
+    private static final class TypeResolutionSession {
+        final Map<Ctx, Map<P, TypeResolution>> expressions = new IdentityHashMap<>();
+        final Map<Ctx, Map<P, Ctx>> letContexts = new IdentityHashMap<>();
+    }
+
+    private TypeResolutionSession typeResolutionSession;
+
+    private Ctx letContext(Ctx parent, P expression, LetE binding) {
+        // Ordinary and contextual resolution revisit the same captured binding.
+        // Reuse its context only within the same parent environment and raw node.
+        return typeResolutionSession.letContexts
+                .computeIfAbsent(parent, ignored -> new IdentityHashMap<>())
+                .computeIfAbsent(expression, ignored -> parent.withLet(binding.local(), binding.value()));
+    }
+
     /**
      * {@code resolveTPExp}: the alternatives that type check, or the first
      * error. Equivalent alternatives (same type and ranking properties) are
@@ -2524,6 +2542,36 @@ final class Resolver {
      * operators cannot grow exponentially (#313).
      */
     private List<P> resolveTPExp(Ctx cx, P p) {
+        boolean outermost = typeResolutionSession == null;
+        if (outermost) {
+            typeResolutionSession = new TypeResolutionSession();
+        }
+        try {
+            Map<P, TypeResolution> memo = typeResolutionSession.expressions
+                    .computeIfAbsent(cx, ignored -> new IdentityHashMap<>());
+            TypeResolution result = memo.get(p);
+            if (result == null) {
+                try {
+                    result = new TypeResolution(resolveTPExpUncached(cx, p), null);
+                } catch (Abort error) {
+                    result = new TypeResolution(List.of(), error);
+                }
+                memo.put(p, result);
+            }
+            if (result.error() != null) {
+                throw result.error();
+            }
+            return result.alternatives();
+        } finally {
+            // Do not retain trees between expressions or reuse results across
+            // later resolution phases that may have updated declaration types.
+            if (outermost) {
+                typeResolutionSession = null;
+            }
+        }
+    }
+
+    private List<P> resolveTPExpUncached(Ctx cx, P p) {
         List<Alt> alts = resolveTPExpPrime(cx, p);
         List<P> ok = deduplicateAlternatives(cx, alts);
         if (!ok.isEmpty()) {
@@ -3004,7 +3052,7 @@ final class Resolver {
                         ? Alt.ok(body) : addSome(body))).stream().distinct().toList();
             }
             case LetE l -> {
-                Ctx bodyContext = cx.withLet(l.local(), l.value());
+                Ctx bodyContext = letContext(cx, p, l);
                 return liftError(bodyContext, l.body(), body -> {
                     P result = l.formula() && !isTBoolean(body.type()) ? addSome(body).ok() : body;
                     return List.of(typed(p, result.type(), new LetE(l.local(), l.value(), result, l.formula())));
@@ -3531,7 +3579,7 @@ final class Resolver {
             return coerceIntConstantToBitVec(literal, raw.span(), width, outerOp, shiftOrRotateAmount);
         }
         if (raw.exp() instanceof LetE l) {
-            Ctx bodyContext = cx.withLet(l.local(), l.value());
+            Ctx bodyContext = letContext(cx, raw, l);
             Coerced body = resolveCoercedToBitVec(bodyContext, l.body(), width, outerOp, shiftOrRotateAmount);
             if (body.error() != null) {
                 return body;
