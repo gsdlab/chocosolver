@@ -1,0 +1,1 @@
+Track active clafers in `ScopeAnalysis.bounded` to prevent `StackOverflowError` on references targeting a recursively self-nested abstract clafer while preserving acyclic shared-parent caps (fixes #347).
