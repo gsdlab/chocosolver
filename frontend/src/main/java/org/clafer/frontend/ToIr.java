@@ -374,17 +374,13 @@ public final class ToIr {
          */
         private Ir.Exp quantified(ClaferSymbol clafer, Ir.Exp body, SourceSpan span) {
             String name = "this_";
-            if (containsLet(body)) while (containsName(body, name)) name += "_";
+            // Quantifiers can capture the context even when there is no let binding.
+            while (containsName(body, name)) name += "_";
             Ir.Name local = new Ir.Name(span, name);
             Ir.Decl decl = new Ir.Decl(span, false, List.of(local), instancesOf(clafer, span));
             Ir.Exp rewritten = name.equals("this_") ? thisToLocal(body)
                     : thisToLocal(body, local.text());
             return new Ir.Quantified(span, Ir.Quantifier.ALL, List.of(decl), rewritten);
-        }
-
-        private static boolean containsLet(Ir.Node node) {
-            return node instanceof Ir.FilteredAggregate || node instanceof Ir.Call c && c.isLet()
-                    || Core.children(node).stream().anyMatch(Builder::containsLet);
         }
 
         private static boolean containsName(Ir.Node node, String name) {

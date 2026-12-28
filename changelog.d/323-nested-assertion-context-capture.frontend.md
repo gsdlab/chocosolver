@@ -1,0 +1,1 @@
+Nested assertions now preserve their enclosing instance when a quantified variable shares a generated name such as `this_`. This prevents incorrect assertion results and Choco type errors while retaining vacuous assertions under absent instances.
