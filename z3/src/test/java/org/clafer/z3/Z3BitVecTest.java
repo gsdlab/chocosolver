@@ -957,5 +957,40 @@ public class Z3BitVecTest {
             }
         }
         assertEquals(Set.of(0x1234, 0x5678, 0x1234 ^ 0xFFFF, 0x5678 ^ 0xFFFF), values);
+
+        // bv8(... & ...) must lower `&` to bitwise bvand, not integer set intersection `**`.
+        String bvAndModel = """
+                f ?
+                g ?
+                x -> bv8
+                [ x = bv8((if f then 0x0F else 0xF0) & (if g then 0x3C else 0x00)) ]
+                """;
+        Set<Integer> andVals = new LinkedHashSet<>();
+        try (Z3Backend b = backend(bvAndModel)) {
+            Solution.Instance sol;
+            while ((sol = b.nextInstance()) != null) {
+                var xVal = sol.model().topLevel().stream()
+                        .filter(c -> c.uid().equals("x")).findFirst().orElseThrow().value();
+                andVals.add(((BitVecValue) xVal).value().intValueExact());
+            }
+        }
+        assertEquals(Set.of(0x00, 0x0C, 0x30), andVals);
+
+        // References to abstract Item -> bv8 must compare reference identity (2 instances, not 4).
+        String refEqModel = """
+                abstract Item -> bv8
+                i1 : Item = 5
+                i2 : Item = 5
+                r1 -> Item
+                r2 -> Item
+                [ r1 = r2 ]
+                """;
+        int refCount = 0;
+        try (Z3Backend b = backend(refEqModel)) {
+            while (b.nextInstance() != null) {
+                refCount++;
+            }
+        }
+        assertEquals(2, refCount);
     }
 }

@@ -143,11 +143,46 @@ public class BitVecContextualCoercionTest {
                 "x = (if f then x else ((if g then 1 else 2) ^ 3))");
         assertSameIr("x = ((if f then bv8(1) else bv8(2)) ^ (if g then bv8(3) else bv8(4)))",
                 "x = bv8((if f then 1 else 2) ^ (if g then 3 else 4))");
+        assertSameIr("x = bvand(bv8(0x0F), bv8(0x3C))",
+                "x = bv8(0x0F & 0x3C)");
+        assertSameIr("x = bvand((if f then bv8(0x0F) else bv8(0xF0)), (if g then bv8(0x3C) else bv8(0x00)))",
+                "x = bv8((if f then 0x0F else 0xF0) & (if g then 0x3C else 0x00))");
+        assertSameIr("x = (if f then bvand(bv8(0x0F), bv8(0x3C)) else bv8(0))",
+                "x = bv8(if f then 0x0F & 0x3C else 0)");
+        assertSameIr("x = (let y = 1 in bvand(bv8(0x0F), bv8(0x3C)))",
+                "x = bv8(let y = 1 in 0x0F & 0x3C)");
         assertSameIr("x = (let y = 1 in (if f then bv8(2) else bv8(3)) ^ (if g then bv8(4) else bv8(5)))",
                 "x = (let y = 1 in (if f then 2 else 3) ^ (if g then 4 else 5))");
+        // Explicit cast of toUInt(bv16 & bv16) must stay an integer-to-bv8 conversion, not width-mismatch.
+        assertEquals(
+                explicit("a -> bv16\nb -> bv16\nx -> bv8\n[ x = bv8(toUInt(bvand(a, b))) ]\n"),
+                explicit("a -> bv16\nb -> bv16\nx -> bv8\n[ x = bv8(toUInt(a & b)) ]\n"));
         assertEquals(
                 explicit("f ?\ng ?\ns -> bv16 = (if f then bv16(0x1234) else bv16(0x5678)) ^ (if g then bv16(0xFFFF) else bv16(0))\n"),
                 explicit("f ?\ng ?\ns -> bv16 = (if f then 0x1234 else 0x5678) ^ (if g then 0xFFFF else 0)\n"));
+    }
+
+    @Test public void referencesToBitVecAbstractClafersPreserveObjectIdentityAndNavigation() {
+        String refEq = """
+                abstract Item -> bv8
+                    tag ?
+                i1 : Item = 5
+                i2 : Item = 5
+                r1 -> Item
+                r2 -> Item
+                f ?
+                [ r1 = r2 ]
+                [ i1 = r1 ]
+                [ r1 = i1 ]
+                [ some (r1 ++ r2).tag ]
+                [ some (if f then r1 else r2).tag ]
+                """;
+        String ir = explicit(refEq);
+        assertTrue(ir, ir.contains("[r1.dref = r2.dref]"));
+        assertTrue(ir, ir.contains("[i1 = r1.dref]"));
+        assertTrue(ir, ir.contains("[r1.dref = i1]"));
+        assertFalse("Must not dereference object reference equality to bv8 values:\n" + ir,
+                ir.contains("r1.dref.dref = r2.dref.dref"));
     }
 
     @Test public void untypedBitwiseOpsWithoutBitVecContextAndInvalidOperandsFailCleanly() {
@@ -159,9 +194,17 @@ public class BitVecContextualCoercionTest {
         // Invalid literals, shift amounts, integer mixing, and width mismatches inside propagated ops
         assertError("x = (if f then 256 else 0) ^ (if g then 1 else 0)", "does not fit in bv8");
         assertError("x = (if f then 255 + 1 else 0) ^ (if g then 1 else 0)", "does not fit in bv8");
-        assertError("x = (if f then 1 else 2) << (if g then -1 else 1)", "must be nonnegative");
-        assertError("x = (if f then 1 else 2) << (if g then 256 else 1)", "valid range 0..255");
-        assertError("x = rotl(if f then 1 else 2, if g then -1 else 1)", "must be nonnegative");
+        assertError("x = (if f then 256 else 0) + (if g then 1 else 0)", "does not fit in bv8");
+        assertError("x = (if f then 255 + 1 else 0) + 1", "does not fit in bv8");
+        assertError("x = (if f then 256 else 0) & (if g then 1 else 0)", "does not fit in bv8");
+        assertError("x = -(if f then 256 else 0)", "does not fit in bv8");
+        assertError("x = (let m = 1 in (if f then 256 else 0))", "does not fit in bv8");
+        assertError("x = bv8(256 & 0xFF)", "does not fit in bv8");
+        assertError("x = bv8(n & 0xFF)", "Cannot mix bitvector bv8 with integer");
+        assertError("x = (if f then 1 else 2) << (if g then -1 else 1)", "Shift amount -1 in '<<' must be nonnegative");
+        assertError("x = (if f then 1 else 2) << (if g then 256 else 1)", "Shift amount 256 does not fit in bv8");
+        assertError("x = rotl(if f then 1 else 2, if g then -1 else 1)", "Rotate amount -1 in 'rotl' must be nonnegative");
+        assertError("x = rotr(if f then 1 else 2, 0 ++ 256)", "Rotate amount 256 does not fit in bv8");
         assertError("x = (if f then n else 1) ^ (if g then 2 else 3)", "Cannot mix bitvector bv8 with integer");
         assertError("x = (if f then bv16(1) else 0) ^ (if g then 2 else 3)", "width mismatch");
         assertError("x = (if 1 then 2 else 3) ^ (if g then 4 else 5)", "must be 'TBoolean'");

@@ -3482,8 +3482,39 @@ final class Resolver {
         if (direct.error() == null) {
             return direct;
         }
-        Coerced contextual = resolveCoercedToBitVec(cx, rawArg, width, op, shiftOrRotateAmount);
-        return contextual.error() == null ? contextual : direct;
+        if (!is(resolvedArg.type(), Prim.TInteger)) {
+            return direct;
+        }
+        return resolveCoercedToBitVec(cx, rawArg, width, op, shiftOrRotateAmount);
+    }
+
+    private static boolean containsContextualBitAnd(P raw) {
+        if (raw.exp() instanceof LetE l) {
+            return containsContextualBitAnd(l.body());
+        }
+        if (raw.exp() instanceof Fun f) {
+            String op = f.op();
+            int arity = f.args().size();
+            if (op.equals("&") && arity == 2) {
+                return true;
+            }
+            if (op.equals("ifthenelse") && arity == 3) {
+                return containsContextualBitAnd(f.args().get(1))
+                        || containsContextualBitAnd(f.args().get(2));
+            }
+            if (op.equals("++") && arity == 2) {
+                return containsContextualBitAnd(f.args().get(0))
+                        || containsContextualBitAnd(f.args().get(1));
+            }
+            if ((op.equals("~") || op.equals("bvnot") || op.equals("-")) && arity == 1) {
+                return containsContextualBitAnd(f.args().get(0));
+            }
+            if (arity == 2 && isContextualBitVecBinaryOp(op)) {
+                return containsContextualBitAnd(f.args().get(0))
+                        || containsContextualBitAnd(f.args().get(1));
+            }
+        }
+        return false;
     }
 
     /**
@@ -3530,13 +3561,14 @@ final class Resolver {
                             "The type of condition in 'if/then/else' must be 'TBoolean', insted it is "
                                     + showType(conds.getFirst()));
                 }
+                String branchOp = shiftOrRotateAmount ? outerOp : "if/then/else";
                 Coerced cThen = resolveCoercedToBitVec(cx, f.args().get(1), width,
-                        "if/then/else", shiftOrRotateAmount);
+                        branchOp, shiftOrRotateAmount);
                 if (cThen.error() != null) {
                     return cThen;
                 }
                 Coerced cElse = resolveCoercedToBitVec(cx, f.args().get(2), width,
-                        "if/then/else", shiftOrRotateAmount);
+                        branchOp, shiftOrRotateAmount);
                 if (cElse.error() != null) {
                     return cElse;
                 }
@@ -3544,11 +3576,12 @@ final class Resolver {
                         new Fun("ifthenelse", List.of(cond, cThen.expr(), cElse.expr()))), null, null);
             }
             if (op.equals("++") && arity == 2) {
-                Coerced c1 = resolveCoercedToBitVec(cx, f.args().get(0), width, "++", shiftOrRotateAmount);
+                String elemOp = shiftOrRotateAmount ? outerOp : "++";
+                Coerced c1 = resolveCoercedToBitVec(cx, f.args().get(0), width, elemOp, shiftOrRotateAmount);
                 if (c1.error() != null) {
                     return c1;
                 }
-                Coerced c2 = resolveCoercedToBitVec(cx, f.args().get(1), width, "++", shiftOrRotateAmount);
+                Coerced c2 = resolveCoercedToBitVec(cx, f.args().get(1), width, elemOp, shiftOrRotateAmount);
                 if (c2.error() != null) {
                     return c2;
                 }
@@ -3670,6 +3703,13 @@ final class Resolver {
             }
             int w = targetWidth.getAsInt();
             P rawArg = f.args().get(0);
+            if (containsContextualBitAnd(rawArg)) {
+                Coerced coerced = resolveCoercedToBitVec(cx, rawArg, w, op, false);
+                if (coerced.error() == null) {
+                    return List.of(Alt.ok(coerced.expr()));
+                }
+                return List.of(Alt.err(coerced.spanOr(rawArg.span()), coerced.error()));
+            }
             List<P> resolvedArgs;
             try {
                 resolvedArgs = resolveTPExp(cx, rawArg);
