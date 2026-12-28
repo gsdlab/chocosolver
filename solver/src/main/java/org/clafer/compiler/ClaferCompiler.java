@@ -5,9 +5,11 @@ import gnu.trove.map.TObjectIntMap;
 import gnu.trove.map.hash.TObjectIntHashMap;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -18,6 +20,7 @@ import java.util.stream.Collectors;
 import org.chocosolver.solver.Model;
 import org.chocosolver.solver.Solver;
 import org.chocosolver.solver.SettingsBuilder;
+import org.chocosolver.solver.constraints.Propagator;
 import org.chocosolver.solver.search.limits.FailCounter;
 import org.clafer.ir.analysis.DisjunctiveScheduling;
 import org.clafer.ir.analysis.Optimizer;
@@ -167,30 +170,66 @@ public class ClaferCompiler {
         if (singletonGroupsByParent == null) {
             return clafers.stream().flatMap(x -> getDecisionVars(x, map).stream()).collect(Collectors.toList());
         }
+        Map<AstClafer, List<AstClafer>> siblingNonSingletonByParent = new HashMap<>();
+        for (AstClafer clafer : clafers) {
+            if (clafer instanceof AstConcreteClafer concrete
+                    && concrete.hasParent()
+                    && !Format.SingletonGroup.equals(analysis.getFormat(concrete))
+                    && singletonGroupsByParent.containsKey(concrete.getParent())) {
+                siblingNonSingletonByParent
+                        .computeIfAbsent(concrete.getParent(), unused -> new ArrayList<>())
+                        .add(concrete);
+            }
+        }
         Set<AstClafer> emittedParents = new HashSet<>();
+        Set<AstClafer> emittedSiblings = new HashSet<>();
+        Set<IntVar> addedVars = Collections.newSetFromMap(new IdentityHashMap<>());
         List<IntVar> vars = new ArrayList<>();
         for (AstClafer clafer : clafers) {
             if (clafer instanceof AstConcreteClafer concrete
                     && Format.SingletonGroup.equals(analysis.getFormat(concrete))) {
                 AstClafer parent = concrete.getParent();
                 if (emittedParents.add(parent)) {
-                    appendSingletonGroupDecisionVars(parent, singletonGroupsByParent.get(parent), map, vars);
+                    // Emit non-SingletonGroup sibling children of the same parent first so
+                    // propagated integer/reference variables (e.g., domain-reduced to size 2)
+                    // win FRBA min-domain ties ahead of unconstrained Boolean leaves (#351).
+                    for (AstClafer sibling : siblingNonSingletonByParent.getOrDefault(parent, List.of())) {
+                        if (emittedSiblings.add(sibling)) {
+                            appendUniqueDecisionVars(getDecisionVars(sibling, map), vars, addedVars);
+                        }
+                    }
+                    appendSingletonGroupDecisionVars(parent, singletonGroupsByParent.get(parent), map, vars, addedVars);
                 }
-            } else {
-                vars.addAll(getDecisionVars(clafer, map));
+            } else if (emittedSiblings.add(clafer)) {
+                appendUniqueDecisionVars(getDecisionVars(clafer, map), vars, addedVars);
             }
         }
         return vars;
     }
 
+    private static void appendUniqueDecisionVars(List<IntVar> candidates, List<IntVar> out, Set<IntVar> added) {
+        for (IntVar iv : candidates) {
+            if (added.add(iv)) {
+                out.add(iv);
+            }
+        }
+    }
+
     /**
-     * Groups {@link Format#SingletonGroup} children of the same parent owner-major
-     * (row-major) rather than field-major (column-major), matching the inline model
-     * layout and ordering owners and fields by descending constraint degree so
-     * deterministic tie-breaking in FRBA starts on the most constrained owners/cells.
+     * Orders {@link Format#SingletonGroup} children of the same parent for Choco FRBA search:
+     * <ul>
+     *   <li>For 1D chains (a single {@code SingletonGroup} child under the parent), keeps
+     *       declaration/owner order without degree sorting so sequential chains such as sliding
+     *       windows are not scrambled by boundary degree drops (#350).</li>
+     *   <li>For 2D grids (multiple {@code SingletonGroup} children under multiple owners),
+     *       picks owner-major vs field-major orientation from tight single-slice multi-variable
+     *       constraints (defaulting to owner-major on ties), deduplicates coalesced variables,
+     *       and orders slices and cells by descending constraint degree (#320, #334).</li>
+     * </ul>
      */
     private static void appendSingletonGroupDecisionVars(
-            AstClafer parent, List<AstConcreteClafer> group, ClaferSolutionMap map, List<IntVar> out) {
+            AstClafer parent, List<AstConcreteClafer> group, ClaferSolutionMap map,
+            List<IntVar> out, Set<IntVar> added) {
         List<AstConcreteClafer> parentChildren = parent.getChildren();
         Map<AstConcreteClafer, Integer> declOrder = new HashMap<>(parentChildren.size());
         for (int i = 0; i < parentChildren.size(); i++) {
@@ -199,41 +238,121 @@ public class ClaferCompiler {
         group.sort(Comparator.comparingInt(c -> declOrder.getOrDefault(c, Integer.MAX_VALUE)));
 
         int ownerCount = map.getAstSolution().getAnalysis().getScope(parent);
-        IrBoolVar[][] memberArrays = new IrBoolVar[group.size()][];
-        for (int i = 0; i < group.size(); i++) {
+        int fieldCount = group.size();
+        if (fieldCount <= 1 || ownerCount <= 1) {
+            for (AstConcreteClafer c : group) {
+                appendUniqueDecisionVars(getDecisionVars(c, map), out, added);
+            }
+            return;
+        }
+
+        IrBoolVar[][] memberArrays = new IrBoolVar[fieldCount][];
+        for (int i = 0; i < fieldCount; i++) {
             memberArrays[i] = map.getAstSolution().getMemberVars(group.get(i));
             if (memberArrays[i].length != ownerCount) {
                 for (AstConcreteClafer c : group) {
-                    out.addAll(getDecisionVars(c, map));
+                    appendUniqueDecisionVars(getDecisionVars(c, map), out, added);
                 }
                 return;
             }
         }
 
-        record OwnerGroup(int owner, int totalDegree, List<IntVar> vars) {}
-        List<OwnerGroup> owners = new ArrayList<>(ownerCount);
+        IntVar[][] grid = new IntVar[ownerCount][fieldCount];
+        Map<IntVar, List<int[]>> positions = new IdentityHashMap<>();
+        Set<Propagator<?>> seenProps = Collections.newSetFromMap(new IdentityHashMap<>());
+        List<Propagator<?>> orderedProps = new ArrayList<>();
         for (int owner = 0; owner < ownerCount; owner++) {
-            List<IntVar> ownerVars = new ArrayList<>(group.size());
-            int totalDegree = 0;
-            for (int c = 0; c < group.size(); c++) {
-                Either<Boolean, BoolVar> var = map.getIrSolution().getVar(memberArrays[c][owner]);
+            for (int field = 0; field < fieldCount; field++) {
+                Either<Boolean, BoolVar> var = map.getIrSolution().getVar(memberArrays[field][owner]);
                 if (var.isRight()) {
                     assert !var.getRight().isInstantiated();
                     IntVar iv = var.getRight();
-                    ownerVars.add(iv);
+                    grid[owner][field] = iv;
+                    List<int[]> coords = positions.computeIfAbsent(iv, unused -> new ArrayList<>());
+                    boolean firstSeen = coords.isEmpty();
+                    coords.add(new int[]{owner, field});
+                    if (firstSeen) {
+                        iv.forEachPropagator((v, prop) -> {
+                            if (seenProps.add(prop)) {
+                                orderedProps.add(prop);
+                            }
+                        });
+                    }
+                }
+            }
+        }
+
+        boolean ownerMajor = preferOwnerMajor(orderedProps, positions);
+        int outerLen = ownerMajor ? ownerCount : fieldCount;
+        int innerLen = ownerMajor ? fieldCount : ownerCount;
+
+        record SliceGroup(int index, int totalDegree, List<IntVar> vars) {}
+        List<SliceGroup> slices = new ArrayList<>(outerLen);
+        for (int outer = 0; outer < outerLen; outer++) {
+            List<IntVar> sliceVars = new ArrayList<>(innerLen);
+            Set<IntVar> sliceSeen = Collections.newSetFromMap(new IdentityHashMap<>());
+            int totalDegree = 0;
+            for (int inner = 0; inner < innerLen; inner++) {
+                IntVar iv = ownerMajor ? grid[outer][inner] : grid[inner][outer];
+                if (iv != null && sliceSeen.add(iv)) {
+                    sliceVars.add(iv);
                     totalDegree += iv.getNbProps();
                 }
             }
-            if (!ownerVars.isEmpty()) {
-                ownerVars.sort(Comparator.comparingInt((IntVar v) -> v.getNbProps()).reversed());
-                owners.add(new OwnerGroup(owner, totalDegree, ownerVars));
+            if (!sliceVars.isEmpty()) {
+                sliceVars.sort(Comparator.comparingInt((IntVar v) -> v.getNbProps()).reversed());
+                slices.add(new SliceGroup(outer, totalDegree, sliceVars));
             }
         }
-        owners.sort(Comparator.comparingInt(OwnerGroup::totalDegree).reversed()
-                .thenComparingInt(OwnerGroup::owner));
-        for (OwnerGroup og : owners) {
-            out.addAll(og.vars());
+        slices.sort(Comparator.comparingInt(SliceGroup::totalDegree).reversed()
+                .thenComparingInt(SliceGroup::index));
+        for (SliceGroup sg : slices) {
+            appendUniqueDecisionVars(sg.vars(), out, added);
         }
+    }
+
+    /**
+     * Scores tight single-slice multi-variable constraints ({@code >= 3} distinct grid variables
+     * within one owner row vs within one field column, weighted by {@code 1 / propagatorArity})
+     * so transposed grids follow their tightly coupled axis while defaulting to owner-major on ties.
+     */
+    private static boolean preferOwnerMajor(
+            List<Propagator<?>> orderedProps, Map<IntVar, List<int[]>> positions) {
+        double rowTight = 0.0;
+        double colTight = 0.0;
+        Set<Integer> rows = new HashSet<>();
+        Set<Integer> cols = new HashSet<>();
+        Set<IntVar> distinctGridVars = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Propagator<?> prop : orderedProps) {
+            var pVars = prop.getVars();
+            if (pVars == null || pVars.length < 3) {
+                continue;
+            }
+            rows.clear();
+            cols.clear();
+            distinctGridVars.clear();
+            for (var v : pVars) {
+                if (v instanceof IntVar iv) {
+                    List<int[]> coords = positions.get(iv);
+                    if (coords != null) {
+                        distinctGridVars.add(iv);
+                        for (int[] rc : coords) {
+                            rows.add(rc[0]);
+                            cols.add(rc[1]);
+                        }
+                    }
+                }
+            }
+            if (distinctGridVars.size() < 3) {
+                continue;
+            }
+            if (rows.size() == 1 && cols.size() >= 3) {
+                rowTight += 1.0 / (double) pVars.length;
+            } else if (cols.size() == 1 && rows.size() >= 3) {
+                colTight += 1.0 / (double) pVars.length;
+            }
+        }
+        return colTight <= rowTight + 1e-9;
     }
 
     private static List<List<IntVar>> getDecisionVars(AstModel model, ClaferOption option, ClaferSolutionMap map) {

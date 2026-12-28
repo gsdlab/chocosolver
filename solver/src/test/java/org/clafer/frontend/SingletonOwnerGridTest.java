@@ -7,6 +7,7 @@ import org.clafer.ast.*;
 import org.clafer.ast.analysis.Format;
 import org.clafer.compiler.ClaferAsserter;
 import org.clafer.compiler.ClaferCompiler;
+import org.clafer.compiler.ClaferOptimizer;
 import org.clafer.compiler.ClaferOption;
 import org.clafer.compiler.ClaferSolver;
 import org.clafer.compiler.ClaferUnsat;
@@ -273,5 +274,193 @@ public class SingletonOwnerGridTest {
             assertTrue("Second priority bucket must contain only other vars: " + v, v.getName().contains("other"));
         }
         assertEquals(16, count(solver));
+
+        // Custom branchingPriority placing a SingletonGroup leaf ahead of a sibling reference stays respected.
+        var refFixture = fixture();
+        var num = refFixture.row.addChild("num").withCard(1, 1).refTo(IntType);
+        var refOpt = ClaferOption.Default.setBranchingPriority(Set.of(refFixture.cell), Set.of(num));
+        var refScope = Scope.defaultScope(2).setScope(refFixture.a, 1).setScope(refFixture.b, 1)
+                .intLow(0).intHigh(1).toScope();
+        var refSolver = ClaferCompiler.compile(refFixture.model, refScope, refOpt);
+        assertEquals(Format.SingletonGroup, format(refSolver, refFixture.cell));
+        var refSearch = refSolver.getInternalSolver().getSearch();
+        assertTrue(refSearch instanceof StrategiesSequencer);
+        var refBuckets = ((StrategiesSequencer) refSearch).getStrategies();
+        assertEquals(2, refBuckets.length);
+        for (var v : refBuckets[0].getVariables()) {
+            assertTrue("First priority bucket must contain only cell vars: " + v, v.getName().contains("cell"));
+        }
+        for (var v : refBuckets[1].getVariables()) {
+            assertTrue("Second priority bucket must contain only num vars: " + v, v.getName().contains("num"));
+        }
+        assertEquals(16, count(refSolver));
+    }
+
+    private static void verifyDeBruijn64(String source) {
+        var input = ToIr.toIr(source);
+        assertEquals(List.of(), input.messages());
+        var ast = ToAst.toAst(input.model());
+        assertEquals(List.of(), ast.diagnostics());
+        var scope = ScopeFile.parse(input.scopes().orElseThrow().scopeFile(), "model.cfr-scope")
+                .applyTo(Scope.defaultScope(4).intLow(0).intHigh(127).toScope(), ast.model());
+        ClaferSolver solver = ClaferCompiler.compile(ast.model(), scope);
+        var analysis = solver.getSolutionMap().getAstSolution().getAnalysis();
+        for (var c : analysis.getConcreteClafers()) {
+            if (c.getName().endsWith("bit")) {
+                assertEquals(Format.SingletonGroup, analysis.getFormat(c));
+            }
+        }
+        assertTrue("64-bit de Bruijn model must solve quickly", solver.find());
+        var inst = solver.instance();
+        int[] bits = new int[64];
+        int[] windows = new int[64];
+        java.util.Arrays.fill(windows, -1);
+        for (var top : inst.getTopClafers()) {
+            String name = top.getType().getName();
+            if (!name.startsWith("p_")) continue;
+            int idx = Integer.parseInt(name.substring(2));
+            for (var child : top.getChildren()) {
+                String cn = child.getType().getName();
+                if (cn.endsWith("bit")) bits[idx] = 1;
+                else if (cn.endsWith("window")) windows[idx] = (Integer) child.getRef();
+            }
+        }
+        assertEquals("Sign bit p[63].bit must be 0", 0, bits[63]);
+        java.util.Set<Integer> seen = new java.util.HashSet<>();
+        for (int i = 0; i < 64; i++) {
+            int expected = 0;
+            for (int k = 0; k < 6 && i + k < 64; k++) {
+                expected |= (bits[i + k] << k);
+            }
+            assertEquals("Window mismatch at position " + i, expected, windows[i]);
+            assertTrue("Duplicate window value " + windows[i], seen.add(windows[i]));
+        }
+        assertEquals(64, seen.size());
+    }
+
+    @Test(timeout = 15000) public void deBruijnWeightedAndRecursiveSolveQuickly() {
+        // Regression test for #350: 1D SingletonGroup chain must not be scrambled by boundary degree drops.
+        String weighted = """
+                //# OPTIONS --minint=0 --maxint=127
+                abstract Position
+                  bit ?
+                  window -> integer
+                  [ 0 <= window && window <= 63 ]
+                  successor -> Position ?
+                p[64] : Position
+                for i in 0..62
+                  [ p[i].successor = p[i + 1] ]
+                [ no p[63].successor ]
+                [ all p : Position | p.window.dref = (
+                    1 * #(p.bit)
+                  + 2 * #(p.successor.bit)
+                  + 4 * #(p.successor.successor.bit)
+                  + 8 * #(p.successor.successor.successor.bit)
+                  + 16 * #(p.successor.successor.successor.successor.bit)
+                  + 32 * #(p.successor.successor.successor.successor.successor.bit)) ]
+                [ no p[63].bit ]
+                [ #Position.window.dref = 64 ]
+                """;
+        verifyDeBruijn64(weighted);
+
+        // Regression test for #351: sibling integer references reduced to domain size 2 win FRBA ties ahead of Boolean leaves.
+        String recursive = """
+                //# OPTIONS --minint=0 --maxint=127
+                abstract Position
+                  bit ?
+                  window -> integer
+                  [ 0 <= window && window <= 63 ]
+                  successor -> Position ?
+                p[64] : Position
+                for i in 0..62
+                  [ p[i].successor = p[i + 1] ]
+                [ no p[63].successor ]
+                [ all p : Position | (some p.successor => p.window.dref = (#p.bit + 2 * (p.successor.window.dref % 32))) ]
+                [ all p : Position | (no p.successor => p.window.dref = #p.bit) ]
+                [ no p[63].bit ]
+                [ #Position.window.dref = 64 ]
+                """;
+        verifyDeBruijn64(recursive);
+    }
+
+    @Test(timeout = 15000) public void transposedBalancedGrayAndGrayOptimizeSolveQuickly() {
+        // Regression test for #334: transposed balanced 4-bit Gray code (8 owners x 16 fields).
+        String transposed = """
+                //# OPTIONS --minint=0 --maxint=20
+                abstract Row
+                  c[16] ?
+                r[8] : Row
+                for i in 0..14
+                  for j in (i + 1)..15
+                    [ some bit in 0..3 | (r[bit].c[i] && no r[bit].c[j]) || (no r[bit].c[i] && r[bit].c[j]) ]
+                for word in 0..15
+                  [ one (r[4].c[word] ++ r[5].c[word] ++ r[6].c[word] ++ r[7].c[word]) ]
+                  for bit in 0..3
+                    [ r[bit + 4].c[word] <=> ((r[bit].c[word] && no r[bit].c[(word + 1) % 16]) || (no r[bit].c[word] && r[bit].c[(word + 1) % 16])) ]
+                for bit in 0..3
+                  [ #r[bit + 4].c[*] <= 4 ]
+                """;
+        var tSolver = compile(transposed);
+        assertTrue("Transposed balanced 4-bit Gray code must solve quickly", tSolver.find());
+        var tInst = tSolver.instance();
+        int[] tBits = new int[16];
+        int[] tFlips = new int[4];
+        for (var top : tInst.getTopClafers()) {
+            String name = top.getType().getName();
+            if (!name.startsWith("r_")) continue;
+            int row = Integer.parseInt(name.substring(2));
+            for (var child : top.getChildren()) {
+                String cn = child.getType().getName();
+                int word = Integer.parseInt(cn.substring(cn.lastIndexOf('_') + 1));
+                if (row < 4) tBits[word] |= (1 << row);
+                else tFlips[row - 4]++;
+            }
+        }
+        java.util.Set<Integer> tSeen = new java.util.HashSet<>();
+        for (int w = 0; w < 16; w++) {
+            assertTrue("Duplicate word " + tBits[w], tSeen.add(tBits[w]));
+            assertEquals("Adjacent words must differ in 1 bit", 1, Integer.bitCount(tBits[w] ^ tBits[(w + 1) % 16]));
+        }
+        assertEquals(16, tSeen.size());
+        for (int b = 0; b < 4; b++) {
+            assertEquals("Each bit must flip 4 times", 4, tFlips[b]);
+        }
+
+        // Regression test for #334: gray-4-optimize must find optimum 4 and all 384 balanced cycles quickly.
+        String optimize = """
+                //# OPTIONS --minint=0 --maxint=20
+                abstract Row
+                  val -> integer
+                  b[4] ?
+                  ch[4] ?
+                  [ val = (#b[0]) + 2 * (#b[1]) + 4 * (#b[2]) + 8 * (#b[3]) ]
+                  [ one ch ]
+                r[16] : Row
+                [ all disj a; b : Row | a.val != b.val ]
+                [ r[0].val = 0 ]
+                for row in 0..15
+                  for bit in 0..3
+                    [ r[row].ch[bit] <=> ((r[row].b[bit] && no r[(row + 1) % 16].b[bit]) || (no r[row].b[bit] && r[(row + 1) % 16].b[bit])) ]
+                maxChanges -> integer
+                  [ this >= 0 && this <= 16 ]
+                for bit in 0..3
+                  [ #r[*].ch[bit] <= maxChanges ]
+                << minimize maxChanges >>
+                """;
+        var optInput = ToIr.toIr(optimize);
+        assertEquals(List.of(), optInput.messages());
+        var optAst = ToAst.toAst(optInput.model());
+        assertEquals(List.of(), optAst.diagnostics());
+        var optScope = ScopeFile.parse(optInput.scopes().orElseThrow().scopeFile(), "model.cfr-scope")
+                .applyTo(Scope.defaultScope(4).intLow(0).intHigh(20).toScope(), optAst.model());
+        ClaferOptimizer optimizer = ClaferCompiler.compile(optAst.model(), optScope, optAst.objectives());
+        assertTrue("gray-4-optimize must find optimum", optimizer.find());
+        assertEquals(4, optimizer.optimalValues()[0]);
+        int optCount = 1;
+        while (optimizer.find()) {
+            assertEquals(4, optimizer.optimalValues()[0]);
+            optCount++;
+        }
+        assertEquals(384, optCount);
     }
 }
