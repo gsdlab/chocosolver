@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -421,9 +422,12 @@ public class AstCompiler {
                  * Enforce that F is an acyclic function.
                  */
                 AstAbstractClafer unionType = (AstAbstractClafer) AstUtil.getLowestCommonSupertype(component);
-                IrIntExpr[] edges = new IrIntExpr[getScope(unionType)];
-                IrIntExpr uninitialized = constant(edges.length);
-                Arrays.fill(edges, uninitialized);
+                int scope = getScope(unionType);
+                IrIntExpr[] edges = new IrIntExpr[scope];
+                IrIntExpr rootSink = constant(scope);
+                IrIntExpr absent = constant(scope + 1);
+                Arrays.fill(edges, absent);
+                Set<AstConcreteClafer> rootCandidates = new LinkedHashSet<>();
                 for (AstClafer clafer : component) {
                     if (clafer instanceof AstConcreteClafer) {
                         AstConcreteClafer concreteChild = (AstConcreteClafer) clafer;
@@ -431,14 +435,49 @@ public class AstCompiler {
                         IrIntExpr[] parents = parentPointers.get(concreteChild);
                         int offset = getOffset(unionType, concreteChild);
                         int parentOffset = getOffset(unionType, concreteChild.getParent());
+                        int parentScope = getScope(concreteChild.getParent());
                         for (int i = 0; i < members.length; i++) {
-                            assert edges[i + offset] == uninitialized;
-                            IrIntExpr value = ternary(members[i],
-                                    // Add the offset to upcast the parent pointer
-                                    add(parents[i], parentOffset),
-                                    uninitialized);
+                            assert edges[i + offset] == absent;
+                            IrIntExpr liveParent = add(parents[i], parentOffset);
+                            IrIntExpr value = ternary(members[i], liveParent, absent);
+                            // Exclude parents[i]'s unused sentinel (parentScope), which is
+                            // only taken when members[i] is false and would otherwise
+                            // collide with rootSink (scope) or another subtype's slot index.
+                            Domain edgeDomain = value.getDomain().remove(parentOffset + parentScope);
+                            if (edgeDomain.isEmpty()) {
+                                module.addConstraint(False);
+                                edges[i + offset] = absent;
+                            } else if (edgeDomain.isConstant()) {
+                                IrIntExpr constantEdge = constant(edgeDomain.getLowBound());
+                                module.addConstraint(equal(constantEdge, value));
+                                edges[i + offset] = constantEdge;
+                            } else {
+                                IrIntVar edge = domainInt(
+                                        "Edge@" + concreteChild + "->" + concreteChild.getParent() + "#" + i,
+                                        edgeDomain);
+                                module.addConstraint(equal(edge, value));
+                                edges[i + offset] = edge;
+                            }
+                        }
+                    } else if (clafer instanceof AstAbstractClafer abstractClafer) {
+                        for (AstConcreteClafer sub : AstUtil.getConcreteSubs(abstractClafer)) {
+                            if (!component.contains(sub)) {
+                                rootCandidates.add(sub);
+                            }
+                        }
+                    }
+                }
+                for (AstConcreteClafer rootCandidate : rootCandidates) {
+                    IrBoolExpr[] members = memberships.get(rootCandidate);
+                    int offset = getOffset(unionType, rootCandidate);
+                    for (int i = 0; i < members.length; i++) {
+                        assert edges[i + offset] == absent;
+                        IrIntExpr value = ternary(members[i], rootSink, absent);
+                        if (value.isConstant()) {
+                            edges[i + offset] = value;
+                        } else {
                             IrIntVar edge = domainInt(
-                                    "Edge@" + concreteChild + "->" + concreteChild.getParent() + "#" + i,
+                                    "RootEdge@" + rootCandidate + "#" + i,
                                     value.getDomain());
                             module.addConstraint(equal(edge, value));
                             edges[i + offset] = edge;
@@ -446,16 +485,19 @@ public class AstCompiler {
                     }
                 }
                 /*
-                 * Acyclicity is required for recursive inheritance/containment
-                 * hierarchies. Do not force lower-indexed instances above
-                 * higher-indexed ones via unreachable(edges, i, j): when a
-                 * recursive concrete subtype precedes another subtype of its
+                 * Acyclicity and root reachability are required for recursive
+                 * inheritance/containment hierarchies: every live recursive
+                 * instance must follow parent pointers to a live non-recursive
+                 * root sink (scope), while absent slots take (scope + 1) and
+                 * cannot accept incoming edges (#333). Do not force lower-indexed
+                 * instances above higher-indexed ones via unreachable(edges, i, j):
+                 * when a recursive concrete subtype precedes another subtype of its
                  * abstract parent in abstract offsets, parent-order sorting
                  * (SortSet) legitimately assigns nested descendants lower ids
                  * than their ancestors, which would contradict unreachable and
                  * cause false UNSAT (#322).
                  */
-                module.addConstraint(acyclic(edges));
+                module.addConstraint(acyclic(edges, true));
             }
         }
 

@@ -11,14 +11,24 @@ import org.clafer.domain.BoolDomain;
 public class IrAcyclic extends IrAbstractBool {
 
     private final IrIntExpr[] edges;
+    private final boolean allowAbsent;
 
     public IrAcyclic(IrIntExpr[] edges, BoolDomain domain) {
+        this(edges, false, domain);
+    }
+
+    public IrAcyclic(IrIntExpr[] edges, boolean allowAbsent, BoolDomain domain) {
         super(domain);
         this.edges = Check.noNullsNotEmpty(edges);
+        this.allowAbsent = allowAbsent;
     }
 
     public IrIntExpr[] getEdges() {
         return edges;
+    }
+
+    public boolean isAllowAbsent() {
+        return allowAbsent;
     }
 
     @Override
@@ -45,18 +55,20 @@ public class IrAcyclic extends IrAbstractBool {
     public boolean equals(Object obj) {
         if (obj instanceof IrAcyclic) {
             IrAcyclic other = (IrAcyclic) obj;
-            return Arrays.equals(edges, other.edges) && super.equals(other);
+            return allowAbsent == other.allowAbsent
+                    && Arrays.equals(edges, other.edges)
+                    && super.equals(other);
         }
         return false;
     }
 
     @Override
     public int hashCode() {
-        return 739 * Arrays.hashCode(edges);
+        return 739 * Arrays.hashCode(edges) + (allowAbsent ? 1 : 0);
     }
 
     @Override
     public String toString() {
-        return "acyclic(" + Arrays.toString(edges) + ")";
+        return (allowAbsent ? "rootedAcyclic(" : "acyclic(") + Arrays.toString(edges) + ")";
     }
 }

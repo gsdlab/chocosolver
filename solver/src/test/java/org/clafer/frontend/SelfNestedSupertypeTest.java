@@ -320,5 +320,87 @@ public class SelfNestedSupertypeTest {
         Map<String, Integer> b2d3 = Map.of("B", 2, "D", 3, "P", 5);
         assertEquals(1, countZ3(singleBThreeDs, b2d3));
         assertEquals(List.of(List.of(3)), chocoChainShapes(singleBThreeDs, b2d3, ClaferOption.Default));
+
+        // Optional root subtype nested inside an optional container.
+        String nestedOptionalRoot = """
+                abstract P
+                    child : P ?
+                Outer ?
+                    Root : P ?
+                """;
+        Map<String, Integer> nestedScope = Map.of("Outer", 1, "Root", 1, "child", 2, "P", 3);
+        assertEquals(countZ3(nestedOptionalRoot, nestedScope),
+                countChoco(nestedOptionalRoot, nestedScope, ClaferOption.Default));
+
+        // Multi-level abstract inheritance above a concrete root subtype.
+        String multiLevel = """
+                abstract A
+                    x : A ?
+                abstract B : A
+                C : B *
+                """;
+        Map<String, Integer> multiLevelScope = Map.of("C", 2, "x", 2, "B", 2, "A", 4);
+        assertEquals(countZ3(multiLevel, multiLevelScope),
+                countChoco(multiLevel, multiLevelScope, ClaferOption.Default));
+    }
+
+    private static int treeSize(InstanceClafer node) {
+        int size = 1;
+        for (InstanceClafer child : node.getChildren()) {
+            size += treeSize(child);
+        }
+        return size;
+    }
+
+    @Test(timeout = 15000)
+    public void issue333DetachedRecursiveForestUnsatAndEnumerationCompletionAreFast() throws Exception {
+        // Model 1 from #333: no root Assembly forces all recursive Parts absent => UNSAT.
+        String unsatForest = """
+                abstract Part
+                    left : Part ?
+                    right : Part ?
+                Assembly : Part *
+                [ no Assembly ]
+                [ some Part ]
+                """;
+        Map<String, Integer> n8Scope = Map.of("Assembly", 2, "left", 8, "right", 8, "Part", 18);
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Default.basicOptimizations())) {
+            assertEquals("Expected UNSAT for detached recursive forest (" + option + ")",
+                    0, countChoco(unsatForest, n8Scope, option));
+        }
+
+        // Model 2 from #333: exactly two valid trees (root alone, or root + one left leaf).
+        String boundedTree = """
+                abstract Part
+                    left : Part ?
+                    right : Part ?
+                Assembly : Part
+                [ no Assembly.left.left ]
+                [ no Assembly.left.right ]
+                [ no Assembly.right ]
+                """;
+        Map<String, Integer> n7Scope = Map.of("Assembly", 1, "left", 7, "right", 7, "Part", 16);
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Default.basicOptimizations())) {
+            var input = ToIr.toIr(boundedTree);
+            assertEquals(List.of(), input.messages());
+            var ast = ToAst.toAst(input.model());
+            assertEquals(List.of(), ast.diagnostics());
+            Scope scope = buildScope(ast.model(), n7Scope);
+            ClaferSolver solver = ClaferCompiler.compile(ast.model(), scope, option);
+            List<Integer> sizes = new ArrayList<>();
+            while (solver.find()) {
+                InstanceModel inst = solver.instance();
+                assertEquals(1, inst.getTopClafers().length);
+                InstanceClafer root = inst.getTopClafers()[0];
+                int size = treeSize(root);
+                if (size == 2) {
+                    assertEquals(1, root.getChildren().length);
+                    assertEquals("left", shortName(root.getChildren()[0].getType().getName()));
+                }
+                sizes.add(size);
+            }
+            Collections.sort(sizes);
+            assertEquals("Expected exact two tree sizes [1, 2] for " + option, List.of(1, 2), sizes);
+        }
     }
 }
