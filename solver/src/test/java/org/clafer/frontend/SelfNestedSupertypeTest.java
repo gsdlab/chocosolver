@@ -3,9 +3,13 @@ package org.clafer.frontend;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.clafer.ast.AstClafer;
 import org.clafer.ast.AstModel;
 import org.clafer.ast.AstUtil;
@@ -14,6 +18,8 @@ import org.clafer.compiler.ClaferCompiler;
 import org.clafer.compiler.ClaferOption;
 import org.clafer.compiler.ClaferSolver;
 import org.clafer.ig.Repl;
+import org.clafer.instance.InstanceClafer;
+import org.clafer.instance.InstanceModel;
 import org.clafer.scope.Scope;
 import org.clafer.z3.Z3Backend;
 import org.clafer.z3.Z3Options;
@@ -98,6 +104,43 @@ public class SelfNestedSupertypeTest {
         }
     }
 
+    private static int dChainDepth(InstanceClafer node) {
+        int maxChild = 0;
+        for (InstanceClafer child : node.getChildren()) {
+            if ("D".equals(shortName(child.getType().getName()))) {
+                maxChild = Math.max(maxChild, 1 + dChainDepth(child));
+            }
+        }
+        return maxChild;
+    }
+
+    /**
+     * Enumerates all Choco instances and returns the sorted list of {@code D}-chain depths
+     * under each top-level {@code B} (preserving duplicate instances if any were produced).
+     */
+    private static List<List<Integer>> chocoChainShapes(String source, Map<String, Integer> scopes,
+            ClaferOption option) {
+        var input = ToIr.toIr(source);
+        assertEquals(List.of(), input.messages());
+        var ast = ToAst.toAst(input.model());
+        assertEquals(List.of(), ast.diagnostics());
+        Scope scope = buildScope(ast.model(), scopes);
+        ClaferSolver solver = ClaferCompiler.compile(ast.model(), scope, option);
+        List<List<Integer>> shapes = new ArrayList<>();
+        while (solver.find()) {
+            InstanceModel inst = solver.instance();
+            List<Integer> depths = new ArrayList<>();
+            for (InstanceClafer top : inst.getTopClafers()) {
+                if ("B".equals(shortName(top.getType().getName()))) {
+                    depths.add(dChainDepth(top));
+                }
+            }
+            Collections.sort(depths);
+            shapes.add(depths);
+        }
+        return shapes;
+    }
+
     @Test
     public void issue322SelfNestedAbstractSupertypeMatchesZ3() throws Exception {
         String constrained = """
@@ -108,6 +151,14 @@ public class SelfNestedSupertypeTest {
 
                 [ some B.D.D ]
                 """;
+        String quantifiedConstrained = """
+                abstract P
+                    D : P ?
+
+                B : P *
+
+                [ some b : B | some b.D.D ]
+                """;
         String unconstrained = """
                 abstract P
                     D : P ?
@@ -116,14 +167,41 @@ public class SelfNestedSupertypeTest {
                 """;
 
         // Exact issue #322 reproducer: previously false UNSAT (0 instead of 2) with B=2, D=2, P=4.
+        // Verify exact structural shapes ([2] and [0, 2]), no duplicates, and that every instance
+        // satisfies the existential constraint under both Default and Default.basicOptimizations().
         Map<String, Integer> b2d2 = Map.of("B", 2, "D", 2, "P", 4);
-        assertEquals(2, countChoco(constrained, b2d2, ClaferOption.Default));
-        assertEquals(2, countZ3(constrained, b2d2));
-        assertTrue(countChoco(constrained, b2d2, ClaferOption.Basic) >= 2);
+        Set<List<Integer>> expectedConstrained = Set.of(List.of(2), List.of(0, 2));
+        for (String model : List.of(constrained, quantifiedConstrained)) {
+            assertEquals(2, countZ3(model, b2d2));
+            for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Default.basicOptimizations())) {
+                List<List<Integer>> shapes = chocoChainShapes(model, b2d2, option);
+                assertEquals("Duplicate or missing constrained instances for " + option + ": " + shapes,
+                        expectedConstrained.size(), shapes.size());
+                assertEquals(expectedConstrained, new HashSet<>(shapes));
+                for (List<Integer> shape : shapes) {
+                    assertTrue("Instance must satisfy some B.D.D: " + shape,
+                            shape.stream().anyMatch(depth -> depth >= 2));
+                }
+            }
+        }
 
-        // Unconstrained B=2, D=2, P=4: previously 6 instead of 8 (missing the 2 deep chains).
-        assertEquals(8, countChoco(unconstrained, b2d2, ClaferOption.Default));
+        // Unconstrained B=2, D=2, P=4: previously 6 instead of 8 (missing [2] and [0, 2]).
+        Set<List<Integer>> expectedUnconstrained = Set.of(
+                List.of(),
+                List.of(0),
+                List.of(1),
+                List.of(2),
+                List.of(0, 0),
+                List.of(0, 1),
+                List.of(0, 2),
+                List.of(1, 1));
         assertEquals(8, countZ3(unconstrained, b2d2));
+        for (ClaferOption option : List.of(ClaferOption.Default, ClaferOption.Default.basicOptimizations())) {
+            List<List<Integer>> shapes = chocoChainShapes(unconstrained, b2d2, option);
+            assertEquals("Duplicate or missing unconstrained instances for " + option + ": " + shapes,
+                    expectedUnconstrained.size(), shapes.size());
+            assertEquals(expectedUnconstrained, new HashSet<>(shapes));
+        }
 
         // Larger recursive scopes (D=3, P=5).
         Map<String, Integer> b2d3 = Map.of("B", 2, "D", 3, "P", 5);
@@ -210,7 +288,7 @@ public class SelfNestedSupertypeTest {
         assertEquals(2, countChoco(wrapped, wrappedScope, ClaferOption.Default));
         assertEquals(2, countZ3(wrapped, wrappedScope));
 
-        // Acyclicity must still be enforced (no cycles possible when no top-level concrete subtype exists).
+        // Acyclicity must still be enforced (no cycles possible with or without a top-level subtype).
         String cycleOnly = """
                 abstract P
                     D : P ?
@@ -220,5 +298,27 @@ public class SelfNestedSupertypeTest {
         Map<String, Integer> cycleScope = Map.of("D", 2, "P", 2);
         assertEquals(0, countChoco(cycleOnly, cycleScope, ClaferOption.Default));
         assertEquals(0, countZ3(cycleOnly, cycleScope));
+
+        String floatingCycleWithB = """
+                abstract P
+                    D : P ?
+
+                B : P *
+                [ no B && some P.D ]
+                """;
+        Map<String, Integer> b2d2 = Map.of("B", 2, "D", 2, "P", 4);
+        assertEquals(0, countChoco(floatingCycleWithB, b2d2, ClaferOption.Default));
+        assertEquals(0, countZ3(floatingCycleWithB, b2d2));
+
+        String singleBThreeDs = """
+                abstract P
+                    D : P ?
+
+                B : P *
+                [ #B = 1 && #P.D = 3 ]
+                """;
+        Map<String, Integer> b2d3 = Map.of("B", 2, "D", 3, "P", 5);
+        assertEquals(1, countZ3(singleBThreeDs, b2d3));
+        assertEquals(List.of(List.of(3)), chocoChainShapes(singleBThreeDs, b2d3, ClaferOption.Default));
     }
 }

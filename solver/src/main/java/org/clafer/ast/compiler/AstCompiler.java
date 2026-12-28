@@ -221,7 +221,6 @@ import static org.clafer.ir.Irs.ternary;
 import static org.clafer.ir.Irs.transitiveClosure;
 import static org.clafer.ir.Irs.union;
 import static org.clafer.ir.Irs.unionDisjoint;
-import static org.clafer.ir.Irs.unreachable;
 import static org.clafer.ir.Irs.xor;
 import org.clafer.ir.Product;
 import org.clafer.ir.Sum;
