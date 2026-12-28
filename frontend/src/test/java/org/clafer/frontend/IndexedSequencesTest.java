@@ -1356,7 +1356,7 @@ public class IndexedSequencesTest {
     }
 
     @Test
-    public void loopSubstitutionFoldsClosedIntegerArithmetic() {
+    public void loopSubstitutionPreservesRuntimeIntegerArithmetic() {
         String loopSource = """
                 abstract Golfer
                     rank -> integer
@@ -1364,16 +1364,16 @@ public class IndexedSequencesTest {
                 for i in 0..3
                     [ p[i].rank = i + 1 ]
                 """;
-        String literalSource = """
+        String expandedSource = """
                 abstract Golfer
                     rank -> integer
                 p[4] : Golfer
-                [ p[0].rank = 1 ]
-                [ p[1].rank = 2 ]
-                [ p[2].rank = 3 ]
-                [ p[3].rank = 4 ]
+                [ p[0].rank = 0 + 1 ]
+                [ p[1].rank = 1 + 1 ]
+                [ p[2].rank = 2 + 1 ]
+                [ p[3].rank = 3 + 1 ]
                 """;
-        assertSameModel(literalSource, loopSource);
+        assertSameModel(expandedSource, loopSource);
 
         String complexOps = """
                 a[4] -> integer
@@ -1383,15 +1383,17 @@ public class IndexedSequencesTest {
                 for i in -1..1
                     [ b[i + 1] = -i ]
                 """;
-        ToIr.Result res = ToIr.toIr(complexOps);
-        assertEquals(List.of(), res.messages());
-        String explicit = ExplicitPrinter.print(res.model(), false);
-        assertFalse("Unfolded loop arithmetic leaked into explicit IR:\n" + explicit,
-                explicit.contains(" + ") || explicit.contains(" * ") || explicit.contains(" / ")
-                        || explicit.contains(" % ") || explicit.contains("-(-"));
-        assertTrue(explicit, explicit.contains("b_0.dref = 1"));
-        assertTrue(explicit, explicit.contains("b_1.dref = 0"));
-        assertTrue(explicit, explicit.contains("b_2.dref = -1"));
+        assertSameModel("""
+                a[4] -> integer
+                [ a[0] = (0 * 2 + (3 - 1)) / 2 + (0 % 2) ]
+                [ a[1] = (1 * 2 + (3 - 1)) / 2 + (1 % 2) ]
+                [ a[2] = (2 * 2 + (3 - 1)) / 2 + (2 % 2) ]
+                [ a[3] = (3 * 2 + (3 - 1)) / 2 + (3 % 2) ]
+                b[3] -> integer
+                [ b[0] = -(-1) ]
+                [ b[1] = -0 ]
+                [ b[2] = -1 ]
+                """, complexOps);
 
         // Division/remainder by zero must not crash static expansion (remains unfolded).
         String divByZero = """
@@ -1401,7 +1403,7 @@ public class IndexedSequencesTest {
                 """;
         assertEquals(List.of(), ToIr.toIr(divByZero).messages());
 
-        // Bitvector contextual range checks still fail on folded out-of-range constants.
+        // Bitvector contextual range checks still reject out-of-range constants.
         assertDiagnostic("""
                 x -> bv8
                 for i in 1..1
@@ -1418,7 +1420,7 @@ public class IndexedSequencesTest {
                     [ y = bv8(255 + i) ]
                 """).messages());
 
-        // Folding stops at signed 64-bit bounds so unbounded integer arithmetic in loops still compiles.
+        // Arithmetic beyond signed 64-bit bounds remains valid in integer contexts.
         assertEquals(List.of(), ToIr.toIr("""
                 x -> integer
                 for i in 1..1
