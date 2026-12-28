@@ -913,7 +913,9 @@ public class SimpleStructureTest {
         AstConcreteClafer pth = model.addChild("pth").extending(path).withCard(Mandatory);
 
         ClaferSolver solver = ClaferCompiler.compile(model, Scope.defaultScope(5));
-        assertEquals(243, solver.allInstances().length);
+        // Exact count of rigid rooted trees with root pth and <= 5 p-nodes, <= 5 q-nodes is 515
+        // (the historical value 243 missed 272 valid trees where a q-subtree nested p under p; see #322).
+        assertEquals(515, solver.allInstances().length);
     }
 
     /**
