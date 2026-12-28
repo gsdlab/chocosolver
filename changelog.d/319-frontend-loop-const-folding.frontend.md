@@ -1,1 +1,1 @@
-Static loop and template elaboration now constant-folds closed integer arithmetic expressions (`+`, `-`, `*`, `/`, `%`, unary `-`) introduced by static parameter/index substitution, avoiding unfolded expressions like `(0 + 1)` in generated IR (fixes #319).
+Static loop and template elaboration evaluates integer arithmetic where a compile-time value is required, including bounds, sizes, and indices. Arithmetic emitted into model constraints retains the selected backend's semantics.
