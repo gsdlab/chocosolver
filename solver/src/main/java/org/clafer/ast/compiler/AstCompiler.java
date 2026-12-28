@@ -506,6 +506,31 @@ public class AstCompiler {
         Set<Either<IrExpr, IrBoolExpr>> reachables = GraphUtil.reachable(start, dependencies);
         Either.filterRight(reachables.stream()).forEach(module::addConstraint);
 
+        // SingletonGroup global sets are already represented per-owner via siblingSets and memberships.
+        // Only channel into the global SetVar if some constraint, reference, objective, assertion,
+        // symmetry, or tightened global cardinality actually references it.
+        Set<IrVar> finalVars = null;
+        for (AstConcreteClafer concreteClafer : analysis.getConcreteClafers()) {
+            if (Format.SingletonGroup.equals(getFormat(concreteClafer))) {
+                IrSetVar set = sets.get(concreteClafer);
+                if (set != null) {
+                    Card globalCard = getGlobalCard(concreteClafer);
+                    boolean tightenedGlobalCard = globalCard.getLow() > 0
+                            || (globalCard.hasHigh() && globalCard.getHigh() < getScope(concreteClafer));
+                    boolean referenced = false;
+                    if (!set.isConstant() && !tightenedGlobalCard) {
+                        if (finalVars == null) {
+                            finalVars = module.getVariables();
+                        }
+                        referenced = finalVars.contains(set) || finalVars.contains(set.getCardVar());
+                    }
+                    if (tightenedGlobalCard || referenced) {
+                        module.addConstraint(boolChannel(memberships.get(concreteClafer), set));
+                    }
+                }
+            }
+        }
+
         return new AstSolutionMap(analysis.getModel(),
                 memberships,
                 siblingSets, siblingBounds, parentPointers,
@@ -549,7 +574,9 @@ public class AstCompiler {
                 IrSetVar set = set(clafer.getName(), union.getEnv(),
                         format.equals(Format.LowGroup) ? union.getKer().union(fromToDomain(0, lowGlobalCard)) : union.getKer(),
                         union.getCard().boundLow(lowGlobalCard));
-                module.addConstraint(equal(set, union));
+                if (!Format.SingletonGroup.equals(format)) {
+                    module.addConstraint(equal(set, union));
+                }
                 sets.put(clafer, set);
                 break;
         }
@@ -610,7 +637,6 @@ public class AstCompiler {
 
     private void constrainConcrete(AstConcreteClafer clafer) {
         if (Format.SingletonGroup.equals(getFormat(clafer))) {
-            module.addConstraint(boolChannel(memberships.get(clafer), sets.get(clafer)));
             constrainGroupCardinality(clafer);
             return;
         }
