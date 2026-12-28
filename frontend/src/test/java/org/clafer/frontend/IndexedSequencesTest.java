@@ -1407,6 +1407,40 @@ public class IndexedSequencesTest {
                 for i in 1..1
                     [ x = 255 + i ]
                 """, "does not fit in bv8");
+
+        // Explicit bv<N>(...) narrowing casts on loop expressions stay valid modular conversions.
+        assertEquals(List.of(), ToIr.toIr("""
+                x[16] -> bv8
+                for i in 0..15
+                    [ x[i] = bv8(i * 32) ]
+                y -> bv8
+                for i in 1..1
+                    [ y = bv8(255 + i) ]
+                """).messages());
+
+        // Folding stops at signed 64-bit bounds so unbounded integer arithmetic in loops still compiles.
+        assertEquals(List.of(), ToIr.toIr("""
+                x -> integer
+                for i in 1..1
+                    [ x = 9223372036854775807 + i ]
+                y -> integer
+                for i in (-9223372036854775807 - 1)..(-9223372036854775807 - 1)
+                    [ y = -i ]
+                """).messages());
+
+        // Nested constant expressions independent of loop variables remain untouched.
+        String unrelated = """
+                x -> integer
+                y -> integer
+                for i in 0..0
+                    [ x = 1 + 2 ]
+                    [ y = (1 + 2) + 0 ]
+                """;
+        ToIr.Result unrelRes = ToIr.toIr(unrelated);
+        assertEquals(List.of(), unrelRes.messages());
+        String unrelExplicit = ExplicitPrinter.print(unrelRes.model(), false);
+        assertTrue(unrelExplicit, unrelExplicit.contains("[x.dref = (1 + 2)]"));
+        assertTrue(unrelExplicit, unrelExplicit.contains("[y.dref = ((1 + 2) + 0)]"));
     }
 
     private static void assertSameModel(String expected, String actual) {

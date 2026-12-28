@@ -933,7 +933,6 @@ final class FiniteSetEncoding {
         return pinnedInts.get(unwrapAlwaysAliveIte(expr));
     }
 
-    private static final BigInteger NOT_CONST_INT = new BigInteger("0");
     private static final int MAX_CONST_EVAL_NODES = 256;
     private static final int MAX_CONST_EVAL_BITS = 256;
 
@@ -946,40 +945,40 @@ final class FiniteSetEncoding {
         if (expr instanceof IntNum n) {
             return n.getBigInteger().bitLength() <= 62 ? n.getInt64() : null;
         }
-        if (!expr.isInt()) return null;
-        BigInteger val = evalConstInt(expr, new HashMap<>(), new HashMap<>());
+        if (!expr.isInt() || expr.getNumArgs() == 0) return null;
+        BigInteger val = evalConstInt(expr, new HashMap<>(), new HashMap<>(), new int[1]);
         return val != null && val.bitLength() <= 62 ? val.longValueExact() : null;
     }
 
-    private BigInteger evalConstInt(Expr<?> expr, Map<Integer, BigInteger> intMemo, Map<Integer, Boolean> boolMemo) {
+    private BigInteger evalConstInt(Expr<?> expr, Map<Integer, BigInteger> intMemo,
+            Map<Integer, Boolean> boolMemo, int[] visits) {
         if (expr instanceof IntNum n) {
             BigInteger v = n.getBigInteger();
             return v.bitLength() <= MAX_CONST_EVAL_BITS ? v : null;
         }
         int id = expr.getId();
         if (intMemo.containsKey(id)) {
-            BigInteger cached = intMemo.get(id);
-            return cached == NOT_CONST_INT ? null : cached;
+            return intMemo.get(id);
         }
-        if (intMemo.size() + boolMemo.size() >= MAX_CONST_EVAL_NODES) return null;
+        if (++visits[0] > MAX_CONST_EVAL_NODES) return null;
         BigInteger result = null;
         if (expr.isITE()) {
             Expr<?>[] args = expr.getArgs();
             BoolExpr cond = (BoolExpr) args[0];
             if (isAlwaysAliveGuard(cond)) {
-                result = evalConstInt(args[1], intMemo, boolMemo);
+                result = evalConstInt(args[1], intMemo, boolMemo, visits);
             } else {
-                Boolean b = evalConstBool(cond, intMemo, boolMemo);
-                if (b != null) result = evalConstInt(b ? args[1] : args[2], intMemo, boolMemo);
+                Boolean b = evalConstBool(cond, intMemo, boolMemo, visits);
+                if (b != null) result = evalConstInt(b ? args[1] : args[2], intMemo, boolMemo, visits);
             }
         } else if (expr.isUMinus()) {
-            BigInteger v = evalConstInt(expr.getArgs()[0], intMemo, boolMemo);
+            BigInteger v = evalConstInt(expr.getArgs()[0], intMemo, boolMemo, visits);
             if (v != null) result = v.negate();
         } else if (expr.isAdd()) {
             BigInteger acc = BigInteger.ZERO;
             boolean ok = true;
             for (Expr<?> arg : expr.getArgs()) {
-                BigInteger v = evalConstInt(arg, intMemo, boolMemo);
+                BigInteger v = evalConstInt(arg, intMemo, boolMemo, visits);
                 if (v == null) { ok = false; break; }
                 acc = acc.add(v);
                 if (acc.bitLength() > MAX_CONST_EVAL_BITS) { ok = false; break; }
@@ -987,11 +986,14 @@ final class FiniteSetEncoding {
             if (ok) result = acc;
         } else if (expr.isSub()) {
             Expr<?>[] args = expr.getArgs();
-            if (args.length > 0) {
-                BigInteger acc = evalConstInt(args[0], intMemo, boolMemo);
+            if (args.length == 1) {
+                BigInteger v = evalConstInt(args[0], intMemo, boolMemo, visits);
+                if (v != null) result = v.negate();
+            } else if (args.length >= 2) {
+                BigInteger acc = evalConstInt(args[0], intMemo, boolMemo, visits);
                 boolean ok = acc != null;
                 for (int i = 1; ok && i < args.length; i++) {
-                    BigInteger v = evalConstInt(args[i], intMemo, boolMemo);
+                    BigInteger v = evalConstInt(args[i], intMemo, boolMemo, visits);
                     if (v == null) { ok = false; break; }
                     acc = acc.subtract(v);
                     if (acc.bitLength() > MAX_CONST_EVAL_BITS) { ok = false; break; }
@@ -1002,7 +1004,7 @@ final class FiniteSetEncoding {
             BigInteger acc = BigInteger.ONE;
             boolean ok = true;
             for (Expr<?> arg : expr.getArgs()) {
-                BigInteger v = evalConstInt(arg, intMemo, boolMemo);
+                BigInteger v = evalConstInt(arg, intMemo, boolMemo, visits);
                 if (v == null) { ok = false; break; }
                 acc = acc.multiply(v);
                 if (acc.bitLength() > MAX_CONST_EVAL_BITS) { ok = false; break; }
@@ -1010,21 +1012,21 @@ final class FiniteSetEncoding {
             if (ok) result = acc;
         } else if (expr.isIDiv()) {
             Expr<?>[] args = expr.getArgs();
-            BigInteger a = evalConstInt(args[0], intMemo, boolMemo);
-            BigInteger b = evalConstInt(args[1], intMemo, boolMemo);
+            BigInteger a = evalConstInt(args[0], intMemo, boolMemo, visits);
+            BigInteger b = evalConstInt(args[1], intMemo, boolMemo, visits);
             if (a != null && b != null && b.signum() != 0) {
                 result = smtIntDiv(a, b);
             }
         } else if (expr.isModulus()) {
             Expr<?>[] args = expr.getArgs();
-            BigInteger a = evalConstInt(args[0], intMemo, boolMemo);
-            BigInteger b = evalConstInt(args[1], intMemo, boolMemo);
+            BigInteger a = evalConstInt(args[0], intMemo, boolMemo, visits);
+            BigInteger b = evalConstInt(args[1], intMemo, boolMemo, visits);
             if (a != null && b != null && b.signum() != 0) {
                 result = a.subtract(b.multiply(smtIntDiv(a, b)));
             }
         }
         if (result != null && result.bitLength() > MAX_CONST_EVAL_BITS) result = null;
-        intMemo.put(id, result == null ? NOT_CONST_INT : result);
+        intMemo.put(id, result);
         return result;
     }
 
@@ -1038,61 +1040,62 @@ final class FiniteSetEncoding {
         return q;
     }
 
-    private Boolean evalConstBool(BoolExpr expr, Map<Integer, BigInteger> intMemo, Map<Integer, Boolean> boolMemo) {
+    private Boolean evalConstBool(BoolExpr expr, Map<Integer, BigInteger> intMemo,
+            Map<Integer, Boolean> boolMemo, int[] visits) {
         if (expr.isTrue()) return Boolean.TRUE;
         if (expr.isFalse()) return Boolean.FALSE;
         int id = expr.getId();
         if (boolMemo.containsKey(id)) return boolMemo.get(id);
-        if (intMemo.size() + boolMemo.size() >= MAX_CONST_EVAL_NODES) return null;
+        if (++visits[0] > MAX_CONST_EVAL_NODES) return null;
         Boolean result = null;
         if (expr.isNot()) {
-            Boolean v = evalConstBool((BoolExpr) expr.getArgs()[0], intMemo, boolMemo);
+            Boolean v = evalConstBool((BoolExpr) expr.getArgs()[0], intMemo, boolMemo, visits);
             if (v != null) result = !v;
         } else if (expr.isAnd()) {
-            boolean acc = true;
+            boolean sawUnknown = false;
             for (Expr<?> arg : expr.getArgs()) {
-                Boolean v = evalConstBool((BoolExpr) arg, intMemo, boolMemo);
-                if (v == null) { acc = false; result = null; break; }
-                if (!v) { result = Boolean.FALSE; acc = false; break; }
+                Boolean v = evalConstBool((BoolExpr) arg, intMemo, boolMemo, visits);
+                if (Boolean.FALSE.equals(v)) { result = Boolean.FALSE; sawUnknown = false; break; }
+                if (v == null) sawUnknown = true;
             }
-            if (acc) result = Boolean.TRUE;
+            if (result == null && !sawUnknown) result = Boolean.TRUE;
         } else if (expr.isOr()) {
             boolean sawUnknown = false;
             for (Expr<?> arg : expr.getArgs()) {
-                Boolean v = evalConstBool((BoolExpr) arg, intMemo, boolMemo);
+                Boolean v = evalConstBool((BoolExpr) arg, intMemo, boolMemo, visits);
                 if (Boolean.TRUE.equals(v)) { result = Boolean.TRUE; sawUnknown = false; break; }
                 if (v == null) sawUnknown = true;
             }
             if (result == null && !sawUnknown) result = Boolean.FALSE;
         } else if (expr.isXor()) {
             Expr<?>[] args = expr.getArgs();
-            Boolean a = evalConstBool((BoolExpr) args[0], intMemo, boolMemo);
-            Boolean b = evalConstBool((BoolExpr) args[1], intMemo, boolMemo);
+            Boolean a = evalConstBool((BoolExpr) args[0], intMemo, boolMemo, visits);
+            Boolean b = evalConstBool((BoolExpr) args[1], intMemo, boolMemo, visits);
             if (a != null && b != null) result = a ^ b;
         } else if (expr.isImplies()) {
             Expr<?>[] args = expr.getArgs();
-            Boolean a = evalConstBool((BoolExpr) args[0], intMemo, boolMemo);
+            Boolean a = evalConstBool((BoolExpr) args[0], intMemo, boolMemo, visits);
             if (Boolean.FALSE.equals(a)) {
                 result = Boolean.TRUE;
             } else if (Boolean.TRUE.equals(a)) {
-                result = evalConstBool((BoolExpr) args[1], intMemo, boolMemo);
+                result = evalConstBool((BoolExpr) args[1], intMemo, boolMemo, visits);
             }
         } else if (expr.isEq()) {
             Expr<?>[] args = expr.getArgs();
             if (args[0].isInt() && args[1].isInt()) {
-                BigInteger a = evalConstInt(args[0], intMemo, boolMemo);
-                BigInteger b = evalConstInt(args[1], intMemo, boolMemo);
+                BigInteger a = evalConstInt(args[0], intMemo, boolMemo, visits);
+                BigInteger b = evalConstInt(args[1], intMemo, boolMemo, visits);
                 if (a != null && b != null) result = a.equals(b);
             } else if (args[0].isBool() && args[1].isBool()) {
-                Boolean a = evalConstBool((BoolExpr) args[0], intMemo, boolMemo);
-                Boolean b = evalConstBool((BoolExpr) args[1], intMemo, boolMemo);
+                Boolean a = evalConstBool((BoolExpr) args[0], intMemo, boolMemo, visits);
+                Boolean b = evalConstBool((BoolExpr) args[1], intMemo, boolMemo, visits);
                 if (a != null && b != null) result = a.equals(b);
             }
         } else if (expr.isLT() || expr.isLE() || expr.isGT() || expr.isGE()) {
             Expr<?>[] args = expr.getArgs();
             if (args[0].isInt() && args[1].isInt()) {
-                BigInteger a = evalConstInt(args[0], intMemo, boolMemo);
-                BigInteger b = evalConstInt(args[1], intMemo, boolMemo);
+                BigInteger a = evalConstInt(args[0], intMemo, boolMemo, visits);
+                BigInteger b = evalConstInt(args[1], intMemo, boolMemo, visits);
                 if (a != null && b != null) {
                     int cmp = a.compareTo(b);
                     if (expr.isLT()) result = cmp < 0;

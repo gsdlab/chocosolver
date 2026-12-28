@@ -771,6 +771,18 @@ public class FiniteSetEncodingTest {
             assertNotNull("Raw (k + 1) 5-4-5 must solve quickly via Z3 constant folding", sol);
             verifySocialGolferSchedule(sol.model(), 5, 4, 5, true);
         }
+
+        // Deep sum spines (2500-deep ite chain) must not cause StackOverflowError in constantInt64.
+        String deepSum = """
+                //# OPTIONS --minint=0 --maxint=0
+                a ->> integer 2500
+                x -> integer
+                [ x = sum a ]
+                """;
+        assertEquals(0, countDirectRefEqualities(deepSum));
+        try (var b = backend(deepSum, opts)) {
+            assertNotNull("Deep sum spine must not StackOverflow in collectPinnedInts", b.nextInstance());
+        }
     }
 
     @Test public void orderedSetEqualityPreservesExactCountsOrderingVariantsAndCores() throws Exception {

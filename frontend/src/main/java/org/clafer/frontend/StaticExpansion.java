@@ -1027,6 +1027,10 @@ final class StaticExpansion {
         // ------------------------------------------------------------------
 
         private Exp substExp(Exp exp, ScopeNode scope, Map<String, Value> env) {
+            return substExp(exp, scope, env, true);
+        }
+
+        private Exp substExp(Exp exp, ScopeNode scope, Map<String, Value> env, boolean foldIntConst) {
             return switch (exp) {
                 case ClaferId id -> {
                     if (id.name().path().size() == 1) {
@@ -1043,7 +1047,7 @@ final class StaticExpansion {
                 }
                 case TemplateApp app -> instantiateTemplateApp(app, scope, env, null);
                 case Binary b when b.op() == BinaryOp.Join -> {
-                    Exp left = substExp(b.left(), scope, env);
+                    Exp left = substExp(b.left(), scope, env, true);
                     // Right of '.' can be a member name (must NOT substitute bare param name),
                     // OR a nested template application like Outer<4>.Inner<2>
                     if (b.right() instanceof TemplateApp rightApp) {
@@ -1056,27 +1060,29 @@ final class StaticExpansion {
                         yield new Binary(b.span(), BinaryOp.Join, qualLeft, right);
                     }
                     if (b.right() instanceof ClaferId) {
-                        yield new Binary(b.span(), BinaryOp.Join, left, b.right());
+                        yield left == b.left() ? b : new Binary(b.span(), BinaryOp.Join, left, b.right());
                     }
-                    yield new Binary(b.span(), BinaryOp.Join, left, substExp(b.right(), scope, env));
+                    Exp right = substExp(b.right(), scope, env, true);
+                    yield (left == b.left() && right == b.right()) ? b
+                            : new Binary(b.span(), BinaryOp.Join, left, right);
                 }
                 case IndexExp ix -> {
-                    Exp target = substExp(ix.target(), scope, env);
+                    Exp target = substExp(ix.target(), scope, env, true);
                     IndexArg arg = switch (ix.arg()) {
                         case IndexAll a -> a;
-                        case IndexSingle s -> new IndexSingle(s.span(), substExp(s.index(), scope, env));
+                        case IndexSingle s -> new IndexSingle(s.span(), substExp(s.index(), scope, env, true));
                         case IndexRange r -> new IndexRange(r.span(),
-                                substExp(r.low(), scope, env), substExp(r.high(), scope, env));
+                                substExp(r.low(), scope, env, true), substExp(r.high(), scope, env, true));
                     };
                     yield new IndexExp(ix.span(), target, arg);
                 }
                 case Quantified q -> {
-                    Exp dom = substExp(q.decl().exp(), scope, env);
+                    Exp dom = substExp(q.decl().exp(), scope, env, true);
                     Map<String, Value> inner = new HashMap<>(env);
                     for (Ident local : q.decl().locals()) {
                         inner.remove(local.text());
                     }
-                    Exp body = substExp(q.body(), scope, inner);
+                    Exp body = substExp(q.body(), scope, inner, true);
                     yield new Quantified(q.span(), q.quant(), q.disj(),
                             new Decl(q.decl().span(), q.decl().locals(), dom), body);
                 }
@@ -1098,7 +1104,7 @@ final class StaticExpansion {
                         countExpansion(f.span(), 1);
                         Map<String, Value> inner = new HashMap<>(env);
                         inner.put(f.local().text(), new IntVal(value));
-                        Exp term = substExp(f.body(), scope, inner);
+                        Exp term = substExp(f.body(), scope, inner, true);
                         // Preserve scalar/Boolean coercion even for a one-element range.
                         terms.add(f.kind() == IndexFoldKind.Sum
                                 ? new Binary(f.span(), BinaryOp.Add, term, new Literal(f.span(), LiteralKind.Int, "0"))
@@ -1113,34 +1119,38 @@ final class StaticExpansion {
                     yield balancedFold(terms, 0, terms.size(), op, f.span());
                 }
                 case Let l -> {
-                    Exp val = substExp(l.value(), scope, env);
+                    Exp val = substExp(l.value(), scope, env, true);
                     Map<String, Value> inner = new HashMap<>(env);
                     inner.remove(l.local().text());
-                    Exp body = substExp(l.body(), scope, inner);
+                    Exp body = substExp(l.body(), scope, inner, foldIntConst);
                     yield new Let(l.span(), l.local(), val, body);
                 }
                 case FilteredAggregate a -> {
-                    Exp dom = substExp(a.domain(), scope, env);
+                    Exp dom = substExp(a.domain(), scope, env, true);
                     Map<String, Value> inner = new HashMap<>(env);
                     inner.remove(a.local().text());
                     yield new FilteredAggregate(a.span(), a.product(), a.local(), dom,
-                            substExp(a.filter(), scope, inner), substExp(a.body(), scope, inner));
+                            substExp(a.filter(), scope, inner, true), substExp(a.body(), scope, inner, true));
                 }
-                case TransitionExp t -> new TransitionExp(t.span(), substExp(t.from(), scope, env),
+                case TransitionExp t -> new TransitionExp(t.span(), substExp(t.from(), scope, env, true),
                         new TransArrow(t.arrow().span(), t.arrow().sync(),
-                                t.arrow().guard().map(g -> substExp(g, scope, env))),
-                        substExp(t.to(), scope, env));
-                case IfThenElse i -> new IfThenElse(i.span(), substExp(i.condition(), scope, env),
-                        substExp(i.then(), scope, env), substExp(i.otherwise(), scope, env));
+                                t.arrow().guard().map(g -> substExp(g, scope, env, true))),
+                        substExp(t.to(), scope, env, true));
+                case IfThenElse i -> new IfThenElse(i.span(), substExp(i.condition(), scope, env, true),
+                        substExp(i.then(), scope, env, foldIntConst),
+                        substExp(i.otherwise(), scope, env, foldIntConst));
                 case Pattern p -> new Pattern(p.span(), p.kind(),
-                        p.exps().stream().map(x -> substExp(x, scope, env)).toList(),
+                        p.exps().stream().map(x -> substExp(x, scope, env, true)).toList(),
                         p.scope().map(s -> new PatternScope(s.span(), s.kind(),
-                                s.exps().stream().map(x -> substExp(x, scope, env)).toList())));
-                case Anchor a -> new Anchor(a.span(), a.initially(), substExp(a.exp(), scope, env));
+                                s.exps().stream().map(x -> substExp(x, scope, env, true)).toList())));
+                case Anchor a -> new Anchor(a.span(), a.initially(), substExp(a.exp(), scope, env, true));
                 case Binary b -> {
-                    Exp left = substExp(b.left(), scope, env);
-                    Exp right = substExp(b.right(), scope, env);
-                    if (!env.isEmpty() && (left != b.left() || right != b.right())) {
+                    Exp left = substExp(b.left(), scope, env, foldIntConst);
+                    Exp right = substExp(b.right(), scope, env, foldIntConst);
+                    if (left == b.left() && right == b.right()) {
+                        yield b;
+                    }
+                    if (foldIntConst && !env.isEmpty()) {
                         Exp folded = tryFoldStaticIntBinary(b.span(), b.op(), left, right);
                         if (folded != null) {
                             yield folded;
@@ -1149,18 +1159,31 @@ final class StaticExpansion {
                     yield new Binary(b.span(), b.op(), left, right);
                 }
                 case Unary u -> {
-                    Exp inner = substExp(u.exp(), scope, env);
-                    if (!env.isEmpty() && inner != u.exp() && u.op() == UnaryOp.Minus) {
-                        java.math.BigInteger v = tryEvalFoldableInt(inner);
-                        if (v != null && v.bitLength() <= MAX_FOLD_INT_BITS) {
+                    Exp inner = substExp(u.exp(), scope, env, foldIntConst);
+                    if (inner == u.exp()) {
+                        yield u;
+                    }
+                    if (foldIntConst && !env.isEmpty() && u.op() == UnaryOp.Minus) {
+                        java.math.BigInteger v = tryEvalFoldableInt(inner, new int[1]);
+                        if (v != null && fitsInSignedFoldRange(v.negate())) {
                             yield bigIntToSyntaxExp(u.span(), v.negate());
                         }
                     }
                     yield new Unary(u.span(), u.op(), inner);
                 }
-                case QuantExp q -> new QuantExp(q.span(), q.quant(), substExp(q.exp(), scope, env));
-                case Call c -> new Call(c.span(), c.function(),
-                        c.args().stream().map(x -> substExp(x, scope, env)).toList());
+                case QuantExp q -> {
+                    Exp inner = substExp(q.exp(), scope, env, true);
+                    yield inner == q.exp() ? q : new QuantExp(q.span(), q.quant(), inner);
+                }
+                case Call c -> {
+                    // Explicit bv<N>(...) narrowing casts treat out-of-range integer arithmetic
+                    // expressions as modular conversions, whereas raw out-of-range literals are
+                    // rejected by Resolver. Keep their direct argument unfolded.
+                    boolean argFold = !(c.args().size() == 1
+                            && BitVec.parseWidth(c.function().text()).isPresent());
+                    yield new Call(c.span(), c.function(),
+                            c.args().stream().map(x -> substExp(x, scope, env, argFold)).toList());
+                }
                 case Literal l -> l;
             };
         }
@@ -3784,17 +3807,30 @@ final class StaticExpansion {
         }
 
         private static final int MAX_FOLD_INT_BITS = 256;
+        private static final int MAX_FOLD_NODES = 64;
+        private static final java.math.BigInteger MAX_SIGNED_FOLD = java.math.BigInteger.valueOf(Long.MAX_VALUE);
+        private static final java.math.BigInteger MIN_SIGNED_FOLD = MAX_SIGNED_FOLD.negate();
+
+        /**
+         * Only emit folded literals whose magnitude fits in signed 64-bit {@code long}
+         * ({@code -Long.MAX_VALUE..Long.MAX_VALUE}), so {@code Resolver} always accepts the
+         * resulting literal in unbounded {@code integer} contexts too.
+         */
+        private static boolean fitsInSignedFoldRange(java.math.BigInteger value) {
+            return value.compareTo(MIN_SIGNED_FOLD) >= 0 && value.compareTo(MAX_SIGNED_FOLD) <= 0;
+        }
 
         private static Exp tryFoldStaticIntBinary(SourceSpan span, BinaryOp op, Exp left, Exp right) {
             if (op != BinaryOp.Add && op != BinaryOp.Sub && op != BinaryOp.Mul
                     && op != BinaryOp.Div && op != BinaryOp.Rem) {
                 return null;
             }
-            java.math.BigInteger l = tryEvalFoldableInt(left);
+            int[] visits = new int[1];
+            java.math.BigInteger l = tryEvalFoldableInt(left, visits);
             if (l == null) {
                 return null;
             }
-            java.math.BigInteger r = tryEvalFoldableInt(right);
+            java.math.BigInteger r = tryEvalFoldableInt(right, visits);
             if (r == null) {
                 return null;
             }
@@ -3806,13 +3842,16 @@ final class StaticExpansion {
                 case Rem -> r.signum() == 0 ? null : l.remainder(r);
                 default -> null;
             };
-            if (result == null || result.bitLength() > MAX_FOLD_INT_BITS) {
+            if (result == null || !fitsInSignedFoldRange(result)) {
                 return null;
             }
             return bigIntToSyntaxExp(span, result);
         }
 
-        private static java.math.BigInteger tryEvalFoldableInt(Exp exp) {
+        private static java.math.BigInteger tryEvalFoldableInt(Exp exp, int[] visits) {
+            if (++visits[0] > MAX_FOLD_NODES) {
+                return null;
+            }
             return switch (exp) {
                 case Literal l -> {
                     if (l.kind() != LiteralKind.Int) {
@@ -3826,16 +3865,16 @@ final class StaticExpansion {
                     }
                 }
                 case Unary u when u.op() == UnaryOp.Minus -> {
-                    java.math.BigInteger v = tryEvalFoldableInt(u.exp());
+                    java.math.BigInteger v = tryEvalFoldableInt(u.exp(), visits);
                     yield v != null && v.bitLength() <= MAX_FOLD_INT_BITS ? v.negate() : null;
                 }
                 case Binary b when b.op() == BinaryOp.Add || b.op() == BinaryOp.Sub
                         || b.op() == BinaryOp.Mul || b.op() == BinaryOp.Div || b.op() == BinaryOp.Rem -> {
-                    java.math.BigInteger l = tryEvalFoldableInt(b.left());
+                    java.math.BigInteger l = tryEvalFoldableInt(b.left(), visits);
                     if (l == null) {
                         yield null;
                     }
-                    java.math.BigInteger r = tryEvalFoldableInt(b.right());
+                    java.math.BigInteger r = tryEvalFoldableInt(b.right(), visits);
                     if (r == null) {
                         yield null;
                     }
