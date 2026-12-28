@@ -935,4 +935,27 @@ public class Z3BitVecTest {
                 """;
         assertAssertionStatus(bvInter, Z3Backend.AssertionStatus.HOLDS);
     }
+
+    @Test
+    public void issue321ContextualBinaryBitwiseOpsSolveEndToEnd() throws Exception {
+        String source = """
+                Problem
+                  s -> bv16
+                  f ?
+                  g ?
+                  [ s = (if f then 0x1234 else 0x5678) ^ (if g then 0xFFFF else 0) ]
+                """;
+        Set<Integer> values = new LinkedHashSet<>();
+        try (Z3Backend b = backend(source)) {
+            Solution.Instance sol;
+            while ((sol = b.nextInstance()) != null) {
+                var problem = sol.model().topLevel().getFirst();
+                var sVal = problem.children().stream()
+                        .filter(c -> c.uid().equals("s") || c.uid().endsWith("_s"))
+                        .findFirst().orElseThrow().value();
+                values.add(((BitVecValue) sVal).value().intValueExact());
+            }
+        }
+        assertEquals(Set.of(0x1234, 0x5678, 0x1234 ^ 0xFFFF, 0x5678 ^ 0xFFFF), values);
+    }
 }

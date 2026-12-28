@@ -85,6 +85,88 @@ public class BitVecContextualCoercionTest {
         assertSameIr("rotl(bv8(255), x) = 0", "rotl(1 - 2, x) = 0");
     }
 
+    @Test public void propagatesExpectedBitVecThroughUnaryAndBinaryOps() {
+        // Exact issue #321 reproducer and reversed equality
+        String issue321 = """
+                Problem
+                  s -> bv16
+                  f ?
+                  g ?
+                  [ s = (if f then 0x1234 else 0x5678) ^ (if g then 0xFFFF else 0) ]
+                """;
+        String issue321Typed = """
+                Problem
+                  s -> bv16
+                  f ?
+                  g ?
+                  [ s = (if f then bv16(0x1234) else bv16(0x5678)) ^ (if g then bv16(0xFFFF) else bv16(0)) ]
+                """;
+        assertEquals(explicit(issue321Typed), explicit(issue321));
+        assertSameIr("x = (if f then bv8(0x12) else bv8(0x34)) ^ (if g then bv8(0xFF) else bv8(0))",
+                "x = (if f then 0x12 else 0x34) ^ (if g then 0xFF else 0)");
+        assertSameIr("((if f then bv8(0x12) else bv8(0x34)) ^ (if g then bv8(0xFF) else bv8(0))) = x",
+                "((if f then 0x12 else 0x34) ^ (if g then 0xFF else 0)) = x");
+
+        // All bitwise, wrapping arithmetic, shift/rotate, and bv* binary ops with untyped operands
+        for (String op : List.of("^", "&", "|", "+", "-", "*", "<<", ">>", ">>>")) {
+            assertSameIr(
+                    "x = (if f then bv8(0x12) else bv8(0x34)) " + op + " (if g then bv8(3) else bv8(1))",
+                    "x = (if f then 0x12 else 0x34) " + op + " (if g then 3 else 1)");
+            assertSameIr(
+                    "((if f then bv8(0x12) else bv8(0x34)) " + op + " (if g then bv8(3) else bv8(1))) = x",
+                    "((if f then 0x12 else 0x34) " + op + " (if g then 3 else 1)) = x");
+        }
+        for (String fn : List.of("bvand", "bvor", "bvxor", "shl", "lshr", "ashr",
+                "rotl", "rotr", "udiv", "urem", "sdiv", "srem")) {
+            assertSameIr(
+                    "x = " + fn + "(if f then bv8(0x12) else bv8(0x34), if g then bv8(3) else bv8(1))",
+                    "x = " + fn + "(if f then 0x12 else 0x34, if g then 3 else 1)");
+        }
+
+        // Unary ~, bvnot, and unary - on non-constant conditionals
+        assertSameIr("x = ~(if f then bv8(0x12) else bv8(0x34))",
+                "x = ~(if f then 0x12 else 0x34)");
+        assertSameIr("x = bvnot(if f then bv8(0x12) else bv8(0x34))",
+                "x = bvnot(if f then 0x12 else 0x34)");
+        assertSameIr("x = -(if f then bv8(0x12) else bv8(0x34))",
+                "x = -(if f then 0x12 else 0x34)");
+        assertSameIr("x = ~bv8(0x0F)", "x = ~0x0F");
+
+        // Nested combinations, unions, conditionals, comparisons, bv<N>(...) casts, let, and initializers
+        assertSameIr("x = ((if f then bv8(0x12) else bv8(0x34)) ^ (if g then bv8(0xFF) else bv8(0))) & ~bv8(1)",
+                "x = ((if f then 0x12 else 0x34) ^ (if g then 0xFF else 0)) & ~1");
+        assertSameIr("ult(x, (if f then bv8(1) else bv8(2)) ^ (if g then bv8(3) else bv8(4)))",
+                "ult(x, (if f then 1 else 2) ^ (if g then 3 else 4))");
+        assertSameIr("x in (((if f then bv8(1) else bv8(2)) ^ bv8(3)) ++ x)",
+                "x in (((if f then 1 else 2) ^ 3) ++ x)");
+        assertSameIr("x = (if f then x else ((if g then bv8(1) else bv8(2)) ^ bv8(3)))",
+                "x = (if f then x else ((if g then 1 else 2) ^ 3))");
+        assertSameIr("x = ((if f then bv8(1) else bv8(2)) ^ (if g then bv8(3) else bv8(4)))",
+                "x = bv8((if f then 1 else 2) ^ (if g then 3 else 4))");
+        assertSameIr("x = (let y = 1 in (if f then bv8(2) else bv8(3)) ^ (if g then bv8(4) else bv8(5)))",
+                "x = (let y = 1 in (if f then 2 else 3) ^ (if g then 4 else 5))");
+        assertEquals(
+                explicit("f ?\ng ?\ns -> bv16 = (if f then bv16(0x1234) else bv16(0x5678)) ^ (if g then bv16(0xFFFF) else bv16(0))\n"),
+                explicit("f ?\ng ?\ns -> bv16 = (if f then 0x1234 else 0x5678) ^ (if g then 0xFFFF else 0)\n"));
+    }
+
+    @Test public void untypedBitwiseOpsWithoutBitVecContextAndInvalidOperandsFailCleanly() {
+        // Without an enclosing bv<N> context, bitwise ops on untyped integer conditionals/literals stay rejected
+        var noCtx = ToIr.toIr("f ?\ng ?\n[ ((if f then 1 else 2) ^ (if g then 3 else 4)) = 0 ]\n");
+        assertFalse(noCtx.diagnostics().isEmpty());
+        assertTrue(noCtx.diagnostics().toString(), noCtx.diagnostics().getFirst().message().contains("cannot be performed on"));
+
+        // Invalid literals, shift amounts, integer mixing, and width mismatches inside propagated ops
+        assertError("x = (if f then 256 else 0) ^ (if g then 1 else 0)", "does not fit in bv8");
+        assertError("x = (if f then 255 + 1 else 0) ^ (if g then 1 else 0)", "does not fit in bv8");
+        assertError("x = (if f then 1 else 2) << (if g then -1 else 1)", "must be nonnegative");
+        assertError("x = (if f then 1 else 2) << (if g then 256 else 1)", "valid range 0..255");
+        assertError("x = rotl(if f then 1 else 2, if g then -1 else 1)", "must be nonnegative");
+        assertError("x = (if f then n else 1) ^ (if g then 2 else 3)", "Cannot mix bitvector bv8 with integer");
+        assertError("x = (if f then bv16(1) else 0) ^ (if g then 2 else 3)", "width mismatch");
+        assertError("x = (if 1 then 2 else 3) ^ (if g then 4 else 5)", "must be 'TBoolean'");
+    }
+
     private static void assertError(String expression, String message) {
         var result = ToIr.toIr(DECLARATIONS + "[ " + expression + " ]\n");
         assertFalse(expression, result.diagnostics().isEmpty());

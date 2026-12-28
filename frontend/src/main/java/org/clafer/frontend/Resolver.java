@@ -3068,27 +3068,78 @@ final class Resolver {
                 // Union accepts sets, not those presence alternatives. Keeping
                 // them builds 2^n mixed Boolean/set trees for n union operands,
                 // even though the enclosing set operation cannot use them.
-                List<P> left = resolveTPExp(cx, f.args().get(0)).stream()
-                        .filter(a -> !isTBoolean(a.type())).toList();
-                List<P> right = resolveTPExp(cx, f.args().get(1)).stream()
-                        .filter(a -> !isTBoolean(a.type())).toList();
-                if (left.isEmpty() || right.isEmpty()) {
-                    return List.of(Alt.err(pos, "Set union requires non-Boolean operands"));
+                P rawLeft = f.args().get(0);
+                P rawRight = f.args().get(1);
+                List<P> left = null;
+                List<P> right = null;
+                Abort leftErr = null;
+                Abort rightErr = null;
+                try {
+                    left = resolveTPExp(cx, rawLeft).stream()
+                            .filter(a -> !isTBoolean(a.type())).toList();
+                } catch (Abort ex) {
+                    leftErr = ex;
+                }
+                try {
+                    right = resolveTPExp(cx, rawRight).stream()
+                            .filter(a -> !isTBoolean(a.type())).toList();
+                } catch (Abort ex) {
+                    rightErr = ex;
+                }
+                if (leftErr != null && rightErr != null) {
+                    throw leftErr;
                 }
                 List<Alt> unions = new ArrayList<>();
                 List<Alt> bvErrors = new ArrayList<>();
+                if (leftErr != null || rightErr != null) {
+                    boolean coerceLeft = leftErr != null;
+                    List<P> known = coerceLeft ? right : left;
+                    P rawUnknown = coerceLeft ? rawLeft : rawRight;
+                    List<Integer> widths = bitVecWidths(known);
+                    if (widths.isEmpty()) {
+                        throw coerceLeft ? leftErr : rightErr;
+                    }
+                    for (int w : widths) {
+                        Coerced c = resolveCoercedToBitVec(cx, rawUnknown, w, "++", false);
+                        if (c.error() != null) {
+                            bvErrors.add(Alt.err(c.spanOr(rawUnknown.span()), c.error()));
+                            continue;
+                        }
+                        for (P k : known) {
+                            TBitVec bvk = unwrapBitVec(k.type());
+                            if (bvk != null && bvk.width() == w) {
+                                List<P> pair = coerceLeft ? List.of(c.expr(), k) : List.of(k, c.expr());
+                                unions.add(typed(p, new TBitVec(w), new Fun("++", pair)));
+                            }
+                        }
+                    }
+                    if (unions.isEmpty() && !bvErrors.isEmpty()) {
+                        return prioritizeBvErrors(bvErrors);
+                    }
+                    if (unions.isEmpty()) {
+                        throw coerceLeft ? leftErr : rightErr;
+                    }
+                    return unions;
+                }
+                if (left.isEmpty() || right.isEmpty()) {
+                    return List.of(Alt.err(pos, "Set union requires non-Boolean operands"));
+                }
                 for (P a1 : left) {
                     for (P a2 : right) {
                         TBitVec bv1 = unwrapBitVec(a1.type());
                         TBitVec bv2 = unwrapBitVec(a2.type());
                         if (bv1 != null || bv2 != null) {
                             int w = bv1 != null ? bv1.width() : bv2.width();
-                            Coerced c1 = coerceToBitVec(a1, w, "++");
-                            Coerced c2 = coerceToBitVec(a2, w, "++");
+                            Coerced c1 = bv1 != null
+                                    ? coerceToBitVec(a1, w, "++")
+                                    : coerceOrResolveBitVec(cx, rawLeft, a1, w, "++", false);
+                            Coerced c2 = bv2 != null
+                                    ? coerceToBitVec(a2, w, "++")
+                                    : coerceOrResolveBitVec(cx, rawRight, a2, w, "++", false);
                             if (c1.error() != null) {
-                                bvErrors.add(Alt.err(a1.span(), c1.error()));
+                                bvErrors.add(Alt.err(c1.spanOr(a1.span()), c1.error()));
                             } else if (c2.error() != null) {
-                                bvErrors.add(Alt.err(a2.span(), c2.error()));
+                                bvErrors.add(Alt.err(c2.spanOr(a2.span()), c2.error()));
                             } else {
                                 unions.add(typed(p, new TBitVec(w), new Fun("++", List.of(c1.expr(), c2.expr()))));
                             }
@@ -3117,10 +3168,63 @@ final class Resolver {
             }
             case Fun f when f.op().equals("ifthenelse") && f.args().size() == 3 -> {
                 List<P> conds = resolveTPExp(cx, f.args().get(0));
-                List<P> thens = resolveTPExp(cx, f.args().get(1));
-                List<P> elses = resolveTPExp(cx, f.args().get(2));
+                P rawThen = f.args().get(1);
+                P rawElse = f.args().get(2);
+                List<P> thens = null;
+                List<P> elses = null;
+                Abort thenErr = null;
+                Abort elseErr = null;
+                try {
+                    thens = resolveTPExp(cx, rawThen);
+                } catch (Abort ex) {
+                    thenErr = ex;
+                }
+                try {
+                    elses = resolveTPExp(cx, rawElse);
+                } catch (Abort ex) {
+                    elseErr = ex;
+                }
+                if (thenErr != null && elseErr != null) {
+                    throw thenErr;
+                }
                 List<Alt> out = new ArrayList<>();
                 List<Alt> bvErrors = new ArrayList<>();
+                if (thenErr != null || elseErr != null) {
+                    boolean coerceThen = thenErr != null;
+                    List<P> known = coerceThen ? elses : thens;
+                    P rawUnknown = coerceThen ? rawThen : rawElse;
+                    List<Integer> widths = bitVecWidths(known);
+                    if (widths.isEmpty()) {
+                        throw coerceThen ? thenErr : elseErr;
+                    }
+                    for (P a1 : conds) {
+                        if (!isTBoolean(a1.type())) {
+                            out.add(Alt.err(pos, "The type of condition in 'if/then/else' must be 'TBoolean', insted it is "
+                                    + showType(a1)));
+                            continue;
+                        }
+                        for (int w : widths) {
+                            Coerced c = resolveCoercedToBitVec(cx, rawUnknown, w, "if/then/else", false);
+                            if (c.error() != null) {
+                                bvErrors.add(Alt.err(c.spanOr(rawUnknown.span()), c.error()));
+                                continue;
+                            }
+                            for (P k : known) {
+                                TBitVec bvk = unwrapBitVec(k.type());
+                                if (bvk != null && bvk.width() == w) {
+                                    List<P> args = coerceThen
+                                            ? List.of(a1, c.expr(), k)
+                                            : List.of(a1, k, c.expr());
+                                    out.add(typed(p, new TBitVec(w), new Fun(f.op(), args)));
+                                }
+                            }
+                        }
+                    }
+                    if (out.stream().noneMatch(a -> a.ok() != null) && !bvErrors.isEmpty()) {
+                        return prioritizeBvErrors(bvErrors);
+                    }
+                    return out;
+                }
                 for (P a1 : conds) {
                     if (!isTBoolean(a1.type())) {
                         out.add(Alt.err(pos, "The type of condition in 'if/then/else' must be 'TBoolean', insted it is "
@@ -3133,12 +3237,16 @@ final class Resolver {
                             TBitVec bv3 = unwrapBitVec(a3.type());
                             if (bv2 != null || bv3 != null) {
                                 int w = bv2 != null ? bv2.width() : bv3.width();
-                                Coerced c2 = coerceToBitVec(a2, w, "if/then/else");
-                                Coerced c3 = coerceToBitVec(a3, w, "if/then/else");
+                                Coerced c2 = bv2 != null
+                                        ? coerceToBitVec(a2, w, "if/then/else")
+                                        : coerceOrResolveBitVec(cx, rawThen, a2, w, "if/then/else", false);
+                                Coerced c3 = bv3 != null
+                                        ? coerceToBitVec(a3, w, "if/then/else")
+                                        : coerceOrResolveBitVec(cx, rawElse, a3, w, "if/then/else", false);
                                 if (c2.error() != null) {
-                                    bvErrors.add(Alt.err(a2.span(), c2.error()));
+                                    bvErrors.add(Alt.err(c2.spanOr(a2.span()), c2.error()));
                                 } else if (c3.error() != null) {
-                                    bvErrors.add(Alt.err(a3.span(), c3.error()));
+                                    bvErrors.add(Alt.err(c3.spanOr(a3.span()), c3.error()));
                                 } else {
                                     out.add(typed(p, new TBitVec(w), new Fun(f.op(), List.of(a1, c2.expr(), c3.expr()))));
                                 }
@@ -3265,7 +3373,14 @@ final class Resolver {
         return sorted;
     }
 
-    private record Coerced(P expr, String error) {
+    private record Coerced(P expr, SourceSpan errorSpan, String error) {
+        Coerced(P expr, String error) {
+            this(expr, null, error);
+        }
+
+        SourceSpan spanOr(SourceSpan fallback) {
+            return errorSpan != null ? errorSpan : fallback;
+        }
     }
 
     private static BigInteger extractIntLiteral(P p) {
@@ -3311,13 +3426,192 @@ final class Resolver {
         return coerceToBitVec(arg, width, op, false);
     }
 
+    private static List<Integer> bitVecWidths(List<P> alts) {
+        List<Integer> widths = new ArrayList<>();
+        for (P alt : alts) {
+            TBitVec bv = unwrapBitVec(alt.type());
+            if (bv != null && !widths.contains(bv.width())) {
+                widths.add(bv.width());
+            }
+        }
+        return widths;
+    }
+
+    private static boolean isContextualBitVecBinaryOp(String op) {
+        return BitwiseInfix.containsKey(op) || op.equals("&") || BvBinaryValueOps.contains(op)
+                || op.equals("+") || op.equals("-") || op.equals("*")
+                || op.equals("--") || op.equals("**");
+    }
+
+    private static boolean isBitVecBinaryOp(String op) {
+        return BitwiseInfix.containsKey(op) || op.equals("&")
+                || Arithmetic.contains(op) || op.equals("+")
+                || Comparisons.contains(op)
+                || op.equals("=") || op.equals("!=")
+                || op.equals("in") || op.equals("not in")
+                || op.equals("--") || op.equals("**");
+    }
+
+    private static Coerced coerceIntConstantToBitVec(BigInteger literal, SourceSpan span,
+            int width, String op, boolean shiftOrRotateAmount) {
+        if (shiftOrRotateAmount) {
+            BigInteger maxUnsigned = BigInteger.ONE.shiftLeft(width).subtract(BigInteger.ONE);
+            String kind = (op.equals("rotl") || op.equals("rotr")) ? "Rotate" : "Shift";
+            if (literal.signum() < 0) {
+                return new Coerced(null, span, kind + " amount " + literal + " in '" + op
+                        + "' must be nonnegative (0.." + maxUnsigned + ")");
+            }
+            if (literal.compareTo(maxUnsigned) > 0) {
+                return new Coerced(null, span, kind + " amount " + literal + " does not fit in "
+                        + BitVec.typeName(width) + " (valid range 0.." + maxUnsigned + ")");
+            }
+        }
+        if (!BitVec.fits(literal, width)) {
+            BigInteger minSigned = BigInteger.ONE.shiftLeft(width - 1).negate();
+            BigInteger maxUnsigned = BigInteger.ONE.shiftLeft(width).subtract(BigInteger.ONE);
+            return new Coerced(null, span, "Literal " + literal + " does not fit in " + BitVec.typeName(width)
+                    + " (valid range " + minSigned + ".." + maxUnsigned + ")");
+        }
+        return new Coerced(new P(new TBitVec(width), span,
+                new BitVecE(width, BitVec.normalizeUnsigned(literal, width))), null, null);
+    }
+
+    private Coerced coerceOrResolveBitVec(Ctx cx, P rawArg, P resolvedArg, int width,
+            String op, boolean shiftOrRotateAmount) {
+        Coerced direct = coerceToBitVec(resolvedArg, width, op, shiftOrRotateAmount);
+        if (direct.error() == null) {
+            return direct;
+        }
+        Coerced contextual = resolveCoercedToBitVec(cx, rawArg, width, op, shiftOrRotateAmount);
+        return contextual.error() == null ? contextual : direct;
+    }
+
+    /**
+     * Propagate an enclosing expected {@code bv<width>} type downward through
+     * untyped conditionals, unions, unary bitwise/negation ops, and binary
+     * bitwise/wrapping ops when neither operand carries an explicit width.
+     * Closed pure-integer subexpressions are folded first with exact integer
+     * semantics before range-checking against {@code width}.
+     */
+    private Coerced resolveCoercedToBitVec(Ctx cx, P raw, int width,
+            String outerOp, boolean shiftOrRotateAmount) {
+        BigInteger literal = extractIntConstant(raw);
+        if (literal != null) {
+            return coerceIntConstantToBitVec(literal, raw.span(), width, outerOp, shiftOrRotateAmount);
+        }
+        if (raw.exp() instanceof LetE l) {
+            Ctx bodyContext = cx.withLet(l.local(), l.value());
+            Coerced body = resolveCoercedToBitVec(bodyContext, l.body(), width, outerOp, shiftOrRotateAmount);
+            if (body.error() != null) {
+                return body;
+            }
+            return new Coerced(new P(new TBitVec(width), raw.span(),
+                    new LetE(l.local(), l.value(), body.expr(), l.formula())), null, null);
+        }
+        if (raw.exp() instanceof Fun f) {
+            String op = f.op();
+            int arity = f.args().size();
+            if (op.equals("ifthenelse") && arity == 3) {
+                List<P> conds;
+                try {
+                    conds = resolveTPExp(cx, f.args().get(0));
+                } catch (Abort e) {
+                    return new Coerced(null, e.diagnostic.span(), e.diagnostic.message());
+                }
+                P cond = null;
+                for (P c : conds) {
+                    if (isTBoolean(c.type())) {
+                        cond = c;
+                        break;
+                    }
+                }
+                if (cond == null) {
+                    return new Coerced(null, raw.span(),
+                            "The type of condition in 'if/then/else' must be 'TBoolean', insted it is "
+                                    + showType(conds.getFirst()));
+                }
+                Coerced cThen = resolveCoercedToBitVec(cx, f.args().get(1), width,
+                        "if/then/else", shiftOrRotateAmount);
+                if (cThen.error() != null) {
+                    return cThen;
+                }
+                Coerced cElse = resolveCoercedToBitVec(cx, f.args().get(2), width,
+                        "if/then/else", shiftOrRotateAmount);
+                if (cElse.error() != null) {
+                    return cElse;
+                }
+                return new Coerced(new P(new TBitVec(width), raw.span(),
+                        new Fun("ifthenelse", List.of(cond, cThen.expr(), cElse.expr()))), null, null);
+            }
+            if (op.equals("++") && arity == 2) {
+                Coerced c1 = resolveCoercedToBitVec(cx, f.args().get(0), width, "++", shiftOrRotateAmount);
+                if (c1.error() != null) {
+                    return c1;
+                }
+                Coerced c2 = resolveCoercedToBitVec(cx, f.args().get(1), width, "++", shiftOrRotateAmount);
+                if (c2.error() != null) {
+                    return c2;
+                }
+                return new Coerced(new P(new TBitVec(width), raw.span(),
+                        new Fun("++", List.of(c1.expr(), c2.expr()))), null, null);
+            }
+            if ((op.equals("~") || op.equals("bvnot")) && arity == 1) {
+                Coerced c1 = resolveCoercedToBitVec(cx, f.args().get(0), width, op, false);
+                if (c1.error() != null) {
+                    return c1;
+                }
+                return new Coerced(new P(new TBitVec(width), raw.span(),
+                        new Fun("bvnot", List.of(c1.expr()))), null, null);
+            }
+            if (op.equals("-") && arity == 1) {
+                Coerced c1 = resolveCoercedToBitVec(cx, f.args().get(0), width, "-", false);
+                if (c1.error() != null) {
+                    return c1;
+                }
+                return new Coerced(new P(new TBitVec(width), raw.span(),
+                        new Fun("-", List.of(c1.expr()))), null, null);
+            }
+            if (arity == 2 && isContextualBitVecBinaryOp(op)) {
+                Coerced c1 = resolveCoercedToBitVec(cx, f.args().get(0), width, op, false);
+                if (c1.error() != null) {
+                    return c1;
+                }
+                Coerced c2 = resolveCoercedToBitVec(cx, f.args().get(1), width, op,
+                        BvShiftOrRotateOps.contains(op));
+                if (c2.error() != null) {
+                    return c2;
+                }
+                String actualOp = BitwiseInfix.containsKey(op) ? BitwiseInfix.get(op)
+                        : op.equals("&") ? "bvand" : op;
+                return new Coerced(new P(new TBitVec(width), raw.span(),
+                        new Fun(actualOp, List.of(c1.expr(), c2.expr()))), null, null);
+            }
+        }
+        List<P> alts;
+        try {
+            alts = resolveTPExp(cx, raw);
+        } catch (Abort e) {
+            return new Coerced(null, e.diagnostic.span(), e.diagnostic.message());
+        }
+        List<Alt> errors = new ArrayList<>();
+        for (P alt : alts) {
+            Coerced c = coerceToBitVec(alt, width, outerOp, shiftOrRotateAmount);
+            if (c.error() == null) {
+                return c;
+            }
+            errors.add(Alt.err(c.spanOr(alt.span()), c.error()));
+        }
+        Alt best = prioritizeBvErrors(errors).getFirst();
+        return new Coerced(null, best.err().diagnostic.span(), best.err().diagnostic.message());
+    }
+
     private static Coerced coerceToBitVec(P arg, int width, String op, boolean shiftOrRotateAmount) {
         TBitVec bv = unwrapBitVec(arg.type());
         if (bv != null) {
             if (bv.width() == width) {
-                return new Coerced(arg, null);
+                return new Coerced(arg, null, null);
             }
-            return new Coerced(null, "Bitvector width mismatch in '" + op + "': cannot combine "
+            return new Coerced(null, arg.span(), "Bitvector width mismatch in '" + op + "': cannot combine "
                     + BitVec.typeName(width) + " and " + BitVec.typeName(bv.width())
                     + "; use zext, sext, or extract to match widths");
         }
@@ -3325,26 +3619,7 @@ final class Resolver {
         // operators to modular bitvector arithmetic or truncating intermediates.
         BigInteger literal = extractIntConstant(arg);
         if (literal != null) {
-            if (shiftOrRotateAmount) {
-                BigInteger maxUnsigned = BigInteger.ONE.shiftLeft(width).subtract(BigInteger.ONE);
-                String kind = (op.equals("rotl") || op.equals("rotr")) ? "Rotate" : "Shift";
-                if (literal.signum() < 0) {
-                    return new Coerced(null, kind + " amount " + literal + " in '" + op
-                            + "' must be nonnegative (0.." + maxUnsigned + ")");
-                }
-                if (literal.compareTo(maxUnsigned) > 0) {
-                    return new Coerced(null, kind + " amount " + literal + " does not fit in "
-                            + BitVec.typeName(width) + " (valid range 0.." + maxUnsigned + ")");
-                }
-            }
-            if (!BitVec.fits(literal, width)) {
-                BigInteger minSigned = BigInteger.ONE.shiftLeft(width - 1).negate();
-                BigInteger maxUnsigned = BigInteger.ONE.shiftLeft(width).subtract(BigInteger.ONE);
-                return new Coerced(null, "Literal " + literal + " does not fit in " + BitVec.typeName(width)
-                        + " (valid range " + minSigned + ".." + maxUnsigned + ")");
-            }
-            return new Coerced(new P(new TBitVec(width), arg.span(),
-                    new BitVecE(width, BitVec.normalizeUnsigned(literal, width))), null);
+            return coerceIntConstantToBitVec(literal, arg.span(), width, op, shiftOrRotateAmount);
         }
         if (arg.exp() instanceof Fun f
                 && ((f.op().equals("++") && f.args().size() == 2)
@@ -3361,13 +3636,13 @@ final class Resolver {
                 args.set(i, value.expr());
             }
             return new Coerced(new P(new TBitVec(width), arg.span(),
-                    new Fun(f.op(), List.copyOf(args))), null);
+                    new Fun(f.op(), List.copyOf(args))), null, null);
         }
         if (is(arg.type(), Prim.TInteger)) {
-            return new Coerced(null, "Cannot mix bitvector " + BitVec.typeName(width) + " with integer in '" + op
+            return new Coerced(null, arg.span(), "Cannot mix bitvector " + BitVec.typeName(width) + " with integer in '" + op
                     + "'; use " + BitVec.typeName(width) + "(...) or toUInt(...)/toSInt(...)");
         }
-        return new Coerced(null, "Function '" + op + "' expected " + BitVec.typeName(width)
+        return new Coerced(null, arg.span(), "Function '" + op + "' expected " + BitVec.typeName(width)
                 + " but got " + showType(arg));
     }
 
@@ -3394,9 +3669,20 @@ final class Resolver {
                 return List.of(Alt.err(pos, "'" + op + "' requires 1 argument, got " + arity));
             }
             int w = targetWidth.getAsInt();
+            P rawArg = f.args().get(0);
+            List<P> resolvedArgs;
+            try {
+                resolvedArgs = resolveTPExp(cx, rawArg);
+            } catch (Abort e) {
+                Coerced coerced = resolveCoercedToBitVec(cx, rawArg, w, op, false);
+                if (coerced.error() == null) {
+                    return List.of(Alt.ok(coerced.expr()));
+                }
+                return List.of(Alt.err(coerced.spanOr(rawArg.span()), coerced.error()));
+            }
             List<Alt> out = new ArrayList<>();
             List<Alt> specificErrors = new ArrayList<>();
-            for (P arg : resolveTPExp(cx, f.args().get(0))) {
+            for (P arg : resolvedArgs) {
                 BigInteger lit = extractIntLiteral(arg);
                 if (lit != null) {
                     if (!BitVec.fits(lit, w)) {
@@ -3451,10 +3737,59 @@ final class Resolver {
                 return List.of(Alt.err(pos, "'" + op + "' requires 2 arguments, got " + arity));
             }
             boolean cmp = BvBinaryCmpOps.contains(op);
+            boolean isShiftOrRotate = BvShiftOrRotateOps.contains(op);
             List<Alt> out = new ArrayList<>();
             List<Alt> specificErrors = new ArrayList<>();
-            List<P> left = resolveTPExp(cx, f.args().get(0));
-            List<P> right = resolveTPExp(cx, f.args().get(1));
+            P rawLeft = f.args().get(0);
+            P rawRight = f.args().get(1);
+            List<P> left = null;
+            List<P> right = null;
+            Abort leftErr = null;
+            Abort rightErr = null;
+            try {
+                left = resolveTPExp(cx, rawLeft);
+            } catch (Abort e) {
+                leftErr = e;
+            }
+            try {
+                right = resolveTPExp(cx, rawRight);
+            } catch (Abort e) {
+                rightErr = e;
+            }
+            if (leftErr != null && rightErr != null) {
+                throw leftErr;
+            }
+            if (leftErr != null || rightErr != null) {
+                boolean coerceLeft = leftErr != null;
+                List<P> known = coerceLeft ? right : left;
+                P rawUnknown = coerceLeft ? rawLeft : rawRight;
+                List<Integer> widths = bitVecWidths(known);
+                if (widths.isEmpty()) {
+                    throw coerceLeft ? leftErr : rightErr;
+                }
+                for (int w : widths) {
+                    Coerced c = resolveCoercedToBitVec(cx, rawUnknown, w, op,
+                            !coerceLeft && isShiftOrRotate);
+                    if (c.error() != null) {
+                        specificErrors.add(Alt.err(c.spanOr(rawUnknown.span()), c.error()));
+                        continue;
+                    }
+                    for (P k : known) {
+                        TBitVec bvk = unwrapBitVec(k.type());
+                        if (bvk != null && bvk.width() == w) {
+                            List<P> pair = coerceLeft ? List.of(c.expr(), k) : List.of(k, c.expr());
+                            out.add(typed(p, cmp ? Prim.TBoolean : new TBitVec(w), new Fun(op, pair)));
+                        }
+                    }
+                }
+                if (out.stream().noneMatch(a -> a.ok() != null) && !specificErrors.isEmpty()) {
+                    return prioritizeBvErrors(specificErrors);
+                }
+                if (out.isEmpty()) {
+                    throw coerceLeft ? leftErr : rightErr;
+                }
+                return out;
+            }
             for (P a1 : left) {
                 for (P a2 : right) {
                     TBitVec bv1 = unwrapBitVec(a1.type());
@@ -3465,14 +3800,16 @@ final class Resolver {
                         continue;
                     }
                     int w = bv1 != null ? bv1.width() : bv2.width();
-                    Coerced c1 = coerceToBitVec(a1, w, op);
-                    Coerced c2 = BvShiftOrRotateOps.contains(op)
-                            ? coerceShiftOrRotateAmount(a2, w, op)
-                            : coerceToBitVec(a2, w, op);
+                    Coerced c1 = bv1 != null
+                            ? coerceToBitVec(a1, w, op)
+                            : coerceOrResolveBitVec(cx, rawLeft, a1, w, op, false);
+                    Coerced c2 = bv2 != null
+                            ? (isShiftOrRotate ? coerceShiftOrRotateAmount(a2, w, op) : coerceToBitVec(a2, w, op))
+                            : coerceOrResolveBitVec(cx, rawRight, a2, w, op, isShiftOrRotate);
                     if (c1.error() != null) {
-                        specificErrors.add(Alt.err(a1.span(), c1.error()));
+                        specificErrors.add(Alt.err(c1.spanOr(a1.span()), c1.error()));
                     } else if (c2.error() != null) {
-                        specificErrors.add(Alt.err(a2.span(), c2.error()));
+                        specificErrors.add(Alt.err(c2.spanOr(a2.span()), c2.error()));
                     } else {
                         out.add(typed(p, cmp ? Prim.TBoolean : new TBitVec(w),
                                 new Fun(op, List.of(c1.expr(), c2.expr()))));
@@ -3703,8 +4040,61 @@ final class Resolver {
         List<Alt> out = new ArrayList<>();
         List<Alt> bvErrors = new ArrayList<>();
         Alt hintedErr = null;
-        List<P> left = resolveTPExp(cx, f.args().get(0));
-        List<P> right = resolveTPExp(cx, f.args().get(1));
+        P rawLeft = f.args().get(0);
+        P rawRight = f.args().get(1);
+        List<P> left = null;
+        List<P> right = null;
+        Abort leftErr = null;
+        Abort rightErr = null;
+        try {
+            left = resolveTPExp(cx, rawLeft);
+        } catch (Abort e) {
+            leftErr = e;
+        }
+        try {
+            right = resolveTPExp(cx, rawRight);
+        } catch (Abort e) {
+            rightErr = e;
+        }
+        if (leftErr != null || rightErr != null) {
+            if (!isBitVecBinaryOp(op) || (leftErr != null && rightErr != null)) {
+                throw leftErr != null ? leftErr : rightErr;
+            }
+            boolean coerceLeft = leftErr != null;
+            List<P> known = coerceLeft ? right : left;
+            P rawUnknown = coerceLeft ? rawLeft : rawRight;
+            List<Integer> widths = bitVecWidths(known);
+            if (widths.isEmpty()) {
+                throw coerceLeft ? leftErr : rightErr;
+            }
+            boolean isShift = BvShiftOrRotateOps.contains(op);
+            String actualOp = BitwiseInfix.containsKey(op) ? BitwiseInfix.get(op)
+                    : op.equals("&") ? "bvand" : op;
+            boolean boolResult = Comparisons.contains(op) || op.equals("=") || op.equals("!=")
+                    || op.equals("in") || op.equals("not in");
+            for (int w : widths) {
+                Coerced c = resolveCoercedToBitVec(cx, rawUnknown, w, op, !coerceLeft && isShift);
+                if (c.error() != null) {
+                    bvErrors.add(Alt.err(c.spanOr(rawUnknown.span()), c.error()));
+                    continue;
+                }
+                for (P k : known) {
+                    TBitVec bvk = unwrapBitVec(k.type());
+                    if (bvk != null && bvk.width() == w) {
+                        List<P> pair = coerceLeft ? List.of(c.expr(), k) : List.of(k, c.expr());
+                        Type res = boolResult ? Prim.TBoolean : new TBitVec(w);
+                        out.add(typed(p, res, new Fun(actualOp, pair)));
+                    }
+                }
+            }
+            if (out.stream().noneMatch(a -> a.ok() != null) && !bvErrors.isEmpty()) {
+                return prioritizeBvErrors(bvErrors);
+            }
+            if (out.isEmpty()) {
+                throw coerceLeft ? leftErr : rightErr;
+            }
+            return out;
+        }
         for (P a1 : left) {
             for (P a2 : right) {
                 Type t1 = a1.type();
@@ -3719,14 +4109,17 @@ final class Resolver {
                         continue;
                     }
                     int w = bv1 != null ? bv1.width() : bv2.width();
-                    Coerced c1 = coerceToBitVec(a1, w, op);
-                    Coerced c2 = BvShiftOrRotateOps.contains(op)
-                            ? coerceShiftOrRotateAmount(a2, w, op)
-                            : coerceToBitVec(a2, w, op);
+                    boolean isShift = BvShiftOrRotateOps.contains(op);
+                    Coerced c1 = bv1 != null
+                            ? coerceToBitVec(a1, w, op)
+                            : coerceOrResolveBitVec(cx, rawLeft, a1, w, op, false);
+                    Coerced c2 = bv2 != null
+                            ? (isShift ? coerceShiftOrRotateAmount(a2, w, op) : coerceToBitVec(a2, w, op))
+                            : coerceOrResolveBitVec(cx, rawRight, a2, w, op, isShift);
                     if (c1.error() != null) {
-                        bvErrors.add(Alt.err(a1.span(), c1.error()));
+                        bvErrors.add(Alt.err(c1.spanOr(a1.span()), c1.error()));
                     } else if (c2.error() != null) {
-                        bvErrors.add(Alt.err(a2.span(), c2.error()));
+                        bvErrors.add(Alt.err(c2.spanOr(a2.span()), c2.error()));
                     } else {
                         out.add(typed(p, new TBitVec(w), new Fun(BitwiseInfix.get(op), List.of(c1.expr(), c2.expr()))));
                     }
@@ -3735,12 +4128,16 @@ final class Resolver {
                 if (op.equals("&")) {
                     if (bv1 != null || bv2 != null) {
                         int w = bv1 != null ? bv1.width() : bv2.width();
-                        Coerced c1 = coerceToBitVec(a1, w, "&");
-                        Coerced c2 = coerceToBitVec(a2, w, "&");
+                        Coerced c1 = bv1 != null
+                                ? coerceToBitVec(a1, w, "&")
+                                : coerceOrResolveBitVec(cx, rawLeft, a1, w, "&", false);
+                        Coerced c2 = bv2 != null
+                                ? coerceToBitVec(a2, w, "&")
+                                : coerceOrResolveBitVec(cx, rawRight, a2, w, "&", false);
                         if (c1.error() != null) {
-                            bvErrors.add(Alt.err(a1.span(), c1.error()));
+                            bvErrors.add(Alt.err(c1.spanOr(a1.span()), c1.error()));
                         } else if (c2.error() != null) {
-                            bvErrors.add(Alt.err(a2.span(), c2.error()));
+                            bvErrors.add(Alt.err(c2.spanOr(a2.span()), c2.error()));
                         } else {
                             out.add(typed(p, new TBitVec(w), new Fun("bvand", List.of(c1.expr(), c2.expr()))));
                         }
@@ -3755,12 +4152,16 @@ final class Resolver {
                         || Comparisons.contains(op) || op.equals("=") || op.equals("!=")
                         || op.equals("in") || op.equals("not in") || op.equals("--") || op.equals("**"))) {
                     int w = bv1 != null ? bv1.width() : bv2.width();
-                    Coerced c1 = coerceToBitVec(a1, w, op);
-                    Coerced c2 = coerceToBitVec(a2, w, op);
+                    Coerced c1 = bv1 != null
+                            ? coerceToBitVec(a1, w, op)
+                            : coerceOrResolveBitVec(cx, rawLeft, a1, w, op, false);
+                    Coerced c2 = bv2 != null
+                            ? coerceToBitVec(a2, w, op)
+                            : coerceOrResolveBitVec(cx, rawRight, a2, w, op, false);
                     if (c1.error() != null) {
-                        bvErrors.add(Alt.err(a1.span(), c1.error()));
+                        bvErrors.add(Alt.err(c1.spanOr(a1.span()), c1.error()));
                     } else if (c2.error() != null) {
-                        bvErrors.add(Alt.err(a2.span(), c2.error()));
+                        bvErrors.add(Alt.err(c2.spanOr(a2.span()), c2.error()));
                     } else {
                         Type res = (Comparisons.contains(op) || op.equals("=") || op.equals("!=")
                                 || op.equals("in") || op.equals("not in")) ? Prim.TBoolean : new TBitVec(w);
