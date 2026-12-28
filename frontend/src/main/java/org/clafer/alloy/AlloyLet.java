@@ -377,7 +377,7 @@ final class AlloyLet {
             if (Set.of("+", "-", "*", "/", "%", "#").contains(f.op())) return true;
             if (f.op().equals("ifthenelse")) return nonEmpty(a.get(1), env) && nonEmpty(a.get(2), env);
             if (f.op().equals(".") && nonEmpty(a.get(0), env)
-                    && a.get(1).exp() instanceof IClaferId n) {
+                    && a.get(1).exp() instanceof IClaferId n && !n.local()) {
                 if (n.sident().equals("dref")) return live(a.get(0), env);
                 if (n.sident().equals("parent")) return a.get(0).type() instanceof TClafer t
                         && !t.hi().isEmpty() && !t.hi().contains("root") && live(a.get(0), env);
@@ -397,7 +397,7 @@ final class AlloyLet {
         }
         if (p.exp() instanceof IFunExp f && f.op().equals(".")
                 && f.exps().get(1).exp() instanceof IClaferId n) {
-            return !n.sident().equals("parent") && live(f.exps().get(0), env);
+            return (n.local() || !n.sident().equals("parent")) && live(f.exps().get(0), env);
         }
         return false;
     }
@@ -410,9 +410,10 @@ final class AlloyLet {
     private long bound(PExp p, Map<String, Binding> env) {
         if (p.type() == TPrim.TBoolean || p.exp() instanceof IInt) return 1;
         if (p.exp() instanceof IClaferId n) {
-            if (env.containsKey(n.sident())) return env.get(n.sident()).bound();
+            if (n.local() || n.sident().equals("this"))
+                return env.containsKey(n.sident()) ? env.get(n.sident()).bound() : 1;
             if (n.sident().equals("noclafer")) return 0;
-            if (n.local() || n.sident().equals("this") || n.sident().equals("root")) return 1;
+            if (n.sident().equals("root")) return 1;
             if (Set.of("Int", "int", "integer", "string").contains(n.sident())) return -1;
             return extentBound(n.sident());
         }
@@ -447,7 +448,7 @@ final class AlloyLet {
 
     /** Each source has at most one current reference/parent, including union-typed navigation. */
     private static boolean navigationRelation(PExp p) {
-        if (p.exp() instanceof IClaferId n) return Set.of("dref", "parent").contains(n.sident());
+        if (p.exp() instanceof IClaferId n) return !n.local() && Set.of("dref", "parent").contains(n.sident());
         return p.exp() instanceof IFunExp f && f.op().equals("++")
                 && f.exps().stream().allMatch(AlloyLet::navigationRelation);
     }

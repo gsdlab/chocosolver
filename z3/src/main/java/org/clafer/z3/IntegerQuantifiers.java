@@ -141,8 +141,47 @@ final class IntegerQuantifiers {
     }
 
     private boolean mentions(Node node, String name) {
-        return node instanceof NameExp n && n.name().equals(name)
-                || Core.children(node).stream().anyMatch(c -> mentions(c, name));
+        return mentions(node, name, false);
+    }
+
+    private boolean mentions(Node node, String name, boolean relation) {
+        return switch (node) {
+            case NameExp n -> !relation && n.name().equals(name);
+            case Join j -> mentions(j.left(), name, relation) || mentions(j.right(), name, true);
+            case Unary u -> mentions(u.arg(), name,
+                    u.op() == UnaryOp.INVERSE || u.op() == UnaryOp.CLOSURE || u.op() == UnaryOp.REFLEXIVE_CLOSURE);
+            case Binary b -> {
+                for (int i = 0; i < b.operands().size(); i++) {
+                    boolean argRelation = switch (b.op()) {
+                        case DOMAIN -> i == 1;
+                        case RANGE -> i == 0;
+                        case UNION, INTER, DIFF -> relation;
+                        default -> false;
+                    };
+                    if (mentions(b.operands().get(i), name, argRelation)) yield true;
+                }
+                yield false;
+            }
+            case Connected c -> mentions(c.nodes(), name, false) || mentions(c.relation(), name, true);
+            case IfThenElse ite -> mentions(ite.condition(), name, false)
+                    || mentions(ite.then(), name, relation)
+                    || mentions(ite.otherwise(), name, relation);
+            case Quantified q -> {
+                for (Decl d : q.decls()) {
+                    if (mentions(d.set(), name, false)) yield true;
+                    if (d.locals().stream().anyMatch(l -> l.text().equals(name))) yield false;
+                }
+                yield mentions(q.body(), name, false);
+            }
+            case FilteredAggregate a -> mentions(a.domain(), name, false)
+                    || (!a.local().text().equals(name)
+                            && (mentions(a.filter(), name, false) || mentions(a.body(), name, false)));
+            case Call c when c.isLet() -> mentions(c.args().get(1), name, false)
+                    || (!((NameExp) c.args().getFirst()).name().equals(name)
+                            && mentions(c.args().get(2), name, relation));
+            case Cast c -> mentions(c.base(), name, relation);
+            default -> Core.children(node).stream().anyMatch(c -> mentions(c, name, false));
+        };
     }
 
     /** A type also certifies totality for arbitrary finite values of the locals.

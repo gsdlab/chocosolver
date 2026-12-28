@@ -1090,7 +1090,7 @@ final class AlloyLtl {
                 return new IFunExp(iOr, List.of(new PExp(TPrim.TBoolean, "", null, new IFunExp(iG, List.of(e1))),
                         new PExp(TPrim.TBoolean, "", null, new IFunExp(iU, exps))));
             }
-            if (op.equals(iJoin) && e1.exp() instanceof IClaferId a && e2.exp() instanceof IClaferId b
+            if (op.equals(iJoin) && e1.exp() instanceof IClaferId a && !a.local() && e2.exp() instanceof IClaferId b
                     && a.sident().equals(thisIdent) && b.sident().startsWith("~")) {
                 return new IFunExp(op, List.of(e1.withType(new TClafer(List.of())), e2));
             }
@@ -1120,7 +1120,7 @@ final class AlloyLtl {
         if (op.equals("max") && exps.size() == 1) {
             return cat(trace, List.of(cs("max["), genPExp2(resPath, exps.get(0)), cs("]")));
         }
-        if (exps.size() == 2 && exps.get(0).exp() instanceof IClaferId id) {
+        if (exps.size() == 2 && exps.get(0).exp() instanceof IClaferId id && !id.local()) {
             if (op.equals(iJoin) && id.sident().equals(thisIdent)) {
                 return cat(trace, List.of(cs("this."), optBrArg(resPath, exps.get(1))));
             }

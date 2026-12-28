@@ -161,15 +161,77 @@ final class TemporalEncoding {
         };
     }
     private static Ir.Exp restoreThis(Ir.Exp expression, String local) {
-        if (expression instanceof Ir.NameExp n && n.name().equals(local)) return new Ir.This(n.span());
-        if (expression instanceof Ir.Join j) {
-            return new Ir.Join(j.span(), restoreThis(j.left(), local),
-                    j.right() instanceof Ir.NameExp ? j.right() : restoreThis(j.right(), local));
+        return restoreThis(expression, local, false);
+    }
+
+    private static Ir.Exp restoreThis(Ir.Exp expression, String local, boolean relation) {
+        if (expression instanceof Ir.NameExp n) {
+            return !relation && n.name().equals(local) ? new Ir.This(n.span()) : n;
         }
-        if (expression instanceof Ir.Call c && c.isLet() && ((Ir.NameExp) c.args().getFirst()).name().equals(local))
-            return new Ir.Call(c.span(), c.function(), List.of(c.args().getFirst(),
-                    restoreThis(c.args().get(1), local), c.args().get(2)));
-        return ToCore.mapChildren(expression, e -> restoreThis(e, local));
+        if (expression instanceof Ir.Join j) {
+            return new Ir.Join(j.span(), restoreThis(j.left(), local, relation),
+                    restoreThis(j.right(), local, true));
+        }
+        if (expression instanceof Ir.Unary u) {
+            boolean argRelation = u.op() == Ir.UnaryOp.INVERSE
+                    || u.op() == Ir.UnaryOp.CLOSURE
+                    || u.op() == Ir.UnaryOp.REFLEXIVE_CLOSURE;
+            return new Ir.Unary(u.span(), u.op(), restoreThis(u.arg(), local, argRelation));
+        }
+        if (expression instanceof Ir.Binary b) {
+            List<Ir.Exp> ops = new ArrayList<>(b.operands().size());
+            for (int i = 0; i < b.operands().size(); i++) {
+                boolean argRelation = switch (b.op()) {
+                    case DOMAIN -> i == 1;
+                    case RANGE -> i == 0;
+                    case UNION, INTER, DIFF -> relation;
+                    default -> false;
+                };
+                ops.add(restoreThis(b.operands().get(i), local, argRelation));
+            }
+            return new Ir.Binary(b.span(), b.op(), List.copyOf(ops));
+        }
+        if (expression instanceof Ir.Connected c) {
+            return new Ir.Connected(c.span(), restoreThis(c.nodes(), local, false),
+                    restoreThis(c.relation(), local, true), c.directed());
+        }
+        if (expression instanceof Ir.IfThenElse ite) {
+            return new Ir.IfThenElse(ite.span(), restoreThis(ite.condition(), local, false),
+                    restoreThis(ite.then(), local, relation), restoreThis(ite.otherwise(), local, relation));
+        }
+        if (expression instanceof Ir.Quantified q) {
+            List<Ir.Decl> decls = new ArrayList<>(q.decls().size());
+            boolean shadowed = false;
+            for (Ir.Decl d : q.decls()) {
+                decls.add(shadowed ? d
+                        : new Ir.Decl(d.span(), d.disjoint(), d.locals(), restoreThis(d.set(), local, false)));
+                if (d.locals().stream().anyMatch(l -> l.text().equals(local))) {
+                    shadowed = true;
+                }
+            }
+            return new Ir.Quantified(q.span(), q.quantifier(), List.copyOf(decls),
+                    shadowed ? q.body() : restoreThis(q.body(), local, false));
+        }
+        if (expression instanceof Ir.FilteredAggregate a) {
+            Ir.Exp domain = restoreThis(a.domain(), local, false);
+            if (a.local().text().equals(local)) {
+                return new Ir.FilteredAggregate(a.span(), a.product(), a.local(), domain, a.filter(), a.body());
+            }
+            return new Ir.FilteredAggregate(a.span(), a.product(), a.local(), domain,
+                    restoreThis(a.filter(), local, false), restoreThis(a.body(), local, false));
+        }
+        if (expression instanceof Ir.Call c && c.isLet()) {
+            Ir.Exp value = restoreThis(c.args().get(1), local, false);
+            if (((Ir.NameExp) c.args().getFirst()).name().equals(local)) {
+                return new Ir.Call(c.span(), c.function(), List.of(c.args().getFirst(), value, c.args().get(2)));
+            }
+            return new Ir.Call(c.span(), c.function(),
+                    List.of(c.args().getFirst(), value, restoreThis(c.args().get(2), local, relation)));
+        }
+        if (expression instanceof Ir.Cast c) {
+            return new Ir.Cast(c.span(), c.up(), restoreThis(c.base(), local, relation), c.type());
+        }
+        return ToCore.mapChildren(expression, e -> restoreThis(e, local, false));
     }
 
     Solution.Trace decode(Model model, Sugarer.Naming naming) {

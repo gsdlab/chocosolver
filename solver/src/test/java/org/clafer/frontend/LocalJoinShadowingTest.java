@@ -206,7 +206,7 @@ public class LocalJoinShadowingTest {
                 [ all q : a.b | some q.c => q.c = 1 ]
                 """
             },
-            // Relational closure with local named after child relation
+            // Relational closure with local named after child relation (qualified and unqualified)
             {
                 """
                 abstract Node
@@ -220,6 +220,200 @@ public class LocalJoinShadowingTest {
                 N : Node 2
                 [ all q : N | some q.closure(Node.edge) ]
                 """
+            },
+            {
+                """
+                abstract Node
+                    edge -> Node ?
+                N : Node 2
+                [ all edge : N | some edge.closure(edge) ]
+                """,
+                """
+                abstract Node
+                    edge -> Node ?
+                N : Node 2
+                [ all q : N | some q.closure(edge) ]
+                """
+            },
+            // Relational inverse on non-top-level child shadowed by local
+            {
+                """
+                a
+                    b 2
+                        c ?
+                [ all c : a.b | some (c.c).inverse(b.c) ]
+                """,
+                """
+                a
+                    b 2
+                        c ?
+                [ all q : a.b | some (q.c).inverse(b.c) ]
+                """
+            },
+            // All five quantifiers (all, some, one, lone, no) on inherited child including empty configurations
+            {
+                """
+                abstract Base
+                    c ?
+                a
+                    b : Base 2
+                [ all c : a.b | some c.c || no c.c ]
+                """,
+                """
+                abstract Base
+                    c ?
+                a
+                    b : Base 2
+                [ all q : a.b | some q.c || no q.c ]
+                """
+            },
+            {
+                """
+                abstract Base
+                    c ?
+                a
+                    b : Base 2
+                [ some c : a.b | some c.c ]
+                """,
+                """
+                abstract Base
+                    c ?
+                a
+                    b : Base 2
+                [ some q : a.b | some q.c ]
+                """
+            },
+            {
+                """
+                abstract Base
+                    c ?
+                a
+                    b : Base 2
+                [ one c : a.b | some c.c ]
+                """,
+                """
+                abstract Base
+                    c ?
+                a
+                    b : Base 2
+                [ one q : a.b | some q.c ]
+                """
+            },
+            {
+                """
+                abstract Base
+                    c ?
+                a
+                    b : Base 2
+                [ lone c : a.b | some c.c ]
+                """,
+                """
+                abstract Base
+                    c ?
+                a
+                    b : Base 2
+                [ lone q : a.b | some q.c ]
+                """
+            },
+            {
+                """
+                abstract Base
+                    c ?
+                a
+                    b : Base 2
+                [ no c : a.b | some c.c ]
+                """,
+                """
+                abstract Base
+                    c ?
+                a
+                    b : Base 2
+                [ no q : a.b | some q.c ]
+                """
+            },
+            // Disjoint quantifier pairs with locals matching distinct child names (Z3 symmetry check)
+            {
+                """
+                a
+                    b 2
+                        c ?
+                        d ?
+                [ all disj c; d : a.b | some c.c <=> some d.d ]
+                """,
+                """
+                a
+                    b 2
+                        c ?
+                        d ?
+                [ all disj p; q : a.b | some p.c <=> some q.d ]
+                """
+            },
+            {
+                """
+                a
+                    b 2
+                        c ?
+                        d ?
+                [ all disj c; d : a.b | some c.d <=> some d.c ]
+                """,
+                """
+                a
+                    b 2
+                        c ?
+                        d ?
+                [ all disj p; q : a.b | some p.d <=> some q.c ]
+                """
+            },
+            {
+                """
+                a
+                    b 2
+                        c ?
+                        d ?
+                [ some disj c; d : a.b | some c.c && some d.d ]
+                """,
+                """
+                a
+                    b 2
+                        c ?
+                        d ?
+                [ some disj p; q : a.b | some p.c && some q.d ]
+                """
+            },
+            {
+                """
+                a
+                    b 2
+                        c ?
+                        d ?
+                [ no disj c; d : a.b | some c.c && some d.d ]
+                """,
+                """
+                a
+                    b 2
+                        c ?
+                        d ?
+                [ no disj p; q : a.b | some p.c && some q.d ]
+                """
+            },
+            // Local named after enclosing clafer must not break `this` or implicit child lookup
+            {
+                """
+                a
+                    b
+                        c -> integer ?
+                        [ some c => (c.dref >= 0 && c.dref <= 1) ]
+                        [ all b : a | some c ]
+                        [ all b : a | some this.c => this.c = 1 ]
+                """,
+                """
+                a
+                    b
+                        c -> integer ?
+                        [ some c => (c.dref >= 0 && c.dref <= 1) ]
+                        [ all q : a | some c ]
+                        [ all q : a | some this.c => this.c = 1 ]
+                """
             }
         };
 
@@ -230,6 +424,132 @@ public class LocalJoinShadowingTest {
             assertEquals("Z3 mismatch:\n" + shadowed, countZ3(renamed), countZ3(shadowed));
             assertEquals("Alloy mismatch:\n" + shadowed, countAlloy(renamed), countAlloy(shadowed));
         }
+
+        // Equality-guarded integer quantifier whose local shares a child's name (Z3 IntegerQuantifiers).
+        String intQuantShadowed = """
+                a
+                    b -> integer
+                    [ b >= 0 && b <= 1 ]
+                [ all b : integer | b = a.b.dref => b >= 0 ]
+                """;
+        String intQuantRenamed = """
+                a
+                    b -> integer
+                    [ b >= 0 && b <= 1 ]
+                [ all q : integer | q = a.b.dref => q >= 0 ]
+                """;
+        assertEquals(countZ3(intQuantRenamed), countZ3(intQuantShadowed));
+    }
+
+    private static int countTemporalZ3(String source, int steps) throws Exception {
+        var input = ToIr.toIr(source);
+        assertEquals(List.of(), input.messages());
+        var z3Opts = new Z3Options(Map.of(), BigInteger.valueOf(-16), BigInteger.valueOf(15),
+                10000, 0, 10000, true, false, 256, steps);
+        var quiet = new Repl.Io(null,
+                new PrintStream(OutputStream.nullOutputStream()),
+                new PrintStream(OutputStream.nullOutputStream()));
+        try (var z3 = new Z3Backend(input, z3Opts)) {
+            int count = 0;
+            while (z3.next(quiet) != null) {
+                count++;
+            }
+            return count;
+        }
+    }
+
+    private static int countTemporalAlloy(String source, int steps) throws Exception {
+        var input = ToIr.toIr(source);
+        assertEquals(List.of(), input.messages());
+        var translated = AlloyGenerator.translate(input.model(), input.scopes().orElseThrow().clafers(), steps);
+        var session = Z3TemporalConformanceTest.alloy(translated.code(), 4, steps);
+        int count = 0;
+        while (session.next().isPresent()) {
+            count++;
+        }
+        return count;
+    }
+
+    private static String checkZ3Assertions(String source, boolean temporal, int steps) throws Exception {
+        var input = ToIr.toIr(source);
+        assertEquals(List.of(), input.messages());
+        var z3Opts = new Z3Options(Map.of(), BigInteger.valueOf(-16), BigInteger.valueOf(15),
+                10000, 0, 10000, temporal, false, 256, steps);
+        var out = new ByteArrayOutputStream();
+        var io = new Repl.Io(null, new PrintStream(out), new PrintStream(OutputStream.nullOutputStream()));
+        try (var z3 = new Z3Backend(input, z3Opts)) {
+            z3.check(io, null, shown -> {});
+        }
+        return out.toString();
+    }
+
+    private static String checkAlloyAssertions(String source, int steps) throws Exception {
+        var input = ToIr.toIr(source);
+        assertEquals(List.of(), input.messages());
+        var out = new ByteArrayOutputStream();
+        var io = new Repl.Io(null, new PrintStream(out), new PrintStream(OutputStream.nullOutputStream()));
+        AlloyBackend alloy = new AlloyBackend(() -> input, "model.cfr",
+                new AlloyBackend.Options(steps, false, false));
+        alloy.check(io, null, shown -> {});
+        return out.toString();
+    }
+
+    @Test
+    public void temporalLetBoundAndNestedThisLocalShadowingWorkInZ3AndAlloy() throws Exception {
+        // AlloyLet.bound must not shrink child relation bounds when shadowed by a let local.
+        String letShrinkShadowed = """
+                a
+                    b
+                        c 0..3
+                [ initially (let c = a.b in let d = c.c in X (#d = 3)) ]
+                """;
+        String letShrinkRenamed = """
+                a
+                    b
+                        c 0..3
+                [ initially (let q = a.b in let d = q.c in X (#d = 3)) ]
+                """;
+        assertEquals(countTemporalZ3(letShrinkRenamed, 2), countTemporalZ3(letShrinkShadowed, 2));
+        assertEquals(countTemporalAlloy(letShrinkRenamed, 2), countTemporalAlloy(letShrinkShadowed, 2));
+        assertEquals(countTemporalZ3(letShrinkShadowed, 2), countTemporalAlloy(letShrinkShadowed, 2));
+
+        // AlloyLet.bound must not shrink child relation bound to 0 (which previously skipped freezing).
+        String letEmptyShadowed = """
+                a
+                    c 0..2
+                [ initially (let c = noclafer in let d = a.c in (no d && X (some d))) ]
+                """;
+        assertEquals(0, countTemporalZ3(letEmptyShadowed, 2));
+        assertEquals(0, countTemporalAlloy(letEmptyShadowed, 2));
+
+        // Inner quantifier shadowing `this_` inside a nested assertion must still find counterexamples.
+        String nestedAssertionFalse = """
+                a
+                    b 2
+                        c ?
+                        assert [ G (some c => (all this_ : a.b | some this_.c)) ]
+                """;
+        String z3Counter = checkZ3Assertions(nestedAssertionFalse, true, 2);
+        assertTrue("Expected Z3 counterexample, got:\n" + z3Counter,
+                z3Counter.toLowerCase().contains("counterexample") || z3Counter.toLowerCase().contains("violated"));
+        String alloyCounter = checkAlloyAssertions(nestedAssertionFalse, 2);
+        assertTrue("Expected Alloy counterexample, got:\n" + alloyCounter,
+                !alloyCounter.contains("No counterexample"));
+
+        // Relational-position child named `this_` inside a nested assertion must not be rewritten to Ir.This.
+        String nestedRelThisLocal = """
+                abstract Node
+                    this_ -> Node ?
+                N : Node 2
+                    [ some this_ ]
+                    assert [ G (some this.closure(Node.this_)) ]
+                """;
+        String z3Rel = checkZ3Assertions(nestedRelThisLocal, true, 2);
+        assertTrue("Expected Z3 assertion to hold/be proved, got:\n" + z3Rel,
+                z3Rel.contains("holds") || z3Rel.contains("proved"));
+        String alloyRel = checkAlloyAssertions(nestedRelThisLocal, 2);
+        assertTrue("Expected Alloy assertion to pass, got:\n" + alloyRel,
+                alloyRel.contains("No counterexample"));
     }
 
     @Test
