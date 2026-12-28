@@ -797,8 +797,8 @@ final class StaticConstantAnalysis {
         }
         for (int i = 0; i < x.operands().size(); i++) {
             boolean argRelation = switch (x.op()) {
-                case DOMAIN -> i == 1;
-                case RANGE -> i == 0;
+                case DOMAIN -> i == 1 && relation;
+                case RANGE -> i == 0 && relation;
                 case UNION, INTER, DIFF -> relation;
                 default -> false;
             };

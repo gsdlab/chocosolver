@@ -153,8 +153,8 @@ final class IntegerQuantifiers {
             case Binary b -> {
                 for (int i = 0; i < b.operands().size(); i++) {
                     boolean argRelation = switch (b.op()) {
-                        case DOMAIN -> i == 1;
-                        case RANGE -> i == 0;
+                        case DOMAIN -> i == 1 && relation;
+                        case RANGE -> i == 0 && relation;
                         case UNION, INTER, DIFF -> relation;
                         default -> false;
                     };

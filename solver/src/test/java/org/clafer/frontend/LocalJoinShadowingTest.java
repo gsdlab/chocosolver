@@ -425,6 +425,51 @@ public class LocalJoinShadowingTest {
             assertEquals("Alloy mismatch:\n" + shadowed, countAlloy(renamed), countAlloy(shadowed));
         }
 
+        // Plain-set <: / :> outside relational context must still swap locals in Z3 symmetry check
+        // (Choco rejects unary <: / :>, so verify Z3 and Alloy).
+        String[][] plainSetPairs = {
+            {
+                """
+                abstract Node
+                    v -> integer
+                    [ v >= 0 && v <= 1 ]
+                a : Node
+                b : Node
+                [ all disj a; b : Node | (a.v.dref = 1 && some (a <: a)) || (b.v.dref = 1 && some (b <: a)) ]
+                """,
+                """
+                abstract Node
+                    v -> integer
+                    [ v >= 0 && v <= 1 ]
+                a : Node
+                b : Node
+                [ all disj p; q : Node | (p.v.dref = 1 && some (p <: p)) || (q.v.dref = 1 && some (q <: p)) ]
+                """
+            },
+            {
+                """
+                abstract Node
+                    v -> integer
+                    [ v >= 0 && v <= 1 ]
+                a : Node
+                b : Node
+                [ all disj a; b : Node | (a.v.dref = 1 && some (a :> a)) || (b.v.dref = 1 && some (a :> b)) ]
+                """,
+                """
+                abstract Node
+                    v -> integer
+                    [ v >= 0 && v <= 1 ]
+                a : Node
+                b : Node
+                [ all disj p; q : Node | (p.v.dref = 1 && some (p :> p)) || (q.v.dref = 1 && some (p :> q)) ]
+                """
+            }
+        };
+        for (String[] pair : plainSetPairs) {
+            assertEquals("Z3 plain-set mismatch:\n" + pair[0], countZ3(pair[1]), countZ3(pair[0]));
+            assertEquals("Alloy plain-set mismatch:\n" + pair[0], countAlloy(pair[1]), countAlloy(pair[0]));
+        }
+
         // Equality-guarded integer quantifier whose local shares a child's name (Z3 IntegerQuantifiers).
         String intQuantShadowed = """
                 a
@@ -550,6 +595,29 @@ public class LocalJoinShadowingTest {
         String alloyRel = checkAlloyAssertions(nestedRelThisLocal, 2);
         assertTrue("Expected Alloy assertion to pass, got:\n" + alloyRel,
                 alloyRel.contains("No counterexample"));
+
+        // Plain-set <: / :> with `this` inside a nested assertion must still restore `this_` to `this`.
+        for (String plainSetNested : new String[]{
+            """
+            abstract Node
+            N1 : Node
+                assert [ G (some (N1 <: this)) ]
+            N2 : Node ?
+            """,
+            """
+            abstract Node
+            N1 : Node
+                assert [ G (some (this :> N1)) ]
+            N2 : Node ?
+            """
+        }) {
+            String z3Plain = checkZ3Assertions(plainSetNested, true, 2);
+            assertTrue("Expected Z3 plain-set assertion to hold/be proved, got:\n" + z3Plain,
+                    z3Plain.contains("holds") || z3Plain.contains("proved"));
+            String alloyPlain = checkAlloyAssertions(plainSetNested, 2);
+            assertTrue("Expected Alloy plain-set assertion to pass, got:\n" + alloyPlain,
+                    alloyPlain.contains("No counterexample"));
+        }
     }
 
     @Test
