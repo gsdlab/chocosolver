@@ -1,0 +1,1 @@
+Assign distinct Alloy assertion names to assertions expanded from static loops or templates that share a source position, and extend `AlloyNames` collision avoidance to disambiguated assertion names (fixes #341).

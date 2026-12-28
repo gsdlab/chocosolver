@@ -13,8 +13,9 @@ import java.util.Set;
  * the UID cannot be one: an Alloy keyword, a function of {@code util/integer},
  * or a name that the generator writes, or one whose derived names
  * ({@code r_u}, {@code u_ref}, {@code alive_u}, {@code p_u}) another clafer
- * uses. Such a clafer gets {@code u_1}, {@code u_2}, ..., the first that is
- * free.
+ * uses. Such a clafer gets {@code u_1}, {@code u_2}, ..., or {@code u_c1},
+ * {@code u_c2}, ... when {@code u} or {@code u_1} looks like a generated
+ * assertion name, taking the first candidate that is free.
  */
 final class AlloyNames {
 
@@ -41,9 +42,11 @@ final class AlloyNames {
         Map<String, String> renamed = new LinkedHashMap<>();
         for (String u : toRename) {
             String name = null;
+            String prefix = renamePrefix(u);
             for (int n = 1; name == null; n++) {
-                String candidate = u + "_" + n;
-                if (!allUids.contains(candidate) && derived(candidate).stream().noneMatch(used::contains)) {
+                String candidate = prefix + n;
+                if (!looksGenerated(candidate) && !allUids.contains(candidate)
+                        && derived(candidate).stream().noneMatch(used::contains)) {
                     name = candidate;
                 }
             }
@@ -53,27 +56,38 @@ final class AlloyNames {
         return renamed;
     }
 
+    /**
+     * Prefix used when disambiguating a colliding Alloy identifier with a
+     * trailing positive integer so generated candidates never match
+     * {@link #looksGenerated(String)}.
+     */
+    static String renamePrefix(String u) {
+        return (looksGenerated(u) || looksGenerated(u + "_1")) ? u + "_c" : u + "_";
+    }
+
     static List<String> derived(String u) {
         return List.of(u, "r_" + u, u + "_ref", "alive_" + u, "p_" + u);
     }
 
     /**
      * A name that the generator writes for an assertion, e.g.,
-     * {@code assertAt_3_5}.
+     * {@code assertAt_3_5} or {@code assertAt_3_5_2}.
      */
     static boolean looksGenerated(String n) {
         if (!n.startsWith("assertAt_")) {
             return false;
         }
         String rest = n.substring("assertAt_".length());
-        int u = rest.indexOf('_');
-        if (u < 0) {
+        String[] parts = rest.split("_", -1);
+        if (parts.length != 2 && parts.length != 3) {
             return false;
         }
-        String line = rest.substring(0, u);
-        String column = rest.substring(u + 1);
-        return !line.isEmpty() && line.chars().allMatch(Character::isDigit)
-                && !column.isEmpty() && column.chars().allMatch(Character::isDigit);
+        for (String part : parts) {
+            if (part.isEmpty() || !part.chars().allMatch(Character::isDigit)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     static final Set<String> alloyReserved = Set.of(

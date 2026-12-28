@@ -755,8 +755,9 @@ final class AlloyInput {
         }
         Set<String> active = new HashSet<>();
         locals.values().forEach(l -> active.add(l.alloyName()));
+        String prefix = AlloyNames.renamePrefix(raw);
         for (int n = 1; ; n++) {
-            String candidate = raw + "_" + n;
+            String candidate = prefix + n;
             if (!localCollides(candidate) && !rawLocalNames.contains(candidate) && !active.contains(candidate)) {
                 return candidate;
             }

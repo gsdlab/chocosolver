@@ -12,6 +12,7 @@ import static org.clafer.alloy.Concat.plus;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -59,10 +60,10 @@ final class AlloyLtl {
     static final String parentIdent = "parent";
 
     /**
-     * The generated code, and the map from its positions to the parts of the
-     * model.
+     * The generated code, the map from its positions to the parts of the
+     * model, and the distinct Alloy assertion names assigned to each assertion.
      */
-    record Result(String code, List<Mapping> mapping) {
+    record Result(String code, List<Mapping> mapping, Map<PExp, String> assertionNames) {
     }
 
     /**
@@ -85,9 +86,11 @@ final class AlloyLtl {
     private final Set<String> statics;
     private final Set<String> staticRefs;
     private final Set<String> enumLiterals;
+    private final Map<PExp, String> assertionNames;
 
     private AlloyLtl(boolean validate, Map<String, IClafer> uidIClaferMap, List<IClafer> allClafers,
-            String forScopes, Set<String> statics, Set<String> staticRefs, Set<String> enumLiterals, boolean staticModel) {
+            String forScopes, Set<String> statics, Set<String> staticRefs, Set<String> enumLiterals,
+            boolean staticModel, Map<PExp, String> assertionNames) {
         this.validate = validate;
         this.uidIClaferMap = uidIClaferMap;
         this.allClafers = allClafers;
@@ -96,6 +99,7 @@ final class AlloyLtl {
         this.statics = statics;
         this.staticRefs = staticRefs;
         this.enumLiterals = enumLiterals;
+        this.assertionNames = assertionNames;
     }
 
     /**
@@ -138,7 +142,9 @@ final class AlloyLtl {
         if (!staticModel) parts.add(tl + " steps");
         String forScopes = "for 1" + (parts.isEmpty() ? "" : " but " + String.join(", ", parts));
         new AlloyLet(map, scopes).lower(root);
-        AlloyLtl genEnv = new AlloyLtl(validate, map, clafers, forScopes, statics, staticRefs, literals, staticModel);
+        Map<PExp, String> assertionNames = assertionNames(root);
+        AlloyLtl genEnv = new AlloyLtl(validate, map, clafers, forScopes, statics, staticRefs, literals,
+                staticModel, assertionNames);
         List<Concat> cs = new ArrayList<>();
         for (IClafer c : nested) {
             cs.add(genEnv.genClafer(c));
@@ -147,7 +153,7 @@ final class AlloyLtl {
         String code = flatten(output);
         List<Mapping> mapping = mapLineCol(output, code).stream()
                 .filter(e -> e.trace() != NoTrace.NoTrace).toList();
-        return new Result(code, mapping);
+        return new Result(code, mapping, assertionNames);
     }
 
     static List<IClafer> nestedClafers(IClafer c) {
@@ -662,13 +668,39 @@ final class AlloyLtl {
     }
 
     private Concat mkAssert(IClafer c, PExp pexp) {
-        Concat name = cs(assertionName(pexp));
+        Concat name = cs(assertionNames.getOrDefault(pexp, assertionName(pexp)));
         return cconcat(cs("assert "), name, cs(" { "), forEveryInstance(c, genPExp(List.of(c.uid), pexp)),
                 cs(" }\n"), cs("check "), name, cs(" "), cs(forScopes), cs("\n\n"));
     }
 
     static String assertionName(PExp pexp) {
         return "assertAt_" + pexp.inPos().line() + "_" + pexp.inPos().column();
+    }
+
+    /**
+     * Assigns a distinct Alloy assertion name to every assertion in {@code root}.
+     * The first assertion at a source position keeps {@code assertAt_<line>_<col>};
+     * additional assertions sharing that position (e.g. expanded from a static loop
+     * or template) get {@code assertAt_<line>_<col>_2}, {@code _3}, etc.
+     */
+    static Map<PExp, String> assertionNames(IClafer root) {
+        Map<PExp, String> names = new IdentityHashMap<>();
+        Map<String, Integer> counts = new HashMap<>();
+        collectAssertionNames(root, names, counts);
+        return names;
+    }
+
+    private static void collectAssertionNames(IClafer c, Map<PExp, String> names, Map<String, Integer> counts) {
+        for (IElement e : c.elements) {
+            if (e instanceof IConstraint k && !k.isHard()) {
+                PExp p = k.pexp();
+                String base = assertionName(p);
+                int count = counts.merge(base, 1, Integer::sum);
+                names.put(p, count == 1 ? base : base + "_" + count);
+            } else if (e instanceof IClafer sub) {
+                collectAssertionNames(sub, names, counts);
+            }
+        }
     }
 
     /**
