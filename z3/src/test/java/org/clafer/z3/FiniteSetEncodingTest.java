@@ -664,6 +664,127 @@ public class FiniteSetEncodingTest {
         }
     }
 
+    @Test(timeout = 90000) public void unfoldedConstantRankExpressionsEnablePinnedIntMonotonicLookup() throws Exception {
+        // Non-loop explicit arithmetic expressions (e.g. `0 + 1`, `10 / 3`, `11 % 7`, `-(-5)`)
+        // remain unfolded in the IR and directly exercise FiniteSetEncoding.collectPinnedInts().
+        String unfoldedNoLoop = """
+                abstract Item
+                  rank -> integer
+                p1 : Item
+                  [ rank = 0 + 1 ]
+                p2 : Item
+                  [ (1 + 1) = rank ]
+                p3 : Item
+                  [ rank = 10 / 3 ]
+                p4 : Item
+                  [ rank = (2 * 3) - 2 ]
+                p5 : Item
+                  [ rank = (12 % 7) ]
+                s1 -> Item
+                s2 -> Item
+                s3 -> Item
+                members -> Item 3
+                [ members.dref = s1.dref ++ s2.dref ++ s3.dref ]
+                [ s1.rank < s2.rank ]
+                [ s2.rank < s3.rank ]
+                """;
+        assertEquals(choose(5, 3), countAll(unfoldedNoLoop));
+        assertEquals("Constant arithmetic rank expressions must trigger direct ref equalities",
+                3, countDirectRefEqualities(unfoldedNoLoop));
+
+        // Negative truncated division/remainder must match Clafer semantics (`-7 / 2 = -3`, `-7 % 2 = -1`).
+        String negativeArith = """
+                abstract Item
+                  rank -> integer
+                p1 : Item
+                  [ rank = (-7) / 2 ]
+                p2 : Item
+                  [ rank = (-7) % 2 ]
+                p3 : Item
+                  [ rank = -(1 - 3) ]
+                s1 -> Item
+                s2 -> Item
+                members -> Item 2
+                [ members.dref = s1.dref ++ s2.dref ]
+                [ s1.rank < s2.rank ]
+                """;
+        assertEquals(choose(3, 2), countAll(negativeArith));
+        assertEquals(2, countDirectRefEqualities(negativeArith));
+
+        // Issue #319 reproducer: 5-4-5 Social Golfer with `for i in 0..19 { [ p[i].rank = i + 1 ] }`
+        // and with non-loop raw `(0 + 1)` expressions must both trigger direct equalities and solve quickly.
+        String indexed545 = """
+                //# OPTIONS --minint=0 --maxint=20
+                abstract Golfer
+                  rank -> integer
+                p[20] : Golfer
+                for i in 0..19
+                  [ p[i].rank = i + 1 ]
+
+                abstract Group<Size>
+                  s[Size] -> Golfer
+                  members -> Golfer Size
+                  [ members.dref = s.dref ]
+                  for i in 0..(Size - 2)
+                    [ s[i].rank < s[i + 1].rank ]
+
+                abstract Week<NumGroups, Size>
+                  index -> integer
+                  g[NumGroups] : Group<Size>
+                  for i in 0..(NumGroups - 2)
+                    for j in (i + 1)..(NumGroups - 1)
+                      [ no (g[i].members.dref ** g[j].members.dref) ]
+                  for i in 0..(NumGroups - 2)
+                    [ g[i].s[0].rank < g[i + 1].s[0].rank ]
+
+                w[5] : Week<5, 4>
+                for wk in 0..4
+                  [ w[wk].index = wk ]
+
+                for a in 0..3
+                  for b in (a + 1)..4
+                    for i in 0..4
+                      for j in 0..4
+                        [ #(w[a].g[i].members.dref ** w[b].g[j].members.dref) <= 1 ]
+                for a in 0..3
+                  [ w[a].g[0].s[1].rank < w[a + 1].g[0].s[1].rank ]
+                """;
+        assertTrue("Expected ordered set-equality direct ref equalities on indexed 5-4-5",
+                countDirectRefEqualities(indexed545) >= 100);
+        Z3Options opts = new Z3Options(Map.of(), null, null, 30000, 0, 10000, false, false);
+        try (var b = backend(indexed545, opts)) {
+            var sol = b.nextInstance();
+            assertNotNull("Indexed 5-4-5 with i + 1 must solve quickly", sol);
+            verifySocialGolferSchedule(sol.model(), 5, 4, 5, false);
+        }
+
+        // Same 5-4-5 model with non-loop `(k + 1)` expressions exercising Z3 directly (bypassing loop folding).
+        String rawArith545 = socialGolferDirect(5, 4, 5);
+        for (int i = 1; i <= 20; i++) {
+            rawArith545 = rawArith545.replace("  [ rank = " + i + " ]",
+                    "  [ rank = " + (i - 1) + " + 1 ]");
+        }
+        assertTrue("Expected direct ref equalities on raw (k + 1) 5-4-5",
+                countDirectRefEqualities(rawArith545) >= 100);
+        try (var b = backend(rawArith545, opts)) {
+            var sol = b.nextInstance();
+            assertNotNull("Raw (k + 1) 5-4-5 must solve quickly via Z3 constant folding", sol);
+            verifySocialGolferSchedule(sol.model(), 5, 4, 5, true);
+        }
+
+        // Deep sum spines (2500-deep ite chain) must not cause StackOverflowError in constantInt64.
+        String deepSum = """
+                //# OPTIONS --minint=0 --maxint=0
+                a ->> integer 2500
+                x -> integer
+                [ x = sum a ]
+                """;
+        assertEquals(0, countDirectRefEqualities(deepSum));
+        try (var b = backend(deepSum, opts)) {
+            assertNotNull("Deep sum spine must not StackOverflow in collectPinnedInts", b.nextInstance());
+        }
+    }
+
     @Test public void orderedSetEqualityPreservesExactCountsOrderingVariantsAndCores() throws Exception {
         // Ascending rank: equality before and after order constraints, and both orientations (A = B, B = A).
         String ascBase = """

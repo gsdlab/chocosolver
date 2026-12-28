@@ -1027,6 +1027,8 @@ final class StaticExpansion {
         // ------------------------------------------------------------------
 
         private Exp substExp(Exp exp, ScopeNode scope, Map<String, Value> env) {
+            // Ordinary arithmetic belongs to the selected backend: Alloy may wrap
+            // intermediate values. ConstEval still evaluates static bounds and indices.
             return switch (exp) {
                 case ClaferId id -> {
                     if (id.name().path().size() == 1) {
@@ -1056,9 +1058,11 @@ final class StaticExpansion {
                         yield new Binary(b.span(), BinaryOp.Join, qualLeft, right);
                     }
                     if (b.right() instanceof ClaferId) {
-                        yield new Binary(b.span(), BinaryOp.Join, left, b.right());
+                        yield left == b.left() ? b : new Binary(b.span(), BinaryOp.Join, left, b.right());
                     }
-                    yield new Binary(b.span(), BinaryOp.Join, left, substExp(b.right(), scope, env));
+                    Exp right = substExp(b.right(), scope, env);
+                    yield (left == b.left() && right == b.right()) ? b
+                            : new Binary(b.span(), BinaryOp.Join, left, right);
                 }
                 case IndexExp ix -> {
                     Exp target = substExp(ix.target(), scope, env);
@@ -1131,16 +1135,32 @@ final class StaticExpansion {
                                 t.arrow().guard().map(g -> substExp(g, scope, env))),
                         substExp(t.to(), scope, env));
                 case IfThenElse i -> new IfThenElse(i.span(), substExp(i.condition(), scope, env),
-                        substExp(i.then(), scope, env), substExp(i.otherwise(), scope, env));
+                        substExp(i.then(), scope, env),
+                        substExp(i.otherwise(), scope, env));
                 case Pattern p -> new Pattern(p.span(), p.kind(),
                         p.exps().stream().map(x -> substExp(x, scope, env)).toList(),
                         p.scope().map(s -> new PatternScope(s.span(), s.kind(),
                                 s.exps().stream().map(x -> substExp(x, scope, env)).toList())));
                 case Anchor a -> new Anchor(a.span(), a.initially(), substExp(a.exp(), scope, env));
-                case Binary b -> new Binary(b.span(), b.op(),
-                        substExp(b.left(), scope, env), substExp(b.right(), scope, env));
-                case Unary u -> new Unary(u.span(), u.op(), substExp(u.exp(), scope, env));
-                case QuantExp q -> new QuantExp(q.span(), q.quant(), substExp(q.exp(), scope, env));
+                case Binary b -> {
+                    Exp left = substExp(b.left(), scope, env);
+                    Exp right = substExp(b.right(), scope, env);
+                    if (left == b.left() && right == b.right()) {
+                        yield b;
+                    }
+                    yield new Binary(b.span(), b.op(), left, right);
+                }
+                case Unary u -> {
+                    Exp inner = substExp(u.exp(), scope, env);
+                    if (inner == u.exp()) {
+                        yield u;
+                    }
+                    yield new Unary(u.span(), u.op(), inner);
+                }
+                case QuantExp q -> {
+                    Exp inner = substExp(q.exp(), scope, env);
+                    yield inner == q.exp() ? q : new QuantExp(q.span(), q.quant(), inner);
+                }
                 case Call c -> new Call(c.span(), c.function(),
                         c.args().stream().map(x -> substExp(x, scope, env)).toList());
                 case Literal l -> l;

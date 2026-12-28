@@ -1,0 +1,1 @@
+`FiniteSetEncoding.collectPinnedInts()` and `pinnedValue()` now evaluate closed constant integer arithmetic expressions (such as `(0 + 1)`, subtraction, multiplication, division, remainder, and constant conditionals) in addition to raw `IntNum` literals, enabling monotonic lookup and ordered set-reference equality propagation on unfolded constant expressions (fixes #319).

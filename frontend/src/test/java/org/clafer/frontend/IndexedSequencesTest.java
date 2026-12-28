@@ -1355,6 +1355,96 @@ public class IndexedSequencesTest {
         assertEquals(List.of(), ToIr.toIr(source).messages());
     }
 
+    @Test
+    public void loopSubstitutionPreservesRuntimeIntegerArithmetic() {
+        String loopSource = """
+                abstract Golfer
+                    rank -> integer
+                p[4] : Golfer
+                for i in 0..3
+                    [ p[i].rank = i + 1 ]
+                """;
+        String expandedSource = """
+                abstract Golfer
+                    rank -> integer
+                p[4] : Golfer
+                [ p[0].rank = 0 + 1 ]
+                [ p[1].rank = 1 + 1 ]
+                [ p[2].rank = 2 + 1 ]
+                [ p[3].rank = 3 + 1 ]
+                """;
+        assertSameModel(expandedSource, loopSource);
+
+        String complexOps = """
+                a[4] -> integer
+                for i in 0..3
+                    [ a[i] = (i * 2 + (3 - 1)) / 2 + (i % 2) ]
+                b[3] -> integer
+                for i in -1..1
+                    [ b[i + 1] = -i ]
+                """;
+        assertSameModel("""
+                a[4] -> integer
+                [ a[0] = (0 * 2 + (3 - 1)) / 2 + (0 % 2) ]
+                [ a[1] = (1 * 2 + (3 - 1)) / 2 + (1 % 2) ]
+                [ a[2] = (2 * 2 + (3 - 1)) / 2 + (2 % 2) ]
+                [ a[3] = (3 * 2 + (3 - 1)) / 2 + (3 % 2) ]
+                b[3] -> integer
+                [ b[0] = -(-1) ]
+                [ b[1] = -0 ]
+                [ b[2] = -1 ]
+                """, complexOps);
+
+        // Division/remainder by zero must not crash static expansion (remains unfolded).
+        String divByZero = """
+                x -> integer
+                for i in 0..0
+                    [ x = 1 / i ]
+                """;
+        assertEquals(List.of(), ToIr.toIr(divByZero).messages());
+
+        // Bitvector contextual range checks still reject out-of-range constants.
+        assertDiagnostic("""
+                x -> bv8
+                for i in 1..1
+                    [ x = 255 + i ]
+                """, "does not fit in bv8");
+
+        // Explicit bv<N>(...) narrowing casts on loop expressions stay valid modular conversions.
+        assertEquals(List.of(), ToIr.toIr("""
+                x[16] -> bv8
+                for i in 0..15
+                    [ x[i] = bv8(i * 32) ]
+                y -> bv8
+                for i in 1..1
+                    [ y = bv8(255 + i) ]
+                """).messages());
+
+        // Arithmetic beyond signed 64-bit bounds remains valid in integer contexts.
+        assertEquals(List.of(), ToIr.toIr("""
+                x -> integer
+                for i in 1..1
+                    [ x = 9223372036854775807 + i ]
+                y -> integer
+                for i in (-9223372036854775807 - 1)..(-9223372036854775807 - 1)
+                    [ y = -i ]
+                """).messages());
+
+        // Nested constant expressions independent of loop variables remain untouched.
+        String unrelated = """
+                x -> integer
+                y -> integer
+                for i in 0..0
+                    [ x = 1 + 2 ]
+                    [ y = (1 + 2) + 0 ]
+                """;
+        ToIr.Result unrelRes = ToIr.toIr(unrelated);
+        assertEquals(List.of(), unrelRes.messages());
+        String unrelExplicit = ExplicitPrinter.print(unrelRes.model(), false);
+        assertTrue(unrelExplicit, unrelExplicit.contains("[x.dref = (1 + 2)]"));
+        assertTrue(unrelExplicit, unrelExplicit.contains("[y.dref = ((1 + 2) + 0)]"));
+    }
+
     private static void assertSameModel(String expected, String actual) {
         ToIr.Result a = ToIr.toIr(expected), b = ToIr.toIr(actual);
         assertEquals(List.of(), a.messages());

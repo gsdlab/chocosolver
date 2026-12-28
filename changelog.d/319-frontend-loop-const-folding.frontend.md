@@ -1,0 +1,1 @@
+Static loop and template elaboration evaluates integer arithmetic where a compile-time value is required, including bounds, sizes, and indices. Arithmetic emitted into model constraints retains the selected backend's semantics.
