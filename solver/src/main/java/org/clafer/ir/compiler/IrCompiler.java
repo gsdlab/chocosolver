@@ -549,8 +549,23 @@ public class IrCompiler {
             // a ◁ !b <=> a ◁ 1 - b <=> a + b ◁ 1
             return compileArithm(a, Arithm.ADD, not.getExpr(), op, 1);
         }
+        // A strict comparison can shift a representable bound to MIN_VALUE.
+        // Keep that bound as a long scalar rather than an invalid Choco IntVar.
+        if (b.isConstant() && !fitsStrictInt(b.getLowBound())) {
+            return compileArithm(a, op, (long) b.getLowBound());
+        }
+        if (a.isConstant() && !fitsStrictInt(a.getLowBound())) {
+            return compileArithm(b, op.reverse(), (long) a.getLowBound());
+        }
         switch (op) {
             case EQ:
+                if (a.hasExactIntDomain() && b.hasExactIntDomain()
+                        && !a.getDomain().intersects(b.getDomain())) {
+                    // Keep partial operands defined, but do not compile an expression
+                    // into an impossible result variable (e.g. a tiny quotient into
+                    // an extreme constant, which can overflow Choco's division views).
+                    return _arithm(compile(a), "=", compile(b));
+                }
                 if (b instanceof IrVar) {
                     return compileAsConstraint(a, compile(b));
                 }

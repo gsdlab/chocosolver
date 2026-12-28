@@ -448,6 +448,8 @@ public class Irs {
         Domain leftDomain = left.getDomain();
         Domain rightDomain = right.getDomain();
         boolean bothExact = left.hasExactIntDomain() && right.hasExactIntDomain();
+        // False folds also need defined operands: an outer negation can turn
+        // them into satisfiable constraints that would otherwise lose validity.
         switch (op) {
             case Equal:
                 if (left.equals(right)) {
@@ -455,11 +457,13 @@ public class Irs {
                 }
                 if (bothExact) {
                     if (!leftDomain.intersects(rightDomain)) {
-                        return False;
+                        return (IrUtil.isAlwaysDefined(left) && IrUtil.isAlwaysDefined(right))
+                                ? False : new IrCompare(left, op, right, TrueFalseDomain);
                     }
                 } else if (left.getHighBoundBig().compareTo(right.getLowBoundBig()) < 0
                         || left.getLowBoundBig().compareTo(right.getHighBoundBig()) > 0) {
-                    return False;
+                    return (IrUtil.isAlwaysDefined(left) && IrUtil.isAlwaysDefined(right))
+                            ? False : new IrCompare(left, op, right, TrueFalseDomain);
                 }
                 if (left instanceof IrBoolExpr && right instanceof IrBoolExpr) {
                     return ifOnlyIf((IrBoolExpr) left, (IrBoolExpr) right);
@@ -475,7 +479,7 @@ public class Irs {
                 break;
             case NotEqual:
                 if (left.equals(right)) {
-                    return False;
+                    return IrUtil.isAlwaysDefined(left) ? False : new IrCompare(left, op, right, TrueFalseDomain);
                 }
                 if (bothExact) {
                     if (!leftDomain.intersects(rightDomain)) {
@@ -509,7 +513,8 @@ public class Irs {
                                 ? True : new IrCompare(left, op, right, TrueFalseDomain);
                     }
                     if (leftDomain.getLowBound() > rightDomain.getHighBound()) {
-                        return False;
+                        return (IrUtil.isAlwaysDefined(left) && IrUtil.isAlwaysDefined(right))
+                                ? False : new IrCompare(left, op, right, TrueFalseDomain);
                     }
                     if (leftDomain.getLowBound() == rightDomain.getHighBound()) {
                         return equal(left, right);
@@ -521,7 +526,8 @@ public class Irs {
                     }
                     int lowVsHigh = left.getLowBoundBig().compareTo(right.getHighBoundBig());
                     if (lowVsHigh > 0) {
-                        return False;
+                        return (IrUtil.isAlwaysDefined(left) && IrUtil.isAlwaysDefined(right))
+                                ? False : new IrCompare(left, op, right, TrueFalseDomain);
                     }
                     if (lowVsHigh == 0) {
                         return equal(left, right);
@@ -807,7 +813,7 @@ public class Irs {
     }
 
     public static IrBoolExpr lessThan(IrIntExpr left, IrIntExpr right) {
-        if (left.equals(right)) {
+        if (left.equals(right) && IrUtil.isAlwaysDefined(left)) {
             return False;
         }
         if (!left.hasExactIntDomain() || !right.hasExactIntDomain()) {
@@ -815,7 +821,8 @@ public class Irs {
                     && IrUtil.isAlwaysDefined(left) && IrUtil.isAlwaysDefined(right)) {
                 return True;
             }
-            if (left.getLowBoundBig().compareTo(right.getHighBoundBig()) >= 0) {
+            if (left.getLowBoundBig().compareTo(right.getHighBoundBig()) >= 0
+                    && IrUtil.isAlwaysDefined(left) && IrUtil.isAlwaysDefined(right)) {
                 return False;
             }
             if (!left.hasExactIntDomain() && !right.hasExactIntDomain()) {
@@ -835,7 +842,8 @@ public class Irs {
                 && IrUtil.isAlwaysDefined(left) && IrUtil.isAlwaysDefined(right)) {
             return True;
         }
-        if (left.getLowBound() >= right.getHighBound()) {
+        if (left.getLowBound() >= right.getHighBound()
+                && IrUtil.isAlwaysDefined(left) && IrUtil.isAlwaysDefined(right)) {
             return False;
         }
         if (!hasRepresentableIntSpan(left) && hasRepresentableIntSpan(right)) {
@@ -844,8 +852,8 @@ public class Irs {
         if (!hasRepresentableIntSpan(right) && hasRepresentableIntSpan(left)) {
             return compare(add(left, 1), IrCompare.Op.LessThanEqual, right);
         }
-        if (!left.isConstant() && (right.isConstant() || right instanceof IrAdd
-                || (left.getHighBound() == Integer.MAX_VALUE - 1 && right.getLowBound() > Integer.MIN_VALUE))) {
+        if ((!left.isConstant() && (right.isConstant() || right instanceof IrAdd))
+                || (left.getHighBound() == Integer.MAX_VALUE - 1 && right.getLowBound() > Integer.MIN_VALUE)) {
             return compare(left, IrCompare.Op.LessThanEqual, sub(right, 1));
         }
         return compare(add(left, 1), IrCompare.Op.LessThanEqual, right);
@@ -1981,15 +1989,17 @@ public class Irs {
     public static IrIntExpr mod(IrIntExpr dividend, IrIntExpr divisor) {
         requireExactIntDomain(dividend, "integer remainder");
         requireExactIntDomain(divisor, "integer remainder");
+        // A partial expression can have only zero in its result domain without
+        // being a constant. It still cannot be a valid remainder divisor.
+        if (divisor.getDomain().isConstant() && divisor.getLowBound() == 0) {
+            throw new UnsatisfiableException();
+        }
         if (dividend.isConstant() && dividend.getLowBound() == 0
                 && !divisor.getDomain().contains(0)
                 && IrUtil.isAlwaysDefined(divisor)) {
             return dividend;
         }
         if (dividend.isConstant() && divisor.isConstant()) {
-            if (divisor.getLowBound() == 0) {
-                throw new UnsatisfiableException();
-            }
             return constant(dividend.getLowBound() % divisor.getLowBound());
         }
         int low = divisor.getDomain().getLowBound();
