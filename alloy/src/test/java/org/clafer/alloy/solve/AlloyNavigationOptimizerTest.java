@@ -110,12 +110,99 @@ public class AlloyNavigationOptimizerTest {
                   [ some this.b ]
                 """;
         String translated = translateCode(model);
-        assertTrue("Expected multi-hop this.b.d.e to collapse to alive_e:\n" + translated,
+        assertTrue("Expected 3-hop this.b.d.e to collapse to alive_e:\n" + translated,
                 translated.contains("some alive_e"));
         assertTrue("Expected 1-hop this.b to stay direct self_.@r_b:\n" + translated,
                 translated.contains("some self_.@r_b"));
         // a=0 (1) or a=1,b=1,d=1,e=1 (1) => 2 instances.
         assertEquals(2, countInstances(model));
+    }
+
+    @Test(timeout = 60000)
+    public void staticTwoHopSingletonThisStaysDirectWhileMultiInstanceIntermediateCollapses() throws Exception {
+        // Regression test for #353: in static models, 2-hop this.m.choice through a singleton xor
+        // child stays direct ((self_.@r_m).@r_choice) rather than rewriting to alive_choice.
+        String singletonMid = """
+                Root
+                  xor m
+                    c1
+                    c2
+                  flag ?
+                  [ m.c1 => flag ]
+                """;
+        String translatedSingleton = translateCode(singletonMid);
+        assertTrue("Expected static 2-hop singleton this.m.c1 to keep (self_.@r_m).@r_c1:\n" + translatedSingleton,
+                translatedSingleton.contains("(self_.@r_m).@r_c1"));
+        assertFalse("Did not expect static 2-hop singleton this.m.c1 to rewrite to alive_c1:\n" + translatedSingleton,
+                translatedSingleton.contains("some alive_c1"));
+        // m=c1 => flag=1 (1); m=c2 => flag in {0,1} (2) => 3 instances.
+        assertEquals(3, countInstances(singletonMid));
+        // Witness validity: forcing c1 with no flag must be UNSAT.
+        assertEquals(0, countInstances(singletonMid + "\n[ Root.m.c1 && no Root.flag ]\n"));
+
+        // Global 2-hop chains outside Root still collapse to alive_c1.
+        String globalTwoHop = """
+                Root
+                  xor m
+                    c1
+                    c2
+                  flag ?
+                [ Root.m.c1 => Root.flag ]
+                """;
+        String translatedGlobal = translateCode(globalTwoHop);
+        assertTrue("Expected global Root.m.c1 to collapse to alive_c1:\n" + translatedGlobal,
+                translatedGlobal.contains("some alive_c1"));
+        assertEquals(3, countInstances(globalTwoHop));
+
+        // When the intermediate child can have > 1 instance, 2-hop this.item.flag still collapses.
+        String multiMid = """
+                Root
+                  item 2
+                    flag ?
+                  [ some this.item.flag ]
+                """;
+        String translatedMulti = translateCode(multiMid);
+        assertTrue("Expected 2-hop this.item.flag with multi-instance item to collapse to alive_flag:\n" + translatedMulti,
+                translatedMulti.contains("some alive_flag"));
+        // Up to symmetry of the two items: 1 flag or 2 flags => 2 non-isomorphic instances.
+        assertEquals(2, countInstances(multiMid));
+
+        // Inherited outer child joins cannot collapse (.m is declared under State, not s0), so
+        // this.s0 must stay direct self_.@r_s0 rather than detaching to alive_s0.
+        String inheritedOuter = """
+                abstract State
+                  xor m
+                    c1
+                    c2
+                Root
+                  s0 : State
+                  flag ?
+                  [ s0.m.c1 => flag ]
+                """;
+        String translatedInherited = translateCode(inheritedOuter);
+        assertTrue("Expected inherited outer chain to keep self_.@r_s0:\n" + translatedInherited,
+                translatedInherited.contains("self_.@r_s0"));
+        assertFalse("Did not expect this.s0 to detach to alive_s0 when outer .m cannot collapse:\n" + translatedInherited,
+                translatedInherited.contains("alive_s0.@r_"));
+        assertEquals(3, countInstances(inheritedOuter));
+        assertEquals(0, countInstances(inheritedOuter + "\n[ Root.s0.m.c1 && no Root.flag ]\n"));
+
+        // Shadowed outer child joins cannot collapse (local name matches child), so the inner
+        // this.b must stay direct self_.@r_b rather than rewriting to alive_b.
+        String shadowedOuter = """
+                Root
+                  b ?
+                    c ?
+                      d ?
+                  [ some c : b.c | some this.b.c.d ]
+                """;
+        String translatedShadowed = translateCode(shadowedOuter);
+        assertTrue("Expected shadowed outer join to keep self_.@r_b:\n" + translatedShadowed,
+                translatedShadowed.contains("self_.@r_b"));
+        assertFalse("Did not expect this.b to rewrite to alive_b when outer .c is shadowed:\n" + translatedShadowed,
+                translatedShadowed.contains("alive_b.@r_"));
+        // Requires b, c, d all present => 1 instance.
+        assertEquals(1, countInstances(shadowedOuter));
     }
 
     @Test(timeout = 60000)
