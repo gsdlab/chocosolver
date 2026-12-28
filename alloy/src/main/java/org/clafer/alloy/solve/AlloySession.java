@@ -529,20 +529,32 @@ public final class AlloySession {
      * @throws IllegalStateException if there is no constraint at the span
      */
     public void removeConstraint(int y, int x, int y2, int x2) {
+        if (!tryRemoveConstraint(y, x, y2, x2)) {
+            throw new IllegalStateException(String.format(
+                    "Cannot remove constraint (line=%d, column=%d)-(line=%d, column=%d)",
+                    y, x, y2, x2 - 1));
+        }
+    }
+
+    /**
+     * Attempts to remove the constraint at the given unsat-core span.
+     *
+     * @return {@code true} if the constraint was found and removed, {@code false} otherwise
+     */
+    public boolean tryRemoveConstraint(int y, int x, int y2, int x2) {
         // The second column is one less than it should be. Not sure if Alloy bug or intended.
         Pos constraint = new Pos(modelFile, x, y, x2 - 1, y2);
         Command newCommand = Util.removeGlobalConstraint(constraint, command);
         if (newCommand == null) {
             if (!Util.removeLocalConstraint(constraint, sigs)) {
-                throw new IllegalStateException(String.format(
-                        "Cannot remove constraint (line=%d, column=%d)-(line=%d, column=%d)",
-                        constraint.y, constraint.x, constraint.y2, constraint.x2));
+                return false;
             }
         } else {
             command = newCommand;
         }
         constraintsMutated = true;
         boundsVersion++;
+        return true;
     }
 
     /**
