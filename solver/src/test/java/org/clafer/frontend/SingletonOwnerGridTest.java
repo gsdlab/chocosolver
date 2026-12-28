@@ -3,7 +3,6 @@ package org.clafer.frontend;
 import java.util.List;
 import java.util.Set;
 import org.chocosolver.solver.search.strategy.strategy.StrategiesSequencer;
-import org.clafer.assertion.Assertion;
 import org.clafer.ast.*;
 import org.clafer.ast.analysis.Format;
 import org.clafer.compiler.ClaferAsserter;
@@ -235,7 +234,7 @@ public class SingletonOwnerGridTest {
         for (String assertSource : List.of(
                 "abstract Row\n  a ?\nr[2] : Row\nassert [ r[0].a in a ]\n",
                 "abstract Row\n  a ?\nr[2] : Row\n[ no r[1].a ]\nassert [ a in r[0].a ]\n",
-                "abstract Row\n  a ?\n  k -> integer\nr[2] : Row\n[ r[0].k = 1 ]\n[ r[1].k = 2 ]\n[ r[0].a ]\n[ no r[1].a ]\nassert [ one row : Row | row.k = #a ]\n")) {
+                "abstract Row\n  a ?\n  k -> integer\nr[3] : Row\n[ r[0].k = 1 ]\n[ r[1].k = 2 ]\n[ r[2].k = 3 ]\n[ r[0].a ]\n[ no r[1].a ]\n[ no r[2].a ]\nassert [ one row : Row | row.k = #a ]\n")) {
             var input = ToIr.toIr(assertSource);
             assertEquals(List.of(), input.messages());
             var ast = ToAst.toAst(input.model());
