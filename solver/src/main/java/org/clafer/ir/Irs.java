@@ -1484,7 +1484,8 @@ public class Irs {
                     card(ternary.getAlternative()));
         }
         Domain domain = set.getCard();
-        if (domain.isConstant()) {
+        if (domain.isConstant()
+                && !(set instanceof IrSetElement elem && !elem.hasInBoundsIndex())) {
             return constant(domain.getLowBound());
         }
         return new IrCard(set, domain);
@@ -1812,18 +1813,49 @@ public class Irs {
         if (divisor.isConstant() && divisor.getLowBound() == 1) {
             return dividend;
         }
-        if (dividend.isConstant() && divisor.isConstant()) {
-            if (divisor.getLowBound() == 0) {
-                throw new UnsatisfiableException();
-            }
-            return constant(dividend.getLowBound() / divisor.getLowBound());
+        if (divisor.isConstant() && divisor.getLowBound() == 0) {
+            throw new UnsatisfiableException();
         }
-        long low = dividend.getDomain().getLowBound();
-        long high = dividend.getDomain().getHighBound();
-        long min = Math.min(Math.min(low, -low), Math.min(high, -high));
-        long max = Math.max(Math.max(low, -low), Math.max(high, -high));
+        if (dividend.isConstant() && divisor.isConstant()) {
+            long value = (long) dividend.getLowBound() / (long) divisor.getLowBound();
+            if (value < Integer.MIN_VALUE || value >= Integer.MAX_VALUE) {
+                throw new IntegerRangeException("integer division", value, value);
+            }
+            return constant((int) value);
+        }
+        long dLow = dividend.getDomain().getLowBound();
+        long dHigh = dividend.getDomain().getHighBound();
+        Domain divisorDomain = divisor.getDomain();
+        Domain negDiv = divisorDomain.boundHigh(-1);
+        Domain posDiv = divisorDomain.boundLow(1);
+        long min = Long.MAX_VALUE;
+        long max = Long.MIN_VALUE;
+        if (!negDiv.isEmpty()) {
+            long[] rs = {negDiv.getLowBound(), negDiv.getHighBound()};
+            for (long r : rs) {
+                long q1 = dLow / r;
+                long q2 = dHigh / r;
+                min = Math.min(min, Math.min(q1, q2));
+                max = Math.max(max, Math.max(q1, q2));
+            }
+        }
+        if (!posDiv.isEmpty()) {
+            long[] rs = {posDiv.getLowBound(), posDiv.getHighBound()};
+            for (long r : rs) {
+                long q1 = dLow / r;
+                long q2 = dHigh / r;
+                min = Math.min(min, Math.min(q1, q2));
+                max = Math.max(max, Math.max(q1, q2));
+            }
+        }
+        if (min > max) {
+            throw new UnsatisfiableException();
+        }
         if (min < Integer.MIN_VALUE || max >= Integer.MAX_VALUE) {
             throw new IntegerRangeException("integer division", min, max);
+        }
+        if (min == max && !divisorDomain.contains(0)) {
+            return constant((int) min);
         }
         return new IrDiv(dividend, divisor, boundDomain((int) min, (int) max));
     }
@@ -1940,19 +1972,24 @@ public class Irs {
 
     public static IrIntExpr element(IrIntArrayExpr array, IrIntExpr index) {
         requireExactIntDomain(index, "array element");
-        IrIntArrayExpr $array = subArray(array, 0, index.getDomain().getHighBound() + 1);
+        Domain valid = index.getDomain().boundBetween(0, array.length() - 1);
+        if (valid.isEmpty()) {
+            throw new UnsatisfiableException();
+        }
+        IrIntArrayExpr $array = subArray(array, 0, valid.getHighBound() + 1);
 
         if (index.isConstant()) {
             return get($array, index.getLowBound());
-        } else if (index instanceof IrBoolExpr) {
+        } else if (index instanceof IrBoolExpr && $array.length() >= 2) {
             return ternary((IrBoolExpr) index, get($array, 1), get($array, 0));
         }
 
         Optional<Domain> domain = Util.mapWithin(
-                index.getDomain().stream(), $array.getDomains())
+                valid.stream(), $array.getDomains())
                 .reduce(Domain::union);
         assert domain.isPresent();
-        return IrUtil.asConstant(new IrElement($array, index, domain.get()));
+        IrElement element = new IrElement($array, index, domain.get());
+        return valid.equals(index.getDomain()) ? IrUtil.asConstant(element) : element;
     }
 
     public static IrIntExpr count(int value, IrIntArrayExpr array) {
@@ -2218,27 +2255,32 @@ public class Irs {
 
     public static IrSetExpr element(IrSetArrayExpr array, IrIntExpr index) {
         requireExactIntDomain(index, "set array element");
+        Domain valid = index.getDomain().boundBetween(0, array.length() - 1);
+        if (valid.isEmpty()) {
+            throw new UnsatisfiableException();
+        }
+        IrSetArrayExpr $array = subArray(array, 0, valid.getHighBound() + 1);
         if (index.isConstant()) {
-            return get(array, index.getLowBound());
-        } else if (index instanceof IrBoolExpr) {
-            return ternary((IrBoolExpr) index, get(array, 1), get(array, 0));
+            return get($array, index.getLowBound());
+        } else if (index instanceof IrBoolExpr && $array.length() >= 2) {
+            return ternary((IrBoolExpr) index, get($array, 1), get($array, 0));
         }
 
-        // TODO bound for other element calls
-        PrimitiveIterator.OfInt iter = index.getDomain().boundBetween(0, array.length() - 1).iterator();
+        PrimitiveIterator.OfInt iter = valid.iterator();
         assert iter.hasNext();
 
         int val = iter.next();
-        Domain env = array.getEnvs()[val];
-        Domain ker = array.getKers()[val];
-        Domain card = array.getCards()[val];
+        Domain env = $array.getEnvs()[val];
+        Domain ker = $array.getKers()[val];
+        Domain card = $array.getCards()[val];
         while (iter.hasNext()) {
             val = iter.next();
-            env = env.union(array.getEnvs()[val]);
-            ker = ker.intersection(array.getKers()[val]);
-            card = card.union(array.getCards()[val]);
+            env = env.union($array.getEnvs()[val]);
+            ker = ker.intersection($array.getKers()[val]);
+            card = card.union($array.getCards()[val]);
         }
-        return IrUtil.asConstant(new IrSetElement(array, index, env, ker, card));
+        IrSetElement element = new IrSetElement($array, index, env, ker, card);
+        return valid.equals(index.getDomain()) ? IrUtil.asConstant(element) : element;
     }
 
     /**
@@ -2911,11 +2953,15 @@ public class Irs {
 
     public static IrStringExpr element(IrStringExpr[] array, IrIntExpr index) {
         requireExactIntDomain(index, "string array element");
-        IrStringExpr[] $array = index.getDomain().getHighBound() + 1 < array.length
-                ? Arrays.copyOf(array, index.getDomain().getHighBound() + 1)
+        Domain valid = index.getDomain().boundBetween(0, array.length - 1);
+        if (valid.isEmpty()) {
+            throw new UnsatisfiableException();
+        }
+        IrStringExpr[] $array = valid.getHighBound() + 1 < array.length
+                ? Arrays.copyOf(array, valid.getHighBound() + 1)
                 : array.clone();
         for (int i = 0; i < $array.length; i++) {
-            if (!index.getDomain().contains(i)) {
+            if (!valid.contains(i)) {
                 $array[i] = EmptyString;
             }
         }
@@ -2923,7 +2969,7 @@ public class Irs {
         if (index.isConstant()) {
             return $array[index.getLowBound()];
         }
-        PrimitiveIterator.OfInt iter = index.getDomain().iterator();
+        PrimitiveIterator.OfInt iter = valid.iterator();
         assert iter.hasNext();
 
         Domain length = EmptyDomain;
@@ -2931,12 +2977,10 @@ public class Irs {
         Arrays.fill(chars, EmptyDomain);
         while (iter.hasNext()) {
             int val = iter.next();
-            if (val < $array.length) {
-                IrStringExpr string = $array[val];
-                length = length.union(string.getLength());
-                for (int i = 0; i < string.getChars().length; i++) {
-                    chars[i] = chars[i].union(string.getChars()[i]);
-                }
+            IrStringExpr string = $array[val];
+            length = length.union(string.getLength());
+            for (int i = 0; i < string.getChars().length; i++) {
+                chars[i] = chars[i].union(string.getChars()[i]);
             }
         }
         for (int i = 0; i < chars.length; i++) {

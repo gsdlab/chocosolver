@@ -5,9 +5,12 @@ import org.clafer.domain.Domain;
 import static org.clafer.ir.Irs.greaterThanEqual;
 import static org.clafer.ir.Irs.lessThanEqual;
 import org.clafer.ir.IrBoolVar;
+import org.clafer.ir.IrIntExpr;
 import org.clafer.ir.IrIntVar;
 import org.clafer.ir.IrModule;
+import org.clafer.ir.IrSetExpr;
 import org.clafer.ir.IrSetVar;
+import org.clafer.ir.Irs;
 import static org.clafer.ir.Irs.add;
 import static org.clafer.ir.Irs.bool;
 import static org.clafer.ir.Irs.boundInt;
@@ -20,6 +23,7 @@ import static org.clafer.ir.Irs.notEqual;
 import static org.clafer.ir.Irs.set;
 import static org.clafer.ir.Irs.unionDisjoint;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
@@ -278,5 +282,51 @@ public class FBBTTest {
         assertTrue("Expected fast budget bailout on huge wide-mul state, took " + budgetMs + " ms",
                 budgetMs < 2000L);
         assertEquals(Domains.enumDomain(-1, 0, 1, 7), c.get(z).getDomain());
+    }
+
+    @Test
+    public void elementAndSetElementDeducersDropOutOfBoundsIndices() {
+        // SetElementDeducer: ker, env, card deductions must ignore index values outside [0, array.length - 1].
+        IrModule setMod = new IrModule();
+        IrIntVar idx = boundInt("idx", -3, 4);
+        IrSetExpr[] sets = {
+            constant(new int[]{0, 1}),
+            constant(new int[]{2})
+        };
+        IrSetExpr elem = Irs.element(Irs.array(sets), idx);
+        // Require element 0 in ker -> only index 0 matches.
+        setMod.addConstraint(Irs.member(constant(0), elem));
+        Coalesce c1 = new FBBT().propagate(setMod).getFst();
+        assertEquals(Domains.constantDomain(0), c1.get(idx).getDomain());
+
+        // Require env subset of {2} (via set equality with {2}) -> only index 1 matches.
+        IrModule envMod = new IrModule();
+        IrIntVar idx2 = boundInt("idx2", -2, 3);
+        envMod.addConstraint(Irs.equal(Irs.element(Irs.array(sets), idx2), constant(new int[]{2})));
+        Coalesce c2 = new FBBT().propagate(envMod).getFst();
+        assertEquals(Domains.constantDomain(1), c2.get(idx2).getDomain());
+
+        // Require cardinality 2 -> only index 0 matches.
+        IrModule cardMod = new IrModule();
+        IrIntVar idx3 = boundInt("idx3", -4, 5);
+        cardMod.addConstraint(equal(Irs.card(Irs.element(Irs.array(sets), idx3)), constant(2)));
+        Coalesce c3 = new FBBT().propagate(cardMod).getFst();
+        assertEquals(Domains.constantDomain(0), c3.get(idx3).getDomain());
+
+        // ElementDeducer: integer array element deduction must ignore out-of-bounds index values.
+        IrModule intMod = new IrModule();
+        IrIntVar idx4 = boundInt("idx4", -3, 4);
+        IrIntExpr intElem = Irs.element(new IrIntExpr[]{constant(10), constant(20)}, idx4);
+        intMod.addConstraint(equal(intElem, constant(20)));
+        Coalesce c4 = new FBBT().propagate(intMod).getFst();
+        assertEquals(Domains.constantDomain(1), c4.get(idx4).getDomain());
+
+        // Unsatisfiable deduction on a non-var index (e.g. IrDiv) fails cleanly instead of silently succeeding.
+        IrModule unsatMod = new IrModule();
+        IrIntVar d = boundInt("d", -2, 2);
+        IrIntExpr q = Irs.div(d, boundInt("r", -2, 2));
+        IrSetExpr qElem = Irs.element(Irs.array(sets), q);
+        unsatMod.addConstraint(Irs.boolChannel(new IrBoolVar[]{Irs.True, Irs.False, Irs.True}, qElem));
+        assertThrows(org.clafer.common.UnsatisfiableException.class, () -> new FBBT().propagate(unsatMod));
     }
 }

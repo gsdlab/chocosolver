@@ -21,6 +21,12 @@ public class IrCard extends IrAbstractInt {
     }
 
     @Override
+    public boolean isConstant() {
+        return super.isConstant()
+                && !(set instanceof IrSetElement elem && !elem.hasInBoundsIndex());
+    }
+
+    @Override
     public <A, B> B accept(IrIntExprVisitor<A, B> visitor, A a) {
         return visitor.visit(this, a);
     }

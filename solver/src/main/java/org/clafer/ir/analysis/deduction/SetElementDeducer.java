@@ -15,7 +15,9 @@ class SetElementDeducer implements SetDeducer<IrSetElement> {
     public void deduceKer(IrSetElement ir, Domain ker, Deduction deduction) {
         IrIntExpr index = ir.getIndex();
         IrSetArrayExpr array = ir.getArray();
-        Domain dom = index.getDomain().retainAll(i -> ker.isSubsetOf(array.getEnvs()[i]));
+        Domain[] envs = array.getEnvs();
+        Domain dom = index.getDomain().boundBetween(0, envs.length - 1)
+                .retainAll(i -> ker.isSubsetOf(envs[i]));
         deduction.within(index, dom);
     }
 
@@ -23,7 +25,9 @@ class SetElementDeducer implements SetDeducer<IrSetElement> {
     public void deduceEnv(IrSetElement ir, Domain env, Deduction deduction) {
         IrIntExpr index = ir.getIndex();
         IrSetArrayExpr array = ir.getArray();
-        Domain dom = index.getDomain().retainAll(i -> env.isSupersetOf(array.getKers()[i]));
+        Domain[] kers = array.getKers();
+        Domain dom = index.getDomain().boundBetween(0, kers.length - 1)
+                .retainAll(i -> env.isSupersetOf(kers[i]));
         deduction.within(index, dom);
     }
 
@@ -31,7 +35,9 @@ class SetElementDeducer implements SetDeducer<IrSetElement> {
     public void deduceCard(IrSetElement ir, Domain card, Deduction deduction) {
         IrIntExpr index = ir.getIndex();
         IrSetArrayExpr array = ir.getArray();
-        Domain dom = index.getDomain().retainAll(i -> card.intersects(array.getCards()[i]));
+        Domain[] cards = array.getCards();
+        Domain dom = index.getDomain().boundBetween(0, cards.length - 1)
+                .retainAll(i -> card.intersects(cards[i]));
         deduction.within(index, dom);
     }
 }
