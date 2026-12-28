@@ -112,6 +112,7 @@ import org.clafer.ir.IrSuffix;
 import org.clafer.ir.IrTernary;
 import org.clafer.ir.IrTransitiveClosure;
 import org.clafer.ir.IrUnreachable;
+import org.clafer.ir.IrUtil;
 import org.clafer.ir.IrVar;
 import org.clafer.ir.Irs;
 import static org.clafer.ir.Irs.not;
@@ -548,8 +549,23 @@ public class IrCompiler {
             // a ◁ !b <=> a ◁ 1 - b <=> a + b ◁ 1
             return compileArithm(a, Arithm.ADD, not.getExpr(), op, 1);
         }
+        // A strict comparison can shift a representable bound to MIN_VALUE.
+        // Keep that bound as a long scalar rather than an invalid Choco IntVar.
+        if (b.isConstant() && !fitsStrictInt(b.getLowBound())) {
+            return compileArithm(a, op, (long) b.getLowBound());
+        }
+        if (a.isConstant() && !fitsStrictInt(a.getLowBound())) {
+            return compileArithm(b, op.reverse(), (long) a.getLowBound());
+        }
         switch (op) {
             case EQ:
+                if (a.hasExactIntDomain() && b.hasExactIntDomain()
+                        && !a.getDomain().intersects(b.getDomain())) {
+                    // Keep partial operands defined, but do not compile an expression
+                    // into an impossible result variable (e.g. a tiny quotient into
+                    // an extreme constant, which can overflow Choco's division views).
+                    return _arithm(compile(a), "=", compile(b));
+                }
                 if (b instanceof IrVar) {
                     return compileAsConstraint(a, compile(b));
                 }
@@ -1293,9 +1309,10 @@ public class IrCompiler {
                 int c = multiplicand.getLowBound();
                 switch (c) {
                     case 0:
-                        return compileAsConstraint(multiplicand, reify);
+                        compile(multiplier);
+                        return reify == null ? model.intVar(0) : _arithm(reify, "=", 0);
                     case 1:
-                        return compileAsConstraint(multiplier, reify);
+                        return reify == null ? compile(multiplier) : compileAsConstraint(multiplier, reify);
                     default:
                         if (!ir.hasExactIntDomain()) {
                             Irs.requireExactIntDomain(ir, "integer scaling");
@@ -1310,9 +1327,10 @@ public class IrCompiler {
                 int c = multiplier.getLowBound();
                 switch (c) {
                     case 0:
-                        return compileAsConstraint(multiplier, reify);
+                        compile(multiplicand);
+                        return reify == null ? model.intVar(0) : _arithm(reify, "=", 0);
                     case 1:
-                        return compileAsConstraint(multiplicand, reify);
+                        return reify == null ? compile(multiplicand) : compileAsConstraint(multiplicand, reify);
                     default:
                         if (!ir.hasExactIntDomain()) {
                             Irs.requireExactIntDomain(ir, "integer scaling");
@@ -2149,20 +2167,26 @@ public class IrCompiler {
         }
         if (expr instanceof IrMul mul) {
             if (mul.getMultiplicand().isConstant()) {
-                try {
-                    collectLinearTerms(mul.getMultiplier(), Math.multiplyExact(coeff, (long) mul.getMultiplicand().getLowBound()), terms, rhs);
-                } catch (ArithmeticException e) {
-                    throw new IntegerRangeException("linear comparison", Long.MIN_VALUE, Long.MAX_VALUE);
+                long factor = mul.getMultiplicand().getLowBound();
+                if (factor != 0 || IrUtil.isAlwaysDefined(mul.getMultiplier())) {
+                    try {
+                        collectLinearTerms(mul.getMultiplier(), Math.multiplyExact(coeff, factor), terms, rhs);
+                    } catch (ArithmeticException e) {
+                        throw new IntegerRangeException("linear comparison", Long.MIN_VALUE, Long.MAX_VALUE);
+                    }
+                    return;
                 }
-                return;
             }
             if (mul.getMultiplier().isConstant()) {
-                try {
-                    collectLinearTerms(mul.getMultiplicand(), Math.multiplyExact(coeff, (long) mul.getMultiplier().getLowBound()), terms, rhs);
-                } catch (ArithmeticException e) {
-                    throw new IntegerRangeException("linear comparison", Long.MIN_VALUE, Long.MAX_VALUE);
+                long factor = mul.getMultiplier().getLowBound();
+                if (factor != 0 || IrUtil.isAlwaysDefined(mul.getMultiplicand())) {
+                    try {
+                        collectLinearTerms(mul.getMultiplicand(), Math.multiplyExact(coeff, factor), terms, rhs);
+                    } catch (ArithmeticException e) {
+                        throw new IntegerRangeException("linear comparison", Long.MIN_VALUE, Long.MAX_VALUE);
+                    }
+                    return;
                 }
-                return;
             }
         }
         if (expr instanceof IrAdd add) {
@@ -2181,7 +2205,7 @@ public class IrCompiler {
         Long existing = terms.get(expr);
         try {
             long updated = existing == null ? coeff : Math.addExact(existing, coeff);
-            if (updated == 0) {
+            if (updated == 0 && IrUtil.isAlwaysDefined(expr)) {
                 terms.remove(expr);
             } else {
                 terms.put(expr, updated);
@@ -2196,13 +2220,23 @@ public class IrCompiler {
         long[] rhs = new long[]{0L};
         collectLinearTerms(left, 1L, terms, rhs);
         collectLinearTerms(right, -1L, terms, rhs);
-        IntVar[] vars = new IntVar[terms.size()];
-        long[] coeffs = new long[terms.size()];
+        int nonZero = 0;
+        for (Map.Entry<IrIntExpr, Long> entry : terms.entrySet()) {
+            if (entry.getValue() == 0L) {
+                compile(entry.getKey());
+            } else {
+                nonZero++;
+            }
+        }
+        IntVar[] vars = new IntVar[nonZero];
+        long[] coeffs = new long[nonZero];
         int idx = 0;
         for (Map.Entry<IrIntExpr, Long> entry : terms.entrySet()) {
-            vars[idx] = compile(entry.getKey());
-            coeffs[idx] = entry.getValue();
-            idx++;
+            if (entry.getValue() != 0L) {
+                vars[idx] = compile(entry.getKey());
+                coeffs[idx] = entry.getValue();
+                idx++;
+            }
         }
         Constraint constraint = _scalarLong(vars, coeffs, Rel.from(op).getSyntax(), rhs[0]);
         if (a.hasReify()) {

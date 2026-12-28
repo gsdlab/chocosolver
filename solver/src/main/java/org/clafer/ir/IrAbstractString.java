@@ -13,6 +13,7 @@ public abstract class IrAbstractString implements IrStringExpr {
     private final Domain[] charDomains;
     private final Domain lengthDomain;
     private final boolean isConstant;
+    byte alwaysDefined;
 
     IrAbstractString(Domain[] charDomains, Domain lengthDomain) {
         this.charDomains = Check.noNulls(charDomains);
@@ -61,7 +62,7 @@ public abstract class IrAbstractString implements IrStringExpr {
 
     @Override
     public boolean isConstant() {
-        return isConstant;
+        return isConstant && IrUtil.isAlwaysDefined(this);
     }
 
     @Override

@@ -336,7 +336,8 @@ class Deduction {
             if (expr instanceof IrIntVar) {
                 IrIntVar var = (IrIntVar) expr;
                 if (intRetains.containsKey(var)) {
-                    intRetains.merge(var, domain, Domain::intersection);
+                    Domain merged = intRetains.merge(var, domain, Domain::intersection);
+                    failIf(merged.isEmpty());
                 } else {
                     domain = expr.getDomain().intersection(domain);
                     failIf(domain.isEmpty());
@@ -345,6 +346,7 @@ class Deduction {
                     }
                 }
             } else {
+                failIf(!domain.intersects(expr.getDomain()));
                 IntDeducer intDeducer = intDeducers.get(expr.getClass());
                 if (intDeducer != null) {
                     intDeducer.deduce(expr, domain, this);

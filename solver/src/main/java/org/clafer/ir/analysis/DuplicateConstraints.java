@@ -56,8 +56,10 @@ public class DuplicateConstraints {
                     case Equal:
                         lessThanEqual.remove(pair);
                         lessThanEqual.remove(converse);
+                        if (!pair.equals(converse)) {
+                            equal.remove(converse);
+                        }
                         equal.add(pair);
-                        equal.remove(converse);
                         break;
                     case NotEqual:
                         if (lessThanEqual.remove(pair)) {
@@ -66,8 +68,10 @@ public class DuplicateConstraints {
                             lessThan.add(converse);
                         } else if (!lessThan.contains(pair)
                                 && !lessThan.contains(converse)) {
+                            if (!pair.equals(converse)) {
+                                notEqual.remove(converse);
+                            }
                             notEqual.add(pair);
-                            notEqual.remove(converse);
                         }
                         break;
                     case LessThanEqual:

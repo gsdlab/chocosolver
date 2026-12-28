@@ -27,6 +27,10 @@ public class IrElement extends IrAbstractInt {
         return index;
     }
 
+    public boolean hasInBoundsIndex() {
+        return index.getLowBound() >= 0 && index.getHighBound() < array.length();
+    }
+
     @Override
     public <A, B> B accept(IrIntExprVisitor<A, B> visitor, A a) {
         return visitor.visit(this, a);

@@ -111,7 +111,7 @@ public class IrUtil {
     }
 
     public static IrStringExpr asConstant(IrStringExpr s) {
-        if (s.getLength().size() != 1) {
+        if (!s.isConstant() || s.getLength().size() != 1) {
             return s;
         }
         int length = s.getLength().getLowBound();
@@ -269,6 +269,252 @@ public class IrUtil {
             return aSize > WIDE_MUL_OPERAND_SIZE || bSize > WIDE_MUL_OPERAND_SIZE;
         }
         return false;
+    }
+
+    public static boolean isAlwaysDefined(IrExpr expr) {
+        if (expr instanceof IrVar) {
+            return true;
+        }
+        byte cached = getCachedAlwaysDefined(expr);
+        if (cached != 0) {
+            return cached > 0;
+        }
+        boolean defined;
+        if (expr instanceof IrIntExpr intExpr) {
+            defined = intExpr.accept(AlwaysDefinedVisitor, null);
+        } else if (expr instanceof IrSetExpr setExpr) {
+            defined = setExpr.accept(AlwaysDefinedVisitor, null);
+        } else if (expr instanceof IrStringExpr stringExpr) {
+            defined = stringExpr.accept(AlwaysDefinedVisitor, null);
+        } else if (expr instanceof IrIntArrayExpr intArrayExpr) {
+            defined = intArrayExpr.accept(AlwaysDefinedVisitor, null);
+        } else if (expr instanceof IrSetArrayExpr setArrayExpr) {
+            defined = setArrayExpr.accept(AlwaysDefinedVisitor, null);
+        } else {
+            defined = true;
+        }
+        setCachedAlwaysDefined(expr, defined);
+        return defined;
+    }
+
+    private static boolean allAlwaysDefined(IrExpr[] exprs) {
+        for (IrExpr expr : exprs) {
+            if (!isAlwaysDefined(expr)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean allAlwaysDefined(IrExpr[][] exprs) {
+        for (IrExpr[] row : exprs) {
+            if (!allAlwaysDefined(row)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static byte getCachedAlwaysDefined(IrExpr expr) {
+        if (expr instanceof IrAbstractInt a) {
+            return a.alwaysDefined;
+        }
+        if (expr instanceof IrAbstractBool a) {
+            return a.alwaysDefined;
+        }
+        if (expr instanceof IrAbstractSet a) {
+            return a.alwaysDefined;
+        }
+        if (expr instanceof IrAbstractString a) {
+            return a.alwaysDefined;
+        }
+        if (expr instanceof IrAbstractIntArray a) {
+            return a.alwaysDefined;
+        }
+        if (expr instanceof IrAbstractSetArray a) {
+            return a.alwaysDefined;
+        }
+        return 0;
+    }
+
+    private static void setCachedAlwaysDefined(IrExpr expr, boolean defined) {
+        byte value = (byte) (defined ? 1 : -1);
+        if (expr instanceof IrAbstractInt a) {
+            a.alwaysDefined = value;
+        } else if (expr instanceof IrAbstractBool a) {
+            a.alwaysDefined = value;
+        } else if (expr instanceof IrAbstractSet a) {
+            a.alwaysDefined = value;
+        } else if (expr instanceof IrAbstractString a) {
+            a.alwaysDefined = value;
+        } else if (expr instanceof IrAbstractIntArray a) {
+            a.alwaysDefined = value;
+        } else if (expr instanceof IrAbstractSetArray a) {
+            a.alwaysDefined = value;
+        }
+    }
+
+    private static final AlwaysDefinedCheck AlwaysDefinedVisitor = new AlwaysDefinedCheck();
+
+    private static final class AlwaysDefinedCheck implements
+            IrIntExprVisitor<Void, Boolean>,
+            IrSetExprVisitor<Void, Boolean>,
+            IrStringExprVisitor<Void, Boolean>,
+            IrIntArrayExprVisitor<Void, Boolean>,
+            IrSetArrayExprVisitor<Void, Boolean> {
+
+        @Override public Boolean visit(IrRegister ir, Void a) { return true; }
+        @Override public Boolean visit(IrBoolVar ir, Void a) { return true; }
+        @Override public Boolean visit(IrNot ir, Void a) { return isAlwaysDefined(ir.getExpr()); }
+        @Override public Boolean visit(IrAnd ir, Void a) { return allAlwaysDefined(ir.getOperands()); }
+        @Override public Boolean visit(IrLone ir, Void a) { return allAlwaysDefined(ir.getOperands()); }
+        @Override public Boolean visit(IrOne ir, Void a) { return allAlwaysDefined(ir.getOperands()); }
+        @Override public Boolean visit(IrOr ir, Void a) { return allAlwaysDefined(ir.getOperands()); }
+        @Override public Boolean visit(IrIfThenElse ir, Void a) {
+            return isAlwaysDefined(ir.getAntecedent())
+                    && isAlwaysDefined(ir.getConsequent())
+                    && isAlwaysDefined(ir.getAlternative());
+        }
+        @Override public Boolean visit(IrIfOnlyIf ir, Void a) {
+            return isAlwaysDefined(ir.getLeft()) && isAlwaysDefined(ir.getRight());
+        }
+        @Override public Boolean visit(IrCompare ir, Void a) {
+            return isAlwaysDefined(ir.getLeft()) && isAlwaysDefined(ir.getRight());
+        }
+        @Override public Boolean visit(IrArrayEquality ir, Void a) {
+            return isAlwaysDefined(ir.getLeft()) && isAlwaysDefined(ir.getRight());
+        }
+        @Override public Boolean visit(IrSetEquality ir, Void a) {
+            return isAlwaysDefined(ir.getLeft()) && isAlwaysDefined(ir.getRight());
+        }
+        @Override public Boolean visit(IrStringCompare ir, Void a) {
+            return isAlwaysDefined(ir.getLeft()) && isAlwaysDefined(ir.getRight());
+        }
+        @Override public Boolean visit(IrMember ir, Void a) {
+            return isAlwaysDefined(ir.getElement()) && isAlwaysDefined(ir.getSet());
+        }
+        @Override public Boolean visit(IrNotMember ir, Void a) {
+            return isAlwaysDefined(ir.getElement()) && isAlwaysDefined(ir.getSet());
+        }
+        @Override public Boolean visit(IrSubsetEq ir, Void a) {
+            return isAlwaysDefined(ir.getSubset()) && isAlwaysDefined(ir.getSuperset());
+        }
+        @Override public Boolean visit(IrBoolChannel ir, Void a) {
+            return isAlwaysDefined(ir.getSet()) && allAlwaysDefined(ir.getBools());
+        }
+        @Override public Boolean visit(IrIntChannel ir, Void a) {
+            return allAlwaysDefined(ir.getInts()) && allAlwaysDefined(ir.getSets());
+        }
+        @Override public Boolean visit(IrBinPacking ir, Void a) {
+            return allAlwaysDefined(ir.getItemBins()) && allAlwaysDefined(ir.getBinLoads());
+        }
+        @Override public Boolean visit(IrSortStrings ir, Void a) { return allAlwaysDefined(ir.getStrings()); }
+        @Override public Boolean visit(IrSortSets ir, Void a) {
+            return allAlwaysDefined(ir.getSets()) && allAlwaysDefined(ir.getBounds());
+        }
+        @Override public Boolean visit(IrSortStringsChannel ir, Void a) {
+            return allAlwaysDefined(ir.getStrings()) && allAlwaysDefined(ir.getInts());
+        }
+        @Override public Boolean visit(IrAllDifferent ir, Void a) { return allAlwaysDefined(ir.getOperands()); }
+        @Override public Boolean visit(IrSelectN ir, Void a) {
+            return isAlwaysDefined(ir.getN()) && allAlwaysDefined(ir.getBools());
+        }
+        @Override public Boolean visit(IrAcyclic ir, Void a) { return allAlwaysDefined(ir.getEdges()); }
+        @Override public Boolean visit(IrUnreachable ir, Void a) { return allAlwaysDefined(ir.getEdges()); }
+        @Override public Boolean visit(IrConnected ir, Void a) {
+            return isAlwaysDefined(ir.getNodes()) && isAlwaysDefined(ir.getRelation());
+        }
+        @Override public Boolean visit(IrPrefix ir, Void a) {
+            return isAlwaysDefined(ir.getPrefix()) && isAlwaysDefined(ir.getWord());
+        }
+        @Override public Boolean visit(IrSuffix ir, Void a) {
+            return isAlwaysDefined(ir.getSuffix()) && isAlwaysDefined(ir.getWord());
+        }
+        @Override public Boolean visit(IrIntVar ir, Void a) { return true; }
+        @Override public Boolean visit(IrMinus ir, Void a) { return isAlwaysDefined(ir.getExpr()); }
+        @Override public Boolean visit(IrCard ir, Void a) { return isAlwaysDefined(ir.getSet()); }
+        @Override public Boolean visit(IrAdd ir, Void a) { return allAlwaysDefined(ir.getAddends()); }
+        @Override public Boolean visit(IrMul ir, Void a) {
+            return isAlwaysDefined(ir.getMultiplicand()) && isAlwaysDefined(ir.getMultiplier());
+        }
+        @Override public Boolean visit(IrDiv ir, Void a) {
+            return !ir.getDivisor().getDomain().contains(0)
+                    && isAlwaysDefined(ir.getDividend())
+                    && isAlwaysDefined(ir.getDivisor());
+        }
+        @Override public Boolean visit(IrDecimalArithm ir, Void a) {
+            return (ir.getOp() != IrDecimalArithm.Op.Div || !ir.getRight().getDomain().contains(0))
+                    && isAlwaysDefined(ir.getLeft())
+                    && isAlwaysDefined(ir.getRight());
+        }
+        @Override public Boolean visit(IrMod ir, Void a) {
+            return !ir.getDivisor().getDomain().contains(0)
+                    && isAlwaysDefined(ir.getDividend())
+                    && isAlwaysDefined(ir.getDivisor());
+        }
+        @Override public Boolean visit(IrElement ir, Void a) {
+            return ir.hasInBoundsIndex()
+                    && isAlwaysDefined(ir.getIndex())
+                    && isAlwaysDefined(ir.getArray());
+        }
+        @Override public Boolean visit(IrCount ir, Void a) { return isAlwaysDefined(ir.getArray()); }
+        @Override public Boolean visit(IrSetMax ir, Void a) { return isAlwaysDefined(ir.getSet()); }
+        @Override public Boolean visit(IrSetMin ir, Void a) { return isAlwaysDefined(ir.getSet()); }
+        @Override public Boolean visit(IrSetSum ir, Void a) { return isAlwaysDefined(ir.getSet()); }
+        @Override public Boolean visit(IrTernary ir, Void a) {
+            return isAlwaysDefined(ir.getAntecedent())
+                    && isAlwaysDefined(ir.getConsequent())
+                    && isAlwaysDefined(ir.getAlternative());
+        }
+        @Override public Boolean visit(IrLength ir, Void a) { return isAlwaysDefined(ir.getString()); }
+        @Override public Boolean visit(IrSetVar ir, Void a) { return true; }
+        @Override public Boolean visit(IrSingleton ir, Void a) { return isAlwaysDefined(ir.getValue()); }
+        @Override public Boolean visit(IrSingletonFilter ir, Void a) { return isAlwaysDefined(ir.getValue()); }
+        @Override public Boolean visit(IrArrayToSet ir, Void a) { return allAlwaysDefined(ir.getArray()); }
+        @Override public Boolean visit(IrSetElement ir, Void a) {
+            return ir.hasInBoundsIndex()
+                    && isAlwaysDefined(ir.getIndex())
+                    && isAlwaysDefined(ir.getArray());
+        }
+        @Override public Boolean visit(IrJoinRelation ir, Void a) {
+            return isAlwaysDefined(ir.getTake()) && isAlwaysDefined(ir.getChildren());
+        }
+        @Override public Boolean visit(IrJoinFunction ir, Void a) {
+            return isAlwaysDefined(ir.getTake()) && isAlwaysDefined(ir.getRefs());
+        }
+        @Override public Boolean visit(IrSetDifference ir, Void a) {
+            return isAlwaysDefined(ir.getMinuend()) && isAlwaysDefined(ir.getSubtrahend());
+        }
+        @Override public Boolean visit(IrSetIntersection ir, Void a) { return allAlwaysDefined(ir.getOperands()); }
+        @Override public Boolean visit(IrSetUnion ir, Void a) { return allAlwaysDefined(ir.getOperands()); }
+        @Override public Boolean visit(IrOffset ir, Void a) { return isAlwaysDefined(ir.getSet()); }
+        @Override public Boolean visit(IrMask ir, Void a) { return isAlwaysDefined(ir.getSet()); }
+        @Override public Boolean visit(IrSetTernary ir, Void a) {
+            return isAlwaysDefined(ir.getAntecedent())
+                    && isAlwaysDefined(ir.getConsequent())
+                    && isAlwaysDefined(ir.getAlternative());
+        }
+        @Override public Boolean visit(IrContainsSetTernary ir, Void a) {
+            return isAlwaysDefined(ir.getAntecedent()) && isAlwaysDefined(ir.getConsequent());
+        }
+        @Override public Boolean visit(IrStringVar ir, Void a) { return true; }
+        @Override public Boolean visit(IrStringElement ir, Void a) {
+            return ir.hasInBoundsIndex()
+                    && isAlwaysDefined(ir.getIndex())
+                    && allAlwaysDefined(ir.getArray());
+        }
+        @Override public Boolean visit(IrConcat ir, Void a) {
+            return isAlwaysDefined(ir.getLeft()) && isAlwaysDefined(ir.getRight());
+        }
+        @Override public Boolean visit(IrIntArrayVar ir, Void a) { return allAlwaysDefined(ir.getArray()); }
+        @Override public Boolean visit(IrSubarray ir, Void a) {
+            return isAlwaysDefined(ir.getArray())
+                    && isAlwaysDefined(ir.getIndex())
+                    && isAlwaysDefined(ir.getSublength());
+        }
+        @Override public Boolean visit(IrSetArrayVar ir, Void a) { return allAlwaysDefined(ir.getArray()); }
+        @Override public Boolean visit(IrInverse ir, Void a) { return isAlwaysDefined(ir.getRelation()); }
+        @Override public Boolean visit(IrTransitiveClosure ir, Void a) { return isAlwaysDefined(ir.getRelation()); }
     }
 
     public static boolean containsWideMul(IrBoolExpr expr) {

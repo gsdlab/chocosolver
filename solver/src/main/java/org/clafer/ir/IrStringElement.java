@@ -29,6 +29,10 @@ public class IrStringElement extends IrAbstractString {
         return index;
     }
 
+    public boolean hasInBoundsIndex() {
+        return index.getLowBound() >= 0 && index.getHighBound() < array.length;
+    }
+
     @Override
     public <A, B> B accept(IrStringExprVisitor<A, B> visitor, A a) {
         return visitor.visit(this, a);
