@@ -448,10 +448,11 @@ public class Irs {
         Domain leftDomain = left.getDomain();
         Domain rightDomain = right.getDomain();
         boolean bothExact = left.hasExactIntDomain() && right.hasExactIntDomain();
+        boolean bothDefined = IrUtil.isAlwaysDefined(left) && IrUtil.isAlwaysDefined(right);
         switch (op) {
             case Equal:
                 if (left.equals(right)) {
-                    return True;
+                    return bothDefined ? True : new IrCompare(left, op, right, TrueFalseDomain);
                 }
                 if (bothExact) {
                     if (!leftDomain.intersects(rightDomain)) {
@@ -479,11 +480,11 @@ public class Irs {
                 }
                 if (bothExact) {
                     if (!leftDomain.intersects(rightDomain)) {
-                        return True;
+                        return bothDefined ? True : new IrCompare(left, op, right, TrueFalseDomain);
                     }
                 } else if (left.getHighBoundBig().compareTo(right.getLowBoundBig()) < 0
                         || left.getLowBoundBig().compareTo(right.getHighBoundBig()) > 0) {
-                    return True;
+                    return bothDefined ? True : new IrCompare(left, op, right, TrueFalseDomain);
                 }
                 if (left instanceof IrBoolExpr && right instanceof IrBoolExpr) {
                     return xor((IrBoolExpr) left, (IrBoolExpr) right);
@@ -499,11 +500,11 @@ public class Irs {
                 break;
             case LessThanEqual:
                 if (left.equals(right)) {
-                    return True;
+                    return bothDefined ? True : new IrCompare(left, op, right, TrueFalseDomain);
                 }
                 if (bothExact) {
                     if (leftDomain.getHighBound() <= rightDomain.getLowBound()) {
-                        return True;
+                        return bothDefined ? True : new IrCompare(left, op, right, TrueFalseDomain);
                     }
                     if (leftDomain.getLowBound() > rightDomain.getHighBound()) {
                         return False;
@@ -513,7 +514,7 @@ public class Irs {
                     }
                 } else {
                     if (left.getHighBoundBig().compareTo(right.getLowBoundBig()) <= 0) {
-                        return True;
+                        return bothDefined ? True : new IrCompare(left, op, right, TrueFalseDomain);
                     }
                     int lowVsHigh = left.getLowBoundBig().compareTo(right.getHighBoundBig());
                     if (lowVsHigh > 0) {
@@ -541,11 +542,12 @@ public class Irs {
     }
 
     public static IrBoolExpr compare(IrStringExpr left, IrStringCompare.Op op, IrStringExpr right) {
+        boolean bothDefined = IrUtil.isAlwaysDefined(left) && IrUtil.isAlwaysDefined(right);
         if (left.equals(right)) {
             switch (op) {
                 case Equal:
                 case LessThanEqual:
-                    return True;
+                    return bothDefined ? True : new IrStringCompare(left, op, right, TrueFalseDomain);
                 case NotEqual:
                 case LessThan:
                     return False;
@@ -558,7 +560,7 @@ public class Irs {
                 case Equal:
                     return False;
                 case NotEqual:
-                    return True;
+                    return bothDefined ? True : new IrStringCompare(left, op, right, TrueFalseDomain);
             }
         }
         int minLength = Math.min(left.getLength().getLowBound(), right.getLength().getLowBound());
@@ -568,7 +570,7 @@ public class Irs {
                     case Equal:
                         return False;
                     case NotEqual:
-                        return True;
+                        return bothDefined ? True : new IrStringCompare(left, op, right, TrueFalseDomain);
                 }
             }
         }
@@ -605,13 +607,14 @@ public class Irs {
         if (left.length() != right.length()) {
             throw new IllegalArgumentException();
         }
+        boolean bothDefined = IrUtil.isAlwaysDefined(left) && IrUtil.isAlwaysDefined(right);
         for (int i = 0; i < left.length(); i++) {
             if (!left.getDomains()[i].intersects(right.getDomains()[i])) {
                 switch (op) {
                     case Equal:
                         return False;
                     case NotEqual:
-                        return True;
+                        return bothDefined ? True : new IrArrayEquality(left, op, right, TrueFalseDomain);
                 }
             }
         }
@@ -628,7 +631,8 @@ public class Irs {
             if (!left.getDomains()[i].intersects(right.getDomains()[i])) {
                 return False;
             }
-            if (!left.getArray()[i].equals(right.getArray()[i])) {
+            if (!left.getArray()[i].equals(right.getArray()[i])
+                    || !IrUtil.isAlwaysDefined(left.getArray()[i])) {
                 filterLeft.add(left.getArray()[i]);
                 filterRight.add(right.getArray()[i]);
             }
@@ -654,10 +658,12 @@ public class Irs {
     }
 
     public static IrBoolExpr equality(IrSetExpr left, IrSetEquality.Op op, IrSetExpr right) {
+        boolean leftDefined = IrUtil.isAlwaysDefined(left);
+        boolean rightDefined = IrUtil.isAlwaysDefined(right);
         switch (op) {
             case Equal:
                 if (left.equals(right)) {
-                    return True;
+                    return leftDefined ? True : new IrSetEquality(left, op, right, TrueFalseDomain);
                 }
                 if (!left.getKer().isSubsetOf(right.getEnv())
                         || !right.getKer().isSubsetOf(left.getEnv())) {
@@ -666,7 +672,7 @@ public class Irs {
                 if (!left.getCard().intersects(right.getCard())) {
                     return False;
                 }
-                if (left.isConstant()) {
+                if (left.isConstant() && rightDefined) {
                     Domain constant = left.getKer();
                     /*
                      * The idea is that integer constraints are easier to
@@ -682,7 +688,7 @@ public class Irs {
                                 ? equal(card(right), constant.size()) : False;
                     }
                 }
-                if (right.isConstant()) {
+                if (right.isConstant() && leftDefined) {
                     Domain constant = right.getKer();
                     if (constant.isEmpty()) {
                         return equal(card(left), 0);
@@ -706,12 +712,14 @@ public class Irs {
                 }
                 if (!left.getKer().isSubsetOf(right.getEnv())
                         || !right.getKer().isSubsetOf(left.getEnv())) {
-                    return True;
+                    return (leftDefined && rightDefined)
+                            ? True : new IrSetEquality(left, op, right, TrueFalseDomain);
                 }
                 if (!left.getCard().intersects(right.getCard())) {
-                    return True;
+                    return (leftDefined && rightDefined)
+                            ? True : new IrSetEquality(left, op, right, TrueFalseDomain);
                 }
-                if (left.isConstant()) {
+                if (left.isConstant() && rightDefined) {
                     Domain constant = left.getKer();
                     if (constant.isEmpty()) {
                         return notEqual(card(right), 0);
@@ -721,7 +729,7 @@ public class Irs {
                                 ? notEqual(card(right), constant.size()) : True;
                     }
                 }
-                if (right.isConstant()) {
+                if (right.isConstant() && leftDefined) {
                     Domain constant = right.getKer();
                     if (constant.isEmpty()) {
                         return notEqual(card(left), 0);
@@ -800,8 +808,9 @@ public class Irs {
         if (left.equals(right)) {
             return False;
         }
+        boolean bothDefined = IrUtil.isAlwaysDefined(left) && IrUtil.isAlwaysDefined(right);
         if (!left.hasExactIntDomain() || !right.hasExactIntDomain()) {
-            if (left.getHighBoundBig().compareTo(right.getLowBoundBig()) < 0) {
+            if (bothDefined && left.getHighBoundBig().compareTo(right.getLowBoundBig()) < 0) {
                 return True;
             }
             if (left.getLowBoundBig().compareTo(right.getHighBoundBig()) >= 0) {
@@ -820,7 +829,7 @@ public class Irs {
             }
             return compare(add(left, 1), IrCompare.Op.LessThanEqual, right);
         }
-        if (left.getHighBound() < right.getLowBound()) {
+        if (bothDefined && left.getHighBound() < right.getLowBound()) {
             return True;
         }
         if (left.getLowBound() >= right.getHighBound()) {
@@ -876,6 +885,7 @@ public class Irs {
     }
 
     public static IrBoolExpr member(IrIntExpr element, IrSetExpr set) {
+        boolean bothDefined = IrUtil.isAlwaysDefined(element) && IrUtil.isAlwaysDefined(set);
         if (!element.hasExactIntDomain()) {
             if (set.getEnv().isEmpty()
                     || element.getHighBoundBig().compareTo(BigInteger.valueOf(set.getEnv().getLowBound())) < 0
@@ -885,7 +895,7 @@ public class Irs {
             requireExactIntDomain(element, "set membership");
         }
         if (element.getDomain().isSubsetOf(set.getKer())) {
-            return True;
+            return bothDefined ? True : new IrMember(element, set, TrueFalseDomain);
         } else if (!element.getDomain().intersects(set.getEnv())) {
             return False;
         } else if (set.getEnv().isConstant()) {
@@ -898,7 +908,7 @@ public class Irs {
             Domain diff = element.getDomain().difference(set.getKer());
             switch (diff.size()) {
                 case 0:
-                    return True;
+                    return bothDefined ? True : new IrMember(element, set, TrueFalseDomain);
                 case 1:
                     return notEqual(element, diff.getLowBound());
             }
@@ -907,16 +917,19 @@ public class Irs {
     }
 
     public static IrBoolExpr notMember(IrIntExpr element, IrSetExpr set) {
+        boolean bothDefined = IrUtil.isAlwaysDefined(element) && IrUtil.isAlwaysDefined(set);
         if (!element.hasExactIntDomain()) {
             if (set.getEnv().isEmpty()
                     || element.getHighBoundBig().compareTo(BigInteger.valueOf(set.getEnv().getLowBound())) < 0
                     || element.getLowBoundBig().compareTo(BigInteger.valueOf(set.getEnv().getHighBound())) > 0) {
-                return True;
+                if (bothDefined) {
+                    return True;
+                }
             }
             requireExactIntDomain(element, "set membership");
         }
         if (!element.getDomain().intersects(set.getEnv())) {
-            return True;
+            return bothDefined ? True : new IrNotMember(element, set, TrueFalseDomain);
         } else if (element.getDomain().isSubsetOf(set.getKer())) {
             return False;
         } else if (set.getEnv().isConstant()) {
@@ -939,7 +952,8 @@ public class Irs {
 
     public static IrBoolExpr subsetEq(IrSetExpr subset, IrSetExpr superset) {
         if (subset.equals(superset) || subset.getEnv().isSubsetOf(superset.getKer())) {
-            return True;
+            return (IrUtil.isAlwaysDefined(subset) && IrUtil.isAlwaysDefined(superset))
+                    ? True : new IrSubsetEq(subset, superset, TrueFalseDomain);
         }
         if (!subset.getKer().isSubsetOf(superset.getEnv())
                 || subset.getCard().getLowBound() > superset.getCard().getHighBound()) {
@@ -992,7 +1006,9 @@ public class Irs {
                 }
             }
             if (entailed) {
-                return True;
+                return (IrUtil.isAlwaysDefined(set)
+                        && Arrays.stream(bools).allMatch(IrUtil::isAlwaysDefined))
+                        ? True : new IrBoolChannel(bools, set, TrueFalseDomain);
             }
             if (values != null) {
                 return equal(set, constant(enumDomain(values)));
@@ -1484,8 +1500,7 @@ public class Irs {
                     card(ternary.getAlternative()));
         }
         Domain domain = set.getCard();
-        if (domain.isConstant()
-                && !(set instanceof IrSetElement elem && !elem.hasInBoundsIndex())) {
+        if (domain.isConstant() && IrUtil.isAlwaysDefined(set)) {
             return constant(domain.getLowBound());
         }
         return new IrCard(set, domain);
@@ -1617,7 +1632,10 @@ public class Irs {
                 case -1:
                     return minus(multiplier);
                 case 0:
-                    return multiplicand;
+                    if (IrUtil.isAlwaysDefined(multiplier)) {
+                        return multiplicand;
+                    }
+                    break;
                 case 1:
                     return multiplier;
             }
@@ -1627,7 +1645,10 @@ public class Irs {
                 case -1:
                     return minus(multiplicand);
                 case 0:
-                    return multiplier;
+                    if (IrUtil.isAlwaysDefined(multiplicand)) {
+                        return multiplier;
+                    }
+                    break;
                 case 1:
                     return multiplicand;
             }
@@ -1736,7 +1757,7 @@ public class Irs {
                 domainSet.add((int) (i0 * i0));
             }
             domain = enumDomain(domainSet);
-            if (domain.isConstant()) {
+            if (domain.isConstant() && IrUtil.isAlwaysDefined(multiplicand)) {
                 return constant(domain.getLowBound());
             }
             exactLow = domain.getLowBound();
@@ -1755,7 +1776,9 @@ public class Irs {
                 }
             }
             domain = enumDomain(domainSet);
-            if (domain.isConstant()) {
+            if (domain.isConstant()
+                    && IrUtil.isAlwaysDefined(multiplicand)
+                    && IrUtil.isAlwaysDefined(multiplier)) {
                 return constant(domain.getLowBound());
             }
             exactLow = domain.getLowBound();
@@ -1807,7 +1830,8 @@ public class Irs {
         requireExactIntDomain(dividend, "integer division");
         requireExactIntDomain(divisor, "integer division");
         if (dividend.isConstant() && dividend.getLowBound() == 0
-                && !divisor.getDomain().contains(0)) {
+                && !divisor.getDomain().contains(0)
+                && IrUtil.isAlwaysDefined(divisor)) {
             return dividend;
         }
         if (divisor.isConstant() && divisor.getLowBound() == 1) {
@@ -1854,7 +1878,9 @@ public class Irs {
         if (min < Integer.MIN_VALUE || max >= Integer.MAX_VALUE) {
             throw new IntegerRangeException("integer division", min, max);
         }
-        if (min == max && !divisorDomain.contains(0)) {
+        if (min == max && !divisorDomain.contains(0)
+                && IrUtil.isAlwaysDefined(dividend)
+                && IrUtil.isAlwaysDefined(divisor)) {
             return constant((int) min);
         }
         return new IrDiv(dividend, divisor, boundDomain((int) min, (int) max));
@@ -1900,8 +1926,8 @@ public class Irs {
         if (mul && left.isConstant() && left.getLowBound() == one) {
             return right;
         }
-        if (mul && ((left.isConstant() && left.getLowBound() == 0)
-                || (right.isConstant() && right.getLowBound() == 0))) {
+        if (mul && ((left.isConstant() && left.getLowBound() == 0 && IrUtil.isAlwaysDefined(right))
+                || (right.isConstant() && right.getLowBound() == 0 && IrUtil.isAlwaysDefined(left)))) {
             return Zero;
         }
         long low = Long.MAX_VALUE;
@@ -1950,7 +1976,8 @@ public class Irs {
         requireExactIntDomain(dividend, "integer remainder");
         requireExactIntDomain(divisor, "integer remainder");
         if (dividend.isConstant() && dividend.getLowBound() == 0
-                && !divisor.getDomain().contains(0)) {
+                && !divisor.getDomain().contains(0)
+                && IrUtil.isAlwaysDefined(divisor)) {
             return dividend;
         }
         if (dividend.isConstant() && divisor.isConstant()) {
@@ -1989,7 +2016,7 @@ public class Irs {
                 .reduce(Domain::union);
         assert domain.isPresent();
         IrElement element = new IrElement($array, index, domain.get());
-        return valid.equals(index.getDomain()) ? IrUtil.asConstant(element) : element;
+        return IrUtil.asConstant(element);
     }
 
     public static IrIntExpr count(int value, IrIntArrayExpr array) {
@@ -2021,7 +2048,7 @@ public class Irs {
     }
 
     public static IrIntExpr max(IrSetExpr set, int defaultValue) {
-        if (set.getCard().getHighBound() == 0) {
+        if (set.getCard().getHighBound() == 0 && IrUtil.isAlwaysDefined(set)) {
             return constant(defaultValue);
         }
         if (set instanceof IrSingleton) {
@@ -2037,7 +2064,7 @@ public class Irs {
     }
 
     public static IrIntExpr min(IrSetExpr set, int defaultValue) {
-        if (set.getCard().getHighBound() == 0) {
+        if (set.getCard().getHighBound() == 0 && IrUtil.isAlwaysDefined(set)) {
             return constant(defaultValue);
         }
         if (set instanceof IrSingleton) {
@@ -2053,7 +2080,7 @@ public class Irs {
     }
 
     public static IrIntExpr sum(IrSetExpr set) {
-        if (set.getCard().getHighBound() == 0) {
+        if (set.getCard().getHighBound() == 0 && IrUtil.isAlwaysDefined(set)) {
             return Zero;
         }
         if (set.getCard().getHighBound() == 1) {
@@ -2280,7 +2307,7 @@ public class Irs {
             card = card.union($array.getCards()[val]);
         }
         IrSetElement element = new IrSetElement($array, index, env, ker, card);
-        return valid.equals(index.getDomain()) ? IrUtil.asConstant(element) : element;
+        return IrUtil.asConstant(element);
     }
 
     /**
@@ -3000,10 +3027,10 @@ public class Irs {
         Domain rightLength = right.getLength();
         Domain[] rightChars = right.getChars();
 
-        if (leftLength.getHighBound() == 0) {
+        if (leftLength.getHighBound() == 0 && IrUtil.isAlwaysDefined(left)) {
             return right;
         }
-        if (rightLength.getHighBound() == 0) {
+        if (rightLength.getHighBound() == 0 && IrUtil.isAlwaysDefined(right)) {
             return left;
         }
 

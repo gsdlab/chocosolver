@@ -22,7 +22,7 @@ public abstract class IrAbstractBool implements IrBoolExpr {
 
     @Override
     public boolean isConstant() {
-        return domain.isConstant();
+        return domain.isConstant() && IrUtil.isAlwaysDefined(this);
     }
 
     @Override

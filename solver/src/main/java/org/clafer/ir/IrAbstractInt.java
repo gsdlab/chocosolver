@@ -26,7 +26,7 @@ public abstract class IrAbstractInt implements IrIntExpr {
 
     @Override
     public boolean isConstant() {
-        return domain.isConstant();
+        return domain.isConstant() && IrUtil.isAlwaysDefined(this);
     }
 
     @Override

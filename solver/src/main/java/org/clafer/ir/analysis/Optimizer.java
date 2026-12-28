@@ -198,7 +198,7 @@ public class Optimizer {
      */
     private static IrBoolExpr optimizeLoneCompare(IrBoolExpr antecedent, Compare compare) {
         IrIntExpr left = compare.left;
-        if (!Irs.hasRepresentableIntSpan(left)) {
+        if (!Irs.hasRepresentableIntSpan(left) || !IrUtil.isAlwaysDefined(left)) {
             return null;
         }
         IrCompare.Op op = compare.op;
@@ -259,7 +259,7 @@ public class Optimizer {
      */
     private static IrBoolExpr optimizeOrCompare(IrBoolExpr antecedent, Compare compare) {
         IrIntExpr left = compare.left;
-        if (!Irs.hasRepresentableIntSpan(left)) {
+        if (!Irs.hasRepresentableIntSpan(left) || !IrUtil.isAlwaysDefined(left)) {
             return null;
         }
         IrCompare.Op op = compare.op;
@@ -346,7 +346,9 @@ public class Optimizer {
         IrCompare.Op op2 = compare2.op;
         IrIntExpr right2 = compare2.right;
         if (IrCompare.Op.Equal.equals(op1) && IrCompare.Op.Equal.equals(op2) && left1.equals(left2)
-                && Irs.hasRepresentableIntSpan(right1) && Irs.hasRepresentableIntSpan(right2)) {
+                && Irs.hasRepresentableIntSpan(right1) && Irs.hasRepresentableIntSpan(right2)
+                && IrUtil.isAlwaysDefined(left1)
+                && IrUtil.isAlwaysDefined(right1) && IrUtil.isAlwaysDefined(right2)) {
             return equal(left1, ternary(condition, right1, right2));
         }
         return null;
@@ -354,7 +356,7 @@ public class Optimizer {
 
     private static IrBoolExpr optimizeIfOnlyIfCompare(IrBoolExpr reify, Compare compare) {
         IrIntExpr left = compare.left;
-        if (!Irs.hasRepresentableIntSpan(left)) {
+        if (!Irs.hasRepresentableIntSpan(left) || !IrUtil.isAlwaysDefined(left)) {
             return null;
         }
         IrCompare.Op op = compare.op;

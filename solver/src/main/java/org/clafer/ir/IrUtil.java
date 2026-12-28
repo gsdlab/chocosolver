@@ -111,7 +111,7 @@ public class IrUtil {
     }
 
     public static IrStringExpr asConstant(IrStringExpr s) {
-        if (s.getLength().size() != 1) {
+        if (!s.isConstant() || s.getLength().size() != 1) {
             return s;
         }
         int length = s.getLength().getLowBound();
@@ -270,6 +270,146 @@ public class IrUtil {
         }
         return false;
     }
+
+    public static boolean isAlwaysDefined(IrExpr expr) {
+        if (expr instanceof IrVar) {
+            return true;
+        }
+        boolean[] partial = new boolean[]{false};
+        if (expr instanceof IrIntExpr intExpr) {
+            PartialExprFinder.traverse(intExpr, partial);
+        } else if (expr instanceof IrSetExpr setExpr) {
+            PartialExprFinder.traverse(setExpr, partial);
+        } else if (expr instanceof IrStringExpr stringExpr) {
+            PartialExprFinder.traverse(stringExpr, partial);
+        } else if (expr instanceof IrIntArrayExpr intArrayExpr) {
+            PartialExprFinder.traverse(intArrayExpr, partial);
+        } else if (expr instanceof IrSetArrayExpr setArrayExpr) {
+            PartialExprFinder.traverse(setArrayExpr, partial);
+        }
+        return !partial[0];
+    }
+
+    private static final IrTraverser<boolean[]> PartialExprFinder
+            = new IrTraverser<boolean[]>() {
+
+                @Override
+                public void traverse(IrBoolExpr expr, boolean[] partial) {
+                    if (!partial[0]) {
+                        super.traverse(expr, partial);
+                    }
+                }
+
+                @Override
+                public void traverse(IrIntExpr expr, boolean[] partial) {
+                    if (!partial[0]) {
+                        super.traverse(expr, partial);
+                    }
+                }
+
+                @Override
+                public void traverse(IrSetExpr expr, boolean[] partial) {
+                    if (!partial[0]) {
+                        super.traverse(expr, partial);
+                    }
+                }
+
+                @Override
+                public void traverse(IrStringExpr expr, boolean[] partial) {
+                    if (!partial[0]) {
+                        super.traverse(expr, partial);
+                    }
+                }
+
+                @Override
+                public void traverse(IrIntArrayExpr expr, boolean[] partial) {
+                    if (!partial[0]) {
+                        super.traverse(expr, partial);
+                    }
+                }
+
+                @Override
+                public void traverse(IrSetArrayExpr expr, boolean[] partial) {
+                    if (!partial[0]) {
+                        super.traverse(expr, partial);
+                    }
+                }
+
+                @Override
+                public Void visit(IrNot ir, boolean[] partial) {
+                    traverse(ir.getExpr(), partial);
+                    return null;
+                }
+
+                @Override
+                public Void visit(IrSortSets ir, boolean[] partial) {
+                    traverse(ir.getSets(), partial);
+                    traverse(ir.getBounds(), partial);
+                    return null;
+                }
+
+                @Override
+                public Void visit(IrConnected ir, boolean[] partial) {
+                    traverse(ir.getNodes(), partial);
+                    traverse(ir.getRelation(), partial);
+                    return null;
+                }
+
+                @Override
+                public Void visit(IrElement ir, boolean[] partial) {
+                    if (!ir.hasInBoundsIndex()) {
+                        partial[0] = true;
+                        return null;
+                    }
+                    return super.visit(ir, partial);
+                }
+
+                @Override
+                public Void visit(IrSetElement ir, boolean[] partial) {
+                    if (!ir.hasInBoundsIndex()) {
+                        partial[0] = true;
+                        return null;
+                    }
+                    return super.visit(ir, partial);
+                }
+
+                @Override
+                public Void visit(IrStringElement ir, boolean[] partial) {
+                    if (!ir.hasInBoundsIndex()) {
+                        partial[0] = true;
+                        return null;
+                    }
+                    return super.visit(ir, partial);
+                }
+
+                @Override
+                public Void visit(IrDiv ir, boolean[] partial) {
+                    if (ir.getDivisor().getDomain().contains(0)) {
+                        partial[0] = true;
+                        return null;
+                    }
+                    return super.visit(ir, partial);
+                }
+
+                @Override
+                public Void visit(IrMod ir, boolean[] partial) {
+                    if (ir.getDivisor().getDomain().contains(0)) {
+                        partial[0] = true;
+                        return null;
+                    }
+                    return super.visit(ir, partial);
+                }
+
+                @Override
+                public Void visit(IrDecimalArithm ir, boolean[] partial) {
+                    if (ir.getOp() == IrDecimalArithm.Op.Div
+                            && ir.getRight().getDomain().contains(0)) {
+                        partial[0] = true;
+                        return null;
+                    }
+                    return super.visit(ir, partial);
+                }
+            };
 
     public static boolean containsWideMul(IrBoolExpr expr) {
         boolean[] found = new boolean[]{false};

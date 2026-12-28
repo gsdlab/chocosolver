@@ -60,7 +60,7 @@ public abstract class IrAbstractSet implements IrSetExpr {
 
     @Override
     public boolean isConstant() {
-        return isConstant;
+        return isConstant && IrUtil.isAlwaysDefined(this);
     }
 
     @Override

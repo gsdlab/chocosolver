@@ -32,11 +32,6 @@ public class IrElement extends IrAbstractInt {
     }
 
     @Override
-    public boolean isConstant() {
-        return super.isConstant() && hasInBoundsIndex();
-    }
-
-    @Override
     public <A, B> B accept(IrIntExprVisitor<A, B> visitor, A a) {
         return visitor.visit(this, a);
     }

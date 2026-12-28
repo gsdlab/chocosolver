@@ -32,11 +32,6 @@ public class IrDiv extends IrAbstractInt {
     }
 
     @Override
-    public boolean isConstant() {
-        return super.isConstant() && !divisor.getDomain().contains(0);
-    }
-
-    @Override
     public <A, B> B accept(IrIntExprVisitor< A, B> visitor, A a) {
         return visitor.visit(this, a);
     }

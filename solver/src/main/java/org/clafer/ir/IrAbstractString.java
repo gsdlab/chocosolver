@@ -61,7 +61,7 @@ public abstract class IrAbstractString implements IrStringExpr {
 
     @Override
     public boolean isConstant() {
-        return isConstant;
+        return isConstant && IrUtil.isAlwaysDefined(this);
     }
 
     @Override

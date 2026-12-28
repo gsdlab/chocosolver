@@ -32,11 +32,6 @@ public class IrSetElement extends IrAbstractSet {
     }
 
     @Override
-    public boolean isConstant() {
-        return super.isConstant() && hasInBoundsIndex();
-    }
-
-    @Override
     public <A, B> B accept(IrSetExprVisitor<A, B> visitor, A a) {
         return visitor.visit(this, a);
     }
