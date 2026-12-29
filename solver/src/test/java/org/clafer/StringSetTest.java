@@ -3,8 +3,12 @@ package org.clafer;
 import java.util.List;
 import org.clafer.ast.ToAst;
 import static org.clafer.ast.Asts.*;
+import org.clafer.ast.compiler.AstCompiler;
 import org.clafer.compiler.ClaferCompiler;
 import org.clafer.frontend.ToIr;
+import org.clafer.ir.IrModule;
+import org.clafer.ir.IrStringCompare;
+import org.clafer.ir.IrTraverser;
 import org.clafer.scope.Scope;
 import org.clafer.scope.ScopeFile;
 import org.junit.Test;
@@ -117,6 +121,27 @@ public class StringSetTest {
         assertInstances(1, declarations + "[ (if Opt then Opt.t.dref else (s.dref -- s.dref)) = \"\" ]\n");
     }
 
+    private static int countStringCompares(String source) {
+        var input = ToIr.toIr(source);
+        assertEquals(input.messages().toString(), List.of(), input.messages());
+        var built = ToAst.toAst(input.model());
+        assertEquals(built.diagnostics().toString(), List.of(), built.diagnostics());
+        var scope = ScopeFile.parse(input.scopes().orElseThrow().scopeFile(), "strings.cfr-scope")
+                .applyTo(Scope.defaultScope(2).toScope(), built.model());
+        IrModule module = new IrModule();
+        AstCompiler.compile(built.model(), scope, module, true);
+        int[] count = {0};
+        IrTraverser<Void> counter = new IrTraverser<>() {
+            @Override
+            public Void visit(IrStringCompare ir, Void a) {
+                count[0]++;
+                return super.visit(ir, a);
+            }
+        };
+        counter.traverse(module, null);
+        return count[0];
+    }
+
     @Test(timeout = 10000) public void typedEmptyStringConstantUsesSetSemantics() {
         var model = newModel();
         var empty = constant(StringType);
@@ -126,5 +151,91 @@ public class StringSetTest {
         var solver = ClaferCompiler.compile(model, Scope.defaultScope(1));
         assertTrue(solver.find());
         assertFalse(solver.find());
+    }
+
+    @Test(timeout = 10000) public void mandatorySingletonStringComparisonsDoNotDuplicateConstraints() {
+        // Regression test for #352: mandatory singleton string equality/inequality/membership
+        // must emit a single IrStringCompare per comparison, not two subset directions.
+        String disjunction = """
+                s -> string
+                [ s = "aa" || s = "bb" || s = "cc" ]
+                [ s != "bb" ]
+                """;
+        assertEquals(4, countStringCompares(disjunction));
+        assertInstances(2, disjunction);
+
+        String concat = """
+                a -> string
+                b -> string
+                w -> string
+                [ a = "x" || a = "y" ]
+                [ b = "z" ]
+                [ w = "xz" || w = "yz" ]
+                [ a.dref + b.dref = w.dref ]
+                """;
+        assertEquals(6, countStringCompares(concat));
+        assertInstances(2, concat);
+
+        String membership = """
+                s -> string
+                t -> string
+                [ s = "a" || s = "b" ]
+                [ t = "a" || t = "b" ]
+                [ s.dref in t.dref ]
+                """;
+        assertEquals(5, countStringCompares(membership));
+        assertInstances(2, membership);
+        assertInstances(2, membership.replace("s.dref in t.dref", "s.dref not in t.dref"));
+    }
+
+    @Test(timeout = 10000) public void optionalSingletonStringEqualitySharesSingleComparison() {
+        String optionalEq = """
+                a -> string ?
+                b -> string ?
+                [ a = "" || a = "x" || no a ]
+                [ b = "" || b = "x" || no b ]
+                [ a.dref = b.dref ]
+                """;
+        // 2 absent-ref structural equalities + 2 comparisons for a + 2 for b + 1 (not 2) for a.dref = b.dref.
+        assertEquals(7, countStringCompares(optionalEq));
+        // Valid pairs: (absent, absent), ("", ""), ("x", "x").
+        assertInstances(3, optionalEq);
+        String optionalNeq = optionalEq.replace("a.dref = b.dref", "a.dref != b.dref");
+        assertEquals(7, countStringCompares(optionalNeq));
+        // Valid non-equal pairs: 3*3 - 3 = 6.
+        assertInstances(6, optionalNeq);
+
+        // Conditional whose guard folds to true collapses via singletonOrNull() to 1 comparison.
+        String constTernary = """
+                s -> string
+                [ s = "a" || s = "b" ]
+                [ (if 1 = 1 then "a" else "b") = s.dref ]
+                """;
+        assertEquals(3, countStringCompares(constTernary));
+        assertInstances(1, constTernary);
+    }
+
+    @Test(timeout = 10000) public void multiElementAndEmptyStringSetEqualityPreservesSemantics() {
+        String multi = """
+                a -> string ?
+                b -> string ?
+                [ a = "x" || a = "y" || no a ]
+                [ b = "x" || b = "y" || no b ]
+                [ (a.dref, b.dref) = ("x", "y") ]
+                """;
+        // Only (x, y) and (y, x) produce the set {"x", "y"}.
+        assertInstances(2, multi);
+        // Complement of the 2 equal pairs out of 3*3 = 9 combinations.
+        assertInstances(7, multi.replace("= (\"x\", \"y\")", "!= (\"x\", \"y\")"));
+
+        String emptySide = """
+                a -> string ?
+                absent -> string ?
+                [ no absent ]
+                [ a = "" || a = "x" || no a ]
+                [ a.dref = absent.dref ]
+                """;
+        assertInstances(1, emptySide);
+        assertInstances(2, emptySide.replace("a.dref = absent.dref", "a.dref != absent.dref"));
     }
 }

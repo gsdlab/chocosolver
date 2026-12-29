@@ -1,0 +1,1 @@
+Choco restores the direct singleton string comparison fast path for mandatory string expressions and emits a single string comparison for 1×1 optional `StringSet` equalities (while sharing pairwise IR comparisons for multi-element sets), eliminating the 2× duplicate string-equality constraints introduced by #264 while preserving empty-string-set soundness (fixes #352).

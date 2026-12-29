@@ -2317,10 +2317,26 @@ public class AstCompiler {
                 return new StringSet(guarded, strings);
             }
 
+            IrStringExpr singletonOrNull() {
+                IrStringExpr single = null;
+                for (int i = 0; i < strings.length; i++) {
+                    if (members[i].getDomain().isFalse()) {
+                        continue;
+                    }
+                    if (!members[i].getDomain().isTrue() || single != null) {
+                        return null;
+                    }
+                    single = strings[i];
+                }
+                return single;
+            }
+
             IrBoolExpr contains(IrStringExpr string) {
                 IrBoolExpr[] matches = new IrBoolExpr[strings.length];
                 for (int i = 0; i < matches.length; i++) {
-                    matches[i] = and(members[i], equal(string, strings[i]));
+                    matches[i] = members[i].getDomain().isFalse()
+                            ? False
+                            : and(members[i], equal(string, strings[i]));
                 }
                 return or(matches);
             }
@@ -2328,7 +2344,9 @@ public class AstCompiler {
             StringSet difference(StringSet other) {
                 IrBoolExpr[] remaining = new IrBoolExpr[members.length];
                 for (int i = 0; i < remaining.length; i++) {
-                    remaining[i] = and(members[i], not(other.contains(strings[i])));
+                    remaining[i] = members[i].getDomain().isFalse()
+                            ? False
+                            : and(members[i], not(other.contains(strings[i])));
                 }
                 return new StringSet(remaining, strings);
             }
@@ -2336,7 +2354,9 @@ public class AstCompiler {
             StringSet intersection(StringSet other) {
                 IrBoolExpr[] common = new IrBoolExpr[members.length];
                 for (int i = 0; i < common.length; i++) {
-                    common[i] = and(members[i], other.contains(strings[i]));
+                    common[i] = members[i].getDomain().isFalse()
+                            ? False
+                            : and(members[i], other.contains(strings[i]));
                 }
                 return new StringSet(common, strings);
             }
@@ -2347,9 +2367,95 @@ public class AstCompiler {
             IrBoolExpr subsetEq(StringSet other) {
                 IrBoolExpr[] subset = new IrBoolExpr[strings.length];
                 for (int i = 0; i < strings.length; i++) {
-                    subset[i] = implies(members[i], other.contains(strings[i]));
+                    subset[i] = members[i].getDomain().isFalse()
+                            ? True
+                            : implies(members[i], other.contains(strings[i]));
                 }
                 return and(subset);
+            }
+
+            /*
+             * Symmetric set equality that emits a single string comparison for 1x1
+             * string sets and shares pairwise IR comparisons across both subset
+             * directions for larger sets.
+             */
+            IrBoolExpr equalsSet(StringSet other) {
+                int activeLeft = 0;
+                int lastLeft = -1;
+                for (int i = 0; i < strings.length; i++) {
+                    if (!members[i].getDomain().isFalse()) {
+                        activeLeft++;
+                        lastLeft = i;
+                    }
+                }
+                int activeRight = 0;
+                int lastRight = -1;
+                for (int j = 0; j < other.strings.length; j++) {
+                    if (!other.members[j].getDomain().isFalse()) {
+                        activeRight++;
+                        lastRight = j;
+                    }
+                }
+                if (activeLeft == 0 && activeRight == 0) {
+                    return True;
+                }
+                if (activeLeft == 0) {
+                    IrBoolExpr[] absent = new IrBoolExpr[other.members.length];
+                    for (int j = 0; j < other.members.length; j++) {
+                        absent[j] = not(other.members[j]);
+                    }
+                    return and(absent);
+                }
+                if (activeRight == 0) {
+                    IrBoolExpr[] absent = new IrBoolExpr[members.length];
+                    for (int i = 0; i < members.length; i++) {
+                        absent[i] = not(members[i]);
+                    }
+                    return and(absent);
+                }
+                if (activeLeft == 1 && activeRight == 1) {
+                    IrBoolExpr m1 = members[lastLeft];
+                    IrBoolExpr m2 = other.members[lastRight];
+                    IrBoolExpr present = m2.getDomain().isTrue() ? m2 : m1;
+                    return and(ifOnlyIf(m1, m2), implies(present, equal(strings[lastLeft], other.strings[lastRight])));
+                }
+                IrBoolExpr[][] eq = new IrBoolExpr[strings.length][other.strings.length];
+                for (int i = 0; i < strings.length; i++) {
+                    if (members[i].getDomain().isFalse()) {
+                        continue;
+                    }
+                    for (int j = 0; j < other.strings.length; j++) {
+                        if (other.members[j].getDomain().isFalse()) {
+                            continue;
+                        }
+                        eq[i][j] = equal(strings[i], other.strings[j]);
+                    }
+                }
+                IrBoolExpr[] leftInRight = new IrBoolExpr[strings.length];
+                for (int i = 0; i < strings.length; i++) {
+                    if (members[i].getDomain().isFalse()) {
+                        leftInRight[i] = True;
+                        continue;
+                    }
+                    IrBoolExpr[] in = new IrBoolExpr[other.strings.length];
+                    for (int j = 0; j < other.strings.length; j++) {
+                        in[j] = eq[i][j] == null ? False : and(other.members[j], eq[i][j]);
+                    }
+                    leftInRight[i] = implies(members[i], or(in));
+                }
+                IrBoolExpr[] rightInLeft = new IrBoolExpr[other.strings.length];
+                for (int j = 0; j < other.strings.length; j++) {
+                    if (other.members[j].getDomain().isFalse()) {
+                        rightInLeft[j] = True;
+                        continue;
+                    }
+                    IrBoolExpr[] in = new IrBoolExpr[strings.length];
+                    for (int i = 0; i < strings.length; i++) {
+                        in[i] = eq[i][j] == null ? False : and(members[i], eq[i][j]);
+                    }
+                    rightInLeft[j] = implies(other.members[j], or(in));
+                }
+                return and(and(leftInRight), and(rightInLeft));
             }
         }
 
@@ -2392,15 +2498,18 @@ public class AstCompiler {
                             members[i] = member(constant(env[i]), $setDeref);
                             strings[i] = refs[env[i]];
                         }
+                        if (env.length == 1 && members[0].getDomain().isTrue()) {
+                            return strings[0];
+                        }
                         return new StringSet(members, strings);
                     }
-                    return StringSet.of(derefString(ref, $deref, joinRef));
+                    return derefString(ref, $deref, joinRef);
                 }
             }
             if (ast instanceof AstConstant constant && constant.value()[0].length == 0) {
                 return new StringSet(new IrBoolExpr[0], new IrStringExpr[0]);
             }
-            return StringSet.of(asString(compile(ast)));
+            return asString(compile(ast));
         }
 
         private StringSet asStringSet(Object comparand) {
@@ -2414,7 +2523,14 @@ public class AstCompiler {
             if (leftComparand instanceof StringSet || rightComparand instanceof StringSet) {
                 StringSet leftSet = asStringSet(leftComparand);
                 StringSet rightSet = asStringSet(rightComparand);
-                IrBoolExpr equal = and(leftSet.subsetEq(rightSet), rightSet.subsetEq(leftSet));
+                IrStringExpr leftSingle = leftSet.singletonOrNull();
+                IrStringExpr rightSingle = rightSet.singletonOrNull();
+                if (leftSingle != null && rightSingle != null) {
+                    return AstSetTest.Op.Equal.equals(ast.op())
+                            ? equal(leftSingle, rightSingle)
+                            : notEqual(leftSingle, rightSingle);
+                }
+                IrBoolExpr equal = leftSet.equalsSet(rightSet);
                 return AstSetTest.Op.Equal.equals(ast.op()) ? equal : not(equal);
             }
             IrExpr left = (IrExpr) leftComparand;
@@ -2897,6 +3013,11 @@ public class AstCompiler {
                 return AstMembership.Op.In.equals(ast.op())
                         ? equal((IrIntExpr) member, (IrIntExpr) set)
                         : notEqual((IrIntExpr) member, (IrIntExpr) set);
+            }
+            if (member instanceof IrStringExpr && set instanceof IrStringExpr) {
+                return AstMembership.Op.In.equals(ast.op())
+                        ? equal((IrStringExpr) member, (IrStringExpr) set)
+                        : notEqual((IrStringExpr) member, (IrStringExpr) set);
             }
             if (member instanceof IrIntExpr && set instanceof IrSetExpr) {
                 if (set instanceof IrSetVar setVar && targetGroupSiblingSets.containsKey(setVar)) {
