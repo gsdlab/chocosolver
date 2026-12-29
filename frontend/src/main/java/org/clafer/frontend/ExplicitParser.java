@@ -660,6 +660,7 @@ public final class ExplicitParser {
                     && tokens.get(pos + 2).isSymbol("=")) {
                 pos++;
                 Name local = typeName(take(end));
+                checkReservedBinder(local);
                 expect(end, "=");
                 Exp value = parseOperand(end);
                 expectWord(end, "in");
@@ -817,6 +818,9 @@ public final class ExplicitParser {
         if ((op == UnaryOp.SUM || op == UnaryOp.PRODUCT) && pos + 1 < end
                 && tokens.get(pos + 1).text().equals(":")) {
             Token local = tokens.get(pos++);
+            if (ModelChecks.isReservedComprehensionIdent(local.text())) {
+                throw error(local, "Reserved comprehension variable name '" + local.text() + "'");
+            }
             pos++;
             Exp domain = parseOperand(end);
             if (pos >= end || !tokens.get(pos).text().equals("where")) throw error(at(end), "Expected 'where'");
@@ -1052,6 +1056,13 @@ public final class ExplicitParser {
         return new Name(t.span(), t.text());
     }
 
+    private void checkReservedBinder(Name local) {
+        if (ModelChecks.isKeywordIdent(local.text())) {
+            throw new ParseError(local.span(),
+                    "Reserved local variable name '" + local.text() + "'; choose another name");
+        }
+    }
+
     private Exp parseCall(int end) {
         Token name = take(end);
         expect(end, "(");
@@ -1059,6 +1070,7 @@ public final class ExplicitParser {
         switch (name.text()) {
             case "let" -> {
                 Name local = typeName(take(end));
+                checkReservedBinder(local);
                 expect(end, ",");
                 Exp value = parseExpr(end);
                 expect(end, ",");
@@ -1158,7 +1170,9 @@ public final class ExplicitParser {
                 if (name.kind() != TokenKind.WORD) {
                     throw error(name, "Expected the name of a variable but found " + show(name));
                 }
-                names.add(new Name(name.span(), name.text()));
+                Name local = new Name(name.span(), name.text());
+                checkReservedBinder(local);
+                names.add(local);
             } while (at(end).isSymbol(";") && take(end) != null);
             expect(end, ":");
             Exp set = parseExpr(end);

@@ -147,6 +147,10 @@ public final class ToIr {
         }
         // the compiler's checks before the names are resolved, in its order
         ModelOptions o = files.options();
+        List<Diagnostic> rawReservedBinders = ModelChecks.reservedLocalBinders(parsed.model());
+        if (!rawReservedBinders.isEmpty()) {
+            return failed(rawReservedBinders, files);
+        }
         StaticExpansion.Result expanded = StaticExpansion.expand(parsed.model());
         if (!expanded.diagnostics().isEmpty()) {
             return failed(expanded.diagnostics(), files);
@@ -155,6 +159,10 @@ public final class ToIr {
         Optional<String> keywords = ModelChecks.keywordNames(model);
         if (keywords.isPresent()) {
             return failed(keywords.get(), files);
+        }
+        List<Diagnostic> reservedBinders = ModelChecks.reservedLocalBinders(model);
+        if (!reservedBinders.isEmpty()) {
+            return failed(reservedBinders, files);
         }
         List<Diagnostic> clockless = o.explicit() ? ModelChecks.clocklessInitializers(model) : List.of();
         if (!clockless.isEmpty()) {

@@ -407,7 +407,7 @@ final class StaticExpansion {
                     return existing;
                 }
             }
-            if (ModelChecks.KeywordIdents.contains(name)) {
+            if (ModelChecks.isKeywordIdent(name)) {
                 diagnostics.add(new Diagnostic(c.name().span(),
                         "Parameterized abstract clafer '" + name + "' cannot be named after a reserved keyword"));
             }
@@ -422,7 +422,7 @@ final class StaticExpansion {
             List<String> paramNames = new ArrayList<>();
             Set<String> seen = new HashSet<>();
             for (Ident p : c.typeParams()) {
-                if (ModelChecks.KeywordIdents.contains(p.text())) {
+                if (ModelChecks.isKeywordIdent(p.text())) {
                     diagnostics.add(new Diagnostic(p.span(),
                             "Template parameter '" + p.text() + "' cannot be a reserved keyword"));
                 } else if (!seen.add(p.text())) {
@@ -475,7 +475,7 @@ final class StaticExpansion {
 
         private void expandFor(ForLoop f, ScopeNode scope, Map<String, Value> env) {
             String varName = f.var().text();
-            if (ModelChecks.KeywordIdents.contains(varName)) {
+            if (ModelChecks.isKeywordIdent(varName)) {
                 diagnostics.add(new Diagnostic(f.var().span(),
                         "Loop variable '" + varName + "' cannot be a reserved keyword"));
                 return;
@@ -658,7 +658,7 @@ final class StaticExpansion {
         private void expandIndexedClaferInternal(Clafer c, ScopeNode scope, Map<String, Value> env,
                 List<ScopeNode> deferredOut) {
             String baseName = c.name().text();
-            if (ModelChecks.KeywordIdents.contains(baseName)) {
+            if (ModelChecks.isKeywordIdent(baseName)) {
                 diagnostics.add(new Diagnostic(c.name().span(),
                         "Indexed clafer '" + baseName + "' cannot be named after a reserved keyword"));
                 return;

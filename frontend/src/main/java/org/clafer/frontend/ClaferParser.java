@@ -506,6 +506,10 @@ public final class ClaferParser {
     private ForLoop forLoop() {
         Token start = take(); // contextual 'for'
         Ident var = ident("the name of a loop variable");
+        if (ModelChecks.isKeywordIdent(var.text())) {
+            throw new ParseError(new Diagnostic(var.span(),
+                    "Loop variable '" + var.text() + "' cannot be a reserved keyword"));
+        }
         expect("in");
         Exp low = exp1();
         expect("..");
@@ -944,6 +948,7 @@ public final class ClaferParser {
         if (is(t, "let")) {
             pos++;
             Ident local = ident("the name of a local variable");
+            checkReservedBinder(local, "local variable");
             expect("=");
             Exp value = exp16();
             expect("in");
@@ -1047,12 +1052,23 @@ public final class ClaferParser {
         }
     }
 
+    private void checkReservedBinder(Ident local, String kind) {
+        if (ModelChecks.isKeywordIdent(local.text())) {
+            throw new ParseError(new Diagnostic(local.span(),
+                    "Reserved " + kind + " name '" + local.text() + "'; choose another name"));
+        }
+    }
+
     private Decl decl() {
         Token start = peek();
         List<Ident> locals = new ArrayList<>();
-        locals.add(ident("the name of a local variable"));
+        Ident first = ident("the name of a local variable");
+        checkReservedBinder(first, "local variable");
+        locals.add(first);
         while (accept(";")) {
-            locals.add(ident("the name of a local variable"));
+            Ident next = ident("the name of a local variable");
+            checkReservedBinder(next, "local variable");
+            locals.add(next);
         }
         expect(":");
         Exp set = exp21();
@@ -1248,11 +1264,10 @@ public final class ClaferParser {
         boolean count = t.kind() == TokenKind.WORD && t.text().equals("count");
         if ((is(t, "sum") || is(t, "product") || count) && peek(1).kind() == TokenKind.WORD && is(peek(2), ":")) {
             take();
-            Token binder = peek();
             Ident local = ident("the name of a comprehension variable");
-            if (Set.of("Sing", "root", "this", "parent", "dref", "ref", "int", "integer", "string", "real",
-                    "double", "bool", "boolean", "noclafer").contains(local.text())) {
-                throw error(binder, "Reserved comprehension variable name '" + local.text() + "'");
+            if (ModelChecks.isReservedComprehensionIdent(local.text())) {
+                throw new ParseError(new Diagnostic(local.span(),
+                        "Reserved comprehension variable name '" + local.text() + "'"));
             }
             expect(":");
             Exp domain = exp21();
