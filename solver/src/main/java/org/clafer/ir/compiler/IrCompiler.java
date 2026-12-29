@@ -2267,6 +2267,9 @@ public class IrCompiler {
         if (!fitsStrictInt(rhs)) {
             return false;
         }
+        if (hasDuplicateBaseVar(vars)) {
+            return false;
+        }
         long sumLB = 0;
         long sumUB = 0;
         for (int i = 0; i < vars.length; i++) {
@@ -2543,6 +2546,30 @@ public class IrCompiler {
         return model.mod(dividend, divisor, remainder);
     }
 
+    private static IntVar baseIntVar(IntVar var) {
+        IntVar cur = var;
+        while (cur instanceof IntAffineView<?> affine) {
+            cur = affine.getVariable();
+        }
+        return cur;
+    }
+
+    private static boolean sameBaseVar(IntVar a, IntVar b) {
+        return baseIntVar(a).getId() == baseIntVar(b).getId();
+    }
+
+    private static boolean hasDuplicateBaseVar(IntVar[] vars) {
+        for (int i = 0; i < vars.length; i++) {
+            int id = baseIntVar(vars[i]).getId();
+            for (int j = i + 1; j < vars.length; j++) {
+                if (baseIntVar(vars[j]).getId() == id) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private Constraint _arithm(IntVar var1, String op1, IntVar var2, String op2, int cste) {
         Operator o1 = Operator.get(op1);
         Operator o2 = Operator.get(op2);
@@ -2557,7 +2584,7 @@ public class IrCompiler {
             // var1 (+/-) var2 op2 cste
             long[] coeffs = new long[]{1L, o1 == Operator.PL ? 1L : -1L};
             IntVar[] vars = new IntVar[]{var1, var2};
-            if (!fitsScalarInt32(vars, coeffs, cste)) {
+            if (sameBaseVar(var1, var2) || !fitsScalarInt32(vars, coeffs, cste)) {
                 return _scalarLong(vars, coeffs, op2, cste);
             }
         } else if (o2 == Operator.PL || o2 == Operator.MN) {
@@ -2565,7 +2592,7 @@ public class IrCompiler {
             long rhs = o2 == Operator.PL ? (long) cste : -(long) cste;
             long[] coeffs = new long[]{1L, -1L};
             IntVar[] vars = new IntVar[]{var1, var2};
-            if (!fitsScalarInt32(vars, coeffs, rhs)) {
+            if (sameBaseVar(var1, var2) || !fitsScalarInt32(vars, coeffs, rhs)) {
                 return _scalarLong(vars, coeffs, op1, rhs);
             }
         }
@@ -2577,6 +2604,9 @@ public class IrCompiler {
     }
 
     private Constraint _arithm(IntVar var1, String op, IntVar var2) {
+        if (sameBaseVar(var1, var2)) {
+            return _scalarLong(new IntVar[]{var1, var2}, new long[]{1L, -1L}, op, 0L);
+        }
         if (var2.isInstantiated()) {
             return model.arithm(var1, op, var2.getValue());
         }
