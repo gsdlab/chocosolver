@@ -1057,7 +1057,10 @@ public final class ExplicitParser {
     }
 
     private void checkReservedBinder(Name local) {
-        if (ModelChecks.isKeywordIdent(local.text())) {
+        // Explicit IR resolves `root` through lexical locals before the root clafer
+        // (unlike full-syntax Resolver), while `this` and `noclafer` are parsed directly
+        // as Ir.This / Ir.NoClafer and other reserved keywords/type names must stay rejected.
+        if (ModelChecks.isKeywordIdent(local.text()) && !"root".equals(local.text())) {
             throw new ParseError(local.span(),
                     "Reserved local variable name '" + local.text() + "'; choose another name");
         }

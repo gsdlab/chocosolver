@@ -146,8 +146,10 @@ public class ReservedNameDiagnosticTest {
             assertEquals("agg " + name, 1, agg.diagnostics().size());
             assertEquals(new SourceSpan(3, 6, 3, 6 + name.length()), agg.diagnostics().getFirst().span());
         }
-        // Ordinary explicit binder compiles cleanly.
+        // Ordinary explicit binder (and 'root', which resolves locals before root in explicit IR) compiles cleanly.
         assertEquals(List.of(), ExplicitParser.parse(
                 header + "assert [all q : (c0_a.c0_b) | let captured = (q.c0_c) in some captured]\n").diagnostics());
+        assertEquals(List.of(), ExplicitParser.parse(
+                header + "[let root = c0_a in some root]\n").diagnostics());
     }
 }
