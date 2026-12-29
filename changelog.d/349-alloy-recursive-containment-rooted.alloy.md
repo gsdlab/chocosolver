@@ -1,0 +1,1 @@
+Enforced acyclic (rooted) containment in Alloy for recursive containment strongly connected components so disconnected self-loops and longer cycles can no longer produce false SAT results, invalid assertion counterexamples, or dangling reference targets (fixes #349).
