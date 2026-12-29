@@ -115,6 +115,17 @@ public class ClaferCompiler {
                         vars.add(var.getRight());
                     }
                 }
+                if (((AstConcreteClafer) clafer).hasParent()
+                        && Format.LowGroup.equals(map.getAstSolution().getAnalysis().getFormat(clafer))) {
+                    Set<IntVar> seen = new HashSet<>(vars);
+                    for (IrIntVar parentVar : map.getAstSolution().getParentVars(clafer)) {
+                        Either<Integer, IntVar> var = map.getIrSolution().getVar(parentVar);
+                        if (var.isRight() && seen.add(var.getRight())) {
+                            assert !var.getRight().isInstantiated();
+                            vars.add(var.getRight());
+                        }
+                    }
+                }
             } else {
                 for (IrIntVar boundVar : siblingBounds) {
                     Either<Integer, IntVar> var = map.getIrSolution().getVar(boundVar);

@@ -1,0 +1,1 @@
+Fixed Choco `ClaferOption.Basic` (basic symmetry breaking) on `LowGroup` clafers to omit unconstrained `siblingBounds` and branch on memberships and parent pointers, preventing uninstantiated variables and invalid empty instances (fixes #331).
