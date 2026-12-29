@@ -516,7 +516,20 @@ public class Constraints {
      * @return constraint enforcing no cycles
      */
     public static Constraint acyclic(IntVar... edges) {
-        return new Constraint("acyclic", new PropAcyclic(edges));
+        return acyclic(edges, false);
+    }
+
+    /**
+     * A constraint enforcing no cycles, optionally allowing {@code edges.length + 1}
+     * to represent absent nodes that cannot accept incoming edges.
+     *
+     * @param edges the edges of the graph
+     * @param allowAbsent whether {@code edges.length + 1} denotes an absent node
+     * @return constraint enforcing no cycles
+     */
+    public static Constraint acyclic(IntVar[] edges, boolean allowAbsent) {
+        return new Constraint(allowAbsent ? "rootedAcyclic" : "acyclic",
+                new PropAcyclic(edges, allowAbsent));
     }
 
     public static Constraint connected(SetVar nodes, SetVar[] edges, boolean directed) {

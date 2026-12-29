@@ -1208,7 +1208,7 @@ public class IrCompiler {
         @Override
         public Object visit(IrAcyclic ir, BoolArg a) {
             IntVar[] edges = compile(ir.getEdges());
-            return Constraints.acyclic(edges);
+            return Constraints.acyclic(edges, ir.isAllowAbsent());
         }
 
         @Override

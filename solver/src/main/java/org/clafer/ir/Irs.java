@@ -1383,11 +1383,15 @@ public class Irs {
     }
 
     public static IrBoolExpr acyclic(IrIntExpr[] edges) {
+        return acyclic(edges, false);
+    }
+
+    public static IrBoolExpr acyclic(IrIntExpr[] edges, boolean allowAbsent) {
         requireExactIntDomain(edges, "acyclic constraint");
         if (edges.length == 0) {
             return True;
         }
-        return new IrAcyclic(edges, TrueFalseDomain);
+        return new IrAcyclic(edges, allowAbsent, TrueFalseDomain);
     }
 
     public static IrBoolExpr unreachable(IrIntExpr[] edges, int from, int to) {
