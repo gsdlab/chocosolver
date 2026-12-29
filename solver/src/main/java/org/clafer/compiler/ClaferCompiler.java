@@ -419,10 +419,11 @@ public class ClaferCompiler {
 
     /**
      * Choco's failureRateBased search (FRBA), with deterministic tie-breaking:
-     * on equal {@code (failRate + recency) / domSize}, prefer non-Boolean
-     * {@link IntVar}s over {@link BoolVar}s (a non-Boolean variable reduced to
-     * domain size 2 reflects active propagation, whereas an untouched Boolean
-     * starts at size 2, #351), then array order (gsdlab/chocosolver#46).
+     * before the first contradiction ({@code failCount == 0}, when all variables
+     * share the same initial FRBA numerator), prefer non-Boolean {@link IntVar}s
+     * over {@link BoolVar}s (a non-Boolean variable reduced to domain size 2
+     * reflects active propagation, whereas an untouched Boolean starts at size 2,
+     * #351); once failures occur, break ties by array order (gsdlab/chocosolver#46).
      */
     static AbstractStrategy<IntVar> failureRateBasedSearch(IntVar[] vars) {
         return Search.intVarSearch(new FailureRateSelector(vars), new IntDomainMin(), vars);
@@ -435,6 +436,7 @@ public class ClaferCompiler {
         private final double[] lastFailure;
         private final boolean[] isBool;
         private int currentVarIndex = -1;
+        private long prevFailCount = 0;
 
         FailureRateSelector(IntVar[] vars) {
             this.solver = vars[0].getModel().getSolver();
@@ -454,7 +456,11 @@ public class ClaferCompiler {
         @Override
         public void onContradiction(ContradictionException cex) {
             if (currentVarIndex != -1) {
-                lastFailure[currentVarIndex] = solver.getFailCount();
+                long f = solver.getFailCount();
+                lastFailure[currentVarIndex] = f;
+                if (f > prevFailCount) {
+                    prevFailCount = f;
+                }
                 failures[currentVarIndex] += 1.0;
                 currentVarIndex = -1;
             }
@@ -462,18 +468,24 @@ public class ClaferCompiler {
 
         @Override
         public IntVar getVariable(IntVar[] vars) {
+            long fails = solver.getFailCount();
+            if (fails < prevFailCount) {
+                // solver.reset() restarted the fail clock; clear stale timestamps while
+                // preserving learned failure rates (failures / assignTimes).
+                Arrays.fill(lastFailure, 0.0);
+            }
+            prevFailCount = fails;
             double bestWeight = Double.NEGATIVE_INFINITY;
             int bestIdx = -1;
             boolean bestIsBool = true;
-            long fails = solver.getFailCount();
             for (int i = 0; i < vars.length; i++) {
                 int dom = vars[i].getDomainSize();
                 if (dom <= 1) {
                     continue;
                 }
                 double w = (failures[i] / assignTimes[i]
-                        + 1.0 / (Math.max(0.0, fails - lastFailure[i]) + 1.0)) / dom;
-                if (w > bestWeight || (w == bestWeight && bestIsBool && !isBool[i])) {
+                        + 1.0 / (fails - lastFailure[i] + 1.0)) / dom;
+                if (w > bestWeight || (w == bestWeight && fails == 0 && bestIsBool && !isBool[i])) {
                     bestWeight = w;
                     bestIdx = i;
                     bestIsBool = isBool[i];
