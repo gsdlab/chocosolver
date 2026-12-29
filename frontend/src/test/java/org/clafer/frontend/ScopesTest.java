@@ -5,7 +5,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -122,5 +124,132 @@ public class ScopesTest {
         assertEquals(List.of("5:16: Name resolver: 'A' not found within paths:B\nin context of '\"B\"'"),
                 ToIr.toIr("A\n  b\n[some A\\b]\nB\n  [this.parent\\A = A]\n").messages());
         assertEquals(List.of(), ToIr.toIr("A\n  b\n[some A\\b]\n[some M\\A]\n").messages());
+    }
+
+    /**
+     * Regression tests for #347: cyclic containment/inheritance in
+     * {@code ScopeAnalysis.bounded} must not overflow the stack, while acyclic
+     * shared-parent dependencies and explicit abstract upper bounds stay bounded.
+     */
+    @Test
+    public void testRecursiveReferenceBoundedCycleGuard() {
+        // Exact #347 reproducer (optional reference and optional top-level subtype).
+        String optionalRecursive = """
+                abstract P
+                  D : P ?
+                    r -> P ?
+                B : P ?
+                """;
+        ToIr.Result optRes = ToIr.toIr(optionalRecursive);
+        assertEquals(List.of(), optRes.messages());
+        assertTrue(optRes.scopes().isPresent());
+
+        // Mandatory variant.
+        String mandatoryRecursive = """
+                abstract P
+                  D : P ?
+                    r -> P
+                B : P
+                """;
+        ToIr.Result mandRes = ToIr.toIr(mandatoryRecursive);
+        assertEquals(List.of(), mandRes.messages());
+        assertTrue(mandRes.scopes().isPresent());
+
+        // Mutual recursion across two abstract clafers.
+        String mutualRecursive = """
+                abstract P
+                  D : Q ?
+                    r -> P ?
+                abstract Q
+                  E : P ?
+                B : P ?
+                """;
+        ToIr.Result mutRes = ToIr.toIr(mutualRecursive);
+        assertEquals(List.of(), mutRes.messages());
+        assertTrue(mutRes.scopes().isPresent());
+
+        // Unbounded recursive type with a wide set reference: bounded(P) must
+        // return false on cycle revisit so #125 does not falsely cap r to 2.
+        String unboundedRecursiveWideRef = """
+                abstract P
+                  D : P ?
+                    r -> P 0..10
+                B : P ?
+                """;
+        ToIr.Result wideRes = ToIr.toIr(unboundedRecursiveWideRef);
+        assertEquals(List.of(), wideRes.messages());
+        assertEquals(10L, scopeOf(wideRes.scopes().orElseThrow().clafers(), "r"));
+
+        // Explicit abstract bound nested under an unbounded vs bounded recursive parent:
+        // under unbounded Outer, bounded(P) must check bounded(Outer) and return false (r=20);
+        // under bounded Outer 2, bounded(P) returns true and #125 caps r to 4.
+        String explicitUnderUnboundedParent = """
+                abstract Outer
+                  C : Outer ?
+                    abstract P 3
+                    B : P ?
+                    r -> P 0..10
+                Root : Outer ?
+                """;
+        ToIr.Result unboundedParentRes = ToIr.toIr(explicitUnderUnboundedParent);
+        assertEquals(List.of(), unboundedParentRes.messages());
+        assertEquals(20L, scopeOf(unboundedParentRes.scopes().orElseThrow().clafers(), "r"));
+
+        String explicitUnderBoundedParent = """
+                abstract Outer 2
+                  C : Outer ?
+                    abstract P 3
+                    B : P ?
+                    r -> P 0..10
+                Root : Outer ?
+                """;
+        ToIr.Result boundedParentRes = ToIr.toIr(explicitUnderBoundedParent);
+        assertEquals(List.of(), boundedParentRes.messages());
+        assertEquals(4L, scopeOf(boundedParentRes.scopes().orElseThrow().clafers(), "r"));
+
+        // Acyclic shared-parent control: Container is visited via both A and B;
+        // revisiting a completed dependency must still recognize Item as bounded
+        // and apply the #125 set-reference cap on refs (max 2 * 4 = 8, not 20).
+        String sharedParentDiamond = """
+                abstract Item
+                Container 2
+                  A : Item 1
+                  B : Item 1
+                  refs -> Item 0..10
+                """;
+        ToIr.Result diamondRes = ToIr.toIr(sharedParentDiamond);
+        assertEquals(List.of(), diamondRes.messages());
+        var diamondScopes = diamondRes.scopes().orElseThrow().clafers();
+        long itemScope = scopeOf(diamondScopes, "Item");
+        long refsScope = scopeOf(diamondScopes, "refs");
+        assertEquals(4L, itemScope);
+        assertEquals(8L, refsScope);
+
+        // Recursive type with an explicit abstract upper bound still bounds set references.
+        String boundedRecursive = """
+                abstract P 3
+                  D : P ?
+                    r -> P 0..10
+                B : P ?
+                """;
+        ToIr.Result boundedRes = ToIr.toIr(boundedRecursive);
+        assertEquals(List.of(), boundedRes.messages());
+        var boundedScopes = boundedRes.scopes().orElseThrow().clafers();
+        long rScope = scopeOf(boundedScopes, "r");
+        long dScope = scopeOf(boundedScopes, "D");
+        long pScope = scopeOf(boundedScopes, "P");
+        assertEquals(2L, pScope);
+        assertEquals(1L, dScope);
+        assertEquals(2L, rScope);
+        assertTrue("Expected #125 tightening below 10 on r, got " + rScope, rScope < 10L);
+        assertEquals("Expected #125 set-reference cap dScope * pScope on r", dScope * pScope, rScope);
+    }
+
+    private static long scopeOf(Map<String, Long> scopes, String name) {
+        return scopes.entrySet().stream()
+                .filter(e -> e.getKey().equals(name) || e.getKey().endsWith("_" + name))
+                .map(Map.Entry::getValue)
+                .findFirst()
+                .orElse(1L);
     }
 }

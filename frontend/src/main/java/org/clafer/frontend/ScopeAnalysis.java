@@ -321,27 +321,39 @@ final class ScopeAnalysis {
      * clafer.
      */
     private boolean bounded(Cl c) {
-        String parent = parentMap.get(c.uid);
-        boolean boundedParent = (c.isAbstract || c.ub >= 0)
-                && (parent == null || boundedUid(parent))
-                && (!c.isAbstract || subclaferMap.getOrDefault(c.uid, List.of()).stream().allMatch(this::boundedUid));
-        if (boundedParent) {
-            return true;
-        }
-        for (Cl s : findHierarchy(c)) {
-            if (s.isAbstract && s.ub > 0) {
-                String sp = parentMap.get(s.uid);
-                if (sp == null || boundedUid(sp)) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        return bounded(c, new HashSet<>());
     }
 
-    private boolean boundedUid(String uid) {
+    private boolean bounded(Cl c, Set<String> visiting) {
+        if (!visiting.add(c.uid)) {
+            return false;
+        }
+        try {
+            String parent = parentMap.get(c.uid);
+            boolean boundedParent = (c.isAbstract || c.ub >= 0)
+                    && (parent == null || boundedUid(parent, visiting))
+                    && (!c.isAbstract || subclaferMap.getOrDefault(c.uid, List.of()).stream()
+                            .allMatch(sub -> boundedUid(sub, visiting)));
+            if (boundedParent) {
+                return true;
+            }
+            for (Cl s : findHierarchy(c)) {
+                if (s.isAbstract && s.ub > 0) {
+                    String sp = parentMap.get(s.uid);
+                    if (sp == null || boundedUid(sp, visiting)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        } finally {
+            visiting.remove(c.uid);
+        }
+    }
+
+    private boolean boundedUid(String uid, Set<String> visiting) {
         Cl c = findIClafer(uid);
-        return c != null && bounded(c);
+        return c != null && bounded(c, visiting);
     }
 
     private long parentScopeOf(Map<String, Long> analysis, Cl c) {
