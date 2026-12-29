@@ -9,6 +9,18 @@ import org.clafer.ig.ClaferModel.Value;
 /** Exact Pareto search. Only an UNSAT dominator query certifies an emitted point. */
 final class ParetoSearch {
     private record Objective(boolean maximize, NumericEncoding.Scalar scalar) {}
+    record NativeOutcome(Status status, Model model, String reasonUnknown, boolean exception, String exceptionMessage) {
+        static NativeOutcome ofStatus(Status status, Model model, String reasonUnknown) {
+            return new NativeOutcome(status, model, reasonUnknown, false, null);
+        }
+        static NativeOutcome ofException(String message) {
+            return new NativeOutcome(null, null, null, true, message);
+        }
+    }
+    @FunctionalInterface
+    interface NativeStep {
+        NativeOutcome check();
+    }
     private final SolverSession session;
     private final Context ctx;
     private final ModelDecoder decoder;
@@ -18,6 +30,7 @@ final class ParetoSearch {
     private final Solver remaining;
     private final Solver dominators;
     private Optimize nativeSearch;
+    private NativeStep nativeStep;
     private Solver ties;
     private Model firstTie;
     private BoolExpr batchCut;
@@ -25,6 +38,7 @@ final class ParetoSearch {
     private boolean exhausted;
     private long generation;
     private String nativeTimeoutReason;
+    private String nativeFallbackDetail;
 
     ParetoSearch(SolverSession session, ModelDecoder decoder, ExpressionEncoder expressions,
             SlotAllocator slots, List<Ir.Objective> source) {
@@ -74,7 +88,54 @@ final class ParetoSearch {
                     if (o.maximize()) nativeSearch.MkMaximize(o.scalar().value());
                     else nativeSearch.MkMinimize(o.scalar().value());
                 }
-            } catch (Z3Exception unsupported) { nativeSearch = null; }
+                nativeStep = this::checkNativeOptimize;
+            } catch (Z3Exception unsupported) {
+                recordNativeException(unsupported.getMessage());
+                nativeSearch = null;
+                nativeStep = null;
+            }
+        }
+    }
+
+    /** Test hook to simulate deterministic native Optimize outcomes without wall-clock races. */
+    void setNativeStepForTest(NativeStep step) {
+        this.nativeSearch = null;
+        this.nativeStep = step;
+        this.nativeTimeoutReason = null;
+        this.nativeFallbackDetail = null;
+    }
+
+    private NativeOutcome checkNativeOptimize() {
+        try {
+            Status status = nativeSearch.Check();
+            if (status == Status.SATISFIABLE) {
+                return NativeOutcome.ofStatus(status, nativeSearch.getModel(), null);
+            }
+            if (status == Status.UNSATISFIABLE) {
+                return NativeOutcome.ofStatus(status, null, null);
+            }
+            return NativeOutcome.ofStatus(status, null, nativeSearch.getReasonUnknown());
+        } catch (Z3Exception e) {
+            return NativeOutcome.ofException(e.getMessage());
+        }
+    }
+
+    private void recordNativeException(String message) {
+        if (session.isOptimizationTimeout(message)) {
+            nativeTimeoutReason = message;
+        } else {
+            nativeFallbackDetail = "native optimization failed with Z3Exception"
+                    + (message == null || message.isBlank() ? "" : ": " + message);
+        }
+    }
+
+    private void recordNativeUnknown(Status status, String reason) {
+        if (session.isOptimizationTimeout(reason)) {
+            nativeTimeoutReason = reason;
+        } else {
+            String statusText = status == null ? "UNKNOWN" : status.toString();
+            nativeFallbackDetail = "native optimization returned " + statusText
+                    + (reason == null || reason.isBlank() ? "" : " (" + reason + ")");
         }
     }
 
@@ -95,19 +156,26 @@ final class ParetoSearch {
         ++generation;
         if (exhausted) return false;
         Model candidate = null;
-        if (nativeSearch != null) {
-            try {
-                Status status = nativeSearch.Check();
-                if (status == Status.UNSATISFIABLE) { exhausted = true; return false; }
-                if (status == Status.SATISFIABLE) candidate = nativeSearch.getModel();
-                else {
-                    String reason = nativeSearch.getReasonUnknown();
-                    if (session.isOptimizationTimeout(reason)) {
-                        nativeTimeoutReason = reason;
-                    }
-                    nativeSearch = null;
-                }
-            } catch (Z3Exception unsupported) { nativeSearch = null; }
+        boolean candidateFromNative = false;
+        String nativeCandidateReason = null;
+        if (nativeStep != null) {
+            NativeOutcome outcome = nativeStep.check();
+            if (outcome.exception()) {
+                recordNativeException(outcome.exceptionMessage());
+                nativeSearch = null;
+                nativeStep = null;
+            } else if (outcome.status() == Status.UNSATISFIABLE) {
+                exhausted = true;
+                return false;
+            } else if (outcome.status() == Status.SATISFIABLE && outcome.model() != null) {
+                candidate = outcome.model();
+                candidateFromNative = true;
+                nativeCandidateReason = outcome.reasonUnknown();
+            } else {
+                recordNativeUnknown(outcome.status(), outcome.reasonUnknown());
+                nativeSearch = null;
+                nativeStep = null;
+            }
         }
         if (candidate == null) {
             if (!session.satOptimization(remaining)) { exhausted = true; return false; }
@@ -144,10 +212,32 @@ final class ParetoSearch {
                         batchCut = cut;
                         if (nativeSearch != null) {
                             try { nativeSearch.Add(cut); }
-                            catch (Z3Exception unsupported) { nativeSearch = null; }
+                            catch (Z3Exception unsupported) {
+                                recordNativeException(unsupported.getMessage());
+                                nativeSearch = null;
+                                nativeStep = null;
+                            }
                         }
                     }
                     return true;
+                }
+                if (candidateFromNative && step == 0) {
+                    // Optimize returned SATISFIABLE with a dominated (non-optimal) model; check
+                    // whether a timeout/reason was recorded on the native Optimize instance and
+                    // disable native search before any potential Inconclusive throw.
+                    String reason = nativeCandidateReason;
+                    if (reason == null && nativeSearch != null) {
+                        try { reason = nativeSearch.getReasonUnknown(); }
+                        catch (Z3Exception e) { reason = e.getMessage(); }
+                    }
+                    nativeSearch = null;
+                    nativeStep = null;
+                    if (session.isOptimizationTimeout(reason)) {
+                        nativeTimeoutReason = reason;
+                    } else {
+                        nativeFallbackDetail = "native optimization returned SATISFIABLE with an uncertified candidate"
+                                + (reason == null || reason.isBlank() ? "" : " (" + reason + ")");
+                    }
                 }
                 if (step == session.options.maxImprovementSteps()) {
                     String base = "Pareto improvement limit reached; no attained optimum was certified"
@@ -156,12 +246,16 @@ final class ParetoSearch {
                         throw new Z3Backend.Inconclusive(base + "; native optimization earlier timed out: "
                                 + session.optimizationTimeoutDetail(nativeTimeoutReason));
                     }
+                    if (nativeFallbackDetail != null) {
+                        throw new Z3Backend.Inconclusive(base + "; " + nativeFallbackDetail);
+                    }
                     throw new Z3Backend.Inconclusive(base);
                 }
                 candidate = dominators.getModel();
                 // Optimize can return a bound without an attained optimum. Continue with exact
                 // solver improvements; no heuristic/native result is exposed as optimal.
                 nativeSearch = null;
+                nativeStep = null;
             } finally { dominators.pop(); }
         }
     }

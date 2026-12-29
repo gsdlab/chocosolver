@@ -1,0 +1,1 @@
+Capture and surface explicit native optimization diagnostics across all non-certifying Z3 `Optimize` exit paths (timeout `UNKNOWN`, timeout/non-timeout `Z3Exception`, non-timeout `UNKNOWN`, and suboptimal `SATISFIABLE` fallback) when guided Pareto search hits `maxImprovementSteps` (fixes #345).
