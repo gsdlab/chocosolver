@@ -22,6 +22,8 @@ public class ScopeBuilder implements Scopable {
     private int defaultScope = 1;
     private int intLow = -16;
     private int intHigh = 16;
+    private boolean intLowExplicit = false;
+    private boolean intHighExplicit = false;
     private Integer mulLow = null;
     private Integer mulHigh = null;
     private int stringLength = 10;
@@ -32,12 +34,15 @@ public class ScopeBuilder implements Scopable {
     private BigDecimal decimalHigh = null;
 
     ScopeBuilder(Map<AstClafer, Integer> scope, int defaultScope, int intLow, int intHigh,
+            boolean intLowExplicit, boolean intHighExplicit,
             Integer mulLow, Integer mulHigh, int stringLength, char charLow, char charHigh,
             int decimalScale, BigDecimal decimalLow, BigDecimal decimalHigh) {
         this.scope = new HashMap<>(scope);
         this.defaultScope = defaultScope;
         this.intLow = intLow;
         this.intHigh = intHigh;
+        this.intLowExplicit = intLowExplicit;
+        this.intHighExplicit = intHighExplicit;
         this.mulLow = mulLow;
         this.mulHigh = mulHigh;
         this.stringLength = stringLength;
@@ -112,6 +117,18 @@ public class ScopeBuilder implements Scopable {
      */
     public ScopeBuilder intLow(int intLow) {
         this.intLow = intLow;
+        this.intLowExplicit = true;
+        return this;
+    }
+
+    /**
+     * Set a default (non-explicit) lowest integer bound, used when the user did
+     * not supply a lower bound. Direct constant equalities outside a default
+     * bound remain permitted for backward compatibility.
+     */
+    public ScopeBuilder defaultIntLow(int intLow) {
+        this.intLow = intLow;
+        this.intLowExplicit = false;
         return this;
     }
 
@@ -135,6 +152,18 @@ public class ScopeBuilder implements Scopable {
      */
     public ScopeBuilder intHigh(int intHigh) {
         this.intHigh = intHigh;
+        this.intHighExplicit = true;
+        return this;
+    }
+
+    /**
+     * Set a default (non-explicit) highest integer bound, used when the user did
+     * not supply an upper bound. Direct constant equalities outside a default
+     * bound remain permitted for backward compatibility.
+     */
+    public ScopeBuilder defaultIntHigh(int intHigh) {
+        this.intHigh = intHigh;
+        this.intHighExplicit = false;
         return this;
     }
 
@@ -291,6 +320,7 @@ public class ScopeBuilder implements Scopable {
     @Override
     public Scope toScope() {
         return new Scope(scope, defaultScope, intLow, intHigh,
+                intLowExplicit, intHighExplicit,
                 mulLow, mulHigh, stringLength, charLow, charHigh,
                 decimalScale, decimalLow, decimalHigh);
     }

@@ -1,0 +1,1 @@
+Track per-endpoint explicitness for `--minint` and `--maxint` in `Scope` and clamp `PartialIntAnalyzer` domains against explicit integer bounds in Choco without breaking optional-clafer absence or unspecified default endpoints (fixes #346).
