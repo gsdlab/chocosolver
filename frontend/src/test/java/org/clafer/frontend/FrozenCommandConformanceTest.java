@@ -116,8 +116,30 @@ public class FrozenCommandConformanceTest {
             if (mode.equals("alloy") && name.equals("mergeExpAndSetExpAlloy.cfr") && suffix.equals(".als")) {
                 reference = ReferenceTargetTest.correctedAlloyReference(reference);
             }
+            if (mode.equals("alloy") && suffix.equals(".als")) {
+                reference = appendRecursiveContainmentAcyclicity(name, reference);
+            }
             assertEquals(suffix, ParentNavigationTest.correctedReference(name, reference), actual);
         }
+    }
+
+    /**
+     * #349: recursive containment SCCs now emit an acyclicity fact so Alloy
+     * cannot satisfy models with disconnected containment cycles.
+     */
+    private static String appendRecursiveContainmentAcyclicity(String name, String reference) {
+        if (reference == null) {
+            return null;
+        }
+        return switch (name) {
+            case "mutually_recursive_abstract_clafers.cfr" ->
+                    reference + "fact { always (no (iden & ^(@r_b + @r_a))) }\n";
+            case "nested_clafer_extends_enclosing_abstract.cfr" ->
+                    reference + "fact { always (no (iden & ^@r_p)) }\n";
+            case "umlcd_model.cfr" ->
+                    reference + "fact { always (no (iden & ^@r_qualifier)) }\n";
+            default -> reference;
+        };
     }
 
     static String normalize(String text, Path work) {

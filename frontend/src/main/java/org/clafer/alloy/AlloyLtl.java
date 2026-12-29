@@ -9,10 +9,14 @@ import static org.clafer.alloy.Concat.filterNull;
 import static org.clafer.alloy.Concat.flatten;
 import static org.clafer.alloy.Concat.plus;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -149,6 +153,7 @@ final class AlloyLtl {
         for (IClafer c : nested) {
             cs.add(genEnv.genClafer(c));
         }
+        cs.addAll(genEnv.genRecursiveContainmentAcyclicity());
         Concat output = plus(genEnv.header(escapes), cconcat(cs));
         String code = flatten(output);
         List<Mapping> mapping = mapLineCol(output, code).stream()
@@ -268,6 +273,97 @@ final class AlloyLtl {
             }
         }
         return out;
+    }
+
+    /**
+     * Enforces acyclic (and therefore rooted, in a finite model where every live
+     * non-root instance has a live containment parent) containment for every
+     * strongly connected component of containment and inheritance edges.
+     * Non-recursive models have no cyclic containment SCCs and emit nothing.
+     */
+    private List<Concat> genRecursiveContainmentAcyclicity() {
+        Map<String, List<String>> graph = new LinkedHashMap<>();
+        for (IClafer c : allClafers) {
+            graph.put(c.uid, new ArrayList<>());
+        }
+        List<IClafer> concreteContained = new ArrayList<>();
+        for (IClafer c : allClafers) {
+            if (c.superUid != null && graph.containsKey(c.superUid)) {
+                graph.get(c.uid).add(c.superUid);
+            }
+            if (hasContainment(c) && !c.isAbstract && !isEnumLiteral(c)) {
+                IClafer parent = parentOf(c).orElse(null);
+                if (parent != null && !isRoot(parent) && graph.containsKey(parent.uid)) {
+                    graph.get(parent.uid).add(c.uid);
+                    concreteContained.add(c);
+                }
+            }
+        }
+        if (concreteContained.isEmpty()) {
+            return List.of();
+        }
+        // Tarjan's SCC algorithm in deterministic model order.
+        Map<String, Integer> index = new HashMap<>();
+        Map<String, Integer> lowlink = new HashMap<>();
+        Set<String> onStack = new HashSet<>();
+        Deque<String> stack = new ArrayDeque<>();
+        int[] nextIndex = {0};
+        Map<String, Integer> sccOf = new HashMap<>();
+        int[] sccCount = {0};
+        for (String start : graph.keySet()) {
+            if (!index.containsKey(start)) {
+                tarjanScc(start, graph, index, lowlink, onStack, stack, nextIndex, sccOf, sccCount);
+            }
+        }
+        Map<Integer, List<String>> relsByScc = new LinkedHashMap<>();
+        for (IClafer c : concreteContained) {
+            IClafer parent = parentOf(c).orElseThrow();
+            Integer pScc = sccOf.get(parent.uid);
+            Integer cScc = sccOf.get(c.uid);
+            if (pScc != null && pScc.equals(cScc)) {
+                relsByScc.computeIfAbsent(pScc, k -> new ArrayList<>()).add("@" + genRelName(c.uid));
+            }
+        }
+        if (relsByScc.isEmpty()) {
+            return List.of();
+        }
+        List<Concat> facts = new ArrayList<>(relsByScc.size());
+        for (List<String> rels : relsByScc.values()) {
+            String union = rels.size() == 1 ? rels.getFirst() : "(" + String.join(" + ", rels) + ")";
+            String body = "no (iden & ^" + union + ")";
+            facts.add(mkFact(cs(staticModel ? body : "always (" + body + ")")));
+        }
+        return facts;
+    }
+
+    private static void tarjanScc(String v, Map<String, List<String>> graph,
+            Map<String, Integer> index, Map<String, Integer> lowlink,
+            Set<String> onStack, Deque<String> stack, int[] nextIndex,
+            Map<String, Integer> sccOf, int[] sccCount) {
+        index.put(v, nextIndex[0]);
+        lowlink.put(v, nextIndex[0]);
+        nextIndex[0]++;
+        stack.push(v);
+        onStack.add(v);
+        for (String w : graph.getOrDefault(v, List.of())) {
+            if (!index.containsKey(w)) {
+                tarjanScc(w, graph, index, lowlink, onStack, stack, nextIndex, sccOf, sccCount);
+                lowlink.put(v, Math.min(lowlink.get(v), lowlink.get(w)));
+            } else if (onStack.contains(w)) {
+                lowlink.put(v, Math.min(lowlink.get(v), index.get(w)));
+            }
+        }
+        if (lowlink.get(v).equals(index.get(v))) {
+            int id = sccCount[0]++;
+            while (true) {
+                String w = stack.pop();
+                onStack.remove(w);
+                sccOf.put(w, id);
+                if (w.equals(v)) {
+                    break;
+                }
+            }
+        }
     }
 
     private List<IClafer> concreteSubs(IClafer c) {
