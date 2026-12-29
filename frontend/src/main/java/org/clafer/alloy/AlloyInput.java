@@ -123,7 +123,7 @@ final class AlloyInput {
             }
         }
         org.clafer.frontend.GuardedCore lowering = new org.clafer.frontend.GuardedCore();
-        Model core = lowering.lower(solved);
+        Model core = lowering.lowerForAlloy(solved);
         List<Element> elements = lowerNestedBounds(core.elements());
         List<NestedAssertion> coreAssertions = core.assertions().stream().map(AlloyInput::unnest).toList();
         if (optimizeNavigation) {
@@ -1225,7 +1225,8 @@ final class AlloyInput {
             case Ir.Cast x -> throw new Unsupported("a cast");
             case Ir.Connected x -> throw new Unsupported("connected");
             case Ir.ConstantSet x -> throw new Unsupported("a constant set");
-            case Ir.Anchor x -> throw new Unsupported("an anchor in the core");
+            case Ir.Anchor x -> new PExp(TPrim.TBoolean, x, s,
+                    new IFunExp(x.initially() ? "initially" : "finally", List.of(conv(x.body(), ctx, locals))));
             case Ir.Pattern x -> throw new Unsupported("a pattern in the core");
             case Ir.Transition x -> throw new Unsupported("a transition in the core");
         };

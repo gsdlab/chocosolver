@@ -1,0 +1,1 @@
+Fixed Alloy lowering of `finally` (and nested `initially` assertions) to retain anchors through core lowering so lifetime-end detection checks actual instance death rather than parent-cancelled `X (no this)` (fixes #339).

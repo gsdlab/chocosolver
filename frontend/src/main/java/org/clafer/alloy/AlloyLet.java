@@ -58,7 +58,7 @@ final class AlloyLet {
                 Map<String, Binding> env = Map.of("this", new Binding(
                         new PExp(new TClafer(List.of(c.uid)), p.pid(), p.inPos(),
                                 new IClaferId("this", true, false)), 1, false, true, true));
-                PExp result = needsDefinedness(p) ? and(p, defined(p, env, false), value(p, env)) : unguard(p);
+                PExp result = needsDefinedness(p) ? and(p, defined(p, env, false, false), value(p, env, false)) : unguard(p);
                 c.elements.set(i, new IConstraint(k.isHard(), result, k.origin()));
             }
         }
@@ -106,25 +106,28 @@ final class AlloyLet {
         return new PExp(TPrim.TBoolean, at.pid(), at.inPos(), new IDeclPExp(kind, decls, body));
     }
 
-    private PExp value(PExp p, Map<String, Binding> env) {
+    private PExp value(PExp p, Map<String, Binding> env, boolean raw) {
         return switch (p.exp()) {
             case IClaferId n when n.local() && env.containsKey(n.sident()) -> env.get(n.sident()).value();
             case ILet l -> {
                 if (p.type() == TPrim.TBoolean || nativeLet(l, env))
-                    yield bind(p, l, env, inner -> value(l.body(), inner));
+                    yield bind(p, l, env, raw, inner -> value(l.body(), inner, raw));
                 PExp result = local(p, p.type(), fresh());
                 PExp domain = local(p, p.type(), p.type() instanceof TPrim ? "Int" : "(univ - Int)");
-                PExp body = bind(p, l, env, inner -> bool(p, "in", result, value(l.body(), inner)));
+                PExp body = bind(p, l, env, raw, inner -> bool(p, "in", result, value(l.body(), inner, raw)));
                 yield op(p, p.type(), "$comprehension", result, domain, body);
             }
             case IFunExp f when filtered(f) -> filteredValue(p, f, env);
-            case IFunExp f -> p.withExp(new IFunExp(f.op().equals("$guard") ? "=>" : f.op(),
-                    f.exps().stream().map(a -> value(a, temporalEnv(f.op(), env))).toList()));
+            case IFunExp f -> {
+                boolean childRaw = raw || (f.op().equals("ifthenelse") && p.type() != TPrim.TBoolean);
+                yield p.withExp(new IFunExp(f.op().equals("$guard") ? "=>" : f.op(),
+                        f.exps().stream().map(a -> value(a, temporalEnv(f.op(), env), childRaw)).toList()));
+            }
             case IDeclPExp q -> {
                 Map<String, Binding> inner = new HashMap<>(env);
                 List<IDecl> declarations = new ArrayList<>();
                 for (IDecl d : q.oDecls()) {
-                    PExp domain = value(d.body(), inner);
+                    PExp domain = value(d.body(), inner, raw);
                     List<String> names = new ArrayList<>();
                     boolean domainLive = live(d.body(), inner);
                     for (String name : d.decls()) {
@@ -133,7 +136,8 @@ final class AlloyLet {
                     }
                     declarations.add(new IDecl(d.isDisj(), names, domain));
                 }
-                yield p.withExp(new IDeclPExp(q.quant(), declarations, value(q.bpexp(), inner)));
+                boolean bodyRaw = raw || q.quant() == Ir.Quantifier.ONE || q.quant() == Ir.Quantifier.LONE;
+                yield p.withExp(new IDeclPExp(q.quant(), declarations, value(q.bpexp(), inner, bodyRaw)));
             }
             default -> p;
         };
@@ -145,7 +149,7 @@ final class AlloyLet {
 
     private PExp filteredValue(PExp p, IFunExp f, Map<String, Binding> env) {
         String original = ((IClaferId) f.exps().getFirst().exp()).sident();
-        PExp domain = value(f.exps().get(1), env);
+        PExp domain = value(f.exps().get(1), env, true);
         boolean product = f.op().equals("$filteredProduct");
         if (!product) {
             String name = fresh();
@@ -153,7 +157,7 @@ final class AlloyLet {
             Map<String, Binding> inner = new HashMap<>(env);
             inner.put(original, new Binding(local, 1, true, true, live(f.exps().get(1), env)));
             return op(p, TPrim.TInteger, "$sum", local, domain, op(p, TPrim.TInteger, "ifthenelse",
-                    value(f.exps().get(2), inner), value(f.exps().get(3), inner), integer(p, 0)));
+                    value(f.exps().get(2), inner, true), value(f.exps().get(3), inner, true), integer(p, 0)));
         }
         // Exact cardinality cases enumerate identities, never subsets of integer values.
         long limit = bound(f.exps().get(1), env);
@@ -170,8 +174,8 @@ final class AlloyLet {
                 PExp member = local(p, domain.type(), name);
                 members = members == null ? member : op(p, domain.type(), "++", members, member);
                 inner.put(original, new Binding(member, 1, true, true, live(f.exps().get(1), env)));
-                PExp term = op(p, TPrim.TInteger, "ifthenelse", value(f.exps().get(2), inner),
-                        value(f.exps().get(3), inner), integer(p, 1));
+                PExp term = op(p, TPrim.TInteger, "ifthenelse", value(f.exps().get(2), inner, true),
+                        value(f.exps().get(3), inner, true), integer(p, 1));
                 total = op(p, TPrim.TInteger, "*", total, term);
             }
             PExp equality = bool(p, "=", result, total);
@@ -183,9 +187,10 @@ final class AlloyLet {
         return op(p, TPrim.TInteger, "$comprehension", result, local(p, TPrim.TInteger, "Int"), cases);
     }
 
-    private PExp bind(PExp at, ILet let, Map<String, Binding> env, Function<Map<String, Binding>, PExp> body) {
+    private PExp bind(PExp at, ILet let, Map<String, Binding> env, boolean raw, Function<Map<String, Binding>, PExp> body) {
         if (nativeLet(let, env)) {
-            PExp evaluated = value(let.value(), env);
+            PExp evaluated = value(let.value(), env, raw);
+            PExp rhs = raw ? op(evaluated, evaluated.type(), "$raw", evaluated) : evaluated;
             String name = fresh();
             PExp alias = local(at, evaluated.type(), name);
             Map<String, Binding> inner = new HashMap<>(env);
@@ -193,28 +198,31 @@ final class AlloyLet {
                     nonEmpty(let.value(), env), live(let.value(), env)));
             PExp result = body.apply(inner);
             return isTrue(result) ? result : op(at, result.type(), "$let", alias,
-                    op(evaluated, evaluated.type(), "$value", evaluated), result);
+                    op(evaluated, evaluated.type(), "$value", rhs), result);
         }
-        return freeze(let.value(), env, (captured, count) -> {
+        return freeze(let.value(), env, raw, (captured, count) -> {
             Map<String, Binding> inner = new HashMap<>(env);
             inner.put(let.name(), new Binding(captured, count, true, nonEmpty(let.value(), env), live(let.value(), env)));
             return body.apply(inner);
         });
     }
 
-    private PExp freeze(PExp source, Map<String, Binding> env, BiFunction<PExp, Long, PExp> body) {
-        PExp evaluated = value(source, env);
+    private PExp freeze(PExp source, Map<String, Binding> env, boolean raw, BiFunction<PExp, Long, PExp> body) {
+        PExp evaluated = value(source, env, raw);
         long count = bound(source, env);
         PExp at = source;
         if (rigid(source, env) || count == 0) return body.apply(evaluated, count);
         // The integer universe has no scope-independent tuple bound. Freeze the
         // state-dependent operands instead; set algebra on those values is rigid.
         if (count < 0) {
-            if (source.exp() instanceof IFunExp f && Set.of("++", "--", "**", "ifthenelse").contains(f.op()))
-                return freezeArguments(source, f, env, 0, new ArrayList<>(), body);
+            if (source.exp() instanceof IFunExp f && Set.of("++", "--", "**", "ifthenelse").contains(f.op())) {
+                boolean childRaw = raw || (f.op().equals("ifthenelse") && source.type() != TPrim.TBoolean);
+                return freezeArguments(source, f, env, childRaw, 0, new ArrayList<>(), body);
+            }
             throw new AlloyInput.Unsupported("cannot bound the value captured by let");
         }
-        PExp frozenRhs = op(evaluated, evaluated.type(), "$value", evaluated);
+        PExp rhs = raw ? op(evaluated, evaluated.type(), "$raw", evaluated) : evaluated;
+        PExp frozenRhs = op(evaluated, evaluated.type(), "$value", rhs);
         if (evaluated.type() == TPrim.TBoolean) {
             String name = fresh();
             PExp flag = bool(at, "=", local(at, TPrim.TInteger, name), integer(at, 1));
@@ -250,37 +258,40 @@ final class AlloyLet {
                 and(at, bool(at, "=", captured, frozenRhs), result));
     }
 
-    private PExp freezeArguments(PExp source, IFunExp f, Map<String, Binding> env, int index,
+    private PExp freezeArguments(PExp source, IFunExp f, Map<String, Binding> env, boolean raw, int index,
             List<PExp> values, BiFunction<PExp, Long, PExp> body) {
         if (index == f.exps().size()) return body.apply(source.withExp(new IFunExp(f.op(), List.copyOf(values))), -1L);
-        return freeze(f.exps().get(index), env, (captured, count) -> {
+        return freeze(f.exps().get(index), env, raw, (captured, count) -> {
             List<PExp> next = new ArrayList<>(values);
             next.add(captured);
-            return freezeArguments(source, f, env, index + 1, next, body);
+            return freezeArguments(source, f, env, raw, index + 1, next, body);
         });
     }
 
-    private PExp defined(PExp p, Map<String, Binding> env, boolean strict) {
+    private PExp defined(PExp p, Map<String, Binding> env, boolean strict, boolean raw) {
         if (!strict && !needsDefinedness(p)) return truth(p);
-        if (p.exp() instanceof ILet l) return and(p, defined(l.value(), env, true),
-                bind(p, l, env, inner -> defined(l.body(), inner, strict)));
-        if (p.exp() instanceof IDeclPExp q && !q.oDecls().isEmpty()) return definedQuantified(p, q, env, strict, 0);
+        if (p.exp() instanceof ILet l) return and(p, defined(l.value(), env, true, raw),
+                bind(p, l, env, raw, inner -> defined(l.body(), inner, strict, raw)));
+        if (p.exp() instanceof IDeclPExp q && !q.oDecls().isEmpty()) return definedQuantified(p, q, env, strict, raw, 0);
         if (p.exp() instanceof IFunExp f && filtered(f)) {
             PExp domain = f.exps().get(1);
             String original = ((IClaferId) f.exps().getFirst().exp()).sident();
             String name = fresh();
             Map<String, Binding> inner = new HashMap<>(env);
             inner.put(original, new Binding(local(p, domain.type(), name), 1, true, true, live(domain, env)));
-            PExp required = and(p, defined(f.exps().get(2), inner, true),
-                    bool(p, "=>", value(f.exps().get(2), inner), defined(f.exps().get(3), inner, true)));
-            return and(p, defined(domain, env, true), quant(p, Ir.Quantifier.ALL,
-                    List.of(new IDecl(false, List.of(name), value(domain, env))), required));
+            PExp required = and(p, defined(f.exps().get(2), inner, true, true),
+                    bool(p, "=>", op(p, TPrim.TBoolean, "$raw", value(f.exps().get(2), inner, true)),
+                            defined(f.exps().get(3), inner, true, true)));
+            PExp domainVal = value(domain, env, true);
+            return and(p, defined(domain, env, true, true), quant(p, Ir.Quantifier.ALL,
+                    List.of(new IDecl(false, List.of(name), op(domainVal, domainVal.type(), "$raw", domainVal))), required));
         }
         if (p.exp() instanceof IFunExp f) {
             List<PExp> args = f.exps();
-            if (f.op().equals("$guard")) return and(p, defined(args.get(0), env, strict),
-                    bool(p, "=>", value(args.get(0), env), defined(args.get(1), env, strict)));
-            List<PExp> ds = args.stream().map(a -> defined(a, temporalEnv(f.op(), env), strict)).toList();
+            boolean childRaw = raw || (f.op().equals("ifthenelse") && p.type() != TPrim.TBoolean);
+            if (f.op().equals("$guard")) return and(p, defined(args.get(0), env, strict, childRaw),
+                    bool(p, "=>", value(args.get(0), env, childRaw), defined(args.get(1), env, strict, childRaw)));
+            List<PExp> ds = args.stream().map(a -> defined(a, temporalEnv(f.op(), env), strict, childRaw)).toList();
             PExp demand = truth(p);
             for (PExp d : ds) demand = and(p, demand, d);
             if (List.of("initially", "finally", "X").contains(f.op()))
@@ -291,19 +302,22 @@ final class AlloyLet {
             if (List.of("once", "historically", "since", "triggered").contains(f.op()))
                 return isTrue(demand) ? demand : bool(p, "historically", demand);
             if (strict && List.of("/", "%").contains(f.op())) {
-                PExp divisor = value(args.get(1), env);
+                PExp divisor = value(args.get(1), env, childRaw);
                 if (!(divisor.exp() instanceof IInt)) divisor = op(p, TPrim.TInteger, "+", divisor, integer(p, 0));
                 demand = and(p, demand, bool(p, "!=", divisor, integer(p, 0)));
             }
             return demand;
         }
-        if (p.exp() instanceof IDeclPExp q) return defined(q.bpexp(), env, strict);
+        if (p.exp() instanceof IDeclPExp q) return defined(q.bpexp(), env, strict, raw);
         return truth(p);
     }
-    private PExp definedQuantified(PExp p, IDeclPExp q, Map<String, Binding> env, boolean strict, int i) {
-        if (i == q.oDecls().size()) return defined(q.bpexp(), env, strict);
+    private PExp definedQuantified(PExp p, IDeclPExp q, Map<String, Binding> env, boolean strict, boolean raw, int i) {
+        if (i == q.oDecls().size()) {
+            boolean bodyRaw = raw || q.quant() == Ir.Quantifier.ONE || q.quant() == Ir.Quantifier.LONE;
+            return defined(q.bpexp(), env, strict, bodyRaw);
+        }
         IDecl d = q.oDecls().get(i);
-        PExp domain = value(d.body(), env);
+        PExp domain = value(d.body(), env, raw);
         Map<String, Binding> inner = new HashMap<>(env);
         List<String> names = new ArrayList<>();
         boolean domainLive = live(d.body(), env);
@@ -311,12 +325,12 @@ final class AlloyLet {
             String renamed = fresh(); names.add(renamed);
             inner.put(name, new Binding(local(p, d.body().type(), renamed), 1, true, true, domainLive));
         }
-        PExp body = definedQuantified(p, q, inner, strict, i + 1);
+        PExp body = definedQuantified(p, q, inner, strict, raw, i + 1);
         PExp required = isTrue(body) ? body
                 : isFalse(body) && (!d.isDisj() || names.size() == 1)
                 ? quant(p, Ir.Quantifier.NO, List.of(), domain)
                 : quant(p, Ir.Quantifier.ALL, List.of(new IDecl(d.isDisj(), names, domain)), body);
-        return and(p, defined(d.body(), env, strict), required);
+        return and(p, defined(d.body(), env, strict, raw), required);
     }
 
     // initially/finally guard the current state; the other operators can leave it.

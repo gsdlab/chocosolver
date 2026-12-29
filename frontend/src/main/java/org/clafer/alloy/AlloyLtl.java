@@ -851,7 +851,11 @@ final class AlloyLtl {
     // expressions; the head of the path is the UID of the context clafer
     // ----------------------------------------------------------------------
     private Concat genPExp(List<String> resPath, PExp x) {
-        return genPExp2(resPath, adjustPExp(resPath, pushNegations(true, x)));
+        return genPExp2(resPath, adjustPExp(resPath, pushNegations(true, x)), false);
+    }
+
+    private Concat genPExpRaw(List<String> resPath, PExp x) {
+        return genPExp2(resPath, adjustPExp(resPath, x), true);
     }
 
     private static final String iNot = "!";
@@ -1005,20 +1009,22 @@ final class AlloyLtl {
 
     static boolean hasTemporal(PExp p) {
         return switch (p.exp()) {
-            case IFunExp f -> !f.op().equals("$value") && (f.op().equals(iFinally) || f.op().equals(iWeakPrevious) || ltlOps.contains(f.op())
-                    || f.exps().stream().anyMatch(AlloyLtl::hasTemporal));
+            case IFunExp f -> !f.op().equals("$value") && !f.op().equals("$raw")
+                    && (f.op().equals(iFinally) || f.op().equals(iWeakPrevious) || ltlOps.contains(f.op())
+                            || f.exps().stream().anyMatch(AlloyLtl::hasTemporal));
             case IDeclPExp d -> hasTemporal(d.bpexp());
             default -> false;
         };
     }
 
-    private Concat genPExp2(List<String> resPath, PExp p) {
+    private Concat genPExp2(List<String> resPath, PExp p, boolean raw) {
         IType iType = p.type();
         IExp exp = p.exp();
         switch (exp) {
             case IDeclPExp d -> {
-                List<Concat> decls = d.oDecls().stream().map(x -> genDecl(resPath, x)).toList();
-                Concat body = genPExp2(resPath, d.bpexp());
+                List<Concat> decls = d.oDecls().stream().map(x -> genDecl(resPath, x, raw)).toList();
+                boolean bodyRaw = raw || d.quant() == Ir.Quantifier.ONE || d.quant() == Ir.Quantifier.LONE;
+                Concat body = genPExp2(resPath, d.bpexp(), bodyRaw);
                 // some (c => a else b) must quantify the conditional's value.
                 if (d.bpexp().exp() instanceof IFunExp f && f.op().equals(iIfThenElse)) body = brArg(body);
                 return cat(new IrPExp(p.pid()), List.of(cs(genQuant(d.quant())), cs(" "),
@@ -1068,7 +1074,8 @@ final class AlloyLtl {
                 return cs(sid2);
             }
             case IFunExp f -> {
-                return genIFunExp(p.pid(), resPath, transformExp(f));
+                boolean childRaw = raw || (f.op().equals(iIfThenElse) && iType != TPrim.TBoolean);
+                return genIFunExp(p.pid(), resPath, transformExp(f), childRaw);
             }
             case ILet ignored -> throw new IllegalStateException("Unlowered let capture");
             case IInt i -> {
@@ -1100,7 +1107,7 @@ final class AlloyLtl {
 
     private static String appearsNow(List<String> resPath) {
         if (!resPath.isEmpty() && !resPath.get(0).equals(rootIdent)) {
-            return "not before this in " + aliveName(resPath.get(0));
+            return "some " + thisAlive(resPath) + " and not before some " + thisAlive(resPath);
         }
         return "not before some " + rootIdent;
     }
@@ -1130,49 +1137,52 @@ final class AlloyLtl {
         return x;
     }
 
-    private Concat genIFunExp(Object pid, List<String> resPath, IFunExp f) {
+    private Concat genIFunExp(Object pid, List<String> resPath, IFunExp f, boolean raw) {
         String op = f.op();
         List<PExp> exps = f.exps();
         IrTrace trace = new IrPExp(pid);
-        if (op.equals("$let")) return cat(trace, List.of(cs("(let "), genPExp2(resPath, exps.get(0)),
-                cs(" = "), genPExp2(resPath, exps.get(1)), cs(" | "), genPExp2(resPath, exps.get(2)), cs(")")));
-        if (op.equals("$value")) return brArg(genPExp(resPath, exps.getFirst()));
-        if (op.equals("$sum")) return cconcat(cs("(sum "), genPExp2(resPath, exps.get(0)),
-                cs(" : "), genPExp2(resPath, exps.get(1)), cs(" | "), genPExp(resPath, exps.get(2)), cs(")"));
-        if (op.equals("$comprehension")) return cconcat(cs("{"), genPExp2(resPath, exps.get(0)),
-                cs(" : "), genPExp2(resPath, exps.get(1)), cs(" | "), genPExp(resPath, exps.get(2)), cs("}"));
-        if (op.equals("$guard")) return genIFunExp(pid, resPath, new IFunExp(iImpl, exps));
+        if (op.equals("$raw")) return genPExp2(resPath, exps.getFirst(), true);
+        if (op.equals("$let")) return cat(trace, List.of(cs("(let "), genPExp2(resPath, exps.get(0), raw),
+                cs(" = "), genPExp2(resPath, exps.get(1), raw), cs(" | "), genPExp2(resPath, exps.get(2), raw), cs(")")));
+        if (op.equals("$value")) return brArg(raw ? genPExpRaw(resPath, exps.getFirst()) : genPExp(resPath, exps.getFirst()));
+        if (op.equals("$sum")) return cconcat(cs("(sum "), genPExp2(resPath, exps.get(0), true),
+                cs(" : "), genPExp2(resPath, exps.get(1), true), cs(" | "),
+                genPExpRaw(resPath, exps.get(2)), cs(")"));
+        if (op.equals("$comprehension")) return cconcat(cs("{"), genPExp2(resPath, exps.get(0), raw),
+                cs(" : "), genPExp2(resPath, exps.get(1), raw), cs(" | "),
+                raw ? genPExpRaw(resPath, exps.get(2)) : genPExp(resPath, exps.get(2)), cs("}"));
+        if (op.equals("$guard")) return genIFunExp(pid, resPath, new IFunExp(iImpl, exps), raw);
         if (op.equals("$parentRel") && exps.size() == 1 && exps.get(0).exp() instanceof IClaferId cid) {
             String u = cid.sident();
             return cat(trace, List.of(cs("(" + aliveName(u) + " <: " + parentRel(u) + ")")));
         }
         if (op.equals("min") && exps.size() == 1) {
-            return cat(trace, List.of(cs("min["), genPExp2(resPath, exps.get(0)), cs("]")));
+            return cat(trace, List.of(cs("min["), genPExp2(resPath, exps.get(0), raw), cs("]")));
         }
         if (op.equals("max") && exps.size() == 1) {
-            return cat(trace, List.of(cs("max["), genPExp2(resPath, exps.get(0)), cs("]")));
+            return cat(trace, List.of(cs("max["), genPExp2(resPath, exps.get(0), raw), cs("]")));
         }
         if (exps.size() == 2 && exps.get(0).exp() instanceof IClaferId id && !id.local()) {
             if (op.equals(iJoin) && id.sident().equals(thisIdent)) {
-                return cat(trace, List.of(cs("this."), optBrArg(resPath, exps.get(1))));
+                return cat(trace, List.of(cs("this."), optBrArg(resPath, exps.get(1), raw)));
             }
             if (op.equals(iJoin) && id.sident().equals(rootIdent)) {
-                return genPExp2(resPath, exps.get(1));
+                return genPExp2(resPath, exps.get(1), raw);
             }
         }
         if (exps.size() == 1) {
             PExp e1 = exps.get(0);
             Optional<String> pe = parentExists(resPath);
             if (op.equals(iInitially)) {
-                return cat(trace, List.of(cs("(" + appearsNow(resPath) + ") implies "), brArg(genPExp2(resPath, e1))));
+                return cat(trace, List.of(cs("(" + appearsNow(resPath) + ") implies "), brArg(genPExp2(resPath, e1, raw))));
             }
             if (op.equals(iFinally)) {
                 return cat(trace, List.of(cs("(some " + thisAlive(resPath) + " and after no " + thisAlive(resPath)
-                        + ") implies "), brArg(genPExp2(resPath, e1))));
+                        + ") implies "), brArg(genPExp2(resPath, e1, raw))));
             }
             if (pe.isPresent()) {
                 String p = pe.get();
-                Concat e = brArg(genPExp2(resPath, e1));
+                Concat e = brArg(genPExp2(resPath, e1, raw));
                 switch (op) {
                     case iX:
                         return cat(trace, List.of(cs("after (not " + p + " or "), e, cs(")")));
@@ -1192,7 +1202,7 @@ final class AlloyLtl {
                         break;
                 }
             } else if (op.equals(iWeakPrevious)) {
-                return cat(trace, List.of(cs("not before not "), brArg(genPExp2(resPath, e1))));
+                return cat(trace, List.of(cs("not before not "), brArg(genPExp2(resPath, e1, raw))));
             }
         }
         if (exps.size() == 2) {
@@ -1201,24 +1211,24 @@ final class AlloyLtl {
                 String p = pe.get();
                 switch (op) {
                     case iU:
-                        return cat(trace, List.of(cs("(" + p + " and "), brArg(genPExp2(resPath, exps.get(0))),
-                                cs(") until (not " + p + " or "), brArg(genPExp2(resPath, exps.get(1))), cs(")")));
+                        return cat(trace, List.of(cs("(" + p + " and "), brArg(genPExp2(resPath, exps.get(0), raw)),
+                                cs(") until (not " + p + " or "), brArg(genPExp2(resPath, exps.get(1), raw)), cs(")")));
                     case iSince:
-                        return cat(trace, List.of(cs("(" + p + " and "), brArg(genPExp2(resPath, exps.get(0))),
-                                cs(") since (" + p + " and "), brArg(genPExp2(resPath, exps.get(1))), cs(")")));
+                        return cat(trace, List.of(cs("(" + p + " and "), brArg(genPExp2(resPath, exps.get(0), raw)),
+                                cs(") since (" + p + " and "), brArg(genPExp2(resPath, exps.get(1), raw)), cs(")")));
                     case iTriggered:
                         return cat(trace, List.of(cs("not ((" + p + " and not "),
-                                brArg(genPExp2(resPath, exps.get(0))), cs(") since (" + p + " and not "),
-                                brArg(genPExp2(resPath, exps.get(1))), cs("))")));
+                                brArg(genPExp2(resPath, exps.get(0), raw)), cs(") since (" + p + " and not "),
+                                brArg(genPExp2(resPath, exps.get(1), raw)), cs("))")));
                     default:
                         break;
                 }
             }
         }
         if (op.equals(iSumSet)) {
-            return genIFunExp(pid, resPath, new IFunExp("sum'", List.of(removeright(exps.get(0)), getRight(exps.get(0)))));
+            return genIFunExp(pid, resPath, new IFunExp("sum'", List.of(removeright(exps.get(0)), getRight(exps.get(0)))), raw);
         }
-        List<Concat> exps2 = exps.stream().map(e -> optBrArg(resPath, e)).toList();
+        List<Concat> exps2 = exps.stream().map(e -> optBrArg(resPath, e, raw)).toList();
         List<Concat> ops;
         List<Concat> parts;
         if (op.equals("sum'")) {
@@ -1240,11 +1250,11 @@ final class AlloyLtl {
         return cat(trace, parts);
     }
 
-    private Concat optBrArg(List<String> resPath, PExp x) {
+    private Concat optBrArg(List<String> resPath, PExp x, boolean raw) {
         if (x.exp() instanceof IClaferId || x.exp() instanceof IInt) {
-            return genPExp2(resPath, x);
+            return genPExp2(resPath, x, raw);
         }
-        return brArg(genPExp2(resPath, x));
+        return brArg(genPExp2(resPath, x, raw));
     }
 
     private static List<Concat> interleave(List<Concat> xs, List<Concat> ys) {
@@ -1401,9 +1411,9 @@ final class AlloyLtl {
         };
     }
 
-    private Concat genDecl(List<String> resPath, IDecl x) {
+    private Concat genDecl(List<String> resPath, IDecl x, boolean raw) {
         return cconcat(cs(x.isDisj() ? "disj" : ""), cs(" "), cs(String.join(", ", x.decls())), cs(" : "),
-                genPExp(resPath, x.body()));
+                raw ? genPExpRaw(resPath, x.body()) : genPExp(resPath, x.body()));
     }
 
     private static PExp removeright(PExp p) {
