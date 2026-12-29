@@ -50,13 +50,17 @@ import org.clafer.choco.constraint.propagator.PropJoinInjectiveRelationCard;
 import org.clafer.choco.constraint.propagator.PropJoinRelation;
 import org.clafer.choco.constraint.propagator.PropDecimalDiv;
 import org.clafer.choco.constraint.propagator.PropDecimalMul;
+import org.clafer.choco.constraint.propagator.PropDivLong;
 import org.clafer.choco.constraint.propagator.PropLength;
 import org.clafer.choco.constraint.propagator.PropLexChainChannel;
 import org.clafer.choco.constraint.propagator.PropLone;
 import org.clafer.choco.constraint.propagator.PropMask;
 import org.clafer.choco.constraint.propagator.PropMaskCard;
+import org.clafer.choco.constraint.propagator.PropModLong;
 import org.clafer.choco.constraint.propagator.PropMulCompareLong;
+import org.clafer.choco.constraint.propagator.PropNotDivLong;
 import org.clafer.choco.constraint.propagator.PropNotEqualXY_Z;
+import org.clafer.choco.constraint.propagator.PropNotModLong;
 import org.clafer.choco.constraint.propagator.PropOne;
 import org.clafer.choco.constraint.propagator.PropOr;
 import org.clafer.choco.constraint.propagator.PropProductCompareLong;
@@ -1273,6 +1277,42 @@ public class Constraints {
             @Override
             protected Constraint makeOpposite() {
                 return squareCompareLong(root, PropSquareCompareLong.Op.NQ, product);
+            }
+        };
+    }
+
+    public static Constraint divLong(IntVar dividend, IntVar divisor, IntVar quotient) {
+        return new Constraint("DIV", new PropDivLong(dividend, divisor, quotient)) {
+            @Override
+            protected Constraint makeOpposite() {
+                return notDivLong(dividend, divisor, quotient);
+            }
+        };
+    }
+
+    public static Constraint notDivLong(IntVar dividend, IntVar divisor, IntVar quotient) {
+        return new Constraint("NOT_DIV", new PropNotDivLong(dividend, divisor, quotient)) {
+            @Override
+            protected Constraint makeOpposite() {
+                return divLong(dividend, divisor, quotient);
+            }
+        };
+    }
+
+    public static Constraint modLong(IntVar dividend, IntVar divisor, IntVar remainder) {
+        return new Constraint("MOD", new PropModLong(dividend, divisor, remainder)) {
+            @Override
+            protected Constraint makeOpposite() {
+                return notModLong(dividend, divisor, remainder);
+            }
+        };
+    }
+
+    public static Constraint notModLong(IntVar dividend, IntVar divisor, IntVar remainder) {
+        return new Constraint("NOT_MOD", new PropNotModLong(dividend, divisor, remainder)) {
+            @Override
+            protected Constraint makeOpposite() {
+                return modLong(dividend, divisor, remainder);
             }
         };
     }

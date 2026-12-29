@@ -2270,8 +2270,21 @@ public class IrCompiler {
         if (hasDuplicateBaseVar(vars)) {
             return false;
         }
+        // Choco's 32-bit arithm/sum/scalar propagators shift rhs by +/- 1 for strict/opposite
+        // comparisons, subtract individual terms from rhs, and divide with +/- (|c|-1).
+        // Reject views, instantiated vars, and duplicates here so _scalarLong normalizes them
+        // in exact 64-bit arithmetic before deciding between 32-bit scalar and PropScalarWithLong.
+        try {
+            if (!fitsStrictInt(Math.addExact(rhs, 1L)) || !fitsStrictInt(Math.subtractExact(rhs, 1L))) {
+                return false;
+            }
+        } catch (ArithmeticException e) {
+            return false;
+        }
         long sumLB = 0;
         long sumUB = 0;
+        long[] tLos = new long[vars.length];
+        long[] tHis = new long[vars.length];
         for (int i = 0; i < vars.length; i++) {
             long c = coeffs[i];
             if (c == 0) {
@@ -2281,7 +2294,7 @@ public class IrCompiler {
                 return false;
             }
             IntVar v = vars[i];
-            if (v instanceof IntAffineView) {
+            if (v instanceof IntAffineView || v.isInstantiated()) {
                 return false;
             }
             long lb = v.getLB();
@@ -2294,6 +2307,8 @@ public class IrCompiler {
                 if (!fitsStrictInt(tLo) || !fitsStrictInt(tHi) || !fitsStrictInt(Math.subtractExact(tHi, tLo))) {
                     return false;
                 }
+                tLos[i] = tLo;
+                tHis[i] = tHi;
                 sumLB = Math.addExact(sumLB, tLo);
                 sumUB = Math.addExact(sumUB, tHi);
             } catch (ArithmeticException e) {
@@ -2304,33 +2319,41 @@ public class IrCompiler {
             }
         }
         try {
-            return fitsStrictInt(Math.subtractExact(rhs, sumLB))
-                    && fitsStrictInt(Math.subtractExact(sumUB, rhs));
+            long slackHi = Math.subtractExact(rhs, sumLB);
+            long slackLo = Math.subtractExact(sumUB, rhs);
+            if (!fitsStrictInt(slackHi) || !fitsStrictInt(slackLo)
+                    || !fitsStrictInt(Math.addExact(slackHi, 1L))
+                    || !fitsStrictInt(Math.subtractExact(slackHi, 1L))
+                    || !fitsStrictInt(Math.addExact(slackLo, 1L))
+                    || !fitsStrictInt(Math.subtractExact(slackLo, 1L))) {
+                return false;
+            }
+            for (int i = 0; i < vars.length; i++) {
+                if (coeffs[i] == 0) {
+                    continue;
+                }
+                long margin = Math.abs(coeffs[i]);
+                long otherLo = Math.subtractExact(sumLB, tLos[i]);
+                long otherHi = Math.subtractExact(sumUB, tHis[i]);
+                long diffLo = Math.subtractExact(rhs, otherLo);
+                long diffHi = Math.subtractExact(rhs, otherHi);
+                if (!fitsStrictInt(diffLo) || !fitsStrictInt(diffHi)
+                        || !fitsStrictInt(Math.addExact(diffLo, margin))
+                        || !fitsStrictInt(Math.subtractExact(diffLo, margin))
+                        || !fitsStrictInt(Math.addExact(diffHi, margin))
+                        || !fitsStrictInt(Math.subtractExact(diffHi, margin))) {
+                    return false;
+                }
+            }
+            return true;
         } catch (ArithmeticException e) {
             return false;
         }
     }
 
     private Constraint _scalarLong(IntVar[] rawVars, long[] rawCoeffs, String op, long rawRhs) {
-        if (fitsScalarInt32(rawVars, rawCoeffs, rawRhs)) {
-            int[] intCoeffs = new int[rawCoeffs.length];
-            boolean allOnes = true;
-            for (int i = 0; i < rawCoeffs.length; i++) {
-                intCoeffs[i] = (int) rawCoeffs[i];
-                if (intCoeffs[i] != 1) {
-                    allOnes = false;
-                }
-            }
-            if (allOnes && rawVars.length > 0) {
-                return _sumInt32(rawVars, op, (int) rawRhs);
-            }
-            if (rawVars.length > 0) {
-                return model.scalar(rawVars, intCoeffs, op, (int) rawRhs);
-            }
-        }
-
-        // Normalize into distinct underlying IntVars in exact 64-bit arithmetic and
-        // delegate directly to PropScalarWithLong, bypassing Choco's 32-bit IntLinCombFactory paths.
+        // Normalize into distinct non-instantiated underlying IntVars in exact 64-bit arithmetic
+        // before deciding whether Choco's 32-bit sum/scalar propagators are overflow-free.
         Map<Integer, IntVar> varById = new LinkedHashMap<>();
         Map<Integer, Long> coeffById = new LinkedHashMap<>();
         long rhs = rawRhs;
@@ -2374,6 +2397,28 @@ public class IrCompiler {
         }
 
         int n = varById.size();
+        IntVar[] normVars = new IntVar[n];
+        long[] normCoeffs = new long[n];
+        int idx = 0;
+        for (Map.Entry<Integer, IntVar> entry : varById.entrySet()) {
+            normVars[idx] = entry.getValue();
+            normCoeffs[idx] = coeffById.get(entry.getKey());
+            idx++;
+        }
+        if (fitsScalarInt32(normVars, normCoeffs, rhs)) {
+            int[] intCoeffs = new int[n];
+            boolean allOnes = true;
+            for (int i = 0; i < n; i++) {
+                intCoeffs[i] = (int) normCoeffs[i];
+                if (intCoeffs[i] != 1) {
+                    allOnes = false;
+                }
+            }
+            if (allOnes) {
+                return _sumInt32(normVars, op, (int) rhs);
+            }
+            return model.scalar(normVars, intCoeffs, op, (int) rhs);
+        }
         IntVar[] sortedVars = new IntVar[n];
         long[] sortedCoeffs = new long[n];
         int pos = 0;
@@ -2536,10 +2581,15 @@ public class IrCompiler {
     }
 
     private Constraint _div(IntVar dividend, IntVar divisor, IntVar quotient) {
-        return model.div(dividend, divisor, quotient);
+        return Constraints.divLong(dividend, divisor, quotient);
     }
 
     private Constraint _mod(IntVar dividend, IntVar divisor, IntVar remainder) {
+        if (!dividend.hasEnumeratedDomain() || !divisor.hasEnumeratedDomain() || !remainder.hasEnumeratedDomain()
+                || divisor.getLB() <= -100_000 || divisor.getUB() >= 100_000
+                || dividend.getLB() <= -100_000 || dividend.getUB() >= 100_000) {
+            return Constraints.modLong(dividend, divisor, remainder);
+        }
         if (divisor.contains(0)) {
             model.post(_arithm(divisor, "!=", 0));
         }
@@ -2608,12 +2658,25 @@ public class IrCompiler {
             return _scalarLong(new IntVar[]{var1, var2}, new long[]{1L, -1L}, op, 0L);
         }
         if (var2.isInstantiated()) {
-            return model.arithm(var1, op, var2.getValue());
+            return _arithm(var1, op, var2.getValue());
+        }
+        if (var1.isInstantiated()) {
+            String flipped = switch (Operator.get(op)) {
+                case LT -> ">";
+                case LE -> ">=";
+                case GT -> "<";
+                case GE -> "<=";
+                default -> op;
+            };
+            return _arithm(var2, flipped, var1.getValue());
         }
         return model.arithm(var1, op, var2);
     }
 
     private Constraint _arithm(IntVar var1, String op, int c) {
+        if (!fitsStrictInt((long) c + 1L) || !fitsStrictInt((long) c - 1L)) {
+            return _scalarLong(new IntVar[]{var1}, new long[]{1L}, op, c);
+        }
         return model.arithm(var1, op, c);
     }
 
