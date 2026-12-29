@@ -7,6 +7,7 @@ import org.clafer.ast.*;
 import org.clafer.ast.analysis.Format;
 import org.clafer.compiler.ClaferAsserter;
 import org.clafer.compiler.ClaferCompiler;
+import org.clafer.compiler.ClaferOptimizer;
 import org.clafer.compiler.ClaferOption;
 import org.clafer.compiler.ClaferSolver;
 import org.clafer.compiler.ClaferUnsat;
@@ -273,5 +274,290 @@ public class SingletonOwnerGridTest {
             assertTrue("Second priority bucket must contain only other vars: " + v, v.getName().contains("other"));
         }
         assertEquals(16, count(solver));
+
+        // Custom branchingPriority placing a SingletonGroup leaf ahead of a sibling reference stays respected.
+        var refFixture = fixture();
+        var num = refFixture.row.addChild("num").withCard(1, 1).refTo(IntType);
+        var refOpt = ClaferOption.Default.setBranchingPriority(Set.of(refFixture.cell), Set.of(num));
+        var refScope = Scope.defaultScope(2).setScope(refFixture.a, 1).setScope(refFixture.b, 1)
+                .intLow(0).intHigh(1).toScope();
+        var refSolver = ClaferCompiler.compile(refFixture.model, refScope, refOpt);
+        assertEquals(Format.SingletonGroup, format(refSolver, refFixture.cell));
+        var refSearch = refSolver.getInternalSolver().getSearch();
+        assertTrue(refSearch instanceof StrategiesSequencer);
+        var refBuckets = ((StrategiesSequencer) refSearch).getStrategies();
+        assertEquals(2, refBuckets.length);
+        for (var v : refBuckets[0].getVariables()) {
+            assertTrue("First priority bucket must contain only cell vars: " + v, v.getName().contains("cell"));
+        }
+        for (var v : refBuckets[1].getVariables()) {
+            assertTrue("Second priority bucket must contain only num vars: " + v, v.getName().contains("num"));
+        }
+        assertEquals(16, count(refSolver));
+    }
+
+    private static void verifyDeBruijn64(String source) {
+        var input = ToIr.toIr(source);
+        assertEquals(List.of(), input.messages());
+        var ast = ToAst.toAst(input.model());
+        assertEquals(List.of(), ast.diagnostics());
+        var scope = ScopeFile.parse(input.scopes().orElseThrow().scopeFile(), "model.cfr-scope")
+                .applyTo(Scope.defaultScope(4).intLow(0).intHigh(127).toScope(), ast.model());
+        ClaferSolver solver = ClaferCompiler.compile(ast.model(), scope);
+        var analysis = solver.getSolutionMap().getAstSolution().getAnalysis();
+        for (var c : analysis.getConcreteClafers()) {
+            if (c.getName().endsWith("bit")) {
+                assertEquals(Format.SingletonGroup, analysis.getFormat(c));
+            }
+        }
+        assertTrue("64-bit de Bruijn model must solve quickly", solver.find());
+        var inst = solver.instance();
+        int[] bits = new int[64];
+        int[] windows = new int[64];
+        java.util.Arrays.fill(windows, -1);
+        for (var top : inst.getTopClafers()) {
+            String name = top.getType().getName();
+            if (!name.startsWith("p_")) continue;
+            int idx = Integer.parseInt(name.substring(2));
+            for (var child : top.getChildren()) {
+                String cn = child.getType().getName();
+                if (cn.endsWith("bit")) bits[idx] = 1;
+                else if (cn.endsWith("window")) windows[idx] = (Integer) child.getRef();
+            }
+        }
+        assertEquals("Sign bit p[63].bit must be 0", 0, bits[63]);
+        java.util.Set<Integer> seen = new java.util.HashSet<>();
+        for (int i = 0; i < 64; i++) {
+            int expected = 0;
+            for (int k = 0; k < 6 && i + k < 64; k++) {
+                expected |= (bits[i + k] << k);
+            }
+            assertEquals("Window mismatch at position " + i, expected, windows[i]);
+            assertTrue("Duplicate window value " + windows[i], seen.add(windows[i]));
+        }
+        assertEquals(64, seen.size());
+    }
+
+    @Test(timeout = 15000) public void deBruijnWeightedAndRecursiveSolveQuickly() {
+        // Regression test for #350: 1D SingletonGroup chain must not be scrambled by boundary degree drops.
+        String weighted = """
+                //# OPTIONS --minint=0 --maxint=127
+                abstract Position
+                  bit ?
+                  window -> integer
+                  [ 0 <= window && window <= 63 ]
+                  successor -> Position ?
+                p[64] : Position
+                for i in 0..62
+                  [ p[i].successor = p[i + 1] ]
+                [ no p[63].successor ]
+                [ all p : Position | p.window.dref = (
+                    1 * #(p.bit)
+                  + 2 * #(p.successor.bit)
+                  + 4 * #(p.successor.successor.bit)
+                  + 8 * #(p.successor.successor.successor.bit)
+                  + 16 * #(p.successor.successor.successor.successor.bit)
+                  + 32 * #(p.successor.successor.successor.successor.successor.bit)) ]
+                [ no p[63].bit ]
+                [ #Position.window.dref = 64 ]
+                """;
+        verifyDeBruijn64(weighted);
+
+        // Regression test for #351: sibling integer references reduced to domain size 2 win FRBA ties ahead of Boolean leaves.
+        String recursive = """
+                //# OPTIONS --minint=0 --maxint=127
+                abstract Position
+                  bit ?
+                  window -> integer
+                  [ 0 <= window && window <= 63 ]
+                  successor -> Position ?
+                p[64] : Position
+                for i in 0..62
+                  [ p[i].successor = p[i + 1] ]
+                [ no p[63].successor ]
+                [ all p : Position | (some p.successor => p.window.dref = (#p.bit + 2 * (p.successor.window.dref % 32))) ]
+                [ all p : Position | (no p.successor => p.window.dref = #p.bit) ]
+                [ no p[63].bit ]
+                [ #Position.window.dref = 64 ]
+                """;
+        verifyDeBruijn64(recursive);
+    }
+
+    @Test(timeout = 15000) public void transposedBalancedGrayAndGrayOptimizeSolveQuickly() {
+        // Regression test for #334: transposed balanced 4-bit Gray code (8 owners x 16 fields).
+        String transposed = """
+                //# OPTIONS --minint=0 --maxint=20
+                abstract Row
+                  c[16] ?
+                r[8] : Row
+                for i in 0..14
+                  for j in (i + 1)..15
+                    [ some bit in 0..3 | (r[bit].c[i] && no r[bit].c[j]) || (no r[bit].c[i] && r[bit].c[j]) ]
+                for word in 0..15
+                  [ one (r[4].c[word] ++ r[5].c[word] ++ r[6].c[word] ++ r[7].c[word]) ]
+                  for bit in 0..3
+                    [ r[bit + 4].c[word] <=> ((r[bit].c[word] && no r[bit].c[(word + 1) % 16]) || (no r[bit].c[word] && r[bit].c[(word + 1) % 16])) ]
+                for bit in 0..3
+                  [ #r[bit + 4].c[*] <= 4 ]
+                """;
+        var tSolver = compile(transposed);
+        assertTrue("Transposed balanced 4-bit Gray code must solve quickly", tSolver.find());
+        var tInst = tSolver.instance();
+        int[] tBits = new int[16];
+        int[] tFlips = new int[4];
+        for (var top : tInst.getTopClafers()) {
+            String name = top.getType().getName();
+            if (!name.startsWith("r_")) continue;
+            int row = Integer.parseInt(name.substring(2));
+            for (var child : top.getChildren()) {
+                String cn = child.getType().getName();
+                int word = Integer.parseInt(cn.substring(cn.lastIndexOf('_') + 1));
+                if (row < 4) tBits[word] |= (1 << row);
+                else tFlips[row - 4]++;
+            }
+        }
+        java.util.Set<Integer> tSeen = new java.util.HashSet<>();
+        for (int w = 0; w < 16; w++) {
+            assertTrue("Duplicate word " + tBits[w], tSeen.add(tBits[w]));
+            assertEquals("Adjacent words must differ in 1 bit", 1, Integer.bitCount(tBits[w] ^ tBits[(w + 1) % 16]));
+        }
+        assertEquals(16, tSeen.size());
+        for (int b = 0; b < 4; b++) {
+            assertEquals("Each bit must flip 4 times", 4, tFlips[b]);
+        }
+
+        // Regression test for #334: gray-4-optimize must find optimum 4 and all 384 balanced cycles quickly.
+        String optimize = """
+                //# OPTIONS --minint=0 --maxint=20
+                abstract Row
+                  val -> integer
+                  b[4] ?
+                  ch[4] ?
+                  [ val = (#b[0]) + 2 * (#b[1]) + 4 * (#b[2]) + 8 * (#b[3]) ]
+                  [ one ch ]
+                r[16] : Row
+                [ all disj a; b : Row | a.val != b.val ]
+                [ r[0].val = 0 ]
+                for row in 0..15
+                  for bit in 0..3
+                    [ r[row].ch[bit] <=> ((r[row].b[bit] && no r[(row + 1) % 16].b[bit]) || (no r[row].b[bit] && r[(row + 1) % 16].b[bit])) ]
+                maxChanges -> integer
+                  [ this >= 0 && this <= 16 ]
+                for bit in 0..3
+                  [ #r[*].ch[bit] <= maxChanges ]
+                << minimize maxChanges >>
+                """;
+        var optInput = ToIr.toIr(optimize);
+        assertEquals(List.of(), optInput.messages());
+        var optAst = ToAst.toAst(optInput.model());
+        assertEquals(List.of(), optAst.diagnostics());
+        var optScope = ScopeFile.parse(optInput.scopes().orElseThrow().scopeFile(), "model.cfr-scope")
+                .applyTo(Scope.defaultScope(4).intLow(0).intHigh(20).toScope(), optAst.model());
+        ClaferOptimizer optimizer = ClaferCompiler.compile(optAst.model(), optScope, optAst.objectives());
+        assertTrue("gray-4-optimize must find optimum", optimizer.find());
+        assertEquals(4, optimizer.optimalValues()[0]);
+        int optCount = 1;
+        while (optimizer.find()) {
+            assertEquals(4, optimizer.optimalValues()[0]);
+            optCount++;
+        }
+        assertEquals(384, optCount);
+    }
+
+    @Test(timeout = 15000) public void uncoupledGridKeepsNaturalOrderAndFailureRateSelectorBreaksTiesAndSurvivesReset() {
+        // Uncoupled 2D SingletonGroup grid (e.g. Wires inputs/outputs with only binary/ternary gate links)
+        // must keep natural declaration order without degree-sorting outputs ahead of inputs.
+        String wires = """
+                abstract Wires
+                  x[4] ?
+                inputs : Wires
+                outputs : Wires
+                [ outputs.x[0] <=> (inputs.x[0] && inputs.x[1]) ]
+                [ outputs.x[1] <=> (inputs.x[0] || inputs.x[1]) ]
+                [ outputs.x[2] <=> (inputs.x[2] && inputs.x[3]) ]
+                [ outputs.x[3] <=> (inputs.x[2] || inputs.x[3]) ]
+                [ (outputs.x[0] && !outputs.x[1]) || (outputs.x[1] && !outputs.x[2]) || (outputs.x[2] && !outputs.x[3]) ]
+                """;
+        var wSolver = compile(wires);
+        var wMap = wSolver.getSolutionMap();
+        var wAnalysis = wMap.getAstSolution().getAnalysis();
+        org.chocosolver.solver.variables.IntVar inputX0 = null;
+        org.chocosolver.solver.variables.IntVar outputX0 = null;
+        for (var c : wAnalysis.getConcreteClafers()) {
+            if (c.getName().endsWith("x_0")) {
+                assertEquals(Format.SingletonGroup, wAnalysis.getFormat(c));
+                var mvs = wMap.getAstSolution().getMemberVars(c);
+                inputX0 = wMap.getIrSolution().getVar(mvs[0]).getRight();
+                outputX0 = wMap.getIrSolution().getVar(mvs[1]).getRight();
+            }
+        }
+        assertNotNull("Expected inputs.x[0] and outputs.x[0] decision vars", inputX0);
+        assertNotNull("Expected inputs.x[0] and outputs.x[0] decision vars", outputX0);
+        var vars = wSolver.getInternalSolver().getSearch().getVariables();
+        int inputIdx = java.util.Arrays.asList(vars).indexOf(inputX0);
+        int outputIdx = java.util.Arrays.asList(vars).indexOf(outputX0);
+        assertTrue("Expected inputs and outputs in decision vars", inputIdx >= 0 && outputIdx >= 0);
+        assertTrue("Uncoupled grid must keep inputs ahead of outputs without degree scrambling",
+                inputIdx < outputIdx);
+        assertEquals(9, count(wSolver));
+
+        // Direct check on ClaferCompiler's FRBA search strategy:
+        // On equal initial FRBA score (both domain size 2), a non-Boolean IntVar beats a BoolVar
+        // even when the BoolVar appears earlier in the decision variable array (#351), and
+        // the contradiction monitor survives solver.hardReset() + setSearch(strat) cleanly.
+        var tieSolver = compile("a ?\nb -> integer\n[ b >= 1 && b <= 2 ]\n");
+        var internal = tieSolver.getInternalSolver();
+        var strat = internal.getSearch();
+        assertTrue("Expected BoolVar a ahead of IntVar b in decision variables",
+                strat.getVariables()[0] instanceof org.chocosolver.solver.variables.BoolVar);
+        var firstDecision = strat.getDecision();
+        assertNotNull(firstDecision);
+        assertFalse("Non-Boolean IntVar must win equal-score FRBA tie over BoolVar",
+                firstDecision.getDecisionVariable() instanceof org.chocosolver.solver.variables.BoolVar);
+        assertEquals(4, count(tieSolver));
+        internal.hardReset();
+        internal.setSearch(strat);
+        int secondPass = 0;
+        while (internal.solve()) secondPass++;
+        assertEquals(4, secondPass);
+    }
+
+    @Test(timeout = 15000) public void nonSingletonSiblingOfOwnerCoupledGridRemainsInDecisionVars() {
+        // An owner-coupled 2D SingletonGroup grid (ch[3] ? with [ one ch ]) under the same parent
+        // as an unconstrained non-SingletonGroup child (x -> integer) must keep x's decision vars
+        // in the search strategy so every solution instantiates x and enumerates all 3^2 * 2^2 = 36 instances.
+        String source = """
+                //# OPTIONS --minint=0 --maxint=1
+                abstract Row
+                  x -> integer
+                  [ x >= 0 && x <= 1 ]
+                  ch[3] ?
+                  [ one ch ]
+                r[2] : Row
+                """;
+        var solver = compile(source);
+        var map = solver.getSolutionMap();
+        var analysis = map.getAstSolution().getAnalysis();
+        java.util.List<org.chocosolver.solver.variables.IntVar> xVars = new java.util.ArrayList<>();
+        for (var c : analysis.getConcreteClafers()) {
+            if (c.getName().endsWith("x") && c.hasRef()) {
+                for (var rv : map.getAstSolution().getRefVars(c.getRef().getSourceType())) {
+                    var ev = map.getIrSolution().getVar(rv);
+                    if (ev.isRight()) xVars.add(ev.getRight());
+                }
+            }
+        }
+        assertEquals(2, xVars.size());
+        var searchVars = java.util.Arrays.asList(solver.getInternalSolver().getSearch().getVariables());
+        for (var xv : xVars) {
+            assertTrue("Non-SingletonGroup sibling var must remain in search variables: " + xv,
+                    searchVars.contains(xv));
+        }
+        int total = 0;
+        while (solver.find()) {
+            assertNotNull("solver.instance() must decode instantiated x values", solver.instance());
+            total++;
+        }
+        assertEquals(36, total);
     }
 }

@@ -1,0 +1,1 @@
+Deduplicated coalesced Choco decision variables, replaced `SingletonGroup` degree-sorting with strict intra-owner coupling orientation (preserving natural order on 1D chains, transposed grids, and uncoupled grids like `presence-32-counterexample`), and refined FRBA tie-breaking to prefer propagated non-Boolean `IntVar`s over `BoolVar`s (fixes #334, #350, #351).
