@@ -2006,11 +2006,25 @@ public class Irs {
         if (dividend.isConstant() && divisor.isConstant()) {
             return constant(dividend.getLowBound() % divisor.getLowBound());
         }
-        int low = divisor.getDomain().getLowBound();
-        int high = divisor.getDomain().getHighBound();
-        int min = Math.min(-Math.abs(low), -Math.abs(high));
-        int max = Math.max(Math.abs(low), Math.abs(high));
-        return new IrMod(dividend, divisor, boundDomain(min, max));
+        long dLow = divisor.getDomain().getLowBound();
+        long dHigh = divisor.getDomain().getHighBound();
+        long maxAbsD = Math.max(Math.abs(dLow), Math.abs(dHigh));
+        long limit = maxAbsD - 1L;
+        long nLo = dividend.getDomain().getLowBound();
+        long nHi = dividend.getDomain().getHighBound();
+        long min;
+        long max;
+        if (nLo >= 0L) {
+            min = 0L;
+            max = Math.min(nHi, limit);
+        } else if (nHi <= 0L) {
+            min = Math.max(nLo, -limit);
+            max = 0L;
+        } else {
+            min = Math.max(nLo, -limit);
+            max = Math.min(nHi, limit);
+        }
+        return new IrMod(dividend, divisor, boundDomain((int) min, (int) max));
     }
 
     public static IrIntExpr element(IrIntExpr[] array, IrIntExpr index) {
