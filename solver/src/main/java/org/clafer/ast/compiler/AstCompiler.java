@@ -1044,11 +1044,13 @@ public class AstCompiler {
         Check.noNulls(members);
         memberships.put(clafer, members);
 
-        IrIntVar[] bounds = new IrIntVar[childSet.length];
-        for (int i = 0; i < bounds.length; i++) {
-            bounds[i] = boundInt("bounds" + clafer.getName() + "#" + i, 0, members.length);
+        if (fullSymmetryBreaking) {
+            IrIntVar[] bounds = new IrIntVar[childSet.length];
+            for (int i = 0; i < bounds.length; i++) {
+                bounds[i] = boundInt("bounds" + clafer.getName() + "#" + i, 0, members.length);
+            }
+            siblingBounds.put(clafer, bounds);
         }
-        siblingBounds.put(clafer, bounds);
     }
 
     private void constrainLowGroupConcrete(AstConcreteClafer clafer) {
