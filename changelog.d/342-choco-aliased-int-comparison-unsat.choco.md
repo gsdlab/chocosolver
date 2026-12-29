@@ -1,0 +1,1 @@
+Fixed Choco IR compilation of aliased integer comparisons (such as `e < e` and `(r.dref.x + 1) <= r.dref.x`) to route duplicate base variables through exact 64-bit normalization in `_scalarLong` after operand compilation, reporting clean UNSAT while preserving partial-operand validity (fixes #342).
