@@ -147,4 +147,96 @@ public class AlloyUnsatDiagnosticsTest {
         assertFalse(core, core.contains("has a solution"));
         fixture.backend.quit();
     }
+
+    @Test(timeout = 60000) public void letBodyConjunctionProducesUnsatCoreAndPreservesSurvivingConjuncts() throws Exception {
+        // Exact #348 reproducer: conjunction inside a global let body must explain UNSAT without crashing.
+        var basic = new Fixture("""
+                a
+                  b ?
+                [ let i = #a.b in (i = 1 && i = 0) ]
+                """);
+        try {
+            assertTrue(basic.session.isUnsatisfiable());
+            assertNull(basic.backend.next(basic.io));
+            String out = basic.text();
+            assertFalse(out, out.contains("Cannot remove constraint"));
+            if (solver.prover()) {
+                assertTrue(out, out.contains("near-miss example"));
+                assertTrue(out, out.contains("model.cfr:3:"));
+            } else {
+                assertTrue(out, out.contains("model is unsatisfiable"));
+            }
+        } finally {
+            basic.backend.quit();
+        }
+
+        // Nested let with a surviving conjunct: removing one contradicting conjunct must keep `j = 1`,
+        // so the near-miss example must still contain `c` (not drop the whole enclosing let).
+        var nested = new Fixture("""
+                a
+                  b ?
+                  c ?
+                [ let i = #a.b in let j = #a.c in (i = 1 && i = 0 && j = 1) ]
+                """);
+        try {
+            assertTrue(nested.session.isUnsatisfiable());
+            assertNull(nested.backend.next(nested.io));
+            String out = nested.text();
+            if (solver.prover()) {
+                assertTrue("Expected near-miss example:\n" + out, out.contains("near-miss example"));
+                assertTrue("Expected surviving conjunct `j = 1` to keep `c` in near-miss:\n" + out,
+                        out.contains("  c"));
+            }
+        } finally {
+            nested.backend.quit();
+        }
+
+        // Local let conjunction on a multi-instance owner exercises local-constraint unsat core & near-miss.
+        var local = new Fixture("""
+                a 2
+                  b ?
+                  c ?
+                  [ let i = #this.b in (i = 1 && i = 0 && some this.c) ]
+                """);
+        try {
+            assertTrue(local.session.isUnsatisfiable());
+            assertNull(local.backend.next(local.io));
+            String out = local.text();
+            assertFalse(out, out.contains("Cannot remove constraint"));
+            if (solver.prover()) {
+                assertTrue("Expected near-miss example for local let:\n" + out, out.contains("near-miss example"));
+                String core = local.command("u");
+                assertTrue("Expected local let constraint in unsat core:\n" + core, core.contains("model.cfr:4:"));
+            }
+        } finally {
+            local.backend.quit();
+        }
+
+        // Satisfiable let control: must still produce the valid instance (not falsely UNSAT).
+        var satLet = new Fixture("""
+                a
+                  b ?
+                  c ?
+                [ let i = #a.b in (i = 1 && some a.c) ]
+                """);
+        try {
+            assertFalse(satLet.session.isUnsatisfiable());
+            var shown = satLet.backend.next(satLet.io);
+            assertNotNull(shown);
+            String rendered = org.clafer.ig.SolutionView.solutionText(shown.solution());
+            assertTrue(rendered, rendered.contains("  b"));
+            assertTrue(rendered, rendered.contains("  c"));
+        } finally {
+            satLet.backend.quit();
+        }
+
+        // tryRemoveConstraint returns false on a non-existent span while removeConstraint still throws.
+        var spanCheck = new Fixture("a\n  b ?\n[ some a.b ]\n[ no a.b ]\n");
+        try {
+            assertFalse(spanCheck.session.tryRemoveConstraint(999, 1, 999, 2));
+            assertThrows(IllegalStateException.class, () -> spanCheck.session.removeConstraint(999, 1, 999, 2));
+        } finally {
+            spanCheck.backend.quit();
+        }
+    }
 }

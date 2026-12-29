@@ -509,10 +509,6 @@ public final class AlloyBackend implements Backend {
         return out;
     }
 
-    private static Optional<Constraint> first(List<Optional<Constraint>> cs) {
-        return cs.stream().filter(Optional::isPresent).map(Optional::get).findFirst();
-    }
-
     private static List<Constraint> present(List<Optional<Constraint>> cs) {
         return cs.stream().filter(Optional::isPresent).map(Optional::get).toList();
     }
@@ -544,15 +540,21 @@ public final class AlloyBackend implements Backend {
         try {
             List<int[]> core = session.unsatCore();
             while (true) {
-                Optional<Constraint> remove = first(findRemovable(core));
-                if (remove.isEmpty()) {
+                Constraint removedNow = null;
+                for (Constraint candidate : present(findRemovable(core))) {
+                    Range r = candidate.range();
+                    if (session.tryRemoveConstraint(
+                            (int) r.line(), (int) r.column(), (int) r.endLine(), (int) r.endColumn())) {
+                        removedNow = candidate;
+                        break;
+                    }
+                }
+                if (removedNow == null) {
                     break;
                 }
-                Range r = remove.get().range();
-                session.removeConstraint((int) r.line(), (int) r.column(), (int) r.endLine(), (int) r.endColumn());
                 session.resolve();
                 Optional<String> near = session.next();
-                removed.add(remove.get());
+                removed.add(removedNow);
                 if (near.isPresent()) {
                     unsatCore = present(findRemovable(core));
                     nearMiss = shown(near);

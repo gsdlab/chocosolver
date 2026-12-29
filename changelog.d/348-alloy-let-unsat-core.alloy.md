@@ -1,0 +1,1 @@
+Fix Alloy unsat-core near-miss extraction for conjunctions inside `let` bodies by returning the rebuilt `ExprLet` in `Util.removeSubnode`, and fall back cleanly to reporting the unsat core if a core span cannot be removed (fixes #348).
