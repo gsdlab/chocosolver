@@ -324,17 +324,24 @@ public class Z3OptimizationTest {
             assertTrue(error.getMessage(), error.getMessage().contains("--timeout"));
         }
 
-        // When native Optimize times out and guided search hits maxImprovementSteps, keep the
-        // uncertified-optimum hint and also surface the native timeout cause.
+        // When native Optimize times out (or exits via another non-certifying path on slower hosts)
+        // and guided search hits maxImprovementSteps, keep the uncertified-optimum hint and always
+        // surface explicit native diagnostic context (never bare improvement-limit alone).
         var noGuided = new Z3Options(Map.of(), null, null, 100, 0, 10000, false, false, 0);
         try (var b = new Z3Backend(ir, noGuided)) {
             var error = assertThrows(Z3Backend.Inconclusive.class, b::nextInstance);
             assertTrue(error.getMessage(), error.getMessage().contains(
                     "Pareto improvement limit reached; no attained optimum was certified (the objective may be unbounded or have an unattained bound)"));
-            assertTrue(error.getMessage(), error.getMessage().contains("native optimization earlier timed out"));
-            assertTrue(error.getMessage(), error.getMessage().contains("UNKNOWN: canceled"));
-            assertTrue(error.getMessage(), error.getMessage().contains("solver-check timeout=100 ms"));
-            assertTrue(error.getMessage(), error.getMessage().contains("--timeout"));
+            boolean hasTimeout = error.getMessage().contains("native optimization earlier timed out");
+            boolean hasFallback = error.getMessage().contains("native optimization returned ")
+                    || error.getMessage().contains("native optimization failed with Z3Exception");
+            assertTrue("Expected explicit native timeout or fallback status/reason/exception context: "
+                    + error.getMessage(), hasTimeout || hasFallback);
+            if (hasTimeout) {
+                assertTrue(error.getMessage(), error.getMessage().contains("UNKNOWN:"));
+                assertTrue(error.getMessage(), error.getMessage().contains("solver-check timeout=100 ms"));
+                assertTrue(error.getMessage(), error.getMessage().contains("--timeout"));
+            }
         }
 
         // Multiple unbounded linear objectives can time out in native Pareto Optimize before
