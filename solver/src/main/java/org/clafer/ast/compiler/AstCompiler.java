@@ -3590,6 +3590,8 @@ public class AstCompiler {
             Domain domain = partialInts[i];
             if (domain == null) {
                 domain = refRange;
+            } else if (tar instanceof AstIntClafer) {
+                domain = clampExplicitIntBounds(domain);
             }
             if (partialSolution.hasClafer(i)) {
                 if (domain.isEmpty()) {
@@ -3738,6 +3740,17 @@ public class AstCompiler {
 
     private int getScope(AstClafer clafer) {
         return analysis.getScope().getScope(clafer);
+    }
+
+    private Domain clampExplicitIntBounds(Domain domain) {
+        Scope scope = analysis.getScope();
+        if (scope.isIntLowExplicit()) {
+            domain = domain.boundLow(scope.getIntLow());
+        }
+        if (scope.isIntHighExplicit()) {
+            domain = domain.boundHigh(scope.getIntHigh());
+        }
+        return domain;
     }
 
     private Domain getIntRange() {

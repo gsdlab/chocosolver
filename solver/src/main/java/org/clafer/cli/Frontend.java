@@ -13,6 +13,7 @@ import org.clafer.frontend.ModelFiles;
 import org.clafer.frontend.ToIr;
 import org.clafer.javascript.JavascriptFile;
 import org.clafer.scope.Scope;
+import org.clafer.scope.ScopeBuilder;
 import org.clafer.scope.ScopeFile;
 
 /**
@@ -92,6 +93,17 @@ public final class Frontend {
             if (errors.isEmpty()) {
                 Scope scope = ScopeFile.parse(ir.scopes().orElseThrow().scopeFile(), file.getPath() + "-scope")
                         .applyTo(Scope.builder().toScope(), built.model());
+                var opts = ir.files().options();
+                if (opts.minInt().isEmpty() || opts.maxInt().isEmpty()) {
+                    ScopeBuilder adjusted = scope.toBuilder();
+                    if (opts.minInt().isEmpty()) {
+                        adjusted.defaultIntLow(scope.getIntLow());
+                    }
+                    if (opts.maxInt().isEmpty()) {
+                        adjusted.defaultIntHigh(scope.getIntHigh());
+                    }
+                    scope = adjusted.toScope();
+                }
                 return ChocoEscapes.apply(files, new JavascriptFile(built.model(), scope,
                         ClaferOption.Default, built.objectives(), built.assertions(), true));
             }

@@ -88,6 +88,18 @@ public class ExplicitRoundTripTest {
         // Every scope is in the file, so the defaults it starts from do not matter.
         Scope scope = ScopeFile.parse(scopes, "model.cfr-scope").applyTo(Scope.defaultScope(7).toScope(), parsed.model());
         assertEquals(scopes, ScopeFile.print(parsed.model(), scope));
+        // Scope files always print {"int": [low, high]}; preserve the original JS model's
+        // explicitness flags when comparing round-tripped solutions against legacy .js models.
+        if (!js.getScope().isIntLowExplicit() || !js.getScope().isIntHighExplicit()) {
+            var builder = scope.toBuilder();
+            if (!js.getScope().isIntLowExplicit()) {
+                builder.defaultIntLow(scope.getIntLow());
+            }
+            if (!js.getScope().isIntHighExplicit()) {
+                builder.defaultIntHigh(scope.getIntHigh());
+            }
+            scope = builder.toScope();
+        }
 
         List<String> loaded = solve(js, js.getModel(), js.getScope(), js.getObjectives(), js.getAssertions());
         List<String> reparsed = solve(js, parsed.model(), scope, parsed.objectives(), parsed.assertions());

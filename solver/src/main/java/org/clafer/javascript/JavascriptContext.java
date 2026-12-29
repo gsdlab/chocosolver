@@ -65,7 +65,7 @@ public class JavascriptContext {
     }
 
     public void setIntRange(int intLow, int intHigh) {
-        scopeBuilder.intLow(intLow).intHigh(intHigh);
+        scopeBuilder.defaultIntLow(intLow).defaultIntHigh(intHigh);
         hasIntRange = true;
     }
 

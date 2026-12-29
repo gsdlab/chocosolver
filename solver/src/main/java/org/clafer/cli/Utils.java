@@ -22,6 +22,7 @@ import org.clafer.instance.InstanceClafer;
 import org.clafer.javascript.Javascript;
 import org.clafer.javascript.JavascriptFile;
 import org.clafer.scope.Scope;
+import org.clafer.scope.ScopeBuilder;
 import org.clafer.scope.ScopeFile;
 
 
@@ -194,9 +195,13 @@ public static InstanceClafer getInstanceValueByName(InstanceClafer[] topClafers,
 
         if (options.has("maxint")) {
             int scopeHigh = (int)options.valueOf("maxint");
-            int scopeLow = options.has("minint") ? (int)options.valueOf("minint") : -(scopeHigh + 1);
-
-            scope = scope.toBuilder().intLow(scopeLow).intHigh(scopeHigh).toScope();
+            ScopeBuilder builder = scope.toBuilder().intHigh(scopeHigh);
+            if (options.has("minint")) {
+                builder.intLow((int)options.valueOf("minint"));
+            } else {
+                builder.defaultIntLow(-(scopeHigh + 1));
+            }
+            scope = builder.toScope();
         }
         else if (hasIntRange) {
             /* the integer range of the model, e.g., from clafer's --minint and --maxint, or of its scope file */
@@ -208,7 +213,13 @@ public static InstanceClafer getInstanceValueByName(InstanceClafer[] topClafers,
             /* setting the default int range */
             int scopeHighDef = 127;
             int scopeLowDef = -(scopeHighDef + 1);
-            scope = scope.toBuilder().intLow(scopeLowDef).intHigh(scopeHighDef).toScope();
+            ScopeBuilder builder = scope.toBuilder().defaultIntHigh(scopeHighDef);
+            if (options.has("minint")) {
+                builder.intLow((int)options.valueOf("minint"));
+            } else {
+                builder.defaultIntLow(scopeLowDef);
+            }
+            scope = builder.toScope();
         }
         return scope;
     }
