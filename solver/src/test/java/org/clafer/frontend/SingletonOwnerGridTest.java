@@ -463,4 +463,101 @@ public class SingletonOwnerGridTest {
         }
         assertEquals(384, optCount);
     }
+
+    @Test(timeout = 15000) public void uncoupledGridKeepsNaturalOrderAndFailureRateSelectorBreaksTiesAndSurvivesReset() {
+        // Uncoupled 2D SingletonGroup grid (e.g. Wires inputs/outputs with only binary/ternary gate links)
+        // must keep natural declaration order without degree-sorting outputs ahead of inputs.
+        String wires = """
+                abstract Wires
+                  x[4] ?
+                inputs : Wires
+                outputs : Wires
+                [ outputs.x[0] <=> (inputs.x[0] && inputs.x[1]) ]
+                [ outputs.x[1] <=> (inputs.x[0] || inputs.x[1]) ]
+                [ outputs.x[2] <=> (inputs.x[2] && inputs.x[3]) ]
+                [ outputs.x[3] <=> (inputs.x[2] || inputs.x[3]) ]
+                [ (outputs.x[0] && !outputs.x[1]) || (outputs.x[1] && !outputs.x[2]) || (outputs.x[2] && !outputs.x[3]) ]
+                """;
+        var wSolver = compile(wires);
+        var wMap = wSolver.getSolutionMap();
+        var wAnalysis = wMap.getAstSolution().getAnalysis();
+        org.chocosolver.solver.variables.IntVar inputX0 = null;
+        org.chocosolver.solver.variables.IntVar outputX0 = null;
+        for (var c : wAnalysis.getConcreteClafers()) {
+            if (c.getName().endsWith("x_0")) {
+                assertEquals(Format.SingletonGroup, wAnalysis.getFormat(c));
+                var mvs = wMap.getAstSolution().getMemberVars(c);
+                inputX0 = wMap.getIrSolution().getVar(mvs[0]).getRight();
+                outputX0 = wMap.getIrSolution().getVar(mvs[1]).getRight();
+            }
+        }
+        assertNotNull("Expected inputs.x[0] and outputs.x[0] decision vars", inputX0);
+        assertNotNull("Expected inputs.x[0] and outputs.x[0] decision vars", outputX0);
+        var vars = wSolver.getInternalSolver().getSearch().getVariables();
+        int inputIdx = java.util.Arrays.asList(vars).indexOf(inputX0);
+        int outputIdx = java.util.Arrays.asList(vars).indexOf(outputX0);
+        assertTrue("Expected inputs and outputs in decision vars", inputIdx >= 0 && outputIdx >= 0);
+        assertTrue("Uncoupled grid must keep inputs ahead of outputs without degree scrambling",
+                inputIdx < outputIdx);
+        assertEquals(9, count(wSolver));
+
+        // Direct check on ClaferCompiler's FRBA search strategy:
+        // On equal initial FRBA score (both domain size 2), a non-Boolean IntVar beats a BoolVar
+        // even when the BoolVar appears earlier in the decision variable array (#351), and
+        // the contradiction monitor survives solver.hardReset() + setSearch(strat) cleanly.
+        var tieSolver = compile("a ?\nb -> integer\n[ b >= 1 && b <= 2 ]\n");
+        var internal = tieSolver.getInternalSolver();
+        var strat = internal.getSearch();
+        assertTrue("Expected BoolVar a ahead of IntVar b in decision variables",
+                strat.getVariables()[0] instanceof org.chocosolver.solver.variables.BoolVar);
+        var firstDecision = strat.getDecision();
+        assertNotNull(firstDecision);
+        assertFalse("Non-Boolean IntVar must win equal-score FRBA tie over BoolVar",
+                firstDecision.getDecisionVariable() instanceof org.chocosolver.solver.variables.BoolVar);
+        assertEquals(4, count(tieSolver));
+        internal.hardReset();
+        internal.setSearch(strat);
+        int secondPass = 0;
+        while (internal.solve()) secondPass++;
+        assertEquals(4, secondPass);
+    }
+
+    @Test(timeout = 15000) public void nonSingletonSiblingOfOwnerCoupledGridRemainsInDecisionVars() {
+        // An owner-coupled 2D SingletonGroup grid (ch[3] ? with [ one ch ]) under the same parent
+        // as an unconstrained non-SingletonGroup child (x -> integer) must keep x's decision vars
+        // in the search strategy so every solution instantiates x and enumerates all 3^2 * 2^2 = 36 instances.
+        String source = """
+                //# OPTIONS --minint=0 --maxint=1
+                abstract Row
+                  x -> integer
+                  [ x >= 0 && x <= 1 ]
+                  ch[3] ?
+                  [ one ch ]
+                r[2] : Row
+                """;
+        var solver = compile(source);
+        var map = solver.getSolutionMap();
+        var analysis = map.getAstSolution().getAnalysis();
+        java.util.List<org.chocosolver.solver.variables.IntVar> xVars = new java.util.ArrayList<>();
+        for (var c : analysis.getConcreteClafers()) {
+            if (c.getName().endsWith("x") && c.hasRef()) {
+                for (var rv : map.getAstSolution().getRefVars(c.getRef().getSourceType())) {
+                    var ev = map.getIrSolution().getVar(rv);
+                    if (ev.isRight()) xVars.add(ev.getRight());
+                }
+            }
+        }
+        assertEquals(2, xVars.size());
+        var searchVars = java.util.Arrays.asList(solver.getInternalSolver().getSearch().getVariables());
+        for (var xv : xVars) {
+            assertTrue("Non-SingletonGroup sibling var must remain in search variables: " + xv,
+                    searchVars.contains(xv));
+        }
+        int total = 0;
+        while (solver.find()) {
+            assertNotNull("solver.instance() must decode instantiated x values", solver.instance());
+            total++;
+        }
+        assertEquals(36, total);
+    }
 }
