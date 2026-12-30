@@ -78,8 +78,10 @@ With full symmetry breaking (the default), Choco returns one representative of
 each complete typed containment/reference graph when cyclic references prevent
 a consistent ordering of object IDs. This also applies to equivalent optimal
 instances. Exact graph comparison preserves concrete declarations, primitive
-values, incoming references, and explicitly fixed object identities. It stores
-representative graphs during enumeration; memory grows with the number of
+values, and incoming references. If any explicit object-ID constant occurs in
+constraints or objectives, comparison conservatively preserves all allocated
+object identities; uniqueness then uses that fixed-identity interpretation. It
+stores representative graphs during enumeration; memory grows with the number of
 distinct instances, and the underlying solver still searches its original
 assignments. Basic symmetry breaking retains raw enumeration, and `Random`
 retains sampling with replacement. Assertion checking continues to report
