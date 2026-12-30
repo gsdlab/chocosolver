@@ -613,6 +613,27 @@ public final class AlloySession {
     private A4Solution executeAlloy(A4Reporter reporter, Command cmd, A4Options opts,
             SymmetryMetadata sym, List<TraceSpec> specs) throws Err {
         Command prepared = prepareCommand(cmd);
+        if (!opts.solver.prover()
+                && opts.decompose_mode == 0
+                && !(opts.solver instanceof SimplifyingSatSolver.Factory)
+                && "minisat".equals(opts.solver.id())) {
+            int[] primaryVars = {-1};
+            A4Reporter baseReporter = reporter != null ? reporter : A4Reporter.NOP;
+            reporter = new A4Reporter(baseReporter) {
+                @Override
+                public void solve(int step, int primary, int totalVariables, int clauses) {
+                    // Ignore Alloy's synthetic solve(0, 0, 0, 0) emitted after a trivial first
+                    // solution, which would clobber the -1 sentinel of a pre-translated next solver.
+                    if (totalVariables > 0 || clauses > 0) {
+                        primaryVars[0] = primary;
+                    }
+                    super.solve(step, primary, totalVariables, clauses);
+                }
+            };
+            opts = opts.dup();
+            opts.solver = new SimplifyingSatSolver.Factory(
+                    opts.solver, () -> primaryVars[0], () -> primaryVars[0] = -1);
+        }
         try {
             return AlloySymmetryBridge.execute(reporter, world.getAllReachableSigs(), prepared, opts, sym, specs);
         } catch (Err err) {
