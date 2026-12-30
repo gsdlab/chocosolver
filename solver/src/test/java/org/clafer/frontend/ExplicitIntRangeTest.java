@@ -208,6 +208,29 @@ public class ExplicitIntRangeTest {
     }
 
     @Test(timeout = 60000)
+    public void supplyingOppositeBoundRestoresExactIssue371Witnesses() throws Exception {
+        String positive = "x -> integer ?\n[ x = 250 || no x ]\n";
+        String negative = "x -> integer ?\n[ x = -250 || no x ]\n";
+        assertEquals(List.of("EMPTY", "x=250"), solveCliChoco(positive, "--minint=200", "--maxint=300"));
+        assertEquals(List.of("EMPTY", "x=-250"), solveCliChoco(negative, "--minint=-300", "--maxint=-200"));
+        assertEquals(List.of("EMPTY", "x=250"), solveCliChoco("//# OPTIONS --minint=200 --maxint=300\n" + positive));
+        assertEquals(List.of("EMPTY", "x=-250"), solveCliChoco("//# OPTIONS --minint=-300 --maxint=-200\n" + negative));
+        assertEquals(2, countZ3(positive, 200, 300));
+        assertEquals(2, countZ3(negative, -300, -200));
+        // Both CLI overrides take effect before validation; the source upper bound is initially too small.
+        assertEquals(List.of("EMPTY", "x=250"), solveCliChoco("//# OPTIONS --minint=0 --maxint=127\n" + positive,
+                "--minint=200", "--maxint=300"));
+        File scopeFile = folder.newFile("issue371.cfr-scope");
+        Files.writeString(scopeFile.toPath(), "[{\"int\": [0, 300]}]\n");
+        assertEquals(List.of("EMPTY", "x=250"), solveCliChoco(positive,
+                "--scope-file", scopeFile.getPath(), "--minint=200"));
+        var error = assertThrows(org.clafer.ast.AstException.class, () -> solveCliChoco(positive,
+                "--scope-file", scopeFile.getPath(), "--minint=400"));
+        assertTrue(error.getMessage(), error.getMessage().contains("Supply compatible --minint and --maxint"));
+        assertEquals(List.of("EMPTY"), solveCliChoco(positive, "--minint=200", "--maxint=249"));
+    }
+
+    @Test(timeout = 60000)
     public void javaScopeApiTracksPerEndpointExplicitness() {
         AstModel eq100 = ToAst.toAst(ToIr.toIr("x -> integer\n[ x = 100 ]\n").model()).model();
         AstModel eqNeg200 = ToAst.toAst(ToIr.toIr("x -> integer\n[ x = -200 ]\n").model()).model();

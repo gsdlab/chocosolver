@@ -91,9 +91,12 @@ public final class Frontend {
             // a construct that ToAst refuses can be reached twice, e.g., in a set expression
             errors = built.diagnostics().stream().map(ir.files()::format).distinct().toList();
             if (errors.isEmpty()) {
+                var opts = ir.files().options();
+                var ranges = ir.scopes().orElseThrow();
+                Utils.checkIntegerBounds(ranges.intLow(), ranges.intHigh(),
+                        opts.minInt().isPresent(), opts.maxInt().isPresent());
                 Scope scope = ScopeFile.parse(ir.scopes().orElseThrow().scopeFile(), file.getPath() + "-scope")
                         .applyTo(Scope.builder().toScope(), built.model());
-                var opts = ir.files().options();
                 if (opts.minInt().isEmpty() || opts.maxInt().isEmpty()) {
                     ScopeBuilder adjusted = scope.toBuilder();
                     if (opts.minInt().isEmpty()) {
@@ -131,6 +134,8 @@ public final class Frontend {
         }
         try {
             return readWithJava(file, CompilerOptions.read(file, options), System.err);
+        } catch (org.clafer.ast.AstException e) {
+            throw new ModelException(e.getMessage());
         } catch (RuntimeException e) {
             throw new ModelException("The Java frontend failed on the model: " + e);
         }

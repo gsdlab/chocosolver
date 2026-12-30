@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import joptsimple.OptionSet;
 import org.clafer.ast.AstClafer;
+import org.clafer.ast.AstException;
 import org.clafer.ast.AstModel;
 import org.clafer.ast.AstPrinter;
 import org.clafer.compiler.ClaferOption;
@@ -201,11 +202,15 @@ public static InstanceClafer getInstanceValueByName(InstanceClafer[] topClafers,
             } else {
                 builder.defaultIntLow(-(scopeHigh + 1));
             }
+            checkIntegerBounds(options.has("minint") ? (int) options.valueOf("minint") : -(scopeHigh + 1),
+                    scopeHigh, options.has("minint"), true);
             scope = builder.toScope();
         }
         else if (hasIntRange) {
             /* the integer range of the model, e.g., from clafer's --minint and --maxint, or of its scope file */
             if (options.has("minint")) {
+                checkIntegerBounds((int) options.valueOf("minint"), scope.getIntHigh(),
+                        true, scope.isIntHighExplicit());
                 scope = scope.toBuilder().intLow((int)options.valueOf("minint")).toScope();
             }
         }
@@ -215,6 +220,7 @@ public static InstanceClafer getInstanceValueByName(InstanceClafer[] topClafers,
             int scopeLowDef = -(scopeHighDef + 1);
             ScopeBuilder builder = scope.toBuilder().defaultIntHigh(scopeHighDef);
             if (options.has("minint")) {
+                checkIntegerBounds((int) options.valueOf("minint"), scopeHighDef, true, false);
                 builder.intLow((int)options.valueOf("minint"));
             } else {
                 builder.defaultIntLow(scopeLowDef);
@@ -222,6 +228,15 @@ public static InstanceClafer getInstanceValueByName(InstanceClafer[] topClafers,
             scope = builder.toScope();
         }
         return scope;
+    }
+
+    /** Report an empty final integer range before Scope's constructor rejects it. */
+    static void checkIntegerBounds(long low, long high, boolean lowExplicit, boolean highExplicit) {
+        if (low <= high) return;
+        String advice = !highExplicit ? "Supply --maxint at least " + low + "."
+                : !lowExplicit ? "Supply --minint at most " + high + "."
+                : "Supply compatible --minint and --maxint bounds.";
+        throw new AstException("Integer lower bound " + low + " exceeds upper bound " + high + ". " + advice);
     }
 
     /**

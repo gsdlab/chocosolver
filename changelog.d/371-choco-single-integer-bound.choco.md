@@ -1,0 +1,1 @@
+Choco now reports an actionable diagnostic instead of a stack trace when an integer bound conflicts with the opposite default. For example, `--minint 200` asks for `--maxint` too. Conflicting explicit limits also produce a normal diagnostic, and the same checks cover bounds in `//# OPTIONS` (fixes #371).
