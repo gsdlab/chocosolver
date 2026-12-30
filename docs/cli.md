@@ -103,6 +103,8 @@ clafersg --backend z3 --file model.cfr -v
 
 > **Comparing backends:** Choco defaults to `-128..127` for integer references, whereas explicit `--backend z3` leaves omitted endpoints unbounded. Pass explicit `--minint` and `--maxint` bounds when comparing results or Pareto fronts across backends. See [Language & Backend Semantics](language-and-backends.md#integer-bounds-and-overflow) and the [backend benchmark suite](../solver/src/test/benchmark/backends/README.md).
 
+Choco resolves integer bounds from `//# OPTIONS`, then the `.cfr-scope` file, then the command line, before checking whether the range is empty. A CLI bound replaces only that endpoint; an explicit opposite endpoint from the source or scope file is preserved. When the lower endpoint is implicit, `--maxint N` uses `-(N + 1)` as its lower default. For example, source `--minint=200` can be completed by CLI `--maxint 300`; without a compatible upper bound, Choco asks for one instead of printing a stack trace.
+
 ## Instance Names and JSON Compatibility
 
 Instances are named by a short containment-path suffix, for example `Rack__cost`.

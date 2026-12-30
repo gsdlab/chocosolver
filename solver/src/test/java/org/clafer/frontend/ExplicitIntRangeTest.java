@@ -224,7 +224,7 @@ public class ExplicitIntRangeTest {
         Files.writeString(scopeFile.toPath(), "[{\"int\": [0, 300]}]\n");
         assertEquals(List.of("EMPTY", "x=250"), solveCliChoco(positive,
                 "--scope-file", scopeFile.getPath(), "--minint=200"));
-        var error = assertThrows(org.clafer.ast.AstException.class, () -> solveCliChoco(positive,
+        var error = assertThrows(Frontend.ModelException.class, () -> solveCliChoco(positive,
                 "--scope-file", scopeFile.getPath(), "--minint=400"));
         assertTrue(error.getMessage(), error.getMessage().contains("Supply compatible --minint and --maxint"));
         assertEquals(List.of("EMPTY"), solveCliChoco(positive, "--minint=200", "--maxint=249"));

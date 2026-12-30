@@ -8,7 +8,6 @@ import joptsimple.OptionSet;
 import org.clafer.ast.ToAst;
 import org.clafer.frontend.*;
 import org.clafer.ig.*;
-import org.clafer.scope.Scope;
 import org.clafer.scope.ScopeFile;
 import org.clafer.z3.*;
 
@@ -110,11 +109,13 @@ final class Z3Cli {
         if (chocoRange) {
             // Keep Choco's effective reference domain, including its inferred lower
             // endpoint for --maxint. Recompute on reload instead of freezing old scopes.
-            Scope original = Scope.builder().intLow(Math.toIntExact(range == null ? initial.intLow() : range[0]))
-                    .intHigh(Math.toIntExact(range == null ? initial.intHigh() : range[1])).toScope();
-            Scope effective = Utils.resolveScopes(original, !Utils.isExplicitModel(file, options) || range != null, options);
-            min = OptionalLong.of(effective.getIntLow());
-            max = OptionalLong.of(effective.getIntHigh());
+            boolean hasRange = !Utils.isExplicitModel(file, options) || range != null;
+            var effective = Utils.resolveIntegerBounds(hasRange ? range == null ? initial.intLow() : range[0] : -128,
+                    hasRange ? range == null ? initial.intHigh() : range[1] : 127,
+                    hasRange && (range != null || source.minInt().isPresent()),
+                    hasRange && (range != null || source.maxInt().isPresent()), options);
+            min = OptionalLong.of(effective.low());
+            max = OptionalLong.of(effective.high());
         }
         if (overrides.maxInt != null) {
             // as the Choco REPL's maxint: the integers from -(maxint + 1) to maxint
