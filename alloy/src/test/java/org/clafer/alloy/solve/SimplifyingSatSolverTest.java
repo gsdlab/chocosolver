@@ -588,6 +588,173 @@ public class SimplifyingSatSolverTest {
         }
     }
 
+    @Test(timeout = 60000)
+    public void streamingPassthroughFallbackPreservesModelsAndReleasesBuffers() {
+        Random rng = new Random(20260377L);
+        int primary = 5;
+        int aux = 35;
+        int totalVars = primary + aux;
+        List<int[]> clauses = generateTseitinCnf(rng, primary, aux, false);
+        int totalLits = 0;
+        for (int[] cl : clauses) {
+            totalLits += cl.length;
+        }
+
+        SATSolver oracle = SATFactory.get("sat4j").instance();
+        Set<BitSet> expected;
+        try {
+            expected = enumeratePrimaryModels(oracle, totalVars, primary, clauses, false);
+        } finally {
+            oracle.free();
+        }
+
+        // Exercise all three size-limit triggers: var limit, clause limit, and literal limit.
+        int[][] limitConfigs = {
+            {totalVars - 1, 10_000, 100_000},        // exceeds maxVarsToSimplify on addVariables
+            {10_000, clauses.size() / 2, 100_000},   // exceeds maxClausesToSimplify mid-stream
+            {10_000, 10_000, totalLits / 2},         // exceeds maxLitsToSimplify mid-stream
+            {0, 0, 0}                                // immediate passthrough on first addVariables
+        };
+
+        for (SATFactory base : availableSolvers()) {
+            for (int[] cfg : limitConfigs) {
+                SimplifyingSatSolver solver = new SimplifyingSatSolver(base, () -> primary, cfg[0], cfg[1], cfg[2]);
+                try {
+                    Set<BitSet> actual = enumeratePrimaryModels(solver, totalVars, primary, clauses, true);
+                    assertTrue("Expected streaming passthrough mode for config " + java.util.Arrays.toString(cfg),
+                            solver.isPassthrough());
+                    assertFalse("Raw buffer must be released after switching to passthrough",
+                            solver.hasRawBuffer());
+                    assertEquals(0, solver.eliminatedVariableCount());
+                    assertEquals(totalVars, solver.delegateVariableCount());
+                    assertEquals(expected, actual);
+                } finally {
+                    solver.free();
+                }
+            }
+        }
+    }
+
+    @Test(timeout = 60000)
+    public void passthroughHandlesPostSolveVariablesInvalidLiteralsAndEmptyClause() {
+        for (SATFactory base : availableSolvers()) {
+            // Trigger passthrough mid-stream via small clause limit (2 clauses).
+            SimplifyingSatSolver solver = new SimplifyingSatSolver(base, () -> 2, 100, 2, 100);
+            try {
+                solver.addVariables(3);
+                solver.addClause(new int[]{1, 2});
+                solver.addClause(new int[]{-1, 3});
+                assertFalse(solver.isPassthrough());
+                // Third clause crosses maxClausesToSimplify -> flushes and releases buffers.
+                solver.addClause(new int[]{1});
+                assertTrue(solver.isPassthrough());
+                assertFalse(solver.hasRawBuffer());
+
+                // Validation still rejects invalid literals in passthrough mode.
+                assertThrows(IllegalArgumentException.class, () -> solver.addClause(new int[]{0}));
+                assertThrows(IllegalArgumentException.class, () -> solver.addClause(new int[]{Integer.MIN_VALUE}));
+                assertThrows(IllegalArgumentException.class, () -> solver.addClause(new int[]{4}));
+                assertThrows(IllegalArgumentException.class, () -> solver.addClause(new int[]{-4}));
+
+                assertTrue(solver.solve());
+                assertTrue(solver.valueOf(1));
+                assertTrue(solver.valueOf(3));
+
+                // Adding variables and clauses after solve() in passthrough mode works incrementally.
+                solver.addVariables(2);
+                assertEquals(5, solver.numberOfVariables());
+                solver.addClause(new int[]{4});
+                solver.addClause(new int[]{-5});
+                assertTrue(solver.solve());
+                assertTrue(solver.valueOf(4));
+                assertFalse(solver.valueOf(5));
+
+                // Empty clause in passthrough mode forces UNSAT.
+                assertFalse(solver.addClause(new int[0]));
+                assertFalse(solver.solve());
+                assertThrows(IllegalStateException.class, () -> solver.valueOf(1));
+            } finally {
+                solver.free();
+            }
+        }
+    }
+
+    @Test(timeout = 60000)
+    public void passthroughAfterTrivialUnsatAndZeroEliminationReleaseBuffers() {
+        // Empty clause followed by var-limit overflow stays UNSAT cleanly.
+        SimplifyingSatSolver unsat = new SimplifyingSatSolver(SATFactory.get("sat4j"), () -> 1, 5, 100, 100);
+        try {
+            unsat.addVariables(2);
+            assertThrows(IllegalArgumentException.class, () -> unsat.addVariables(Integer.MAX_VALUE));
+            assertFalse(unsat.addClause(new int[0]));
+            unsat.addVariables(10); // crosses maxVarsToSimplify after triviallyUnsat
+            assertTrue(unsat.isPassthrough());
+            assertFalse(unsat.hasRawBuffer());
+            assertFalse(unsat.addClause(new int[]{1, 2}));
+            assertFalse(unsat.solve());
+        } finally {
+            unsat.free();
+        }
+
+        // Post-solve eliminated-var rebuild that crosses maxClausesToSimplify falls back to passthrough cleanly.
+        SimplifyingSatSolver rebuildOverflow = new SimplifyingSatSolver(
+                SATFactory.get("sat4j"), () -> 2, 100, 70, 10_000);
+        try {
+            rebuildOverflow.addVariables(42);
+            rebuildOverflow.addClause(new int[]{-1, 3});
+            for (int v = 3; v < 42; v++) {
+                rebuildOverflow.addClause(new int[]{-v, v + 1});
+            }
+            rebuildOverflow.addClause(new int[]{-42, 2});
+            for (int i = 0; i < 25; i++) {
+                rebuildOverflow.addClause(new int[]{-1, 2});
+            }
+            rebuildOverflow.addClause(new int[]{1}); // 67 clauses (<= 70)
+            assertTrue(rebuildOverflow.solve());
+            assertTrue(rebuildOverflow.eliminatedVariableCount() > 10);
+            // Push rawClauseCount past 70 with harmless post-solve clauses, then touch eliminated var 5.
+            for (int i = 0; i < 5; i++) {
+                rebuildOverflow.addClause(new int[]{1, 2});
+            }
+            rebuildOverflow.addClause(new int[]{-5});
+            assertFalse("Rebuild past maxClausesToSimplify must fall back to passthrough and detect UNSAT",
+                    rebuildOverflow.solve());
+            assertTrue(rebuildOverflow.isPassthrough());
+            assertFalse(rebuildOverflow.hasRawBuffer());
+        } finally {
+            rebuildOverflow.free();
+        }
+
+        // Simplification with 0 eliminated variables (all aux vars occur >= 2 times in both polarities)
+        // releases the raw buffer after loading into the delegate.
+        SimplifyingSatSolver noElim = new SimplifyingSatSolver(SATFactory.get("sat4j"), () -> 2);
+        try {
+            noElim.addVariables(4);
+            for (int i = 0; i < 20; i++) {
+                noElim.addClause(new int[]{1, 3});
+                noElim.addClause(new int[]{2, 3});
+                noElim.addClause(new int[]{-1, -3});
+                noElim.addClause(new int[]{-2, -3});
+                noElim.addClause(new int[]{1, 4});
+                noElim.addClause(new int[]{2, 4});
+                noElim.addClause(new int[]{-1, -4});
+                noElim.addClause(new int[]{-2, -4});
+            }
+            assertTrue(noElim.solve());
+            assertFalse(noElim.isPassthrough());
+            assertEquals(0, noElim.eliminatedVariableCount());
+            assertFalse("Raw buffer should be released when zero variables were eliminated",
+                    noElim.hasRawBuffer());
+            // Post-solve incremental blocking still works cleanly.
+            boolean v1 = noElim.valueOf(1);
+            noElim.addClause(new int[]{v1 ? -1 : 1});
+            assertTrue(noElim.solve());
+            assertEquals(!v1, noElim.valueOf(1));
+        } finally {
+            noElim.free();
+        }
+    }
+
     private static int countAlloyInstances(AlloySession session, String source) throws Exception {
         session.load(source);
         session.resolve();

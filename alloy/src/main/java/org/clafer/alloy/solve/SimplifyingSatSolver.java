@@ -23,6 +23,15 @@ import kodkod.engine.satlab.SATSolver;
  * clause has more than 2 literals), which strictly decreases both variable and
  * clause counts at every elimination step.
  *
+ * <p>To keep Java heap usage bounded on very large CNFs (such as tens of millions
+ * of clauses that would otherwise stream directly into MiniSat's native memory),
+ * buffering switches immediately to direct passthrough streaming into the delegate
+ * solver and releases all Java buffers as soon as variable, clause, or literal
+ * counts exceed {@link #MAX_VARS_TO_SIMPLIFY}, {@link #MAX_CLAUSES_TO_SIMPLIFY},
+ * or {@link #MAX_LITS_TO_SIMPLIFY}. Within those limits, simplification uses a
+ * flat primitive clause arena and flat linked-list occurrence pool to avoid
+ * per-clause and per-variable object overhead.
+ *
  * <p>Eliminated auxiliary variables are reconstructed in exact reverse
  * elimination order via the standard Eén–Biere extension rule so
  * {@link #valueOf(int)} returns a complete, valid model for every variable
@@ -35,6 +44,13 @@ final class SimplifyingSatSolver implements SATSolver {
     static final int MAX_RESOLVENT_LEN = 4;
     static final int MAX_MULTI_LIT_FANOUT = 64;
     static final int MIN_CLAUSES_TO_SIMPLIFY = 64;
+
+    // Bounds keeping SimplifyingSatSolver's peak Java heap well under ~350 MB
+    // (safe on default -Xmx4g heaps) while covering models up to several million clauses.
+    static final int MAX_VARS_TO_SIMPLIFY = 2_000_000;
+    static final int MAX_CLAUSES_TO_SIMPLIFY = 4_000_000;
+    static final int MAX_LITS_TO_SIMPLIFY = 12_000_000;
+    static final long MAX_TOTAL_RESOLVENTS = 4_000_000L;
 
     static final class Factory extends SATFactory {
 
@@ -112,10 +128,15 @@ final class SimplifyingSatSolver implements SATSolver {
 
     private final SATFactory base;
     private final IntSupplier primaryVarsSupplier;
+    private final int maxVarsToSimplify;
+    private final int maxClausesToSimplify;
+    private final int maxLitsToSimplify;
 
     private int totalVars;
     private int totalClauses;
     private boolean triviallyUnsat;
+    // When true, all Java buffers have been released and calls stream straight to delegate.
+    private boolean passthrough;
 
     // Flat buffer of deduplicated, non-tautological raw clauses for initial simplification
     // and safe fallback if a post-solve clause ever touches an eliminated variable.
@@ -135,7 +156,7 @@ final class SimplifyingSatSolver implements SATSolver {
     // post-solve rebuild cannot observe a mutated primaryVarsSupplier from a later step.
     private int cachedFrozenPrefix = Integer.MIN_VALUE;
 
-    // Active underlying solver state (lazily created on first solve()).
+    // Active underlying solver state (lazily created on first solve() or passthrough fallback).
     private SATSolver delegate;
     private int reducedVarCount;
     private int[] origToReduced = new int[1];
@@ -155,8 +176,24 @@ final class SimplifyingSatSolver implements SATSolver {
     private int[] clauseScratch = new int[16];
 
     SimplifyingSatSolver(SATFactory base, IntSupplier primaryVarsSupplier) {
+        this(base, primaryVarsSupplier, MAX_VARS_TO_SIMPLIFY, MAX_CLAUSES_TO_SIMPLIFY, MAX_LITS_TO_SIMPLIFY);
+    }
+
+    /** Package-private constructor allowing tests to exercise size-limit passthrough transitions cleanly. */
+    SimplifyingSatSolver(
+            SATFactory base,
+            IntSupplier primaryVarsSupplier,
+            int maxVarsToSimplify,
+            int maxClausesToSimplify,
+            int maxLitsToSimplify) {
+        if (maxVarsToSimplify < 0 || maxClausesToSimplify < 0 || maxLitsToSimplify < 0) {
+            throw new IllegalArgumentException("Simplification limits must be non-negative");
+        }
         this.base = base;
         this.primaryVarsSupplier = primaryVarsSupplier;
+        this.maxVarsToSimplify = maxVarsToSimplify;
+        this.maxClausesToSimplify = maxClausesToSimplify;
+        this.maxLitsToSimplify = maxLitsToSimplify;
     }
 
     @Override
@@ -178,14 +215,27 @@ final class SimplifyingSatSolver implements SATSolver {
         if (numVars == 0) {
             return;
         }
-        totalVars += numVars;
-        ensureVarCapacity(totalVars);
+        int nextTotalVars = totalVars + numVars;
+        if (nextTotalVars < totalVars) {
+            throw new IllegalArgumentException("Variable count overflow");
+        }
+        if (passthrough) {
+            delegate.addVariables(numVars);
+            totalVars = nextTotalVars;
+            return;
+        }
+        if (delegate == null && nextTotalVars > maxVarsToSimplify) {
+            switchToPassthrough(nextTotalVars);
+            return;
+        }
+        ensureVarCapacity(nextTotalVars);
         if (delegate != null) {
             delegate.addVariables(numVars);
-            for (int v = totalVars - numVars + 1; v <= totalVars; v++) {
+            for (int v = totalVars + 1; v <= nextTotalVars; v++) {
                 origToReduced[v] = ++reducedVarCount;
             }
         }
+        totalVars = nextTotalVars;
     }
 
     @Override
@@ -200,16 +250,47 @@ final class SimplifyingSatSolver implements SATSolver {
             }
             return false;
         }
+        if (passthrough) {
+            for (int i = 0; i < n; i++) {
+                validateLiteral(lits[i]);
+            }
+            if (triviallyUnsat) {
+                totalClauses++;
+                return false;
+            }
+            boolean added = delegate.addClause(lits);
+            if (added) {
+                totalClauses++;
+            }
+            return added;
+        }
+        if (triviallyUnsat) {
+            for (int i = 0; i < n; i++) {
+                validateLiteral(lits[i]);
+            }
+            totalClauses++;
+            return false;
+        }
         int cleanedLen = deduplicateClause(lits, n);
         if (cleanedLen < 0) {
             // Tautology (contains both x and -x): always satisfied.
-            return !triviallyUnsat;
+            return true;
+        }
+        if (delegate == null
+                && (rawClauseCount >= maxClausesToSimplify
+                        || (long) rawLitsSize + cleanedLen > maxLitsToSimplify)) {
+            int[] current = Arrays.copyOf(clauseScratch, cleanedLen);
+            switchToPassthrough(totalVars);
+            boolean added = delegate.addClause(current);
+            if (added) {
+                totalClauses++;
+            }
+            return added;
         }
         totalClauses++;
-        if (triviallyUnsat) {
-            return false;
+        if (rawLits != null) {
+            appendRawClause(clauseScratch, cleanedLen);
         }
-        appendRawClause(clauseScratch, cleanedLen);
         if (delegate != null) {
             boolean touchesEliminated = false;
             for (int i = 0; i < cleanedLen; i++) {
@@ -260,7 +341,7 @@ final class SimplifyingSatSolver implements SATSolver {
         }
         boolean sat = delegate.solve();
         lastSolveSat = sat;
-        if (sat) {
+        if (sat && !passthrough) {
             reconstructModel();
         }
         return sat;
@@ -275,7 +356,7 @@ final class SimplifyingSatSolver implements SATSolver {
         if (variable < 1 || variable > totalVars) {
             throw new IllegalArgumentException("Variable out of range: " + variable);
         }
-        return model[variable];
+        return passthrough ? delegate.valueOf(variable) : model[variable];
     }
 
     @Override
@@ -285,19 +366,14 @@ final class SimplifyingSatSolver implements SATSolver {
         }
         freed = true;
         resetDelegate();
-        rawLits = null;
-        rawOffsets = null;
-        litStamp = null;
-        extraFrozen = null;
-        origToReduced = null;
-        eliminated = null;
-        elimStack = null;
-        model = null;
-        clauseScratch = null;
+        releaseSimplifierState();
     }
 
     /** Visible for testing: number of variables eliminated during the active simplification pass. */
     int eliminatedVariableCount() {
+        if (passthrough || eliminated == null) {
+            return 0;
+        }
         int count = 0;
         for (int v = 1; v <= totalVars; v++) {
             if (eliminated[v]) {
@@ -309,7 +385,17 @@ final class SimplifyingSatSolver implements SATSolver {
 
     /** Visible for testing: number of variables passed to the underlying delegate solver. */
     int delegateVariableCount() {
-        return reducedVarCount;
+        return passthrough ? totalVars : reducedVarCount;
+    }
+
+    /** Visible for testing: whether buffering switched to direct delegate passthrough. */
+    boolean isPassthrough() {
+        return passthrough;
+    }
+
+    /** Visible for testing: whether the raw clause buffer is currently retained on the Java heap. */
+    boolean hasRawBuffer() {
+        return rawLits != null;
     }
 
     private void checkNotFreed() {
@@ -334,16 +420,43 @@ final class SimplifyingSatSolver implements SATSolver {
         }
     }
 
+    private void releaseSimplifierState() {
+        rawLits = null;
+        rawOffsets = null;
+        rawLitsSize = 0;
+        rawClauseCount = 0;
+        litStamp = null;
+        extraFrozen = null;
+        origToReduced = null;
+        eliminated = null;
+        elimStack = null;
+        elimStackSize = 0;
+        model = null;
+        clauseScratch = null;
+    }
+
     private void ensureVarCapacity(int vars) {
         int needed = vars + 1;
         if (litStamp.length < needed) {
-            int cap = Math.max(needed, litStamp.length * 2);
+            int cap = growCapacity(litStamp.length, needed);
+            if (delegate == null && maxVarsToSimplify < Integer.MAX_VALUE - 1) {
+                int softMax = maxVarsToSimplify + 1;
+                if (cap > softMax) {
+                    cap = Math.max(needed, softMax);
+                }
+            }
             litStamp = Arrays.copyOf(litStamp, cap);
             extraFrozen = Arrays.copyOf(extraFrozen, cap);
             origToReduced = Arrays.copyOf(origToReduced, cap);
             eliminated = Arrays.copyOf(eliminated, cap);
             model = Arrays.copyOf(model, cap);
         }
+    }
+
+    private static int growCapacity(int current, int needed) {
+        long doubled = (long) current * 2L;
+        int cap = (int) Math.min(Integer.MAX_VALUE - 8L, Math.max(needed, doubled));
+        return Math.max(needed, cap);
     }
 
     private int nextStamp() {
@@ -363,7 +476,7 @@ final class SimplifyingSatSolver implements SATSolver {
      */
     private int deduplicateClause(int[] lits, int n) {
         if (clauseScratch.length < n) {
-            clauseScratch = new int[Math.max(n, clauseScratch.length * 2)];
+            clauseScratch = new int[growCapacity(clauseScratch.length, n)];
         }
         if (n == 1) {
             int l0 = lits[0];
@@ -416,15 +529,26 @@ final class SimplifyingSatSolver implements SATSolver {
     }
 
     private void appendRawClause(int[] lits, int len) {
-        if (rawLitsSize + len > rawLits.length) {
-            int newCap = Math.max(rawLitsSize + len, rawLits.length * 2);
+        int neededLits = rawLitsSize + len;
+        if (neededLits > rawLits.length) {
+            int newCap = growCapacity(rawLits.length, neededLits);
+            if (delegate == null && newCap > maxLitsToSimplify) {
+                newCap = Math.max(neededLits, maxLitsToSimplify);
+            }
             rawLits = Arrays.copyOf(rawLits, newCap);
         }
         System.arraycopy(lits, 0, rawLits, rawLitsSize, len);
-        rawLitsSize += len;
+        rawLitsSize = neededLits;
         rawClauseCount++;
         if (rawClauseCount >= rawOffsets.length) {
-            rawOffsets = Arrays.copyOf(rawOffsets, rawOffsets.length * 2);
+            int newCap = growCapacity(rawOffsets.length, rawClauseCount + 1);
+            if (delegate == null && maxClausesToSimplify < Integer.MAX_VALUE - 1) {
+                int softMax = maxClausesToSimplify + 1;
+                if (newCap > softMax) {
+                    newCap = Math.max(rawClauseCount + 1, softMax);
+                }
+            }
+            rawOffsets = Arrays.copyOf(rawOffsets, newCap);
         }
         rawOffsets[rawClauseCount] = rawLitsSize;
     }
@@ -439,90 +563,132 @@ final class SimplifyingSatSolver implements SATSolver {
             cachedFrozenPrefix = primaryVarsSupplier != null ? primaryVarsSupplier.getAsInt() : -1;
         }
         int rawPrimary = cachedFrozenPrefix;
-        if (rawPrimary < 0 || rawPrimary >= totalVars || rawClauseCount < MIN_CLAUSES_TO_SIMPLIFY) {
-            loadUnmodifiedIntoDelegate();
+        if (rawPrimary < 0
+                || rawPrimary >= totalVars
+                || rawClauseCount < MIN_CLAUSES_TO_SIMPLIFY
+                || totalVars > maxVarsToSimplify
+                || rawClauseCount > maxClausesToSimplify
+                || rawLitsSize > maxLitsToSimplify) {
+            switchToPassthrough(totalVars);
             return;
         }
-        int frozenPrefix = rawPrimary;
-        if (!simplifyAndLoad(frozenPrefix)) {
+        if (!simplifyAndLoad(rawPrimary)) {
             triviallyUnsat = true;
         }
     }
 
-    private void loadUnmodifiedIntoDelegate() {
+    /**
+     * Instantiates the delegate solver, flushes all buffered clauses unmodified,
+     * releases all Java-side simplifier buffers, and switches to direct streaming
+     * passthrough mode.
+     */
+    private void switchToPassthrough(int targetTotalVars) {
         SATSolver solver = base.instance();
         try {
-            if (totalVars > 0) {
-                solver.addVariables(totalVars);
+            if (targetTotalVars > 0) {
+                solver.addVariables(targetTotalVars);
             }
-            for (int v = 1; v <= totalVars; v++) {
-                origToReduced[v] = v;
+            if (triviallyUnsat) {
+                solver.addClause(new int[0]);
+            } else {
+                int[][] sendBufs = new int[9][];
+                for (int c = 0; c < rawClauseCount; c++) {
+                    int start = rawOffsets[c];
+                    int len = rawOffsets[c + 1] - start;
+                    int[] buf = getSendBuf(len, sendBufs);
+                    System.arraycopy(rawLits, start, buf, 0, len);
+                    solver.addClause(buf);
+                }
             }
-            reducedVarCount = totalVars;
-            for (int c = 0; c < rawClauseCount; c++) {
-                int start = rawOffsets[c];
-                int end = rawOffsets[c + 1];
-                int[] copy = Arrays.copyOfRange(rawLits, start, end);
-                solver.addClause(copy);
-            }
+            this.totalVars = targetTotalVars;
             this.delegate = solver;
+            this.passthrough = true;
+            this.reducedVarCount = targetTotalVars;
+            releaseSimplifierState();
         } catch (RuntimeException | Error e) {
             solver.free();
             throw e;
         }
     }
 
+    private static int[] getSendBuf(int len, int[][] sendBufs) {
+        if (len < sendBufs.length) {
+            int[] buf = sendBufs[len];
+            if (buf == null) {
+                buf = new int[len];
+                sendBufs[len] = buf;
+            }
+            return buf;
+        }
+        return new int[len];
+    }
+
     /**
      * Eliminates 1-occurrence and pure auxiliary variables ({@code v > frozenPrefix}
      * and not in {@link #extraFrozen}) with bounded resolvent length and fanout,
+     * using a flat primitive clause arena and flat linked-list occurrence pool,
      * then loads the reduced CNF into a fresh delegate solver.
      *
      * @return {@code false} if an empty clause (UNSAT) was derived during elimination
      */
     private boolean simplifyAndLoad(int frozenPrefix) {
         int auxCount = totalVars - frozenPrefix;
-        IntList[] posOcc = new IntList[auxCount];
-        IntList[] negOcc = new IntList[auxCount];
+        int[] posHead = new int[auxCount];
+        int[] negHead = new int[auxCount];
+        Arrays.fill(posHead, -1);
+        Arrays.fill(negHead, -1);
         int[] posCount = new int[auxCount];
         int[] negCount = new int[auxCount];
 
-        int activeCapacity = Math.max(rawClauseCount + 16, rawClauseCount + rawClauseCount / 4);
-        int[][] activeClauses = new int[activeCapacity][];
+        // Flat clause arena: clauseStart[cid] holds the offset in clauseData (or -1 if deleted);
+        // clauseData[pos] stores len, followed by clauseData[pos + 1 .. pos + len].
+        int initClauseCap = Math.max(rawClauseCount + 16, rawClauseCount + rawClauseCount / 4);
+        int[] clauseStart = new int[initClauseCap];
         int activeSize = rawClauseCount;
+
+        int initDataSize = rawLitsSize + rawClauseCount;
+        int initDataCap = Math.max(initDataSize + 64, initDataSize + initDataSize / 4);
+        int[] clauseData = new int[initDataCap];
+        int clauseDataSize = 0;
+
+        // Flat singly-linked occurrence node pool (zero per-variable object allocations).
+        int initOccCap = Math.max(rawLitsSize + 64, 256);
+        int[] occCid = new int[initOccCap];
+        int[] occNext = new int[initOccCap];
+        int occSize = 0;
 
         for (int c = 0; c < rawClauseCount; c++) {
             int start = rawOffsets[c];
             int end = rawOffsets[c + 1];
             int len = end - start;
-            int[] cl = new int[len];
+            clauseStart[c] = clauseDataSize;
+            clauseData[clauseDataSize++] = len;
+            System.arraycopy(rawLits, start, clauseData, clauseDataSize, len);
             for (int i = 0; i < len; i++) {
                 int lit = rawLits[start + i];
-                cl[i] = lit;
                 int v = Math.abs(lit);
                 if (v > frozenPrefix && !extraFrozen[v]) {
                     int idx = v - frozenPrefix - 1;
+                    int node = occSize++;
+                    occCid[node] = c;
                     if (lit > 0) {
-                        if (posOcc[idx] == null) {
-                            posOcc[idx] = new IntList();
-                        }
-                        posOcc[idx].add(c);
+                        occNext[node] = posHead[idx];
+                        posHead[idx] = node;
                         posCount[idx]++;
                     } else {
-                        if (negOcc[idx] == null) {
-                            negOcc[idx] = new IntList();
-                        }
-                        negOcc[idx].add(c);
+                        occNext[node] = negHead[idx];
+                        negHead[idx] = node;
                         negCount[idx]++;
                     }
                 }
             }
-            activeClauses[c] = cl;
+            clauseDataSize += len;
         }
 
         // Log2-bucketed worklist seeded in descending variable order: Kodkod's CBCFactory allocates
         // Tseitin gates bottom-up, so descending + min-fanout bucket drains binary AND/OR trees
         // top-down in O(N) resolvents (and O(N log N) even if numbered top-down). A total resolvent
-        // budget bounds worst-case work linearly on arbitrary DAGs.
+        // budget bounds worst-case work and arena growth linearly on arbitrary DAGs.
         final int numBuckets = 8;
         IntQueue[] buckets = new IntQueue[numBuckets];
         for (int b = 0; b < numBuckets; b++) {
@@ -541,10 +707,13 @@ final class SimplifyingSatSolver implements SATSolver {
             }
         }
 
-        int[][] resolventBuf = new int[64][];
+        int[] resData = new int[256];
+        int[] resOffsets = new int[65];
         int[] resLits = new int[MAX_RESOLVENT_LEN];
+        IntList posLive = new IntList();
+        IntList negLive = new IntList();
         IntList touched = new IntList();
-        long maxResolvents = Math.max((long) rawClauseCount * 8L, 65_536L);
+        long maxResolvents = Math.min(MAX_TOTAL_RESOLVENTS, Math.max((long) rawClauseCount * 8L, 65_536L));
         long totalResolvents = 0L;
 
         while (totalResolvents < maxResolvents) {
@@ -578,30 +747,26 @@ final class SimplifyingSatSolver implements SATSolver {
                 }
                 continue;
             }
-            IntList pv = posOcc[idx];
-            IntList nv = negOcc[idx];
-            if (pv != null) {
-                pv.compact(activeClauses);
-            }
-            if (nv != null) {
-                nv.compact(activeClauses);
-            }
 
             // Pure auxiliary literal: satisfies every clause containing it with 0 resolvents.
             if (pc == 0 || nc == 0) {
                 int pureLit = pc > 0 ? v : -v;
-                IntList occ = pc > 0 ? pv : nv;
+                int[] heads = pc > 0 ? posHead : negHead;
+                collectLiveClauses(heads, idx, clauseStart, occCid, occNext, posLive);
                 eliminated[v] = true;
-                pushElimRecord(pureLit, null, 0);
+                pushElimRecord(pureLit, null, 0, 0);
                 touched.clear();
-                for (int i = occ.size - 1; i >= 0; i--) {
-                    int cid = occ.data[i];
-                    int[] cl = activeClauses[cid];
-                    if (cl == null) {
+                for (int i = posLive.size - 1; i >= 0; i--) {
+                    int cid = posLive.data[i];
+                    int pos = clauseStart[cid];
+                    if (pos < 0) {
                         continue;
                     }
-                    activeClauses[cid] = null;
-                    for (int lit : cl) {
+                    clauseStart[cid] = -1;
+                    int len = clauseData[pos];
+                    int end = pos + 1 + len;
+                    for (int k = pos + 1; k < end; k++) {
+                        int lit = clauseData[k];
                         int u = Math.abs(lit);
                         if (u > frozenPrefix && u != v && !extraFrozen[u] && !eliminated[u]) {
                             int uidx = u - frozenPrefix - 1;
@@ -614,47 +779,56 @@ final class SimplifyingSatSolver implements SATSolver {
                         }
                     }
                 }
-                occ.clear();
+                posHead[idx] = -1;
+                negHead[idx] = -1;
                 posCount[idx] = 0;
                 negCount[idx] = 0;
                 enqueueTouched(touched, frozenPrefix, extraFrozen, eliminated, posCount, negCount, buckets, queuedMask);
                 continue;
             }
 
+            collectLiveClauses(posHead, idx, clauseStart, occCid, occNext, posLive);
+            collectLiveClauses(negHead, idx, clauseStart, occCid, occNext, negLive);
+
             // Pick the 1-occurrence side (when both are 1, prefer the shorter clause for the model stack).
             boolean singlePos;
             if (pc == 1 && nc == 1) {
-                int[] pCl = activeClauses[pv.data[0]];
-                int[] nCl = activeClauses[nv.data[0]];
-                singlePos = pCl.length <= nCl.length;
+                int pLen = clauseData[clauseStart[posLive.data[0]]];
+                int nLen = clauseData[clauseStart[negLive.data[0]]];
+                singlePos = pLen <= nLen;
             } else {
                 singlePos = (pc == 1);
             }
             int singleLit = singlePos ? v : -v;
-            int singleCid = singlePos ? pv.data[0] : nv.data[0];
-            int[] singleClause = activeClauses[singleCid];
-            IntList otherOcc = singlePos ? nv : pv;
+            int singleCid = singlePos ? posLive.data[0] : negLive.data[0];
+            int singlePosIdx = clauseStart[singleCid];
+            int singleLen = clauseData[singlePosIdx];
+            IntList otherOcc = singlePos ? negLive : posLive;
             int otherCount = otherOcc.size;
             // Binary/unit singleClause never increases clause length or total literals regardless of fanout;
             // cap fanout only when singleClause has >= 3 literals to prevent literal blowup.
-            if ((singleClause.length > 2 && otherCount > MAX_MULTI_LIT_FANOUT)
-                    || singleClause.length - 1 > MAX_RESOLVENT_LEN) {
+            if ((singleLen > 2 && otherCount > MAX_MULTI_LIT_FANOUT)
+                    || singleLen - 1 > MAX_RESOLVENT_LEN) {
                 continue;
             }
-            if (resolventBuf.length < otherCount) {
-                resolventBuf = new int[Math.max(otherCount, resolventBuf.length * 2)][];
-            }
 
-            // Compute all resolvents before mutating anything; abort if any resolvent exceeds MAX_RESOLVENT_LEN.
+            // Compute all resolvents into flat scratch arrays before mutating anything;
+            // abort if any resolvent exceeds MAX_RESOLVENT_LEN.
             int resCount = 0;
+            int resDataSize = 0;
+            resOffsets[0] = 0;
             boolean ok = true;
+            int singleEnd = singlePosIdx + 1 + singleLen;
             for (int i = 0; i < otherCount; i++) {
                 int otherCid = otherOcc.data[i];
-                int[] otherClause = activeClauses[otherCid];
+                int otherPosIdx = clauseStart[otherCid];
+                int otherLen = clauseData[otherPosIdx];
+                int otherEnd = otherPosIdx + 1 + otherLen;
                 int s = nextStamp();
                 int rLen = 0;
                 boolean taut = false;
-                for (int lit : singleClause) {
+                for (int k = singlePosIdx + 1; k < singleEnd; k++) {
+                    int lit = clauseData[k];
                     if (lit == singleLit) {
                         continue;
                     }
@@ -662,7 +836,8 @@ final class SimplifyingSatSolver implements SATSolver {
                     litStamp[u] = lit > 0 ? s : -s;
                     resLits[rLen++] = lit;
                 }
-                for (int lit : otherClause) {
+                for (int k = otherPosIdx + 1; k < otherEnd; k++) {
+                    int lit = clauseData[k];
                     if (lit == -singleLit) {
                         continue;
                     }
@@ -692,7 +867,16 @@ final class SimplifyingSatSolver implements SATSolver {
                     // Derived empty clause -> UNSAT!
                     return false;
                 }
-                resolventBuf[resCount++] = Arrays.copyOf(resLits, rLen);
+                if (resDataSize + rLen > resData.length) {
+                    resData = Arrays.copyOf(resData, growCapacity(resData.length, resDataSize + rLen));
+                }
+                System.arraycopy(resLits, 0, resData, resDataSize, rLen);
+                resDataSize += rLen;
+                resCount++;
+                if (resCount >= resOffsets.length) {
+                    resOffsets = Arrays.copyOf(resOffsets, growCapacity(resOffsets.length, resCount + 1));
+                }
+                resOffsets[resCount] = resDataSize;
             }
             if (!ok) {
                 continue;
@@ -700,13 +884,14 @@ final class SimplifyingSatSolver implements SATSolver {
 
             // Commit elimination of v.
             eliminated[v] = true;
-            pushElimRecord(singleLit, singleClause, singleClause.length);
+            pushElimRecord(singleLit, clauseData, singlePosIdx + 1, singleLen);
             totalResolvents += resCount;
 
             touched.clear();
             // Delete singleClause and all clauses in otherOcc.
-            activeClauses[singleCid] = null;
-            for (int lit : singleClause) {
+            clauseStart[singleCid] = -1;
+            for (int k = singlePosIdx + 1; k < singleEnd; k++) {
+                int lit = clauseData[k];
                 int u = Math.abs(lit);
                 if (u > frozenPrefix && u != v && !extraFrozen[u] && !eliminated[u]) {
                     int uidx = u - frozenPrefix - 1;
@@ -720,12 +905,15 @@ final class SimplifyingSatSolver implements SATSolver {
             }
             for (int i = otherCount - 1; i >= 0; i--) {
                 int cid = otherOcc.data[i];
-                int[] cl = activeClauses[cid];
-                if (cl == null) {
+                int pos = clauseStart[cid];
+                if (pos < 0) {
                     continue;
                 }
-                activeClauses[cid] = null;
-                for (int lit : cl) {
+                clauseStart[cid] = -1;
+                int len = clauseData[pos];
+                int end = pos + 1 + len;
+                for (int k = pos + 1; k < end; k++) {
+                    int lit = clauseData[k];
                     int u = Math.abs(lit);
                     if (u > frozenPrefix && u != v && !extraFrozen[u] && !eliminated[u]) {
                         int uidx = u - frozenPrefix - 1;
@@ -738,44 +926,70 @@ final class SimplifyingSatSolver implements SATSolver {
                     }
                 }
             }
-            pv.clear();
-            nv.clear();
+            posHead[idx] = -1;
+            negHead[idx] = -1;
             posCount[idx] = 0;
             negCount[idx] = 0;
 
-            // Add non-tautological resolvents.
-            if (activeSize + resCount > activeClauses.length) {
-                activeClauses = Arrays.copyOf(activeClauses,
-                        Math.max(activeSize + resCount, activeClauses.length * 2));
+            // Append non-tautological resolvents to flat arena and occurrence pool.
+            if (activeSize + resCount > clauseStart.length) {
+                clauseStart = Arrays.copyOf(clauseStart, growCapacity(clauseStart.length, activeSize + resCount));
+            }
+            int neededData = clauseDataSize + resDataSize + resCount;
+            if (neededData > clauseData.length) {
+                clauseData = Arrays.copyOf(clauseData, growCapacity(clauseData.length, neededData));
+            }
+            if (occSize + resDataSize > occCid.length) {
+                int newCap = growCapacity(occCid.length, occSize + resDataSize);
+                occCid = Arrays.copyOf(occCid, newCap);
+                occNext = Arrays.copyOf(occNext, newCap);
             }
             for (int i = 0; i < resCount; i++) {
+                int rStart = resOffsets[i];
+                int rLen = resOffsets[i + 1] - rStart;
                 int cid = activeSize++;
-                int[] r = resolventBuf[i];
-                activeClauses[cid] = r;
-                for (int lit : r) {
+                clauseStart[cid] = clauseDataSize;
+                clauseData[clauseDataSize++] = rLen;
+                System.arraycopy(resData, rStart, clauseData, clauseDataSize, rLen);
+                for (int k = 0; k < rLen; k++) {
+                    int lit = resData[rStart + k];
                     int u = Math.abs(lit);
                     if (u > frozenPrefix && !extraFrozen[u] && !eliminated[u]) {
                         int uidx = u - frozenPrefix - 1;
+                        int node = occSize++;
+                        occCid[node] = cid;
                         if (lit > 0) {
-                            if (posOcc[uidx] == null) {
-                                posOcc[uidx] = new IntList();
-                            }
-                            posOcc[uidx].add(cid);
+                            occNext[node] = posHead[uidx];
+                            posHead[uidx] = node;
                             posCount[uidx]++;
                         } else {
-                            if (negOcc[uidx] == null) {
-                                negOcc[uidx] = new IntList();
-                            }
-                            negOcc[uidx].add(cid);
+                            occNext[node] = negHead[uidx];
+                            negHead[uidx] = node;
                             negCount[uidx]++;
                         }
                     }
                 }
+                clauseDataSize += rLen;
             }
 
             // Re-enqueue neighbors whose occurrence count may now qualify.
             enqueueTouched(touched, frozenPrefix, extraFrozen, eliminated, posCount, negCount, buckets, queuedMask);
         }
+
+        // Release occurrence and worklist memory before loading into the delegate solver.
+        posHead = null;
+        negHead = null;
+        posCount = null;
+        negCount = null;
+        occCid = null;
+        occNext = null;
+        queuedMask = null;
+        buckets = null;
+        posLive = null;
+        negLive = null;
+        touched = null;
+        resData = null;
+        resOffsets = null;
 
         // Map frozen primary variables 1..frozenPrefix identically to 1..frozenPrefix,
         // and compact surviving auxiliary variables in ascending original ID order.
@@ -784,12 +998,14 @@ final class SimplifyingSatSolver implements SATSolver {
         }
         boolean[] auxUsed = new boolean[auxCount];
         for (int c = 0; c < activeSize; c++) {
-            int[] cl = activeClauses[c];
-            if (cl == null) {
+            int pos = clauseStart[c];
+            if (pos < 0) {
                 continue;
             }
-            for (int lit : cl) {
-                int v = Math.abs(lit);
+            int len = clauseData[pos];
+            int end = pos + 1 + len;
+            for (int i = pos + 1; i < end; i++) {
+                int v = Math.abs(clauseData[i]);
                 if (v > frozenPrefix) {
                     auxUsed[v - frozenPrefix - 1] = true;
                 }
@@ -807,24 +1023,71 @@ final class SimplifyingSatSolver implements SATSolver {
             if (reducedVarCount > 0) {
                 solver.addVariables(reducedVarCount);
             }
+            int[][] sendBufs = new int[9][];
             for (int c = 0; c < activeSize; c++) {
-                int[] cl = activeClauses[c];
-                if (cl == null) {
+                int pos = clauseStart[c];
+                if (pos < 0) {
                     continue;
                 }
-                int[] mapped = new int[cl.length];
-                for (int i = 0; i < cl.length; i++) {
-                    int lit = cl[i];
+                int len = clauseData[pos];
+                int[] mapped = getSendBuf(len, sendBufs);
+                for (int i = 0; i < len; i++) {
+                    int lit = clauseData[pos + 1 + i];
                     int rv = origToReduced[Math.abs(lit)];
                     mapped[i] = lit > 0 ? rv : -rv;
                 }
                 solver.addClause(mapped);
             }
             this.delegate = solver;
+            if (elimStackSize == 0) {
+                // No variables were eliminated, so no post-solve clause can trigger a rebuild.
+                rawLits = null;
+                rawOffsets = null;
+                rawLitsSize = 0;
+                rawClauseCount = 0;
+            }
             return true;
         } catch (RuntimeException | Error e) {
             solver.free();
             throw e;
+        }
+    }
+
+    /**
+     * Collects all live clause IDs from {@code heads[idx]} into {@code out},
+     * unlinking deleted clause nodes in place so each dead entry is visited at most once.
+     */
+    private static void collectLiveClauses(
+            int[] heads,
+            int idx,
+            int[] clauseStart,
+            int[] occCid,
+            int[] occNext,
+            IntList out) {
+        out.clear();
+        int prev = -1;
+        int node = heads[idx];
+        while (node >= 0) {
+            int next = occNext[node];
+            int cid = occCid[node];
+            if (clauseStart[cid] >= 0) {
+                out.add(cid);
+                prev = node;
+            } else {
+                if (prev < 0) {
+                    heads[idx] = next;
+                } else {
+                    occNext[prev] = next;
+                }
+            }
+            node = next;
+        }
+        // Linked lists are prepended in ascending cid order, so reverse to preserve
+        // original ascending clause order for deterministic resolvent emission.
+        for (int lo = 0, hi = out.size - 1; lo < hi; lo++, hi--) {
+            int tmp = out.data[lo];
+            out.data[lo] = out.data[hi];
+            out.data[hi] = tmp;
         }
     }
 
@@ -893,19 +1156,20 @@ final class SimplifyingSatSolver implements SATSolver {
 
     /**
      * Pushes an elimination record for {@code singleLit} and the remaining literals
-     * of {@code singleClause} (excluding {@code singleLit}) onto {@link #elimStack}.
+     * of {@code lits[start .. start + len - 1]} (excluding {@code singleLit}) onto {@link #elimStack}.
      * Format: {@code [singleLit, rest_0, ..., rest_{k-1}, k + 2]}.
      */
-    private void pushElimRecord(int singleLit, int[] singleClause, int clauseLen) {
-        int restCount = singleClause == null ? 0 : clauseLen - 1;
+    private void pushElimRecord(int singleLit, int[] lits, int start, int len) {
+        int restCount = lits == null ? 0 : len - 1;
         int recordLen = restCount + 2;
         if (elimStackSize + recordLen > elimStack.length) {
-            elimStack = Arrays.copyOf(elimStack, Math.max(elimStackSize + recordLen, elimStack.length * 2));
+            elimStack = Arrays.copyOf(elimStack, growCapacity(elimStack.length, elimStackSize + recordLen));
         }
         elimStack[elimStackSize++] = singleLit;
-        if (singleClause != null) {
-            for (int i = 0; i < clauseLen; i++) {
-                int lit = singleClause[i];
+        if (lits != null) {
+            int end = start + len;
+            for (int i = start; i < end; i++) {
+                int lit = lits[i];
                 if (lit != singleLit) {
                     elimStack[elimStackSize++] = lit;
                 }
@@ -948,25 +1212,14 @@ final class SimplifyingSatSolver implements SATSolver {
     }
 
     private static final class IntList {
-        int[] data = new int[4];
+        int[] data = new int[8];
         int size;
 
         void add(int val) {
             if (size == data.length) {
-                data = Arrays.copyOf(data, data.length * 2);
+                data = Arrays.copyOf(data, growCapacity(data.length, size + 1));
             }
             data[size++] = val;
-        }
-
-        void compact(int[][] activeClauses) {
-            int out = 0;
-            for (int i = 0; i < size; i++) {
-                int cid = data[i];
-                if (activeClauses[cid] != null) {
-                    data[out++] = cid;
-                }
-            }
-            size = out;
         }
 
         void clear() {
@@ -986,7 +1239,7 @@ final class SimplifyingSatSolver implements SATSolver {
 
         void enqueue(int val) {
             if (size == data.length) {
-                int[] next = new int[data.length * 2];
+                int[] next = new int[growCapacity(data.length, size + 1)];
                 int first = data.length - head;
                 System.arraycopy(data, head, next, 0, first);
                 System.arraycopy(data, 0, next, first, head);
