@@ -1,5 +1,8 @@
 package org.clafer;
 
+import java.util.HashSet;
+import java.util.Set;
+
 import org.clafer.ast.AstAbstractClafer;
 import org.clafer.ast.AstConcreteClafer;
 import org.clafer.ast.AstModel;
@@ -30,6 +33,7 @@ import org.clafer.objective.Objective;
 import org.clafer.scope.Scope;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 /**
@@ -148,8 +152,13 @@ public class SymmetryBreakingTest {
         a.refTo(b);
         b.refTo(a);
         ClaferSolver solver = ClaferCompiler.compile(model, Scope.defaultScope(3));
-        // Ideally, this should be 25 but the current strategy should have 54 instances.
-        assertEquals(54, solver.allInstances().length);
+        // Enumerate every pair of functions and quotient by independent
+        // permutations of the three A and three B instances.
+        Set<String> expected = CyclicRelationOracle.pairedFunctions();
+        assertEquals(25, expected.size());
+        Set<String> actual = new HashSet<>();
+        while (solver.find()) assertTrue(actual.add(CyclicRelationOracle.pairedFunctionsKey(solver.instance(), a, b)));
+        assertEquals(expected, actual);
     }
 
     /**
