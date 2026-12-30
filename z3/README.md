@@ -709,7 +709,7 @@ finite doubles are JSON numbers, including `-0.0`.
 
 ## Comparison with Alloy
 
-The existing [Clafer Alloy translation](https://github.com/gsdlab/chocosolver/blob/master/frontend/src/main/java/org/clafer/alloy/AlloyInput.java)
+The existing [Clafer Alloy translation](../frontend/src/main/java/org/clafer/alloy/AlloyInput.java)
 rejects decimal, real and double references. These Z3 features have no Alloy
 counterpart to compare. Alloy integers are bounded by bitwidth, with overflow
 behavior controlled by its solver options. Z3 integers have no implicit bitwidth.
