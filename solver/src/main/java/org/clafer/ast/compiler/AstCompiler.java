@@ -677,6 +677,59 @@ public class AstCompiler {
         }
     }
 
+    /**
+     * Refine the order of unreferenced top-level objects using their single leaf
+     * references. An inherited reference can be cyclic for one subtype (Star)
+     * while safe for another (Fan). Keep these keys local to the parent: exporting
+     * them through the shared child's weights would also order the cyclic subtype.
+     *
+     * No object in the swapped parent/leaf bundle can be a reference target, so
+     * swapping bundles leaves all external target IDs fixed. Appending these keys
+     * to the ordinary child keys only breaks ties in the existing ordering.
+     */
+    private List<AstConcreteClafer> localReferenceKeys(AstConcreteClafer clafer) {
+        if (!fullSymmetryBreaking || !AstUtil.isTop(clafer) || getScope(clafer) < 2) {
+            return Collections.emptyList();
+        }
+        List<AstConcreteClafer> children = new ArrayList<>();
+        for (AstClafer ancestor : AstUtil.getSuperHierarchy(clafer)) {
+            if (ancestor.hasAbstractChildren()) {
+                return Collections.emptyList();
+            }
+            children.addAll(ancestor.getChildren());
+        }
+        List<AstConcreteClafer> keys = new ArrayList<>();
+        for (AstConcreteClafer child : children) {
+            AstRef childRef = AstUtil.getInheritedRef(child);
+            if (getCard(child).getHigh() == 1 && childRef != null
+                    && !childRef.getTargetType().isPrimitive() && !analysis.isBreakableRef(childRef)) {
+                keys.add(child);
+            }
+        }
+        if (keys.isEmpty()) {
+            return keys;
+        }
+        List<AstConcreteClafer> bundle = new ArrayList<>(children);
+        bundle.add(clafer);
+        for (AstConcreteClafer child : children) {
+            for (AstClafer ancestor : AstUtil.getSuperHierarchy(child)) {
+                if (!ancestor.getChildren().isEmpty() || ancestor.hasAbstractChildren()) {
+                    return Collections.emptyList();
+                }
+            }
+        }
+        for (AstClafer source : analysis.getClafers()) {
+            if (source.hasRef()) {
+                for (AstConcreteClafer member : bundle) {
+                    if (AstUtil.isAssignable(member, source.getRef().getTargetType())) {
+                        return Collections.emptyList();
+                    }
+                }
+            }
+        }
+        return keys;
+    }
+
     private void constrainConcrete(AstConcreteClafer clafer) {
         if (Format.SingletonGroup.equals(getFormat(clafer))) {
             constrainGroupCardinality(clafer);
@@ -711,11 +764,14 @@ public class AstCompiler {
         boolean siblingBreakableRef = ref != null && !fullBreakableRef
                 && analysis.isSiblingBreakableRef(ref)
                 && !(ref.getTargetType() instanceof AstStringClafer);
+        List<AstConcreteClafer> localReferenceKeys = localReferenceKeys(clafer);
         boolean hasParentSymmetry = analysis.hasInteritedBreakableChildren(clafer)
                 || fullBreakableRef
-                || analysis.isInheritedBreakableTarget(clafer);
+                || analysis.isInheritedBreakableTarget(clafer)
+                || !localReferenceKeys.isEmpty();
         // If the Clafer either needs children or reference to introduce symmetry.
-        if (fullSymmetryBreaking && scope > 1
+        // Even one child needs its indices channeled: its presence can distinguish parents.
+        if (fullSymmetryBreaking && scope > 0
                 && (hasParentSymmetry || (siblingBreakableRef && getCard(clafer).getHigh() > 1))) {
 
             IrIntExpr[] weight = new IrIntExpr[scope];
@@ -771,6 +827,16 @@ public class AstCompiler {
                             childIndex.add(countVar);
                         }
                     }
+                }
+                for (AstConcreteClafer child : localReferenceKeys) {
+                    IrIntVar[] refs = refPointers.get(child);
+                    IrSetExpr children = siblingSets.get(child)[i + getOffset(child.getParent(), clafer)];
+                    // Live target IDs are below the uninitialized value. After negation,
+                    // an empty child set must sort after every live reference, preserving
+                    // the present-parent prefix even when a mandatory child contributes
+                    // no earlier presence/cardinality key.
+                    IrIntVar absent = constant(getUninitalizedRef(AstUtil.getInheritedRef(child).getTargetType()));
+                    childIndex.add(minus(element(Util.snoc(refs, absent), min(children, refs.length))));
                 }
                 referenceOnlyIndices[i] = referenceStart == 0 && referenceEnd == childIndex.size();
                 childIndices[i] = childIndex.toArray(new IrIntExpr[childIndex.size()]);
