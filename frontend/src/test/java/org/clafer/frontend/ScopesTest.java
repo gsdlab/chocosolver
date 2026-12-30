@@ -252,4 +252,26 @@ public class ScopesTest {
                 .findFirst()
                 .orElse(1L);
     }
+
+    @Test
+    public void testMutuallyRecursiveAbstractUnions() {
+        String model = "abstract P\n  D : Q ?\nabstract Q : P\nB : Q\n";
+        assertEquals(scopes("B", "1", "D", "1", "P", "2", "Q", "2"), scopeFile(model));
+        assertEquals(scopes("B", "1", "D", "1", "P", "2", "Q", "2"),
+                scopeFile("B : Q\nabstract Q : P\nabstract P\n  D : Q ?\n"));
+        // A longer inheritance chain must propagate the union all the way up.
+        assertEquals(scopes("B", "1", "D", "1", "P", "2", "Q", "2", "R", "2"),
+                scopeFile("abstract P\n  D : R ?\nabstract Q : P\nabstract R : Q\nB : R\n"));
+        // Downstream containment and references see the completed abstract scopes.
+        assertEquals(scopes("B", "1", "D", "1", "P", "2", "Q", "2", "e", "2", "r", "2"),
+                scopeFile("abstract P\n  D : Q ?\n    r -> P 0..2\nabstract Q : P\n  e ?\nB : Q ?\n"));
+        // The abstract union still respects an explicit multiplicity bound.
+        assertEquals(scopes("B", "1", "D", "1", "P", "1", "Q", "2"),
+                scopeFile(model.replace("abstract P\n", "abstract P 1\n")));
+        assertEquals(scopes("B", "1", "D", "1", "P", "1", "Q", "1"),
+                scopeFile(model.replace("abstract Q : P\n", "abstract Q : P 1\n")));
+        // This change belongs to the simple analysis; the none strategy stays explicit.
+        assertEquals(scopes("B", "1", "D", "1", "P", "1", "Q", "1"),
+                scopeFile("//# OPTIONS --ss=none\n" + model));
+    }
 }

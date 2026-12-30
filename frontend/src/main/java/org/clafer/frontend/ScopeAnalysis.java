@@ -432,6 +432,26 @@ final class ScopeAnalysis {
         for (int i = component.size() - 1; i >= 0; i--) {
             analyze(analysis, findClafer(component.get(i)));
         }
+        // The pass above chooses finite concrete scopes by cutting recursive
+        // containment dependencies at 1. An abstract subtype may have been
+        // visited before those concrete scopes were chosen. Recompute abstract
+        // unions bottom-up through inheritance, without revisiting containment:
+        // iterating the whole component would grow recursive scopes forever.
+        Set<String> remaining = new HashSet<>(component);
+        for (String uid : component) {
+            analyzeAbstractUnion(analysis, uid, remaining);
+        }
+    }
+
+    private void analyzeAbstractUnion(Map<String, Long> analysis, String uid, Set<String> remaining) {
+        Cl clafer = findClafer(uid);
+        if (!clafer.isAbstract || !remaining.remove(uid)) {
+            return;
+        }
+        for (String sub : subclaferMap.getOrDefault(uid, List.of())) {
+            analyzeAbstractUnion(analysis, sub, remaining);
+        }
+        analyze(analysis, clafer);
     }
 
     private Cl findClafer(String uid) {
