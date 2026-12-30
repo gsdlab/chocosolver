@@ -57,6 +57,7 @@ public class Analysis {
     private Map<AstRef, int[]> breakableRefsMap;
     private Set<AstRef> siblingBreakableRefs = Collections.emptySet();
     private Map<AstClafer, AstRef[]> breakableTargetsMap;
+    private boolean cyclicReferenceSymmetry;
     private Map<AstExpr, Type> typeMap;
     private Map<AstClafer, AstClafer> inverseMap;
     private Map<AstConcreteClafer, FunctionalPartition> partitionMap;
@@ -446,6 +447,14 @@ public class Analysis {
 
     public Analysis setBreakableChildrenMap(Map<AstClafer, AstConcreteClafer[]> breakableChildren) {
         this.breakableChildrenMap = breakableChildren;
+        return this;
+    }
+
+    /** Reference ordering was omitted to avoid a symmetry dependency cycle. */
+    public boolean hasCyclicReferenceSymmetry() { return cyclicReferenceSymmetry; }
+
+    public Analysis setCyclicReferenceSymmetry(boolean cyclic) {
+        cyclicReferenceSymmetry = cyclic;
         return this;
     }
 

@@ -1,5 +1,7 @@
 package org.clafer.z3;
 
+import org.clafer.ig.InstanceIsomorphism;
+
 import com.microsoft.z3.*;
 import java.math.BigInteger;
 import java.util.*;

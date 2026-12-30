@@ -151,13 +151,16 @@ public class SymmetryAnalyzer implements Analyzer {
                 Comparator.comparing(getSourceType.andThen(analysis::getScope)),
                 Comparator.comparing(getTargetType.andThen(analysis::getScope))
         )));
+        boolean cyclicReferenceSymmetry = false;
         Map<AstRef, int[]> breakableRefsMap = new HashMap<>();
         Set<AstRef> siblingBreakableRefs = new HashSet<>();
         Map<AstClafer, AstRef[]> breakableTargetsMap = new HashMap<>();
         for (AstRef ref : refs) {
             List<AstConcreteClafer> sourceSubs = symmetricConcreteSubs(ref.getSourceType(), analysis);
             List<AstConcreteClafer> targetSubs = symmetricConcreteSubs(ref.getTargetType(), analysis);
-            if (!hasCyclicDependency(graph, targetSubs, sourceSubs, Port.WEIGHT)) {
+            boolean cyclic = hasCyclicDependency(graph, targetSubs, sourceSubs, Port.WEIGHT);
+            cyclicReferenceSymmetry |= cyclic && !ref.getTargetType().isPrimitive();
+            if (!cyclic) {
                 int scope = analysis.getScope(ref.getSourceType());
                 TIntArrayList breakableIds = new TIntArrayList();
                 for (int i = 0; i < scope; i++) {
@@ -226,7 +229,8 @@ public class SymmetryAnalyzer implements Analyzer {
                 iter.remove();
             }
         }
-        return analysis.setBreakableRefsMap(breakableRefsMap)
+        return analysis.setCyclicReferenceSymmetry(cyclicReferenceSymmetry)
+                .setBreakableRefsMap(breakableRefsMap)
                 .setSiblingBreakableRefs(siblingBreakableRefs)
                 .setBreakableTargetsMap(breakableTargetsMap);
     }

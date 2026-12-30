@@ -1,21 +1,30 @@
-package org.clafer.z3;
+package org.clafer.ig;
 
 import java.util.*;
 import org.clafer.ig.ClaferModel;
 import org.clafer.ig.ClaferModel.*;
 
 /** Exact comparison of typed containment/reference graphs, independent of allocated slot names. */
-final class InstanceIsomorphism {
+public final class InstanceIsomorphism {
     private final Map<List<String>, List<Graph>> seen = new HashMap<>();
     private final boolean fixedIdentities;
+    private final Runnable checkCancelled;
 
-    InstanceIsomorphism(boolean fixedIdentities) { this.fixedIdentities = fixedIdentities; }
+    public InstanceIsomorphism(boolean fixedIdentities) { this(fixedIdentities, () -> {}); }
 
-    boolean add(ClaferModel model) { return add(List.of(model)); }
+    /** The callback may throw to interrupt expensive graph comparisons. */
+    public InstanceIsomorphism(boolean fixedIdentities, Runnable checkCancelled) {
+        this.fixedIdentities = fixedIdentities;
+        this.checkCancelled = Objects.requireNonNull(checkCancelled);
+    }
+
+    public void clear() { seen.clear(); }
+
+    public boolean add(ClaferModel model) { return add(List.of(model)); }
 
     // A temporal comparison uses one identity bijection shared by all frames.
-    boolean add(List<ClaferModel> states) {
-        Graph graph = new Graph(states, fixedIdentities);
+    public boolean add(List<ClaferModel> states) {
+        Graph graph = new Graph(states, fixedIdentities, checkCancelled);
         List<Graph> bucket = seen.computeIfAbsent(graph.fingerprint, ignored -> new ArrayList<>());
         for (Graph previous : bucket) if (graph.same(previous)) return false;
         bucket.add(graph);
@@ -23,12 +32,15 @@ final class InstanceIsomorphism {
     }
 
     private static final class Graph {
+        final Runnable checkCancelled;
         final List<String> labels = new ArrayList<>();
         final List<Map<String, List<Integer>>> edges = new ArrayList<>();
         final int[] colors;
         final List<String> fingerprint;
 
-        Graph(List<ClaferModel> states, boolean fixedIdentities) {
+        Graph(List<ClaferModel> states, boolean fixedIdentities, Runnable checkCancelled) {
+            this.checkCancelled = checkCancelled;
+            checkCancelled.run();
             Map<Id, Integer> ids = new LinkedHashMap<>();
             for (ClaferModel state : states) for (Clafer c : state.traverse())
                 ids.computeIfAbsent(c.id(), ignored -> ids.size());
@@ -39,6 +51,7 @@ final class InstanceIsomorphism {
                 frames.add(frame);
             }
             for (Id id : ids.keySet()) {
+                checkCancelled.run();
                 StringBuilder label = new StringBuilder();
                 if (fixedIdentities) label.append(id).append(':');
                 for (Map<Id, Clafer> frame : frames) {
@@ -53,8 +66,10 @@ final class InstanceIsomorphism {
                 for (Clafer c : states.get(t).topLevel()) connect(c, null, t, ids);
             int[] partition = partition(labels);
             for (int round = 0; round < ids.size(); round++) {
+                checkCancelled.run();
                 List<String> signatures = new ArrayList<>();
                 for (int i = 0; i < ids.size(); i++) {
+                    checkCancelled.run();
                     StringBuilder signature = new StringBuilder().append(partition[i]);
                     for (var edge : edges.get(i).entrySet()) {
                         List<Integer> neighbors = new ArrayList<>();
@@ -99,6 +114,7 @@ final class InstanceIsomorphism {
         }
 
         boolean same(Graph other) {
+            checkCancelled.run();
             int[] mapping = new int[labels.size()];
             boolean[] used = new boolean[labels.size()];
             // Large identical feature trees usually already have the same traversal order.
@@ -111,6 +127,7 @@ final class InstanceIsomorphism {
         }
 
         private boolean match(int[] mapping, boolean[] used, int count, Graph other) {
+            checkCancelled.run();
             if (count == mapping.length) return true;
             int selected = -1;
             List<Integer> choices = null;
@@ -133,6 +150,7 @@ final class InstanceIsomorphism {
         }
 
         private boolean compatible(int from, int to, int[] mapping, Graph other) {
+            checkCancelled.run();
             if (colors[from] != other.colors[to] || !labels.get(from).equals(other.labels.get(to))) return false;
             if (!edges.get(from).keySet().equals(other.edges.get(to).keySet())) return false;
             for (var edge : edges.get(from).entrySet()) {

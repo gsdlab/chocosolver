@@ -1,5 +1,7 @@
 package org.clafer.z3;
 
+import org.clafer.ig.InstanceIsomorphism;
+
 import java.util.*;
 import org.clafer.frontend.ToIr;
 import org.clafer.ig.ClaferModel;

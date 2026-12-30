@@ -1,5 +1,7 @@
 package org.clafer.compiler;
 
+import java.util.ArrayList;
+import java.util.List;
 import org.chocosolver.solver.Solver;
 import org.clafer.common.Check;
 import org.clafer.instance.InstanceModel;
@@ -25,7 +27,18 @@ public class PartiallyKnownOptimizer implements ClaferOptimizer {
 
     @Override
     public boolean find() throws ReachedLimitException {
-        return optimizer.find();
+        try {
+            return optimizer.find();
+        } catch (ReachedLimitBestKnownException e) {
+            List<InstanceModel> instances = new ArrayList<>();
+            List<int[]> values = new ArrayList<>();
+            while (e.find()) {
+                instances.add(e.instance());
+                values.add(completeValues(e.optimalValues()));
+            }
+            throw new ReachedLimitBestKnownException(instances.toArray(InstanceModel[]::new),
+                    values.toArray(int[][]::new));
+        }
     }
 
     @Override
@@ -34,13 +47,11 @@ public class PartiallyKnownOptimizer implements ClaferOptimizer {
     }
 
     @Override
-    public InstanceModel[] allInstances() throws ReachedLimitException {
-        return optimizer.allInstances();
+    public int[] optimalValues() {
+        return completeValues(optimizer.optimalValues());
     }
 
-    @Override
-    public int[] optimalValues() {
-        int[] variableOptimalValues = optimizer.optimalValues();
+    private int[] completeValues(int[] variableOptimalValues) {
         int[] optimalValues = new int[scores.length];
         int j = 0;
         for (int i = 0; i < optimalValues.length; i++) {
