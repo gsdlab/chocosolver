@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import org.clafer.alloy.solve.AlloyBackend;
 import org.clafer.ast.ToAst;
 import org.clafer.compiler.ClaferCompiler;
@@ -109,6 +110,11 @@ public class MutualRecursiveScopeTest {
     }
 
     private static void agrees(String source, Set<Witness> expected) throws Exception {
+        agrees(source, expected, MutualRecursiveScopeTest::witness);
+    }
+
+    private static <T> void agrees(String source, Set<T> expected, Function<List<Node>, T> canonical)
+            throws Exception {
         var input = ToIr.toIr(source);
         assertEquals(List.of(), input.messages());
         var ast = ToAst.toAst(input.model());
@@ -116,9 +122,9 @@ public class MutualRecursiveScopeTest {
         var scope = ScopeFile.parse(input.scopes().orElseThrow().scopeFile(), "mutual.cfr-scope")
                 .applyTo(Scope.defaultScope(1).toScope(), ast.model());
         var choco = ClaferCompiler.compile(ast.model(), scope);
-        Set<Witness> actual = new HashSet<>();
+        Set<T> actual = new HashSet<>();
         while (choco.find()) {
-            actual.add(witness(Arrays.stream(choco.instance().getTopClafers())
+            actual.add(canonical.apply(Arrays.stream(choco.instance().getTopClafers())
                     .map(MutualRecursiveScopeTest::node).toList()));
         }
         assertEquals("Choco\n" + source, expected, actual);
@@ -126,7 +132,7 @@ public class MutualRecursiveScopeTest {
         try (var z3 = new Z3Backend(input)) {
             for (var shown = z3.next(QUIET); shown != null; shown = z3.next(QUIET)) {
                 assertEquals(1, shown.solution().models().size());
-                actual.add(witness(shown.solution().models().getFirst().topLevel().stream()
+                actual.add(canonical.apply(shown.solution().models().getFirst().topLevel().stream()
                         .map(MutualRecursiveScopeTest::node).toList()));
             }
         }
@@ -137,7 +143,7 @@ public class MutualRecursiveScopeTest {
             alloy.prepare();
             for (var shown = alloy.next(QUIET); shown != null; shown = alloy.next(QUIET)) {
                 assertEquals(1, shown.solution().models().size());
-                actual.add(witness(shown.solution().models().getFirst().topLevel().stream()
+                actual.add(canonical.apply(shown.solution().models().getFirst().topLevel().stream()
                         .map(MutualRecursiveScopeTest::node).toList()));
             }
         } finally {
@@ -172,5 +178,59 @@ public class MutualRecursiveScopeTest {
         }
         assertEquals(19, expected.size());
         agrees(RICH, expected);
+    }
+
+    private static List<String> chain(List<Node> roots) {
+        assertEquals(1, roots.size());
+        Node current = roots.getFirst();
+        assertEquals("B", current.name());
+        List<String> names = new ArrayList<>();
+        while (current != null) {
+            assertNull(current.target());
+            assertTrue("Each concrete type has scope one", !names.contains(current.name()));
+            names.add(current.name());
+            assertTrue("Nested Q has multiplicity at most one", current.children().size() <= 1);
+            current = current.children().isEmpty() ? null : current.children().getFirst();
+        }
+        return List.copyOf(names);
+    }
+
+    private static void chainOracle(List<String> prefix, int maxLength, Set<List<String>> out) {
+        out.add(List.copyOf(prefix));
+        if (prefix.size() < maxLength) {
+            for (String next : List.of("D0", "D1", "D2")) {
+                if (!prefix.contains(next)) {
+                    prefix.add(next);
+                    chainOracle(prefix, maxLength, out);
+                    prefix.removeLast();
+                }
+            }
+        }
+    }
+
+    @Test(timeout = 60000)
+    public void nestedAbstractCapUsesCompletedParentScope() throws Exception {
+        String source = """
+                abstract P
+                  abstract Q : P 0..1
+                  D0 : Q ?
+                  D1 : Q ?
+                  D2 : Q ?
+                B : P
+                """;
+        Set<List<String>> allChains = new HashSet<>();
+        chainOracle(new ArrayList<>(List.of("B")), 4, allChains);
+        assertEquals(16, allChains.size());
+        agrees(source, allChains, MutualRecursiveScopeTest::chain);
+        String forcedChain = "[ some B.D0.D1.D2 ]\n";
+        agrees(source + forcedChain, Set.of(List.of("B", "D0", "D1", "D2")),
+                MutualRecursiveScopeTest::chain);
+
+        Set<List<String>> cappedChains = new HashSet<>();
+        chainOracle(new ArrayList<>(List.of("B")), 3, cappedChains);
+        assertEquals(10, cappedChains.size());
+        String capped = source.replace("abstract P\n", "abstract P 0..3\n");
+        agrees(capped, cappedChains, MutualRecursiveScopeTest::chain);
+        agrees(capped + forcedChain, Set.of(), MutualRecursiveScopeTest::chain);
     }
 }

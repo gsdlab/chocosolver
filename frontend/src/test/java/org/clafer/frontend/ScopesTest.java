@@ -274,4 +274,19 @@ public class ScopesTest {
         assertEquals(scopes("B", "1", "D", "1", "P", "1", "Q", "1"),
                 scopeFile("//# OPTIONS --ss=none\n" + model));
     }
+
+    @Test(timeout = 10000)
+    public void testNestedAbstractCapUsesFinalParentScope() {
+        String model = "abstract P\n  abstract Q : P 0..1\n"
+                + "  D0 : Q ?\n  D1 : Q ?\n  D2 : Q ?\nB : P\n";
+        assertEquals(scopes("B", "1", "D0", "1", "D1", "1", "D2", "1", "P", "4", "Q", "3"),
+                scopeFile(model));
+        // A cap on P propagates through Q's cap and back through the union.
+        assertEquals(scopes("B", "1", "D0", "1", "D1", "1", "D2", "1", "P", "2", "Q", "2"),
+                scopeFile(model.replace("abstract P\n", "abstract P 0..2\n")));
+        // Scope analysis operates on totals, without enumerating possible instances.
+        assertEquals(scopes("B", "1000000000", "D0", "1", "D1", "1", "D2", "1",
+                "P", "1000000003", "Q", "3"),
+                scopeFile(model.replace("B : P\n", "B : P 1000000000\n")));
+    }
 }
