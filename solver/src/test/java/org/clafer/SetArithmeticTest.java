@@ -515,8 +515,7 @@ public class SetArithmeticTest {
         model.addConstraint(in(joinRef(payment), global(debt)));
 
         ClaferSolver solver = ClaferCompiler.compile(model, Scope.defaultScope(4).intLow(-1).intHigh(1));
-        // Should be 1 with stronger symmetry breaking.
-        assertEquals(3, solver.allInstances().length);
+        assertEquals(1, solver.allInstances().length);
     }
 
     /**

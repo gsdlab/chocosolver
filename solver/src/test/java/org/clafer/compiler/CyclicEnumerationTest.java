@@ -137,7 +137,7 @@ public class CyclicEnumerationTest {
             // Allow optimization to finish, then interrupt the new comparison
             // phase deterministically instead of relying on wall-clock races.
             solver.getInternalSolver().addStopCriterion(() -> Arrays.stream(Thread.currentThread().getStackTrace())
-                    .anyMatch(frame -> frame.getClassName().equals(CyclicInstanceFilter.class.getName())));
+                    .anyMatch(frame -> frame.getClassName().equals(ReferenceInstanceFilter.class.getName())));
             var best = assertThrows(ReachedLimitBestKnownException.class, () -> {
                 if (bulk) solver.allInstances(); else solver.find();
             });
@@ -157,7 +157,7 @@ public class CyclicEnumerationTest {
         var f = fixture();
         var solver = ClaferCompiler.compile(f.model, f.scope);
         AtomicInteger calls = new AtomicInteger();
-        CyclicInstanceFilter filter = CyclicInstanceFilter.create(solver.getSolutionMap(), ClaferOption.Default,
+        ReferenceInstanceFilter filter = ReferenceInstanceFilter.create(solver.getSolutionMap(), ClaferOption.Default,
                 solver.getInternalSolver());
         assertTrue(solver.find());
         InstanceModel instance = solver.instance();

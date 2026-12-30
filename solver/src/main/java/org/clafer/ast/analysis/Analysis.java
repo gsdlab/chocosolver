@@ -58,6 +58,7 @@ public class Analysis {
     private Set<AstRef> siblingBreakableRefs = Collections.emptySet();
     private Map<AstClafer, AstRef[]> breakableTargetsMap;
     private boolean cyclicReferenceSymmetry;
+    private boolean residualReferenceSymmetry;
     private Map<AstExpr, Type> typeMap;
     private Map<AstClafer, AstClafer> inverseMap;
     private Map<AstConcreteClafer, FunctionalPartition> partitionMap;
@@ -455,6 +456,18 @@ public class Analysis {
 
     public Analysis setCyclicReferenceSymmetry(boolean cyclic) {
         cyclicReferenceSymmetry = cyclic;
+        return this;
+    }
+
+    /**
+     * Static symmetry breaking cannot eliminate every reference-target
+     * isomorphism (cyclic references or multi-source references targeting
+     * interchangeable objects whose incoming counts can tie).
+     */
+    public boolean hasResidualReferenceSymmetry() { return residualReferenceSymmetry; }
+
+    public Analysis setResidualReferenceSymmetry(boolean residual) {
+        residualReferenceSymmetry = residual;
         return this;
     }
 

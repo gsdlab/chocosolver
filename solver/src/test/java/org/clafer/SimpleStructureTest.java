@@ -748,8 +748,7 @@ public class SimpleStructureTest {
         model.addChild("Free").withCard(1, 1).refTo(feature);
 
         ClaferSolver solver = ClaferCompiler.compile(model, Scope.defaultScope(2));
-        // Can be reduced to 2 with better symmetry breaking
-        assertEquals(3, solver.allInstances().length);
+        assertEquals(2, solver.allInstances().length);
     }
 
     /**
@@ -799,18 +798,10 @@ public class SimpleStructureTest {
             assertTrue(actual.contains(new InstanceModel(b0, b1, c0, c1, d0)));
         }
         {
-            InstanceClafer d0 = new InstanceClafer(d, 0, b1);
-            assertTrue(actual.contains(new InstanceModel(b0, b1, c0, c1, d0)));
-        }
-        {
             InstanceClafer d0 = new InstanceClafer(d, 0, c0);
             assertTrue(actual.contains(new InstanceModel(b0, b1, c0, c1, d0)));
         }
-        {
-            InstanceClafer d0 = new InstanceClafer(d, 0, c1);
-            assertTrue(actual.contains(new InstanceModel(b0, b1, c0, c1, d0)));
-        }
-        assertEquals(4, actual.size());
+        assertEquals(2, actual.size());
     }
 
     /**

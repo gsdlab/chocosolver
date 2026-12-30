@@ -654,9 +654,10 @@ public class AstCompiler {
                         index[i] = new IrIntExpr[]{card(siblingSet[i])};
                     }
                 }
-            } else if (analysis.hasInteritedBreakableChildren(clafer)
-                    || (ref != null && analysis.isBreakableRef(ref))
-                    || analysis.isInheritedBreakableTarget(clafer)) {
+            } else if (!Format.SingletonGroup.equals(format)
+                    && (analysis.hasInteritedBreakableChildren(clafer)
+                            || (ref != null && analysis.isBreakableRef(ref))
+                            || analysis.isInheritedBreakableTarget(clafer))) {
                 index = new IrIntExpr[parentScope][getCard(clafer).getHigh()];
                 for (int i = 0; i < index.length; i++) {
                     for (int j = 0; j < index[i].length; j++) {
@@ -859,7 +860,8 @@ public class AstCompiler {
                             Card card = getCard(clafer);
                             assert card.isExact();
                             assert getFormat(clafer).equals(Format.ParentGroup);
-                            bound = mul(members[i], card.getLow() * i, enumDomain(0, card.getLow() * i));
+                            bound = mul(memberships.get(clafer.getParent())[i],
+                                    card.getLow() * i, enumDomain(0, card.getLow() * i));
                         } else {
                             bound = bounds[i - 1];
                         }

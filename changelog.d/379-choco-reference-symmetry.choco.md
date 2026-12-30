@@ -1,0 +1,1 @@
+Choco full-symmetry breaking now orders interchangeable targets of single-source references in the CSP, propagates breakable target and inherited child symmetry keys to enclosing parents, and filters residual duplicates from multi-source references targeting interchangeable objects using exact typed graph comparison (fixes #379).

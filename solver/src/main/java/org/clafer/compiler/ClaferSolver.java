@@ -15,7 +15,7 @@ public class ClaferSolver implements ClaferSearch {
     private final Solver solver;
     private final ClaferSolutionMap solutionMap;
     private final boolean restartAfterEachSolution;
-    private CyclicInstanceFilter instances;
+    private ReferenceInstanceFilter instances;
     private int count = 0;
     private boolean more = true;
 
@@ -38,7 +38,7 @@ public class ClaferSolver implements ClaferSearch {
     }
 
     ClaferSolver(Solver solver, ClaferSolutionMap solutionMap, boolean restartAfterEachSolution,
-            CyclicInstanceFilter instances) {
+            ReferenceInstanceFilter instances) {
         this(solver, solutionMap, restartAfterEachSolution);
         this.instances = instances;
     }
