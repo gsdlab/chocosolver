@@ -432,6 +432,55 @@ final class ScopeAnalysis {
         for (int i = component.size() - 1; i >= 0; i--) {
             analyze(analysis, findClafer(component.get(i)));
         }
+        // The pass above chooses finite concrete scopes by cutting recursive
+        // containment dependencies at 1. An abstract subtype may have been
+        // visited before those concrete scopes were chosen. First compute finite
+        // upper bounds from the concrete totals, ignoring abstract caps. Starting
+        // below those totals and iterating upward can require one iteration per
+        // instance when a nested abstract's cap depends on its recursive parent.
+        Set<String> remaining = new HashSet<>(component);
+        for (String uid : component) {
+            analyzeAbstractUnion(analysis, uid, remaining);
+        }
+        // Refine those upper bounds downward. Parent-dependent caps may form a
+        // cycle with inheritance, so a single inheritance-order pass is not enough.
+        // Concrete scopes remain fixed: iterating containment would grow them.
+        boolean changed;
+        do {
+            changed = false;
+            for (String uid : component) {
+                Cl clafer = findClafer(uid);
+                if (clafer.isAbstract) {
+                    long previous = analysis.get(uid);
+                    long scope = Math.min(previous, abstractUnionScope(analysis, clafer));
+                    Optional<Long> cap = abstractCap(analysis, clafer);
+                    if (cap.isPresent()) {
+                        scope = Math.min(scope, cap.get());
+                    }
+                    analysis.put(uid, scope);
+                    changed |= scope != previous;
+                }
+            }
+        } while (changed);
+    }
+
+    private void analyzeAbstractUnion(Map<String, Long> analysis, String uid, Set<String> remaining) {
+        Cl clafer = findClafer(uid);
+        if (!clafer.isAbstract || !remaining.remove(uid)) {
+            return;
+        }
+        for (String sub : subclaferMap.getOrDefault(uid, List.of())) {
+            analyzeAbstractUnion(analysis, sub, remaining);
+        }
+        analysis.put(uid, abstractUnionScope(analysis, clafer));
+    }
+
+    private long abstractUnionScope(Map<String, Long> analysis, Cl clafer) {
+        long scope = 0;
+        for (String sub : subclaferMap.getOrDefault(clafer.uid, List.of())) {
+            scope += findOrError(analysis, sub, " subclafer scope not found");
+        }
+        return scope;
     }
 
     private Cl findClafer(String uid) {
@@ -446,10 +495,7 @@ final class ScopeAnalysis {
         long scope;
         Optional<Long> bound;
         if (clafer.isAbstract) {
-            scope = 0;
-            for (String sub : subclaferMap.getOrDefault(clafer.uid, List.of())) {
-                scope += findOrError(analysis, sub, " subclafer scope not found");
-            }
+            scope = abstractUnionScope(analysis, clafer);
             bound = abstractCap(analysis, clafer);
         } else {
             String parent = parentMap.get(clafer.uid);
