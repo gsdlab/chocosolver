@@ -125,6 +125,34 @@ public class CyclicEnumerationTest {
     }
 
     @Test(timeout = 30000)
+    public void cancellationDuringOptimalComparisonKeepsCandidateAndAllScores() {
+        for (boolean bulk : new boolean[]{false, true}) {
+          for (boolean fixedScore : new boolean[]{false, true}) {
+            var f = fixture();
+            var maximizeLikes = Objective.maximize(card(global(f.likes)));
+            var objectives = fixedScore
+                    ? new Objective[]{Objective.maximize(constant(7)), maximizeLikes}
+                    : new Objective[]{maximizeLikes};
+            var solver = ClaferCompiler.compile(f.model, f.scope, objectives);
+            // Allow optimization to finish, then interrupt the new comparison
+            // phase deterministically instead of relying on wall-clock races.
+            solver.getInternalSolver().addStopCriterion(() -> Arrays.stream(Thread.currentThread().getStackTrace())
+                    .anyMatch(frame -> frame.getClassName().equals(CyclicInstanceFilter.class.getName())));
+            var best = assertThrows(ReachedLimitBestKnownException.class, () -> {
+                if (bulk) solver.allInstances(); else solver.find();
+            });
+            assertTrue(best.find());
+            assertArrayEquals(fixedScore ? new int[]{7, 4} : new int[]{4}, best.optimalValues());
+            assertFalse(key(best.instance(), f).substring(0, key(best.instance(), f).indexOf(':')).contains("-1"));
+            assertFalse(best.find());
+            assertEquals(0, solver.instanceCount());
+            assertFalse(solver.find());
+            assertThrows(IllegalStateException.class, solver::instance);
+          }
+        }
+    }
+
+    @Test(timeout = 30000)
     public void cancellationDuringComparisonDoesNotPublishAnInstance() {
         var f = fixture();
         var solver = ClaferCompiler.compile(f.model, f.scope);

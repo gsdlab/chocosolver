@@ -45,7 +45,15 @@ public class EquivalentParetoSolver implements ClaferOptimizer {
             while (advance()) {
                 InstanceModel instance = instances == null ? null
                         : paretoCount == 1 ? optimizer.instance() : optimizer.getSolutionMap().getInstance();
-                if (instances == null || instances.add(instance)) {
+                boolean fresh;
+                try {
+                    fresh = instances == null || instances.add(instance);
+                } catch (ReachedLimitException e) {
+                    // Optimization has already established this feasible Pareto
+                    // candidate; a limit during graph comparison must retain it.
+                    throw new ReachedLimitBestKnownException(instance, optimizer.optimalValues());
+                }
+                if (fresh) {
                     count++;
                     return true;
                 }
