@@ -831,7 +831,12 @@ public class AstCompiler {
                 for (AstConcreteClafer child : localReferenceKeys) {
                     IrIntVar[] refs = refPointers.get(child);
                     IrSetExpr children = siblingSets.get(child)[i + getOffset(child.getParent(), clafer)];
-                    childIndex.add(minus(element(Util.snoc(refs, Zero), min(children, refs.length))));
+                    // Live target IDs are below the uninitialized value. After negation,
+                    // an empty child set must sort after every live reference, preserving
+                    // the present-parent prefix even when a mandatory child contributes
+                    // no earlier presence/cardinality key.
+                    IrIntVar absent = constant(getUninitalizedRef(AstUtil.getInheritedRef(child).getTargetType()));
+                    childIndex.add(minus(element(Util.snoc(refs, absent), min(children, refs.length))));
                 }
                 referenceOnlyIndices[i] = referenceStart == 0 && referenceEnd == childIndex.size();
                 childIndices[i] = childIndex.toArray(new IrIntExpr[childIndex.size()]);
