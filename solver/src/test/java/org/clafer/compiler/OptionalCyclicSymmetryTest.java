@@ -53,12 +53,17 @@ public class OptionalCyclicSymmetryTest {
 
     @Test(timeout = 60000)
     public void cyclicReferencesPreserveAllThirtyGraphs() {
-        checkGraphs(2, 30, 31, false);
+        checkGraphs(2, 30, 30, false);
     }
 
     @Test(timeout = 120000)
     public void cyclicReferencesPreserveAll240Graphs() {
-        checkGraphs(3, 240, 305, false);
+        checkGraphs(3, 240, 240, false);
+    }
+
+    @Test(timeout = 120000)
+    public void cyclicReferencesPreserveAll2115Graphs() {
+        checkGraphs(4, 2115, 2115, false);
     }
 
     @Test(timeout = 60000)
@@ -132,7 +137,7 @@ public class OptionalCyclicSymmetryTest {
         if (expectedSize >= 0) {
             assertEquals(expectedSize, expected.size());
         }
-        for (var mode : MODES) {
+        for (var mode : n > 3 ? MODES.subList(0, 2) : MODES) {
             var solver = ClaferCompiler.compile(model, scope, mode);
             Set<String> actual = new HashSet<>();
             int count = 0;
@@ -167,14 +172,20 @@ public class OptionalCyclicSymmetryTest {
             }
             assertEquals(mode.toString(), expected, actual);
             if (mode.isFullSymmetryBreaking() && expectedRaw >= 0) {
-                // Remaining duplicates come from the target subtype's cyclic symmetry.
-                assertEquals("Partial ordering keeps its reduction", expectedRaw, count);
+                // Full symmetry also removes residual cyclic graph duplicates.
+                assertEquals("Every graph is emitted once", expectedRaw, count);
             }
         }
     }
 
-    private static Set<String> oracle(int n, boolean targetPerson, boolean observeLeaf) {
+    static Set<String> oracle(int n, boolean targetPerson, boolean observeLeaf) {
         Set<String> graphs = new HashSet<>();
+        if (n >= 4 && !targetPerson && !observeLeaf) {
+            // Fans have no incoming references, so their outgoing choices form
+            // a multiset. Enumerate it directly; enumerate every Star function.
+            enumerateMultiset(new int[2 * n], n, 0, -1, graphs);
+            return graphs;
+        }
         int choices = (targetPerson ? 2 * n : n) + 1;
         int assignments = (int) Math.pow(choices, 2 * n);
         for (int encoding = 0; encoding < assignments; encoding++) {
@@ -198,8 +209,33 @@ public class OptionalCyclicSymmetryTest {
         return graphs;
     }
 
-    private static String canonical(int[] targets, int n, int observed) {
+    private static void enumerateMultiset(int[] targets, int n, int at, int low, Set<String> graphs) {
+        if (at == targets.length) {
+            graphs.add(canonical(targets, n, -1));
+            return;
+        }
+        for (int to = at < n ? low : -1; to < 2 * n; to++) {
+            if (to >= 0 && to < n) continue;
+            targets[at] = to;
+            enumerateMultiset(targets, n, at + 1, at + 1 < n ? to : -1, graphs);
+        }
+    }
+
+    static String canonical(int[] targets, int n, int observed) {
         String best = null;
+        if (observed < 0 && Arrays.stream(targets).allMatch(x -> x < 0 || x >= n)) {
+            for (int[] stars : permutations(n)) {
+                int[] renamed = new int[2 * n];
+                for (int i = 0; i < n; i++) renamed[i] = targets[i] < 0 ? -1 : n + stars[targets[i] - n];
+                Arrays.sort(renamed, 0, n);
+                for (int i = n; i < 2 * n; i++) {
+                    renamed[n + stars[i - n]] = targets[i] < 0 ? -1 : n + stars[targets[i] - n];
+                }
+                String key = Arrays.toString(renamed) + ":-1";
+                if (best == null || key.compareTo(best) < 0) best = key;
+            }
+            return best;
+        }
         for (int[] fans : permutations(n)) {
             for (int[] stars : permutations(n)) {
                 int[] renamed = new int[2 * n];
