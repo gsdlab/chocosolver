@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import joptsimple.OptionSet;
 import org.clafer.ast.AstClafer;
+import org.clafer.ast.AstException;
 import org.clafer.ast.AstModel;
 import org.clafer.ast.AstPrinter;
 import org.clafer.compiler.ClaferOption;
@@ -193,35 +194,46 @@ public static InstanceClafer getInstanceValueByName(InstanceClafer[] topClafers,
         if (options.has("decimal-digits"))
             scope = scope.toBuilder().decimalScale((int) options.valueOf("decimal-digits")).toScope();
 
-        if (options.has("maxint")) {
-            int scopeHigh = (int)options.valueOf("maxint");
-            ScopeBuilder builder = scope.toBuilder().intHigh(scopeHigh);
-            if (options.has("minint")) {
-                builder.intLow((int)options.valueOf("minint"));
-            } else {
-                builder.defaultIntLow(-(scopeHigh + 1));
-            }
-            scope = builder.toScope();
+        return resolveIntegerBounds(hasIntRange ? scope.getIntLow() : -128,
+                hasIntRange ? scope.getIntHigh() : 127,
+                hasIntRange && scope.isIntLowExplicit(), hasIntRange && scope.isIntHighExplicit(), options)
+                .applyTo(scope.toBuilder()).toScope();
+    }
+
+    /** Raw endpoints can be inconsistent until all source, file and CLI overrides are applied. */
+    record IntegerBounds(long low, long high, boolean lowExplicit, boolean highExplicit) {
+        ScopeBuilder applyTo(ScopeBuilder builder) {
+            if (lowExplicit) builder.intLow(Math.toIntExact(low));
+            else builder.defaultIntLow(Math.toIntExact(low));
+            if (highExplicit) builder.intHigh(Math.toIntExact(high));
+            else builder.defaultIntHigh(Math.toIntExact(high));
+            return builder;
         }
-        else if (hasIntRange) {
-            /* the integer range of the model, e.g., from clafer's --minint and --maxint, or of its scope file */
-            if (options.has("minint")) {
-                scope = scope.toBuilder().intLow((int)options.valueOf("minint")).toScope();
-            }
+    }
+
+    static IntegerBounds resolveIntegerBounds(long low, long high, boolean lowExplicit,
+            boolean highExplicit, OptionSet options) {
+        if (options != null && options.has("maxint")) {
+            high = (int) options.valueOf("maxint");
+            highExplicit = true;
+            // Only replace an implicit lower default; source/file limits remain explicit.
+            if (!lowExplicit) low = -(high + 1);
         }
-        else {
-            /* setting the default int range */
-            int scopeHighDef = 127;
-            int scopeLowDef = -(scopeHighDef + 1);
-            ScopeBuilder builder = scope.toBuilder().defaultIntHigh(scopeHighDef);
-            if (options.has("minint")) {
-                builder.intLow((int)options.valueOf("minint"));
-            } else {
-                builder.defaultIntLow(scopeLowDef);
-            }
-            scope = builder.toScope();
+        if (options != null && options.has("minint")) {
+            low = (int) options.valueOf("minint");
+            lowExplicit = true;
         }
-        return scope;
+        checkIntegerBounds(low, high, lowExplicit, highExplicit);
+        return new IntegerBounds(low, high, lowExplicit, highExplicit);
+    }
+
+    /** Report an empty final integer range before Scope's constructor rejects it. */
+    static void checkIntegerBounds(long low, long high, boolean lowExplicit, boolean highExplicit) {
+        if (low <= high) return;
+        String advice = !highExplicit ? "Supply --maxint at least " + low + "."
+                : !lowExplicit ? "Supply --minint at most " + high + "."
+                : "Supply compatible --minint and --maxint bounds.";
+        throw new AstException("Integer lower bound " + low + " exceeds upper bound " + high + ". " + advice);
     }
 
     /**

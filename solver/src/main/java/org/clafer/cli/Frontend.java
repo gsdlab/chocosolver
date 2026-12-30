@@ -3,6 +3,7 @@ package org.clafer.cli;
 import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -10,10 +11,10 @@ import joptsimple.OptionSet;
 import org.clafer.ast.ToAst;
 import org.clafer.compiler.ClaferOption;
 import org.clafer.frontend.ModelFiles;
+import org.clafer.frontend.Scopes;
 import org.clafer.frontend.ToIr;
 import org.clafer.javascript.JavascriptFile;
 import org.clafer.scope.Scope;
-import org.clafer.scope.ScopeBuilder;
 import org.clafer.scope.ScopeFile;
 
 /**
@@ -83,6 +84,11 @@ public final class Frontend {
     }
 
     private static JavascriptFile readWithJava(File file, ModelFiles files, PrintStream warnings) throws ModelException {
+        return readWithJava(file, files, warnings, null, null);
+    }
+
+    private static JavascriptFile readWithJava(File file, ModelFiles files, PrintStream warnings,
+            int[] scopeRange, OptionSet options) throws ModelException {
         ToIr.Result ir = ToIr.toIr(files);
         if (warnings != null) reportWarnings(ir, warnings);
         List<String> errors = ir.messages();
@@ -91,21 +97,38 @@ public final class Frontend {
             // a construct that ToAst refuses can be reached twice, e.g., in a set expression
             errors = built.diagnostics().stream().map(ir.files()::format).distinct().toList();
             if (errors.isEmpty()) {
-                Scope scope = ScopeFile.parse(ir.scopes().orElseThrow().scopeFile(), file.getPath() + "-scope")
-                        .applyTo(Scope.builder().toScope(), built.model());
                 var opts = ir.files().options();
-                if (opts.minInt().isEmpty() || opts.maxInt().isEmpty()) {
-                    ScopeBuilder adjusted = scope.toBuilder();
-                    if (opts.minInt().isEmpty()) {
-                        adjusted.defaultIntLow(scope.getIntLow());
-                    }
-                    if (opts.maxInt().isEmpty()) {
-                        adjusted.defaultIntHigh(scope.getIntHigh());
-                    }
-                    scope = adjusted.toScope();
+                var ranges = ir.scopes().orElseThrow();
+                var integers = new Utils.IntegerBounds(ranges.intLow(), ranges.intHigh(),
+                        opts.minInt().isPresent(), opts.maxInt().isPresent());
+                boolean usableSourceRange = ranges.intLow() <= ranges.intHigh()
+                        && ranges.intLow() >= Integer.MIN_VALUE && ranges.intHigh() <= Integer.MAX_VALUE;
+                if (!usableSourceRange) {
+                    integers = Utils.resolveIntegerBounds(scopeRange == null ? ranges.intLow() : scopeRange[0],
+                            scopeRange == null ? ranges.intHigh() : scopeRange[1],
+                            scopeRange != null || opts.minInt().isPresent(),
+                            scopeRange != null || opts.maxInt().isPresent(), options);
                 }
-                return ChocoEscapes.apply(files, new JavascriptFile(built.model(), scope,
+                // Preserve the compiler's other defaults, including multiplication bounds.
+                // An empty or unrepresentable source range has no usable multiplication default; in that case
+                // derive it from the corrected final range instead of constructing an invalid Scope.
+                var initial = usableSourceRange ? ranges
+                        : new Scopes(ranges.clafers(), integers.low(), integers.high(),
+                                ranges.stringLength(), ranges.decimalDigits());
+                Scope scope = ScopeFile.parse(initial.scopeFile(), file.getPath() + "-scope")
+                        .applyTo(Scope.builder().toScope(), built.model());
+                scope = integers.applyTo(scope.toBuilder()).toScope();
+                JavascriptFile escaped = ChocoEscapes.apply(files, new JavascriptFile(built.model(), scope,
                         ClaferOption.Default, built.objectives(), built.assertions(), true));
+                // Escapes can change the source scope. Scope-file and CLI overrides still come last.
+                scope = escaped.getScope();
+                var effective = Utils.resolveIntegerBounds(scopeRange == null ? scope.getIntLow() : scopeRange[0],
+                        scopeRange == null ? scope.getIntHigh() : scopeRange[1],
+                        scopeRange != null || scope.isIntLowExplicit(),
+                        scopeRange != null || scope.isIntHighExplicit(), options);
+                return new JavascriptFile(escaped.getModel(), effective.applyTo(scope.toBuilder()).toScope(),
+                        escaped.getOption(), escaped.getObjectives(), escaped.getAssertions(),
+                        escaped.hasIntRange(), escaped.hasChocoEscapes());
             }
         }
         throw new ModelException(String.join("\n", errors));
@@ -130,7 +153,12 @@ public final class Frontend {
             throw new ModelException(LegacyFrontendMessage);
         }
         try {
-            return readWithJava(file, CompilerOptions.read(file, options), System.err);
+            File scopePath = Utils.scopeFile(file, options);
+            int[] range = scopePath == null ? null
+                    : ScopeFile.parse(Files.readString(scopePath.toPath()), scopePath.getPath()).intRange();
+            return readWithJava(file, CompilerOptions.read(file, options), System.err, range, options);
+        } catch (org.clafer.ast.AstException e) {
+            throw new ModelException(e.getMessage());
         } catch (RuntimeException e) {
             throw new ModelException("The Java frontend failed on the model: " + e);
         }
