@@ -132,7 +132,7 @@ Run `clafersg --help` or `claferc --help` for the complete option list.
 
 * Run the full test suite: `mvn -B -ntp verify`
 * Conformance tests run against the [bundled frozen reference](reference/README.md) with no Haskell compiler or sibling checkout required (optional live comparison uses `-Dclafer.live=true` with a matching pinned compiler on `PATH`).
-* Pull requests run `Java 21 backends` on Linux, Windows, and Apple Silicon macOS (`macos-15`), plus [temporal-semantics checks](frontend/TEMPORAL_SEMANTICS.md) with nuXmv and [Java-only installation checks](ci/installation/README.md). To check Intel macOS, trigger **Actions → Java 21 backends → Run workflow** with **Run only Intel macOS compatibility checks** enabled.
+* Pull requests run `Java 21 backends` on Linux, Windows, and Apple Silicon macOS (`macos-15`), plus [temporal-semantics checks](frontend/TEMPORAL_SEMANTICS.md) with NuSMV and [Java-only installation checks](ci/installation/README.md). To check Intel macOS, trigger **Actions → Java 21 backends → Run workflow** with **Run only Intel macOS compatibility checks** enabled.
 * Downstream integrations (web tools, wiki, and editors) are verified in their own repositories and in the `clafer-tools` integration CI.
 
 ## Contributors
