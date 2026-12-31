@@ -565,7 +565,7 @@ public class ClaferCompiler {
                 restartPolicy(solver, options);
             }
             return new ClaferSolver(solver, solution, options.getStrategy() == ClaferSearchStrategy.Random,
-                    CyclicInstanceFilter.create(solution, options, solver));
+                    ReferenceInstanceFilter.create(solution, options, solver));
         } catch (UnsatisfiableException e) {
             return new ClaferSolver();
         }
@@ -612,7 +612,7 @@ public class ClaferCompiler {
             Solver solver = model.getSolver();
             set(solver, intStrategies(getDecisionVars(in, options, solution), options));
             restartPolicy(solver, options);
-            CyclicInstanceFilter instances = CyclicInstanceFilter.create(solution, options, solver);
+            ReferenceInstanceFilter instances = ReferenceInstanceFilter.create(solution, options, solver);
             ClaferOptimizer optimizer = maximizes.length == 0
                     ? new ClaferNoObjectiveOptimizer(new ClaferSolver(solver, solution, false, instances))
                     : maximizes.length == 1

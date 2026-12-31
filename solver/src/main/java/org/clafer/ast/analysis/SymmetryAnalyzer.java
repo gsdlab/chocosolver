@@ -6,14 +6,11 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Map.Entry;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import org.clafer.ast.AstAbstractClafer;
 import org.clafer.ast.AstClafer;
 import org.clafer.ast.AstConcreteClafer;
 import org.clafer.ast.AstRef;
@@ -46,24 +43,51 @@ public class SymmetryAnalyzer implements Analyzer {
      */
     private Analysis breakableChildren(Analysis analysis) {
         Map<AstClafer, AstConcreteClafer[]> breakableChildren = new HashMap<>();
-        for (AstAbstractClafer clafer : analysis.getAbstractClafers()) {
-            breakableChildren(clafer, breakableChildren, analysis);
-        }
-        breakableChildren(analysis.getModel().getRoot(), breakableChildren, analysis);
-        return analysis.setBreakableChildrenMap(breakableChildren);
-    }
-
-    private boolean breakableChildren(AstClafer clafer, Map<AstClafer, AstConcreteClafer[]> breakableChildren, Analysis analysis) {
-        List<AstConcreteClafer> breakables = new ArrayList<>();
-        for (AstConcreteClafer child : clafer.getChildren()) {
-            if (breakableChildren(child, breakableChildren, analysis)) {
-                breakables.add(child);
+        Set<AstClafer> breakable = new HashSet<>();
+        boolean changed;
+        do {
+            changed = false;
+            for (AstClafer clafer : analysis.getClafers()) {
+                if (breakable.contains(clafer)) {
+                    continue;
+                }
+                if (clafer instanceof AstConcreteClafer concrete && analysis.getScope(concrete) == 0) {
+                    continue;
+                }
+                AstRef ref = AstUtil.getInheritedRef(clafer);
+                boolean isBreakable = (clafer instanceof AstConcreteClafer concrete
+                        && !analysis.getCard(concrete).isExact())
+                        || (ref != null && analysis.isBreakableRef(ref))
+                        || analysis.isInheritedBreakableTarget(clafer);
+                if (!isBreakable) {
+                    for (AstClafer ancestor : AstUtil.getSuperHierarchy(clafer)) {
+                        for (AstConcreteClafer child : ancestor.getChildren()) {
+                            if (breakable.contains(child)) {
+                                isBreakable = true;
+                                break;
+                            }
+                        }
+                        if (isBreakable) {
+                            break;
+                        }
+                    }
+                }
+                if (isBreakable) {
+                    breakable.add(clafer);
+                    changed = true;
+                }
             }
+        } while (changed);
+        for (AstClafer clafer : analysis.getClafers()) {
+            List<AstConcreteClafer> breakables = new ArrayList<>();
+            for (AstConcreteClafer child : clafer.getChildren()) {
+                if (breakable.contains(child)) {
+                    breakables.add(child);
+                }
+            }
+            breakableChildren.put(clafer, breakables.toArray(new AstConcreteClafer[breakables.size()]));
         }
-        breakableChildren.put(clafer, breakables.toArray(new AstConcreteClafer[breakables.size()]));
-        AstRef ref = AstUtil.getInheritedRef(clafer);
-        return (clafer instanceof AstConcreteClafer && !analysis.getCard((AstConcreteClafer) clafer).isExact())
-                || !breakables.isEmpty() || (ref != null && analysis.isBreakableRef(ref));
+        return analysis.setBreakableChildrenMap(breakableChildren);
     }
 
     /**
@@ -152,6 +176,7 @@ public class SymmetryAnalyzer implements Analyzer {
                 Comparator.comparing(getTargetType.andThen(analysis::getScope))
         )));
         boolean cyclicReferenceSymmetry = false;
+        boolean multiSourceSymmetricTarget = false;
         Map<AstRef, int[]> breakableRefsMap = new HashMap<>();
         Set<AstRef> siblingBreakableRefs = new HashSet<>();
         Map<AstClafer, AstRef[]> breakableTargetsMap = new HashMap<>();
@@ -214,22 +239,21 @@ public class SymmetryAnalyzer implements Analyzer {
                     }
                 }
             }
-            AstRef[] breakableTarget = breakableTargetsMap.get(ref.getTargetType());
-            if (breakableTarget == null) {
-                breakableTarget = new AstRef[]{ref};
-            } else {
-                breakableTarget = Util.cons(ref, breakableTarget);
-            }
-            breakableTargetsMap.put(ref.getTargetType(), breakableTarget);
-        }
-        Iterator<Entry<AstClafer, AstRef[]>> iter = breakableTargetsMap.entrySet().iterator();
-        while (iter.hasNext()) {
-            Entry<AstClafer, AstRef[]> entry = iter.next();
-            if (singleSourceScope(entry.getValue(), analysis)) {
-                iter.remove();
+            if (!ref.getTargetType().isPrimitive()
+                    && analysis.getScope(ref.getSourceType()) > 0
+                    && !targetSubs.isEmpty()) {
+                multiSourceSymmetricTarget |= analysis.getScope(ref.getSourceType()) > 1;
+                AstRef[] breakableTarget = breakableTargetsMap.get(ref.getTargetType());
+                if (breakableTarget == null) {
+                    breakableTarget = new AstRef[]{ref};
+                } else {
+                    breakableTarget = Util.cons(ref, breakableTarget);
+                }
+                breakableTargetsMap.put(ref.getTargetType(), breakableTarget);
             }
         }
         return analysis.setCyclicReferenceSymmetry(cyclicReferenceSymmetry)
+                .setResidualReferenceSymmetry(cyclicReferenceSymmetry || multiSourceSymmetricTarget)
                 .setBreakableRefsMap(breakableRefsMap)
                 .setSiblingBreakableRefs(siblingBreakableRefs)
                 .setBreakableTargetsMap(breakableTargetsMap);
@@ -291,17 +315,6 @@ public class SymmetryAnalyzer implements Analyzer {
         for (int id : possibleIds) {
             Pair<AstConcreteClafer, Integer> concreteId = analysis.getConcreteId(parentType, id);
             if (analysis.getScope(concreteId.getFst()) > 1) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private boolean singleSourceScope(AstRef[] refs, Analysis analysis) {
-        int scope = 0;
-        for (AstRef ref : refs) {
-            scope += analysis.getScope(ref.getSourceType());
-            if (scope > 1) {
                 return false;
             }
         }

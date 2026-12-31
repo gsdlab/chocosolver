@@ -18,27 +18,30 @@ import org.clafer.instance.InstanceClafer;
 import org.clafer.instance.InstanceModel;
 
 /**
- * Completes cyclic symmetry breaking at the enumeration boundary. Comparing
- * already-satisfying complete graphs cannot introduce conflicting ID orders or
- * remove an isomorphism class. Search still explores its ordinary assignments;
- * this filter retains one graph per emitted class for the lifetime of a search.
+ * Completes reference symmetry breaking at the enumeration boundary when static
+ * ID ordering cannot eliminate every isomorphism (cyclic references or
+ * multi-source references targeting interchangeable objects whose incoming
+ * counts can tie). Comparing already-satisfying complete graphs cannot
+ * introduce conflicting ID orders or remove an isomorphism class. Search still
+ * explores its ordinary assignments; this filter retains one graph per emitted
+ * class for the lifetime of a search.
  */
-final class CyclicInstanceFilter {
+final class ReferenceInstanceFilter {
     private final Map<AstClafer, String> types = new IdentityHashMap<>();
     private final InstanceIsomorphism instances;
     private final Runnable checkCancelled;
 
-    static CyclicInstanceFilter create(ClaferSolutionMap solution, ClaferOption options, Solver solver) {
+    static ReferenceInstanceFilter create(ClaferSolutionMap solution, ClaferOption options, Solver solver) {
         // Random search samples with replacement. A seen set would eventually
         // wait forever for a new class after the finite set had been exhausted.
         if (!options.isFullSymmetryBreaking() || options.getStrategy() == ClaferSearchStrategy.Random
-                || !solution.getAstSolution().getAnalysis().hasCyclicReferenceSymmetry()) {
+                || !solution.getAstSolution().getAnalysis().hasResidualReferenceSymmetry()) {
             return null;
         }
-        return new CyclicInstanceFilter(solution.getAstSolution().getAnalysis(), solver);
+        return new ReferenceInstanceFilter(solution.getAstSolution().getAnalysis(), solver);
     }
 
-    private CyclicInstanceFilter(Analysis analysis, Solver solver) {
+    private ReferenceInstanceFilter(Analysis analysis, Solver solver) {
         checkCancelled = () -> {
             if (solver.isStopCriterionMet() || Thread.currentThread().isInterrupted()) {
                 throw new ReachedLimitException();

@@ -20,7 +20,7 @@ import org.clafer.instance.InstanceModel;
 public class EquivalentParetoSolver implements ClaferOptimizer {
 
     private final AbstractImprovementOptimizer optimizer;
-    private final CyclicInstanceFilter instances;
+    private final ReferenceInstanceFilter instances;
     private int count = 0;
     private boolean more = true;
     private Solution paretoSolution = null;
@@ -31,7 +31,7 @@ public class EquivalentParetoSolver implements ClaferOptimizer {
         this(optimizer, null);
     }
 
-    EquivalentParetoSolver(AbstractImprovementOptimizer optimizer, CyclicInstanceFilter instances) {
+    EquivalentParetoSolver(AbstractImprovementOptimizer optimizer, ReferenceInstanceFilter instances) {
         this.optimizer = Check.notNull(optimizer);
         this.instances = instances;
     }
