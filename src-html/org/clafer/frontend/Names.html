@@ -57,7 +57,7 @@
 <span class="source-line-no">044</span><span id="line-44">        ClaferLexer.Result lexed = ClaferLexer.lex(name);</span>
 <span class="source-line-no">045</span><span id="line-45">        return lexed.diagnostics().isEmpty() &amp;&amp; lexed.others().isEmpty() &amp;&amp; lexed.tokens().size() == 2</span>
 <span class="source-line-no">046</span><span id="line-46">                &amp;&amp; lexed.tokens().get(0).kind() == TokenKind.WORD &amp;&amp; lexed.tokens().get(0).text().equals(name)</span>
-<span class="source-line-no">047</span><span id="line-47">                &amp;&amp; !ModelChecks.KeywordIdents.contains(name);</span>
+<span class="source-line-no">047</span><span id="line-47">                &amp;&amp; !ModelChecks.isKeywordIdent(name);</span>
 <span class="source-line-no">048</span><span id="line-48">    }</span>
 <span class="source-line-no">049</span><span id="line-49"></span>
 <span class="source-line-no">050</span><span id="line-50">    /**</span>

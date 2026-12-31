@@ -92,224 +92,230 @@
 <span class="source-line-no">079</span><span id="line-79">            case AstParentRelation e -&gt; visit(e, t);</span>
 <span class="source-line-no">080</span><span id="line-80">            case AstPrefix e -&gt; visit(e, t);</span>
 <span class="source-line-no">081</span><span id="line-81">            case AstProduct e -&gt; visit(e, t);</span>
-<span class="source-line-no">082</span><span id="line-82">            case AstQuantify e -&gt; visit(e, t);</span>
-<span class="source-line-no">083</span><span id="line-83">            case AstRangeRestriction e -&gt; visit(e, t);</span>
-<span class="source-line-no">084</span><span id="line-84">            case AstRefRelation e -&gt; visit(e, t);</span>
-<span class="source-line-no">085</span><span id="line-85">            case AstSetTest e -&gt; visit(e, t);</span>
-<span class="source-line-no">086</span><span id="line-86">            case AstStringConstant e -&gt; visit(e, t);</span>
-<span class="source-line-no">087</span><span id="line-87">            case AstSuffix e -&gt; visit(e, t);</span>
-<span class="source-line-no">088</span><span id="line-88">            case AstSum e -&gt; visit(e, t);</span>
-<span class="source-line-no">089</span><span id="line-89">            case AstTernary e -&gt; visit(e, t);</span>
-<span class="source-line-no">090</span><span id="line-90">            case AstThis e -&gt; visit(e, t);</span>
-<span class="source-line-no">091</span><span id="line-91">            case AstTransitiveClosure e -&gt; visit(e, t);</span>
-<span class="source-line-no">092</span><span id="line-92">            case AstUnion e -&gt; visit(e, t);</span>
-<span class="source-line-no">093</span><span id="line-93">            case AstUpcast e -&gt; visit(e, t);</span>
-<span class="source-line-no">094</span><span id="line-94">        };</span>
-<span class="source-line-no">095</span><span id="line-95">    }</span>
-<span class="source-line-no">096</span><span id="line-96"></span>
-<span class="source-line-no">097</span><span id="line-97">    public AstBoolExpr rewrite(AstBoolExpr expr, T t) {</span>
-<span class="source-line-no">098</span><span id="line-98">        return (AstBoolExpr) rewrite((AstExpr) expr, t);</span>
-<span class="source-line-no">099</span><span id="line-99">    }</span>
-<span class="source-line-no">100</span><span id="line-100"></span>
-<span class="source-line-no">101</span><span id="line-101">    public AstBoolExpr[] rewrite(AstBoolExpr[] exprs, T t) {</span>
-<span class="source-line-no">102</span><span id="line-102">        AstBoolExpr[] rewritten = new AstBoolExpr[exprs.length];</span>
-<span class="source-line-no">103</span><span id="line-103">        for (int i = 0; i &lt; rewritten.length; i++) {</span>
-<span class="source-line-no">104</span><span id="line-104">            rewritten[i] = rewrite(exprs[i], t);</span>
-<span class="source-line-no">105</span><span id="line-105">        }</span>
-<span class="source-line-no">106</span><span id="line-106">        return rewritten;</span>
-<span class="source-line-no">107</span><span id="line-107">    }</span>
-<span class="source-line-no">108</span><span id="line-108"></span>
-<span class="source-line-no">109</span><span id="line-109">    public AstSetExpr rewrite(AstSetExpr expr, T t) {</span>
-<span class="source-line-no">110</span><span id="line-110">        return (AstSetExpr) rewrite((AstExpr) expr, t);</span>
-<span class="source-line-no">111</span><span id="line-111">    }</span>
-<span class="source-line-no">112</span><span id="line-112"></span>
-<span class="source-line-no">113</span><span id="line-113">    public AstSetExpr[] rewrite(AstSetExpr[] exprs, T t) {</span>
-<span class="source-line-no">114</span><span id="line-114">        AstSetExpr[] rewritten = new AstSetExpr[exprs.length];</span>
-<span class="source-line-no">115</span><span id="line-115">        for (int i = 0; i &lt; rewritten.length; i++) {</span>
-<span class="source-line-no">116</span><span id="line-116">            rewritten[i] = rewrite(exprs[i], t);</span>
-<span class="source-line-no">117</span><span id="line-117">        }</span>
-<span class="source-line-no">118</span><span id="line-118">        return rewritten;</span>
-<span class="source-line-no">119</span><span id="line-119">    }</span>
-<span class="source-line-no">120</span><span id="line-120"></span>
-<span class="source-line-no">121</span><span id="line-121">    public AstExpr visit(AstThis ast, T a) {</span>
-<span class="source-line-no">122</span><span id="line-122">        return ast;</span>
-<span class="source-line-no">123</span><span id="line-123">    }</span>
-<span class="source-line-no">124</span><span id="line-124"></span>
-<span class="source-line-no">125</span><span id="line-125">    public AstExpr visit(AstGlobal ast, T a) {</span>
-<span class="source-line-no">126</span><span id="line-126">        return ast;</span>
-<span class="source-line-no">127</span><span id="line-127">    }</span>
-<span class="source-line-no">128</span><span id="line-128"></span>
-<span class="source-line-no">129</span><span id="line-129">    public AstExpr visit(AstConstant ast, T a) {</span>
-<span class="source-line-no">130</span><span id="line-130">        return ast;</span>
-<span class="source-line-no">131</span><span id="line-131">    }</span>
-<span class="source-line-no">132</span><span id="line-132"></span>
-<span class="source-line-no">133</span><span id="line-133">    public AstExpr visit(AstStringConstant ast, T a) {</span>
-<span class="source-line-no">134</span><span id="line-134">        return ast;</span>
-<span class="source-line-no">135</span><span id="line-135">    }</span>
-<span class="source-line-no">136</span><span id="line-136"></span>
-<span class="source-line-no">137</span><span id="line-137">    public AstExpr visit(AstDecimalConstant ast, T a) {</span>
-<span class="source-line-no">138</span><span id="line-138">        return ast;</span>
-<span class="source-line-no">139</span><span id="line-139">    }</span>
-<span class="source-line-no">140</span><span id="line-140"></span>
-<span class="source-line-no">141</span><span id="line-141">    public AstExpr visit(AstJoin ast, T a) {</span>
-<span class="source-line-no">142</span><span id="line-142">        return join(rewrite(ast.left(), a), ast.right());</span>
-<span class="source-line-no">143</span><span id="line-143">    }</span>
-<span class="source-line-no">144</span><span id="line-144"></span>
-<span class="source-line-no">145</span><span id="line-145">    public AstExpr visit(AstJoinParent ast, T a) {</span>
-<span class="source-line-no">146</span><span id="line-146">        return joinParent(rewrite(ast.children(), a));</span>
-<span class="source-line-no">147</span><span id="line-147">    }</span>
-<span class="source-line-no">148</span><span id="line-148"></span>
-<span class="source-line-no">149</span><span id="line-149">    public AstExpr visit(AstJoinRef ast, T a) {</span>
-<span class="source-line-no">150</span><span id="line-150">        return joinRef(rewrite(ast.deref(), a));</span>
-<span class="source-line-no">151</span><span id="line-151">    }</span>
-<span class="source-line-no">152</span><span id="line-152"></span>
-<span class="source-line-no">153</span><span id="line-153">    public AstExpr visit(AstNot ast, T a) {</span>
-<span class="source-line-no">154</span><span id="line-154">        return not(rewrite(ast.expr(), a));</span>
-<span class="source-line-no">155</span><span id="line-155">    }</span>
-<span class="source-line-no">156</span><span id="line-156"></span>
-<span class="source-line-no">157</span><span id="line-157">    public AstExpr visit(AstMinus ast, T a) {</span>
-<span class="source-line-no">158</span><span id="line-158">        return minus(rewrite(ast.expr(), a));</span>
-<span class="source-line-no">159</span><span id="line-159">    }</span>
-<span class="source-line-no">160</span><span id="line-160"></span>
-<span class="source-line-no">161</span><span id="line-161">    public AstExpr visit(AstCard ast, T a) {</span>
-<span class="source-line-no">162</span><span id="line-162">        return card(rewrite(ast.set(), a));</span>
-<span class="source-line-no">163</span><span id="line-163">    }</span>
-<span class="source-line-no">164</span><span id="line-164"></span>
-<span class="source-line-no">165</span><span id="line-165">    public AstExpr visit(AstMax ast, T a) {</span>
-<span class="source-line-no">166</span><span id="line-166">        return max(rewrite(ast.set(), a));</span>
-<span class="source-line-no">167</span><span id="line-167">    }</span>
-<span class="source-line-no">168</span><span id="line-168"></span>
-<span class="source-line-no">169</span><span id="line-169">    public AstExpr visit(AstMin ast, T a) {</span>
-<span class="source-line-no">170</span><span id="line-170">        return min(rewrite(ast.set(), a));</span>
-<span class="source-line-no">171</span><span id="line-171">    }</span>
-<span class="source-line-no">172</span><span id="line-172"></span>
-<span class="source-line-no">173</span><span id="line-173">    public AstExpr visit(AstSetTest ast, T a) {</span>
-<span class="source-line-no">174</span><span id="line-174">        return test(rewrite(ast.left(), a), ast.op(), rewrite(ast.right(), a));</span>
-<span class="source-line-no">175</span><span id="line-175">    }</span>
-<span class="source-line-no">176</span><span id="line-176"></span>
-<span class="source-line-no">177</span><span id="line-177">    public AstExpr visit(AstCompare ast, T a) {</span>
-<span class="source-line-no">178</span><span id="line-178">        return compare(rewrite(ast.left(), a), ast.op(), rewrite(ast.right(), a));</span>
-<span class="source-line-no">179</span><span id="line-179">    }</span>
-<span class="source-line-no">180</span><span id="line-180"></span>
-<span class="source-line-no">181</span><span id="line-181">    public AstExpr visit(AstArithm ast, T a) {</span>
-<span class="source-line-no">182</span><span id="line-182">        return arithm(ast.op(), rewrite(ast.operands(), a));</span>
-<span class="source-line-no">183</span><span id="line-183">    }</span>
-<span class="source-line-no">184</span><span id="line-184"></span>
-<span class="source-line-no">185</span><span id="line-185">    public AstExpr visit(AstMod ast, T a) {</span>
-<span class="source-line-no">186</span><span id="line-186">        return mod(rewrite(ast.dividend(), a), rewrite(ast.divisor(), a));</span>
-<span class="source-line-no">187</span><span id="line-187">    }</span>
-<span class="source-line-no">188</span><span id="line-188"></span>
-<span class="source-line-no">189</span><span id="line-189">    public AstExpr visit(AstSum ast, T a) {</span>
-<span class="source-line-no">190</span><span id="line-190">        return sum(rewrite(ast.set(), a));</span>
-<span class="source-line-no">191</span><span id="line-191">    }</span>
-<span class="source-line-no">192</span><span id="line-192"></span>
-<span class="source-line-no">193</span><span id="line-193">    public AstExpr visit(AstProduct ast, T a) {</span>
-<span class="source-line-no">194</span><span id="line-194">        return product(rewrite(ast.set(), a));</span>
-<span class="source-line-no">195</span><span id="line-195">    }</span>
-<span class="source-line-no">196</span><span id="line-196"></span>
-<span class="source-line-no">197</span><span id="line-197">    public AstExpr visit(AstBoolArithm ast, T a) {</span>
-<span class="source-line-no">198</span><span id="line-198">        return arithm(ast.op(), rewrite(ast.operands(), a));</span>
-<span class="source-line-no">199</span><span id="line-199">    }</span>
-<span class="source-line-no">200</span><span id="line-200"></span>
-<span class="source-line-no">201</span><span id="line-201">    public AstExpr visit(AstDifference ast, T a) {</span>
-<span class="source-line-no">202</span><span id="line-202">        return diff(rewrite(ast.left(), a), rewrite(ast.right(), a));</span>
-<span class="source-line-no">203</span><span id="line-203">    }</span>
-<span class="source-line-no">204</span><span id="line-204"></span>
-<span class="source-line-no">205</span><span id="line-205">    public AstExpr visit(AstIntersection ast, T a) {</span>
-<span class="source-line-no">206</span><span id="line-206">        return inter(rewrite(ast.left(), a), rewrite(ast.right(), a));</span>
-<span class="source-line-no">207</span><span id="line-207">    }</span>
-<span class="source-line-no">208</span><span id="line-208"></span>
-<span class="source-line-no">209</span><span id="line-209">    public AstExpr visit(AstUnion ast, T a) {</span>
-<span class="source-line-no">210</span><span id="line-210">        return union(rewrite(ast.left(), a), rewrite(ast.right(), a));</span>
-<span class="source-line-no">211</span><span id="line-211">    }</span>
-<span class="source-line-no">212</span><span id="line-212"></span>
-<span class="source-line-no">213</span><span id="line-213">    public AstExpr visit(AstMembership ast, T a) {</span>
-<span class="source-line-no">214</span><span id="line-214">        return membership(rewrite(ast.member(), a), ast.op(), rewrite(ast.set(), a));</span>
-<span class="source-line-no">215</span><span id="line-215">    }</span>
-<span class="source-line-no">216</span><span id="line-216"></span>
-<span class="source-line-no">217</span><span id="line-217">    public AstExpr visit(AstTernary ast, T a) {</span>
-<span class="source-line-no">218</span><span id="line-218">        return ifThenElse(rewrite(ast.antecedent(), a), rewrite(ast.consequent(), a), rewrite(ast.alternative(), a));</span>
-<span class="source-line-no">219</span><span id="line-219">    }</span>
-<span class="source-line-no">220</span><span id="line-220"></span>
-<span class="source-line-no">221</span><span id="line-221">    public AstExpr visit(AstIfThenElse ast, T a) {</span>
-<span class="source-line-no">222</span><span id="line-222">        return ifThenElse(rewrite(ast.antecedent(), a), rewrite(ast.consequent(), a), rewrite(ast.alternative(), a));</span>
-<span class="source-line-no">223</span><span id="line-223">    }</span>
-<span class="source-line-no">224</span><span id="line-224"></span>
-<span class="source-line-no">225</span><span id="line-225">    public AstExpr visit(AstDowncast ast, T a) {</span>
-<span class="source-line-no">226</span><span id="line-226">        return downcast(rewrite(ast.base(), a), ast.target());</span>
-<span class="source-line-no">227</span><span id="line-227">    }</span>
-<span class="source-line-no">228</span><span id="line-228"></span>
-<span class="source-line-no">229</span><span id="line-229">    public AstExpr visit(AstUpcast ast, T a) {</span>
-<span class="source-line-no">230</span><span id="line-230">        return upcast(rewrite(ast.base(), a), ast.target());</span>
-<span class="source-line-no">231</span><span id="line-231">    }</span>
-<span class="source-line-no">232</span><span id="line-232"></span>
-<span class="source-line-no">233</span><span id="line-233">    public AstExpr visit(AstLocal ast, T a) {</span>
-<span class="source-line-no">234</span><span id="line-234">        return ast;</span>
-<span class="source-line-no">235</span><span id="line-235">    }</span>
-<span class="source-line-no">236</span><span id="line-236"></span>
-<span class="source-line-no">237</span><span id="line-237">    public AstExpr visit(AstQuantify ast, T a) {</span>
-<span class="source-line-no">238</span><span id="line-238">        AstDecl[] decls = new AstDecl[ast.decls().length];</span>
-<span class="source-line-no">239</span><span id="line-239">        for (int i = 0; i &lt; decls.length; i++) {</span>
-<span class="source-line-no">240</span><span id="line-240">            AstDecl decl = ast.decls()[i];</span>
-<span class="source-line-no">241</span><span id="line-241">            AstLocal[] locals = new AstLocal[decl.getLocals().length];</span>
-<span class="source-line-no">242</span><span id="line-242">            for (int j = 0; j &lt; locals.length; j++) {</span>
-<span class="source-line-no">243</span><span id="line-243">                locals[j] = (AstLocal) rewrite(decl.getLocals()[j], a);</span>
-<span class="source-line-no">244</span><span id="line-244">            }</span>
-<span class="source-line-no">245</span><span id="line-245">            decls[i] = decl(decl.isDisjoint(), locals, rewrite(decl.getBody(), a));</span>
-<span class="source-line-no">246</span><span id="line-246">        }</span>
-<span class="source-line-no">247</span><span id="line-247">        return quantify(ast.quantifier(), decls, rewrite(ast.body(), a));</span>
-<span class="source-line-no">248</span><span id="line-248">    }</span>
-<span class="source-line-no">249</span><span id="line-249"></span>
-<span class="source-line-no">250</span><span id="line-250">    public AstExpr visit(AstLength ast, T a) {</span>
-<span class="source-line-no">251</span><span id="line-251">        return length(rewrite(ast.string(), a));</span>
-<span class="source-line-no">252</span><span id="line-252">    }</span>
-<span class="source-line-no">253</span><span id="line-253"></span>
-<span class="source-line-no">254</span><span id="line-254">    public AstExpr visit(AstConcat ast, T a) {</span>
-<span class="source-line-no">255</span><span id="line-255">        return concat(rewrite(ast.left(), a), rewrite(ast.right(), a));</span>
-<span class="source-line-no">256</span><span id="line-256">    }</span>
-<span class="source-line-no">257</span><span id="line-257"></span>
-<span class="source-line-no">258</span><span id="line-258">    public AstExpr visit(AstPrefix ast, T a) {</span>
-<span class="source-line-no">259</span><span id="line-259">        return prefix(rewrite(ast.prefix(), a), rewrite(ast.word(), a));</span>
-<span class="source-line-no">260</span><span id="line-260">    }</span>
-<span class="source-line-no">261</span><span id="line-261"></span>
-<span class="source-line-no">262</span><span id="line-262">    public AstExpr visit(AstSuffix ast, T a) {</span>
-<span class="source-line-no">263</span><span id="line-263">        return suffix(rewrite(ast.suffix(), a), rewrite(ast.word(), a));</span>
-<span class="source-line-no">264</span><span id="line-264">    }</span>
-<span class="source-line-no">265</span><span id="line-265"></span>
-<span class="source-line-no">266</span><span id="line-266">    public AstExpr visit(AstChildRelation ast, T a) {</span>
-<span class="source-line-no">267</span><span id="line-267">        return ast;</span>
-<span class="source-line-no">268</span><span id="line-268">    }</span>
-<span class="source-line-no">269</span><span id="line-269"></span>
-<span class="source-line-no">270</span><span id="line-270">    public AstExpr visit(AstParentRelation ast, T a) {</span>
-<span class="source-line-no">271</span><span id="line-271">        return ast;</span>
-<span class="source-line-no">272</span><span id="line-272">    }</span>
-<span class="source-line-no">273</span><span id="line-273"></span>
-<span class="source-line-no">274</span><span id="line-274">    public AstExpr visit(AstRefRelation ast, T a) {</span>
-<span class="source-line-no">275</span><span id="line-275">        return ast;</span>
-<span class="source-line-no">276</span><span id="line-276">    }</span>
-<span class="source-line-no">277</span><span id="line-277"></span>
-<span class="source-line-no">278</span><span id="line-278">    public AstExpr visit(AstDomainRestriction ast, T a) {</span>
-<span class="source-line-no">279</span><span id="line-279">        return domainRestriction(rewrite(ast.domain(), a), rewrite(ast.relation(), a));</span>
-<span class="source-line-no">280</span><span id="line-280">    }</span>
-<span class="source-line-no">281</span><span id="line-281"></span>
-<span class="source-line-no">282</span><span id="line-282">    public AstExpr visit(AstRangeRestriction ast, T a) {</span>
-<span class="source-line-no">283</span><span id="line-283">        return rangeRestriction(rewrite(ast.relation(), a), rewrite(ast.range(), a));</span>
-<span class="source-line-no">284</span><span id="line-284">    }</span>
-<span class="source-line-no">285</span><span id="line-285"></span>
-<span class="source-line-no">286</span><span id="line-286">    public AstExpr visit(AstInverse ast, T a) {</span>
-<span class="source-line-no">287</span><span id="line-287">        return inverse(rewrite(ast.relation(), a));</span>
-<span class="source-line-no">288</span><span id="line-288">    }</span>
-<span class="source-line-no">289</span><span id="line-289"></span>
-<span class="source-line-no">290</span><span id="line-290">    public AstExpr visit(AstTransitiveClosure ast, T a) {</span>
-<span class="source-line-no">291</span><span id="line-291">        return transitiveClosure(rewrite(ast.relation(), a), ast.reflexive());</span>
-<span class="source-line-no">292</span><span id="line-292">    }</span>
-<span class="source-line-no">293</span><span id="line-293"></span>
-<span class="source-line-no">294</span><span id="line-294">    public AstExpr visit(AstConnected ast, T a) {</span>
-<span class="source-line-no">295</span><span id="line-295">        AstSetExpr e = rewrite(ast.relation(), a);</span>
-<span class="source-line-no">296</span><span id="line-296">        AstSetExpr n = rewrite(ast.nodes(), a);</span>
-<span class="source-line-no">297</span><span id="line-297">        return connected(n, e, ast.directed());</span>
+<span class="source-line-no">082</span><span id="line-82">            case AstFilteredAggregate e -&gt; visit(e, t);</span>
+<span class="source-line-no">083</span><span id="line-83">            case AstQuantify e -&gt; visit(e, t);</span>
+<span class="source-line-no">084</span><span id="line-84">            case AstRangeRestriction e -&gt; visit(e, t);</span>
+<span class="source-line-no">085</span><span id="line-85">            case AstRefRelation e -&gt; visit(e, t);</span>
+<span class="source-line-no">086</span><span id="line-86">            case AstSetTest e -&gt; visit(e, t);</span>
+<span class="source-line-no">087</span><span id="line-87">            case AstStringConstant e -&gt; visit(e, t);</span>
+<span class="source-line-no">088</span><span id="line-88">            case AstSuffix e -&gt; visit(e, t);</span>
+<span class="source-line-no">089</span><span id="line-89">            case AstSum e -&gt; visit(e, t);</span>
+<span class="source-line-no">090</span><span id="line-90">            case AstTernary e -&gt; visit(e, t);</span>
+<span class="source-line-no">091</span><span id="line-91">            case AstThis e -&gt; visit(e, t);</span>
+<span class="source-line-no">092</span><span id="line-92">            case AstTransitiveClosure e -&gt; visit(e, t);</span>
+<span class="source-line-no">093</span><span id="line-93">            case AstUnion e -&gt; visit(e, t);</span>
+<span class="source-line-no">094</span><span id="line-94">            case AstUpcast e -&gt; visit(e, t);</span>
+<span class="source-line-no">095</span><span id="line-95">        };</span>
+<span class="source-line-no">096</span><span id="line-96">    }</span>
+<span class="source-line-no">097</span><span id="line-97"></span>
+<span class="source-line-no">098</span><span id="line-98">    public AstBoolExpr rewrite(AstBoolExpr expr, T t) {</span>
+<span class="source-line-no">099</span><span id="line-99">        return (AstBoolExpr) rewrite((AstExpr) expr, t);</span>
+<span class="source-line-no">100</span><span id="line-100">    }</span>
+<span class="source-line-no">101</span><span id="line-101"></span>
+<span class="source-line-no">102</span><span id="line-102">    public AstBoolExpr[] rewrite(AstBoolExpr[] exprs, T t) {</span>
+<span class="source-line-no">103</span><span id="line-103">        AstBoolExpr[] rewritten = new AstBoolExpr[exprs.length];</span>
+<span class="source-line-no">104</span><span id="line-104">        for (int i = 0; i &lt; rewritten.length; i++) {</span>
+<span class="source-line-no">105</span><span id="line-105">            rewritten[i] = rewrite(exprs[i], t);</span>
+<span class="source-line-no">106</span><span id="line-106">        }</span>
+<span class="source-line-no">107</span><span id="line-107">        return rewritten;</span>
+<span class="source-line-no">108</span><span id="line-108">    }</span>
+<span class="source-line-no">109</span><span id="line-109"></span>
+<span class="source-line-no">110</span><span id="line-110">    public AstSetExpr rewrite(AstSetExpr expr, T t) {</span>
+<span class="source-line-no">111</span><span id="line-111">        return (AstSetExpr) rewrite((AstExpr) expr, t);</span>
+<span class="source-line-no">112</span><span id="line-112">    }</span>
+<span class="source-line-no">113</span><span id="line-113"></span>
+<span class="source-line-no">114</span><span id="line-114">    public AstSetExpr[] rewrite(AstSetExpr[] exprs, T t) {</span>
+<span class="source-line-no">115</span><span id="line-115">        AstSetExpr[] rewritten = new AstSetExpr[exprs.length];</span>
+<span class="source-line-no">116</span><span id="line-116">        for (int i = 0; i &lt; rewritten.length; i++) {</span>
+<span class="source-line-no">117</span><span id="line-117">            rewritten[i] = rewrite(exprs[i], t);</span>
+<span class="source-line-no">118</span><span id="line-118">        }</span>
+<span class="source-line-no">119</span><span id="line-119">        return rewritten;</span>
+<span class="source-line-no">120</span><span id="line-120">    }</span>
+<span class="source-line-no">121</span><span id="line-121"></span>
+<span class="source-line-no">122</span><span id="line-122">    public AstExpr visit(AstThis ast, T a) {</span>
+<span class="source-line-no">123</span><span id="line-123">        return ast;</span>
+<span class="source-line-no">124</span><span id="line-124">    }</span>
+<span class="source-line-no">125</span><span id="line-125"></span>
+<span class="source-line-no">126</span><span id="line-126">    public AstExpr visit(AstGlobal ast, T a) {</span>
+<span class="source-line-no">127</span><span id="line-127">        return ast;</span>
+<span class="source-line-no">128</span><span id="line-128">    }</span>
+<span class="source-line-no">129</span><span id="line-129"></span>
+<span class="source-line-no">130</span><span id="line-130">    public AstExpr visit(AstConstant ast, T a) {</span>
+<span class="source-line-no">131</span><span id="line-131">        return ast;</span>
+<span class="source-line-no">132</span><span id="line-132">    }</span>
+<span class="source-line-no">133</span><span id="line-133"></span>
+<span class="source-line-no">134</span><span id="line-134">    public AstExpr visit(AstStringConstant ast, T a) {</span>
+<span class="source-line-no">135</span><span id="line-135">        return ast;</span>
+<span class="source-line-no">136</span><span id="line-136">    }</span>
+<span class="source-line-no">137</span><span id="line-137"></span>
+<span class="source-line-no">138</span><span id="line-138">    public AstExpr visit(AstDecimalConstant ast, T a) {</span>
+<span class="source-line-no">139</span><span id="line-139">        return ast;</span>
+<span class="source-line-no">140</span><span id="line-140">    }</span>
+<span class="source-line-no">141</span><span id="line-141"></span>
+<span class="source-line-no">142</span><span id="line-142">    public AstExpr visit(AstJoin ast, T a) {</span>
+<span class="source-line-no">143</span><span id="line-143">        return join(rewrite(ast.left(), a), ast.right());</span>
+<span class="source-line-no">144</span><span id="line-144">    }</span>
+<span class="source-line-no">145</span><span id="line-145"></span>
+<span class="source-line-no">146</span><span id="line-146">    public AstExpr visit(AstJoinParent ast, T a) {</span>
+<span class="source-line-no">147</span><span id="line-147">        return joinParent(rewrite(ast.children(), a));</span>
+<span class="source-line-no">148</span><span id="line-148">    }</span>
+<span class="source-line-no">149</span><span id="line-149"></span>
+<span class="source-line-no">150</span><span id="line-150">    public AstExpr visit(AstJoinRef ast, T a) {</span>
+<span class="source-line-no">151</span><span id="line-151">        return joinRef(rewrite(ast.deref(), a));</span>
+<span class="source-line-no">152</span><span id="line-152">    }</span>
+<span class="source-line-no">153</span><span id="line-153"></span>
+<span class="source-line-no">154</span><span id="line-154">    public AstExpr visit(AstNot ast, T a) {</span>
+<span class="source-line-no">155</span><span id="line-155">        return not(rewrite(ast.expr(), a));</span>
+<span class="source-line-no">156</span><span id="line-156">    }</span>
+<span class="source-line-no">157</span><span id="line-157"></span>
+<span class="source-line-no">158</span><span id="line-158">    public AstExpr visit(AstMinus ast, T a) {</span>
+<span class="source-line-no">159</span><span id="line-159">        return minus(rewrite(ast.expr(), a));</span>
+<span class="source-line-no">160</span><span id="line-160">    }</span>
+<span class="source-line-no">161</span><span id="line-161"></span>
+<span class="source-line-no">162</span><span id="line-162">    public AstExpr visit(AstCard ast, T a) {</span>
+<span class="source-line-no">163</span><span id="line-163">        return card(rewrite(ast.set(), a));</span>
+<span class="source-line-no">164</span><span id="line-164">    }</span>
+<span class="source-line-no">165</span><span id="line-165"></span>
+<span class="source-line-no">166</span><span id="line-166">    public AstExpr visit(AstMax ast, T a) {</span>
+<span class="source-line-no">167</span><span id="line-167">        return max(rewrite(ast.set(), a));</span>
+<span class="source-line-no">168</span><span id="line-168">    }</span>
+<span class="source-line-no">169</span><span id="line-169"></span>
+<span class="source-line-no">170</span><span id="line-170">    public AstExpr visit(AstMin ast, T a) {</span>
+<span class="source-line-no">171</span><span id="line-171">        return min(rewrite(ast.set(), a));</span>
+<span class="source-line-no">172</span><span id="line-172">    }</span>
+<span class="source-line-no">173</span><span id="line-173"></span>
+<span class="source-line-no">174</span><span id="line-174">    public AstExpr visit(AstSetTest ast, T a) {</span>
+<span class="source-line-no">175</span><span id="line-175">        return test(rewrite(ast.left(), a), ast.op(), rewrite(ast.right(), a));</span>
+<span class="source-line-no">176</span><span id="line-176">    }</span>
+<span class="source-line-no">177</span><span id="line-177"></span>
+<span class="source-line-no">178</span><span id="line-178">    public AstExpr visit(AstCompare ast, T a) {</span>
+<span class="source-line-no">179</span><span id="line-179">        return compare(rewrite(ast.left(), a), ast.op(), rewrite(ast.right(), a));</span>
+<span class="source-line-no">180</span><span id="line-180">    }</span>
+<span class="source-line-no">181</span><span id="line-181"></span>
+<span class="source-line-no">182</span><span id="line-182">    public AstExpr visit(AstArithm ast, T a) {</span>
+<span class="source-line-no">183</span><span id="line-183">        return arithm(ast.op(), rewrite(ast.operands(), a));</span>
+<span class="source-line-no">184</span><span id="line-184">    }</span>
+<span class="source-line-no">185</span><span id="line-185"></span>
+<span class="source-line-no">186</span><span id="line-186">    public AstExpr visit(AstMod ast, T a) {</span>
+<span class="source-line-no">187</span><span id="line-187">        return mod(rewrite(ast.dividend(), a), rewrite(ast.divisor(), a));</span>
+<span class="source-line-no">188</span><span id="line-188">    }</span>
+<span class="source-line-no">189</span><span id="line-189"></span>
+<span class="source-line-no">190</span><span id="line-190">    public AstExpr visit(AstSum ast, T a) {</span>
+<span class="source-line-no">191</span><span id="line-191">        return sum(rewrite(ast.set(), a));</span>
+<span class="source-line-no">192</span><span id="line-192">    }</span>
+<span class="source-line-no">193</span><span id="line-193"></span>
+<span class="source-line-no">194</span><span id="line-194">    public AstExpr visit(AstProduct ast, T a) {</span>
+<span class="source-line-no">195</span><span id="line-195">        return product(rewrite(ast.set(), a));</span>
+<span class="source-line-no">196</span><span id="line-196">    }</span>
+<span class="source-line-no">197</span><span id="line-197"></span>
+<span class="source-line-no">198</span><span id="line-198">    public AstExpr visit(AstBoolArithm ast, T a) {</span>
+<span class="source-line-no">199</span><span id="line-199">        return arithm(ast.op(), rewrite(ast.operands(), a));</span>
+<span class="source-line-no">200</span><span id="line-200">    }</span>
+<span class="source-line-no">201</span><span id="line-201"></span>
+<span class="source-line-no">202</span><span id="line-202">    public AstExpr visit(AstDifference ast, T a) {</span>
+<span class="source-line-no">203</span><span id="line-203">        return diff(rewrite(ast.left(), a), rewrite(ast.right(), a));</span>
+<span class="source-line-no">204</span><span id="line-204">    }</span>
+<span class="source-line-no">205</span><span id="line-205"></span>
+<span class="source-line-no">206</span><span id="line-206">    public AstExpr visit(AstIntersection ast, T a) {</span>
+<span class="source-line-no">207</span><span id="line-207">        return inter(rewrite(ast.left(), a), rewrite(ast.right(), a));</span>
+<span class="source-line-no">208</span><span id="line-208">    }</span>
+<span class="source-line-no">209</span><span id="line-209"></span>
+<span class="source-line-no">210</span><span id="line-210">    public AstExpr visit(AstUnion ast, T a) {</span>
+<span class="source-line-no">211</span><span id="line-211">        return union(rewrite(ast.left(), a), rewrite(ast.right(), a));</span>
+<span class="source-line-no">212</span><span id="line-212">    }</span>
+<span class="source-line-no">213</span><span id="line-213"></span>
+<span class="source-line-no">214</span><span id="line-214">    public AstExpr visit(AstMembership ast, T a) {</span>
+<span class="source-line-no">215</span><span id="line-215">        return membership(rewrite(ast.member(), a), ast.op(), rewrite(ast.set(), a));</span>
+<span class="source-line-no">216</span><span id="line-216">    }</span>
+<span class="source-line-no">217</span><span id="line-217"></span>
+<span class="source-line-no">218</span><span id="line-218">    public AstExpr visit(AstTernary ast, T a) {</span>
+<span class="source-line-no">219</span><span id="line-219">        return ifThenElse(rewrite(ast.antecedent(), a), rewrite(ast.consequent(), a), rewrite(ast.alternative(), a));</span>
+<span class="source-line-no">220</span><span id="line-220">    }</span>
+<span class="source-line-no">221</span><span id="line-221"></span>
+<span class="source-line-no">222</span><span id="line-222">    public AstExpr visit(AstIfThenElse ast, T a) {</span>
+<span class="source-line-no">223</span><span id="line-223">        return ifThenElse(rewrite(ast.antecedent(), a), rewrite(ast.consequent(), a), rewrite(ast.alternative(), a));</span>
+<span class="source-line-no">224</span><span id="line-224">    }</span>
+<span class="source-line-no">225</span><span id="line-225"></span>
+<span class="source-line-no">226</span><span id="line-226">    public AstExpr visit(AstDowncast ast, T a) {</span>
+<span class="source-line-no">227</span><span id="line-227">        return downcast(rewrite(ast.base(), a), ast.target());</span>
+<span class="source-line-no">228</span><span id="line-228">    }</span>
+<span class="source-line-no">229</span><span id="line-229"></span>
+<span class="source-line-no">230</span><span id="line-230">    public AstExpr visit(AstUpcast ast, T a) {</span>
+<span class="source-line-no">231</span><span id="line-231">        return upcast(rewrite(ast.base(), a), ast.target());</span>
+<span class="source-line-no">232</span><span id="line-232">    }</span>
+<span class="source-line-no">233</span><span id="line-233"></span>
+<span class="source-line-no">234</span><span id="line-234">    public AstExpr visit(AstLocal ast, T a) {</span>
+<span class="source-line-no">235</span><span id="line-235">        return ast;</span>
+<span class="source-line-no">236</span><span id="line-236">    }</span>
+<span class="source-line-no">237</span><span id="line-237"></span>
+<span class="source-line-no">238</span><span id="line-238">    public AstExpr visit(AstFilteredAggregate ast, T a) {</span>
+<span class="source-line-no">239</span><span id="line-239">        return new AstFilteredAggregate(ast.product(), (AstLocal) rewrite(ast.local(), a),</span>
+<span class="source-line-no">240</span><span id="line-240">                rewrite(ast.domain(), a), rewrite(ast.filter(), a), rewrite(ast.body(), a));</span>
+<span class="source-line-no">241</span><span id="line-241">    }</span>
+<span class="source-line-no">242</span><span id="line-242"></span>
+<span class="source-line-no">243</span><span id="line-243">    public AstExpr visit(AstQuantify ast, T a) {</span>
+<span class="source-line-no">244</span><span id="line-244">        AstDecl[] decls = new AstDecl[ast.decls().length];</span>
+<span class="source-line-no">245</span><span id="line-245">        for (int i = 0; i &lt; decls.length; i++) {</span>
+<span class="source-line-no">246</span><span id="line-246">            AstDecl decl = ast.decls()[i];</span>
+<span class="source-line-no">247</span><span id="line-247">            AstLocal[] locals = new AstLocal[decl.getLocals().length];</span>
+<span class="source-line-no">248</span><span id="line-248">            for (int j = 0; j &lt; locals.length; j++) {</span>
+<span class="source-line-no">249</span><span id="line-249">                locals[j] = (AstLocal) rewrite(decl.getLocals()[j], a);</span>
+<span class="source-line-no">250</span><span id="line-250">            }</span>
+<span class="source-line-no">251</span><span id="line-251">            decls[i] = decl(decl.isDisjoint(), locals, rewrite(decl.getBody(), a));</span>
+<span class="source-line-no">252</span><span id="line-252">        }</span>
+<span class="source-line-no">253</span><span id="line-253">        return quantify(ast.quantifier(), decls, rewrite(ast.body(), a));</span>
+<span class="source-line-no">254</span><span id="line-254">    }</span>
+<span class="source-line-no">255</span><span id="line-255"></span>
+<span class="source-line-no">256</span><span id="line-256">    public AstExpr visit(AstLength ast, T a) {</span>
+<span class="source-line-no">257</span><span id="line-257">        return length(rewrite(ast.string(), a));</span>
+<span class="source-line-no">258</span><span id="line-258">    }</span>
+<span class="source-line-no">259</span><span id="line-259"></span>
+<span class="source-line-no">260</span><span id="line-260">    public AstExpr visit(AstConcat ast, T a) {</span>
+<span class="source-line-no">261</span><span id="line-261">        return concat(rewrite(ast.left(), a), rewrite(ast.right(), a));</span>
+<span class="source-line-no">262</span><span id="line-262">    }</span>
+<span class="source-line-no">263</span><span id="line-263"></span>
+<span class="source-line-no">264</span><span id="line-264">    public AstExpr visit(AstPrefix ast, T a) {</span>
+<span class="source-line-no">265</span><span id="line-265">        return prefix(rewrite(ast.prefix(), a), rewrite(ast.word(), a));</span>
+<span class="source-line-no">266</span><span id="line-266">    }</span>
+<span class="source-line-no">267</span><span id="line-267"></span>
+<span class="source-line-no">268</span><span id="line-268">    public AstExpr visit(AstSuffix ast, T a) {</span>
+<span class="source-line-no">269</span><span id="line-269">        return suffix(rewrite(ast.suffix(), a), rewrite(ast.word(), a));</span>
+<span class="source-line-no">270</span><span id="line-270">    }</span>
+<span class="source-line-no">271</span><span id="line-271"></span>
+<span class="source-line-no">272</span><span id="line-272">    public AstExpr visit(AstChildRelation ast, T a) {</span>
+<span class="source-line-no">273</span><span id="line-273">        return ast;</span>
+<span class="source-line-no">274</span><span id="line-274">    }</span>
+<span class="source-line-no">275</span><span id="line-275"></span>
+<span class="source-line-no">276</span><span id="line-276">    public AstExpr visit(AstParentRelation ast, T a) {</span>
+<span class="source-line-no">277</span><span id="line-277">        return ast;</span>
+<span class="source-line-no">278</span><span id="line-278">    }</span>
+<span class="source-line-no">279</span><span id="line-279"></span>
+<span class="source-line-no">280</span><span id="line-280">    public AstExpr visit(AstRefRelation ast, T a) {</span>
+<span class="source-line-no">281</span><span id="line-281">        return ast;</span>
+<span class="source-line-no">282</span><span id="line-282">    }</span>
+<span class="source-line-no">283</span><span id="line-283"></span>
+<span class="source-line-no">284</span><span id="line-284">    public AstExpr visit(AstDomainRestriction ast, T a) {</span>
+<span class="source-line-no">285</span><span id="line-285">        return domainRestriction(rewrite(ast.domain(), a), rewrite(ast.relation(), a));</span>
+<span class="source-line-no">286</span><span id="line-286">    }</span>
+<span class="source-line-no">287</span><span id="line-287"></span>
+<span class="source-line-no">288</span><span id="line-288">    public AstExpr visit(AstRangeRestriction ast, T a) {</span>
+<span class="source-line-no">289</span><span id="line-289">        return rangeRestriction(rewrite(ast.relation(), a), rewrite(ast.range(), a));</span>
+<span class="source-line-no">290</span><span id="line-290">    }</span>
+<span class="source-line-no">291</span><span id="line-291"></span>
+<span class="source-line-no">292</span><span id="line-292">    public AstExpr visit(AstInverse ast, T a) {</span>
+<span class="source-line-no">293</span><span id="line-293">        return inverse(rewrite(ast.relation(), a));</span>
+<span class="source-line-no">294</span><span id="line-294">    }</span>
+<span class="source-line-no">295</span><span id="line-295"></span>
+<span class="source-line-no">296</span><span id="line-296">    public AstExpr visit(AstTransitiveClosure ast, T a) {</span>
+<span class="source-line-no">297</span><span id="line-297">        return transitiveClosure(rewrite(ast.relation(), a), ast.reflexive());</span>
 <span class="source-line-no">298</span><span id="line-298">    }</span>
-<span class="source-line-no">299</span><span id="line-299">}</span>
+<span class="source-line-no">299</span><span id="line-299"></span>
+<span class="source-line-no">300</span><span id="line-300">    public AstExpr visit(AstConnected ast, T a) {</span>
+<span class="source-line-no">301</span><span id="line-301">        AstSetExpr e = rewrite(ast.relation(), a);</span>
+<span class="source-line-no">302</span><span id="line-302">        AstSetExpr n = rewrite(ast.nodes(), a);</span>
+<span class="source-line-no">303</span><span id="line-303">        return connected(n, e, ast.directed());</span>
+<span class="source-line-no">304</span><span id="line-304">    }</span>
+<span class="source-line-no">305</span><span id="line-305">}</span>
 
 
 

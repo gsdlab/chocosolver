@@ -13,860 +13,1011 @@
 <div class="source-container">
 <pre><span class="source-line-no">001</span><span id="line-1">package org.clafer.choco.constraint.propagator;</span>
 <span class="source-line-no">002</span><span id="line-2"></span>
-<span class="source-line-no">003</span><span id="line-3">import gnu.trove.set.TIntSet;</span>
-<span class="source-line-no">004</span><span id="line-4">import org.chocosolver.solver.ICause;</span>
-<span class="source-line-no">005</span><span id="line-5">import org.chocosolver.solver.exception.ContradictionException;</span>
-<span class="source-line-no">006</span><span id="line-6">import org.chocosolver.solver.variables.IntVar;</span>
-<span class="source-line-no">007</span><span id="line-7">import org.chocosolver.solver.variables.SetVar;</span>
-<span class="source-line-no">008</span><span id="line-8">import org.chocosolver.solver.variables.delta.IDeltaMonitor;</span>
-<span class="source-line-no">009</span><span id="line-9">import org.chocosolver.solver.variables.delta.IIntDeltaMonitor;</span>
-<span class="source-line-no">010</span><span id="line-10">import org.chocosolver.solver.variables.delta.ISetDeltaMonitor;</span>
-<span class="source-line-no">011</span><span id="line-11">import org.chocosolver.util.objects.setDataStructures.ISet;</span>
-<span class="source-line-no">012</span><span id="line-12">import org.chocosolver.util.objects.setDataStructures.ISetIterator;</span>
-<span class="source-line-no">013</span><span id="line-13"></span>
-<span class="source-line-no">014</span><span id="line-14">/**</span>
-<span class="source-line-no">015</span><span id="line-15"> * Various static utility functions for writing Choco propagators.</span>
-<span class="source-line-no">016</span><span id="line-16"> *</span>
-<span class="source-line-no">017</span><span id="line-17"> * @author jimmy</span>
-<span class="source-line-no">018</span><span id="line-18"> */</span>
-<span class="source-line-no">019</span><span id="line-19">public class PropUtil {</span>
-<span class="source-line-no">020</span><span id="line-20"></span>
-<span class="source-line-no">021</span><span id="line-21">    private PropUtil() {</span>
-<span class="source-line-no">022</span><span id="line-22">    }</span>
+<span class="source-line-no">003</span><span id="line-3">import gnu.trove.iterator.TIntIterator;</span>
+<span class="source-line-no">004</span><span id="line-4">import gnu.trove.set.TIntSet;</span>
+<span class="source-line-no">005</span><span id="line-5">import org.chocosolver.solver.ICause;</span>
+<span class="source-line-no">006</span><span id="line-6">import org.chocosolver.solver.exception.ContradictionException;</span>
+<span class="source-line-no">007</span><span id="line-7">import org.chocosolver.solver.variables.IntVar;</span>
+<span class="source-line-no">008</span><span id="line-8">import org.chocosolver.solver.variables.SetVar;</span>
+<span class="source-line-no">009</span><span id="line-9">import org.chocosolver.solver.variables.Variable;</span>
+<span class="source-line-no">010</span><span id="line-10">import org.chocosolver.solver.variables.view.IView;</span>
+<span class="source-line-no">011</span><span id="line-11">import org.chocosolver.solver.variables.delta.IDeltaMonitor;</span>
+<span class="source-line-no">012</span><span id="line-12">import org.chocosolver.solver.variables.delta.IIntDeltaMonitor;</span>
+<span class="source-line-no">013</span><span id="line-13">import org.chocosolver.solver.variables.delta.ISetDeltaMonitor;</span>
+<span class="source-line-no">014</span><span id="line-14">import org.chocosolver.util.objects.setDataStructures.ISet;</span>
+<span class="source-line-no">015</span><span id="line-15">import org.chocosolver.util.objects.setDataStructures.ISetIterator;</span>
+<span class="source-line-no">016</span><span id="line-16"></span>
+<span class="source-line-no">017</span><span id="line-17">/**</span>
+<span class="source-line-no">018</span><span id="line-18"> * Various static utility functions for writing Choco propagators.</span>
+<span class="source-line-no">019</span><span id="line-19"> *</span>
+<span class="source-line-no">020</span><span id="line-20"> * @author jimmy</span>
+<span class="source-line-no">021</span><span id="line-21"> */</span>
+<span class="source-line-no">022</span><span id="line-22">public class PropUtil {</span>
 <span class="source-line-no">023</span><span id="line-23"></span>
-<span class="source-line-no">024</span><span id="line-24">    /**</span>
-<span class="source-line-no">025</span><span id="line-25">     * Monitor the deltas for all the variables.</span>
-<span class="source-line-no">026</span><span id="line-26">     *</span>
-<span class="source-line-no">027</span><span id="line-27">     * @param vars the variables</span>
-<span class="source-line-no">028</span><span id="line-28">     * @param propagator the propagator</span>
-<span class="source-line-no">029</span><span id="line-29">     * @return the variables delta monitors</span>
-<span class="source-line-no">030</span><span id="line-30">     */</span>
-<span class="source-line-no">031</span><span id="line-31">    public static IIntDeltaMonitor[] monitorDeltas(IntVar[] vars, ICause propagator) {</span>
-<span class="source-line-no">032</span><span id="line-32">        IIntDeltaMonitor[] deltas = new IIntDeltaMonitor[vars.length];</span>
-<span class="source-line-no">033</span><span id="line-33">        for (int i = 0; i &lt; vars.length; i++) {</span>
-<span class="source-line-no">034</span><span id="line-34">            deltas[i] = vars[i].monitorDelta(propagator);</span>
-<span class="source-line-no">035</span><span id="line-35">        }</span>
-<span class="source-line-no">036</span><span id="line-36">        return deltas;</span>
-<span class="source-line-no">037</span><span id="line-37">    }</span>
-<span class="source-line-no">038</span><span id="line-38"></span>
-<span class="source-line-no">039</span><span id="line-39">    /**</span>
-<span class="source-line-no">040</span><span id="line-40">     * Monitor the deltas for all the variables.</span>
-<span class="source-line-no">041</span><span id="line-41">     *</span>
-<span class="source-line-no">042</span><span id="line-42">     * @param vars the variables</span>
-<span class="source-line-no">043</span><span id="line-43">     * @param propagator the propagator</span>
-<span class="source-line-no">044</span><span id="line-44">     * @return the variables delta monitors</span>
-<span class="source-line-no">045</span><span id="line-45">     */</span>
-<span class="source-line-no">046</span><span id="line-46">    public static ISetDeltaMonitor[] monitorDeltas(SetVar[] vars, ICause propagator) {</span>
-<span class="source-line-no">047</span><span id="line-47">        ISetDeltaMonitor[] deltas = new ISetDeltaMonitor[vars.length];</span>
-<span class="source-line-no">048</span><span id="line-48">        for (int i = 0; i &lt; vars.length; i++) {</span>
-<span class="source-line-no">049</span><span id="line-49">            deltas[i] = vars[i].monitorDelta(propagator);</span>
-<span class="source-line-no">050</span><span id="line-50">        }</span>
-<span class="source-line-no">051</span><span id="line-51">        return deltas;</span>
-<span class="source-line-no">052</span><span id="line-52">    }</span>
-<span class="source-line-no">053</span><span id="line-53"></span>
-<span class="source-line-no">054</span><span id="line-54">    /**</span>
-<span class="source-line-no">055</span><span id="line-55">     * Start monitoring the deltas from now on. Must be called at the end of the</span>
-<span class="source-line-no">056</span><span id="line-56">     * propagator's full propagation.</span>
-<span class="source-line-no">057</span><span id="line-57">     *</span>
-<span class="source-line-no">058</span><span id="line-58">     * @param monitors the delta monitors</span>
-<span class="source-line-no">059</span><span id="line-59">     */</span>
-<span class="source-line-no">060</span><span id="line-60">    public static void startMonitoring(IDeltaMonitor[] monitors) {</span>
-<span class="source-line-no">061</span><span id="line-61">        for (IDeltaMonitor monitor : monitors) {</span>
-<span class="source-line-no">062</span><span id="line-62">            monitor.startMonitoring();</span>
-<span class="source-line-no">063</span><span id="line-63">        }</span>
-<span class="source-line-no">064</span><span id="line-64">    }</span>
-<span class="source-line-no">065</span><span id="line-65"></span>
-<span class="source-line-no">066</span><span id="line-66">    public static boolean equals(ISet a, ISet b) {</span>
-<span class="source-line-no">067</span><span id="line-67">        if (a.size() != b.size()) {</span>
-<span class="source-line-no">068</span><span id="line-68">            return false;</span>
-<span class="source-line-no">069</span><span id="line-69">        }</span>
-<span class="source-line-no">070</span><span id="line-70">        ISetIterator aIter = a.iterator();</span>
-<span class="source-line-no">071</span><span id="line-71">        ISetIterator bIter = b.iterator();</span>
-<span class="source-line-no">072</span><span id="line-72">        while (aIter.hasNext()) {</span>
-<span class="source-line-no">073</span><span id="line-73">            assert bIter.hasNext();</span>
-<span class="source-line-no">074</span><span id="line-74">            if (aIter.nextInt() != bIter.nextInt()) {</span>
-<span class="source-line-no">075</span><span id="line-75">                return false;</span>
-<span class="source-line-no">076</span><span id="line-76">            }</span>
-<span class="source-line-no">077</span><span id="line-77">        }</span>
-<span class="source-line-no">078</span><span id="line-78">        assert !bIter.hasNext();</span>
-<span class="source-line-no">079</span><span id="line-79">        return true;</span>
-<span class="source-line-no">080</span><span id="line-80">    }</span>
-<span class="source-line-no">081</span><span id="line-81"></span>
-<span class="source-line-no">082</span><span id="line-82">    /**</span>
-<span class="source-line-no">083</span><span id="line-83">     * Enumerate the domain of a integer variable.</span>
-<span class="source-line-no">084</span><span id="line-84">     *</span>
-<span class="source-line-no">085</span><span id="line-85">     * @param ivar the integer variable</span>
-<span class="source-line-no">086</span><span id="line-86">     * @return {@code dom(int)}</span>
-<span class="source-line-no">087</span><span id="line-87">     */</span>
-<span class="source-line-no">088</span><span id="line-88">    public static int[] iterateDom(IntVar ivar) {</span>
-<span class="source-line-no">089</span><span id="line-89">        int[] iterate = new int[ivar.getDomainSize()];</span>
-<span class="source-line-no">090</span><span id="line-90">        int count = 0;</span>
-<span class="source-line-no">091</span><span id="line-91">        int ub = ivar.getUB();</span>
-<span class="source-line-no">092</span><span id="line-92">        for (int i = ivar.getLB(); i &lt;= ub; i = ivar.nextValue(i)) {</span>
-<span class="source-line-no">093</span><span id="line-93">            iterate[count++] = i;</span>
-<span class="source-line-no">094</span><span id="line-94">        }</span>
-<span class="source-line-no">095</span><span id="line-95">        assert count == iterate.length;</span>
-<span class="source-line-no">096</span><span id="line-96">        return iterate;</span>
-<span class="source-line-no">097</span><span id="line-97">    }</span>
-<span class="source-line-no">098</span><span id="line-98"></span>
-<span class="source-line-no">099</span><span id="line-99">    /**</span>
-<span class="source-line-no">100</span><span id="line-100">     * Enumerate the envelope of a set variable.</span>
-<span class="source-line-no">101</span><span id="line-101">     *</span>
-<span class="source-line-no">102</span><span id="line-102">     * @param set the set variable</span>
-<span class="source-line-no">103</span><span id="line-103">     * @return {@code env(set)}</span>
-<span class="source-line-no">104</span><span id="line-104">     */</span>
-<span class="source-line-no">105</span><span id="line-105">    public static int[] iterateEnv(SetVar set) {</span>
-<span class="source-line-no">106</span><span id="line-106">        int[] iterate = new int[set.getUB().size()];</span>
-<span class="source-line-no">107</span><span id="line-107">        int count = 0;</span>
-<span class="source-line-no">108</span><span id="line-108">        ISetIterator iter = set.getUB().iterator();</span>
-<span class="source-line-no">109</span><span id="line-109">        while (iter.hasNext()) {</span>
-<span class="source-line-no">110</span><span id="line-110">            iterate[count++] = iter.nextInt();</span>
-<span class="source-line-no">111</span><span id="line-111">        }</span>
-<span class="source-line-no">112</span><span id="line-112">        assert count == iterate.length;</span>
-<span class="source-line-no">113</span><span id="line-113">        return iterate;</span>
-<span class="source-line-no">114</span><span id="line-114">    }</span>
-<span class="source-line-no">115</span><span id="line-115"></span>
-<span class="source-line-no">116</span><span id="line-116">    /**</span>
-<span class="source-line-no">117</span><span id="line-117">     * Enumerate the kernel of a set variable.</span>
-<span class="source-line-no">118</span><span id="line-118">     *</span>
-<span class="source-line-no">119</span><span id="line-119">     * @param set the set variable</span>
-<span class="source-line-no">120</span><span id="line-120">     * @return {@code ker(set)}</span>
-<span class="source-line-no">121</span><span id="line-121">     */</span>
-<span class="source-line-no">122</span><span id="line-122">    public static int[] iterateKer(SetVar set) {</span>
-<span class="source-line-no">123</span><span id="line-123">        int[] iterate = new int[set.getLB().size()];</span>
-<span class="source-line-no">124</span><span id="line-124">        int count = 0;</span>
-<span class="source-line-no">125</span><span id="line-125">        ISetIterator iter = set.getLB().iterator();</span>
-<span class="source-line-no">126</span><span id="line-126">        while (iter.hasNext()) {</span>
-<span class="source-line-no">127</span><span id="line-127">            iterate[count++] = iter.nextInt();</span>
-<span class="source-line-no">128</span><span id="line-128">        }</span>
-<span class="source-line-no">129</span><span id="line-129">        assert count == iterate.length;</span>
-<span class="source-line-no">130</span><span id="line-130">        return iterate;</span>
-<span class="source-line-no">131</span><span id="line-131">    }</span>
-<span class="source-line-no">132</span><span id="line-132"></span>
-<span class="source-line-no">133</span><span id="line-133">    public static int getEnv(SetVar set, int index) {</span>
-<span class="source-line-no">134</span><span id="line-134">        ISetIterator iter = set.getUB().iterator();</span>
-<span class="source-line-no">135</span><span id="line-135">        for (int i = 0; i &lt; index &amp;&amp; iter.hasNext(); i++) {</span>
-<span class="source-line-no">136</span><span id="line-136">            iter.nextInt();</span>
-<span class="source-line-no">137</span><span id="line-137">        }</span>
-<span class="source-line-no">138</span><span id="line-138">        if (iter.hasNext()) {</span>
-<span class="source-line-no">139</span><span id="line-139">            return iter.nextInt();</span>
+<span class="source-line-no">024</span><span id="line-24">    private PropUtil() {</span>
+<span class="source-line-no">025</span><span id="line-25">    }</span>
+<span class="source-line-no">026</span><span id="line-26"></span>
+<span class="source-line-no">027</span><span id="line-27">    /**</span>
+<span class="source-line-no">028</span><span id="line-28">     * Monitor the deltas for all the variables.</span>
+<span class="source-line-no">029</span><span id="line-29">     *</span>
+<span class="source-line-no">030</span><span id="line-30">     * @param vars the variables</span>
+<span class="source-line-no">031</span><span id="line-31">     * @param propagator the propagator</span>
+<span class="source-line-no">032</span><span id="line-32">     * @return the variables delta monitors</span>
+<span class="source-line-no">033</span><span id="line-33">     */</span>
+<span class="source-line-no">034</span><span id="line-34">    public static IIntDeltaMonitor[] monitorDeltas(IntVar[] vars, ICause propagator) {</span>
+<span class="source-line-no">035</span><span id="line-35">        IIntDeltaMonitor[] deltas = new IIntDeltaMonitor[vars.length];</span>
+<span class="source-line-no">036</span><span id="line-36">        for (int i = 0; i &lt; vars.length; i++) {</span>
+<span class="source-line-no">037</span><span id="line-37">            deltas[i] = vars[i].monitorDelta(propagator);</span>
+<span class="source-line-no">038</span><span id="line-38">        }</span>
+<span class="source-line-no">039</span><span id="line-39">        return deltas;</span>
+<span class="source-line-no">040</span><span id="line-40">    }</span>
+<span class="source-line-no">041</span><span id="line-41"></span>
+<span class="source-line-no">042</span><span id="line-42">    /**</span>
+<span class="source-line-no">043</span><span id="line-43">     * Monitor the deltas for all the variables.</span>
+<span class="source-line-no">044</span><span id="line-44">     *</span>
+<span class="source-line-no">045</span><span id="line-45">     * @param vars the variables</span>
+<span class="source-line-no">046</span><span id="line-46">     * @param propagator the propagator</span>
+<span class="source-line-no">047</span><span id="line-47">     * @return the variables delta monitors</span>
+<span class="source-line-no">048</span><span id="line-48">     */</span>
+<span class="source-line-no">049</span><span id="line-49">    public static ISetDeltaMonitor[] monitorDeltas(SetVar[] vars, ICause propagator) {</span>
+<span class="source-line-no">050</span><span id="line-50">        ISetDeltaMonitor[] deltas = new ISetDeltaMonitor[vars.length];</span>
+<span class="source-line-no">051</span><span id="line-51">        for (int i = 0; i &lt; vars.length; i++) {</span>
+<span class="source-line-no">052</span><span id="line-52">            deltas[i] = vars[i].monitorDelta(propagator);</span>
+<span class="source-line-no">053</span><span id="line-53">        }</span>
+<span class="source-line-no">054</span><span id="line-54">        return deltas;</span>
+<span class="source-line-no">055</span><span id="line-55">    }</span>
+<span class="source-line-no">056</span><span id="line-56"></span>
+<span class="source-line-no">057</span><span id="line-57">    /**</span>
+<span class="source-line-no">058</span><span id="line-58">     * Start monitoring the deltas from now on. Must be called at the end of the</span>
+<span class="source-line-no">059</span><span id="line-59">     * propagator's full propagation.</span>
+<span class="source-line-no">060</span><span id="line-60">     *</span>
+<span class="source-line-no">061</span><span id="line-61">     * @param monitors the delta monitors</span>
+<span class="source-line-no">062</span><span id="line-62">     */</span>
+<span class="source-line-no">063</span><span id="line-63">    public static void startMonitoring(IDeltaMonitor[] monitors) {</span>
+<span class="source-line-no">064</span><span id="line-64">        for (IDeltaMonitor monitor : monitors) {</span>
+<span class="source-line-no">065</span><span id="line-65">            monitor.startMonitoring();</span>
+<span class="source-line-no">066</span><span id="line-66">        }</span>
+<span class="source-line-no">067</span><span id="line-67">    }</span>
+<span class="source-line-no">068</span><span id="line-68"></span>
+<span class="source-line-no">069</span><span id="line-69">    public static boolean equals(ISet a, ISet b) {</span>
+<span class="source-line-no">070</span><span id="line-70">        if (a.size() != b.size()) {</span>
+<span class="source-line-no">071</span><span id="line-71">            return false;</span>
+<span class="source-line-no">072</span><span id="line-72">        }</span>
+<span class="source-line-no">073</span><span id="line-73">        ISetIterator aIter = a.iterator();</span>
+<span class="source-line-no">074</span><span id="line-74">        ISetIterator bIter = b.iterator();</span>
+<span class="source-line-no">075</span><span id="line-75">        while (aIter.hasNext()) {</span>
+<span class="source-line-no">076</span><span id="line-76">            assert bIter.hasNext();</span>
+<span class="source-line-no">077</span><span id="line-77">            if (aIter.nextInt() != bIter.nextInt()) {</span>
+<span class="source-line-no">078</span><span id="line-78">                return false;</span>
+<span class="source-line-no">079</span><span id="line-79">            }</span>
+<span class="source-line-no">080</span><span id="line-80">        }</span>
+<span class="source-line-no">081</span><span id="line-81">        assert !bIter.hasNext();</span>
+<span class="source-line-no">082</span><span id="line-82">        return true;</span>
+<span class="source-line-no">083</span><span id="line-83">    }</span>
+<span class="source-line-no">084</span><span id="line-84"></span>
+<span class="source-line-no">085</span><span id="line-85">    /**</span>
+<span class="source-line-no">086</span><span id="line-86">     * Enumerate the domain of a integer variable.</span>
+<span class="source-line-no">087</span><span id="line-87">     *</span>
+<span class="source-line-no">088</span><span id="line-88">     * @param ivar the integer variable</span>
+<span class="source-line-no">089</span><span id="line-89">     * @return {@code dom(int)}</span>
+<span class="source-line-no">090</span><span id="line-90">     */</span>
+<span class="source-line-no">091</span><span id="line-91">    public static int[] iterateDom(IntVar ivar) {</span>
+<span class="source-line-no">092</span><span id="line-92">        int[] iterate = new int[ivar.getDomainSize()];</span>
+<span class="source-line-no">093</span><span id="line-93">        int count = 0;</span>
+<span class="source-line-no">094</span><span id="line-94">        int ub = ivar.getUB();</span>
+<span class="source-line-no">095</span><span id="line-95">        for (int i = ivar.getLB(); i &lt;= ub; i = ivar.nextValue(i)) {</span>
+<span class="source-line-no">096</span><span id="line-96">            iterate[count++] = i;</span>
+<span class="source-line-no">097</span><span id="line-97">        }</span>
+<span class="source-line-no">098</span><span id="line-98">        assert count == iterate.length;</span>
+<span class="source-line-no">099</span><span id="line-99">        return iterate;</span>
+<span class="source-line-no">100</span><span id="line-100">    }</span>
+<span class="source-line-no">101</span><span id="line-101"></span>
+<span class="source-line-no">102</span><span id="line-102">    /**</span>
+<span class="source-line-no">103</span><span id="line-103">     * Enumerate the envelope of a set variable.</span>
+<span class="source-line-no">104</span><span id="line-104">     *</span>
+<span class="source-line-no">105</span><span id="line-105">     * @param set the set variable</span>
+<span class="source-line-no">106</span><span id="line-106">     * @return {@code env(set)}</span>
+<span class="source-line-no">107</span><span id="line-107">     */</span>
+<span class="source-line-no">108</span><span id="line-108">    public static int[] iterateEnv(SetVar set) {</span>
+<span class="source-line-no">109</span><span id="line-109">        int[] iterate = new int[set.getUB().size()];</span>
+<span class="source-line-no">110</span><span id="line-110">        int count = 0;</span>
+<span class="source-line-no">111</span><span id="line-111">        ISetIterator iter = set.getUB().iterator();</span>
+<span class="source-line-no">112</span><span id="line-112">        while (iter.hasNext()) {</span>
+<span class="source-line-no">113</span><span id="line-113">            iterate[count++] = iter.nextInt();</span>
+<span class="source-line-no">114</span><span id="line-114">        }</span>
+<span class="source-line-no">115</span><span id="line-115">        assert count == iterate.length;</span>
+<span class="source-line-no">116</span><span id="line-116">        return iterate;</span>
+<span class="source-line-no">117</span><span id="line-117">    }</span>
+<span class="source-line-no">118</span><span id="line-118"></span>
+<span class="source-line-no">119</span><span id="line-119">    /**</span>
+<span class="source-line-no">120</span><span id="line-120">     * Enumerate the kernel of a set variable.</span>
+<span class="source-line-no">121</span><span id="line-121">     *</span>
+<span class="source-line-no">122</span><span id="line-122">     * @param set the set variable</span>
+<span class="source-line-no">123</span><span id="line-123">     * @return {@code ker(set)}</span>
+<span class="source-line-no">124</span><span id="line-124">     */</span>
+<span class="source-line-no">125</span><span id="line-125">    public static int[] iterateKer(SetVar set) {</span>
+<span class="source-line-no">126</span><span id="line-126">        int[] iterate = new int[set.getLB().size()];</span>
+<span class="source-line-no">127</span><span id="line-127">        int count = 0;</span>
+<span class="source-line-no">128</span><span id="line-128">        ISetIterator iter = set.getLB().iterator();</span>
+<span class="source-line-no">129</span><span id="line-129">        while (iter.hasNext()) {</span>
+<span class="source-line-no">130</span><span id="line-130">            iterate[count++] = iter.nextInt();</span>
+<span class="source-line-no">131</span><span id="line-131">        }</span>
+<span class="source-line-no">132</span><span id="line-132">        assert count == iterate.length;</span>
+<span class="source-line-no">133</span><span id="line-133">        return iterate;</span>
+<span class="source-line-no">134</span><span id="line-134">    }</span>
+<span class="source-line-no">135</span><span id="line-135"></span>
+<span class="source-line-no">136</span><span id="line-136">    public static int getEnv(SetVar set, int index) {</span>
+<span class="source-line-no">137</span><span id="line-137">        ISetIterator iter = set.getUB().iterator();</span>
+<span class="source-line-no">138</span><span id="line-138">        for (int i = 0; i &lt; index &amp;&amp; iter.hasNext(); i++) {</span>
+<span class="source-line-no">139</span><span id="line-139">            iter.nextInt();</span>
 <span class="source-line-no">140</span><span id="line-140">        }</span>
-<span class="source-line-no">141</span><span id="line-141">        throw new IllegalArgumentException("Cannot retrieve element " + index + " in " + set);</span>
-<span class="source-line-no">142</span><span id="line-142">    }</span>
-<span class="source-line-no">143</span><span id="line-143"></span>
-<span class="source-line-no">144</span><span id="line-144">    /**</span>
-<span class="source-line-no">145</span><span id="line-145">     * Checks if at least one of the integer's domain contains a value.</span>
-<span class="source-line-no">146</span><span id="line-146">     *</span>
-<span class="source-line-no">147</span><span id="line-147">     * @param union the integers</span>
-<span class="source-line-no">148</span><span id="line-148">     * @param value the value</span>
-<span class="source-line-no">149</span><span id="line-149">     * @return {@code true} if {@code value ∈ dom(union[i]) for some i},</span>
-<span class="source-line-no">150</span><span id="line-150">     * {@code false} otherwise</span>
-<span class="source-line-no">151</span><span id="line-151">     */</span>
-<span class="source-line-no">152</span><span id="line-152">    public static boolean domsContain(IntVar[] union, int value) {</span>
-<span class="source-line-no">153</span><span id="line-153">        for (IntVar var : union) {</span>
-<span class="source-line-no">154</span><span id="line-154">            if (var.contains(value)) {</span>
-<span class="source-line-no">155</span><span id="line-155">                return true;</span>
-<span class="source-line-no">156</span><span id="line-156">            }</span>
-<span class="source-line-no">157</span><span id="line-157">        }</span>
-<span class="source-line-no">158</span><span id="line-158">        return false;</span>
-<span class="source-line-no">159</span><span id="line-159">    }</span>
-<span class="source-line-no">160</span><span id="line-160"></span>
-<span class="source-line-no">161</span><span id="line-161">    /**</span>
-<span class="source-line-no">162</span><span id="line-162">     * Checks if at least one of the set's envelope contains a value.</span>
-<span class="source-line-no">163</span><span id="line-163">     *</span>
-<span class="source-line-no">164</span><span id="line-164">     * @param union the sets</span>
-<span class="source-line-no">165</span><span id="line-165">     * @param value the value</span>
-<span class="source-line-no">166</span><span id="line-166">     * @return {@code true} if {@code value ∈ env(union[i]) for some i},</span>
-<span class="source-line-no">167</span><span id="line-167">     * {@code false} otherwise</span>
-<span class="source-line-no">168</span><span id="line-168">     */</span>
-<span class="source-line-no">169</span><span id="line-169">    public static boolean envsContain(SetVar[] union, int value) {</span>
-<span class="source-line-no">170</span><span id="line-170">        for (SetVar var : union) {</span>
-<span class="source-line-no">171</span><span id="line-171">            if (var.getUB().contains(value)) {</span>
-<span class="source-line-no">172</span><span id="line-172">                return true;</span>
-<span class="source-line-no">173</span><span id="line-173">            }</span>
-<span class="source-line-no">174</span><span id="line-174">        }</span>
-<span class="source-line-no">175</span><span id="line-175">        return false;</span>
-<span class="source-line-no">176</span><span id="line-176">    }</span>
-<span class="source-line-no">177</span><span id="line-177"></span>
-<span class="source-line-no">178</span><span id="line-178">    /**</span>
-<span class="source-line-no">179</span><span id="line-179">     * Checks if at least one of the set's kernel contains a value.</span>
-<span class="source-line-no">180</span><span id="line-180">     *</span>
-<span class="source-line-no">181</span><span id="line-181">     * @param union the sets</span>
-<span class="source-line-no">182</span><span id="line-182">     * @param value the value</span>
-<span class="source-line-no">183</span><span id="line-183">     * @return {@code true} if {@code value ∈ kernel(union[i]) for some i},</span>
-<span class="source-line-no">184</span><span id="line-184">     * {@code false} otherwise</span>
-<span class="source-line-no">185</span><span id="line-185">     */</span>
-<span class="source-line-no">186</span><span id="line-186">    public static boolean kersContain(SetVar[] union, int value) {</span>
-<span class="source-line-no">187</span><span id="line-187">        for (SetVar var : union) {</span>
-<span class="source-line-no">188</span><span id="line-188">            if (var.getLB().contains(value)) {</span>
-<span class="source-line-no">189</span><span id="line-189">                return true;</span>
-<span class="source-line-no">190</span><span id="line-190">            }</span>
-<span class="source-line-no">191</span><span id="line-191">        }</span>
-<span class="source-line-no">192</span><span id="line-192">        return false;</span>
-<span class="source-line-no">193</span><span id="line-193">    }</span>
-<span class="source-line-no">194</span><span id="line-194"></span>
-<span class="source-line-no">195</span><span id="line-195">    /**</span>
-<span class="source-line-no">196</span><span id="line-196">     * Checks if an integer's domain is contained entirely in the other</span>
-<span class="source-line-no">197</span><span id="line-197">     * integer's domain.</span>
-<span class="source-line-no">198</span><span id="line-198">     *</span>
-<span class="source-line-no">199</span><span id="line-199">     * @param i1 the first operand</span>
-<span class="source-line-no">200</span><span id="line-200">     * @param i2 the second operand</span>
-<span class="source-line-no">201</span><span id="line-201">     * @return {@code true} if {@code dom(i1) ⋂ dom(i2) ≠ {}}, {@code false}</span>
-<span class="source-line-no">202</span><span id="line-202">     * otherwise</span>
-<span class="source-line-no">203</span><span id="line-203">     */</span>
-<span class="source-line-no">204</span><span id="line-204">    public static boolean isDomIntersectDom(IntVar i1, IntVar i2) {</span>
-<span class="source-line-no">205</span><span id="line-205">        return getDomIntersectDom(i1, i2) != Integer.MAX_VALUE;</span>
-<span class="source-line-no">206</span><span id="line-206">    }</span>
-<span class="source-line-no">207</span><span id="line-207"></span>
-<span class="source-line-no">208</span><span id="line-208">    public static int getDomIntersectDom(IntVar i1, IntVar i2) {</span>
-<span class="source-line-no">209</span><span id="line-209">        int v1 = i1.getLB();</span>
-<span class="source-line-no">210</span><span id="line-210">        int v2 = i2.getLB();</span>
-<span class="source-line-no">211</span><span id="line-211">        boolean smaller = v1 &lt; v2;</span>
-<span class="source-line-no">212</span><span id="line-212">        do {</span>
-<span class="source-line-no">213</span><span id="line-213">            if (v1 == v2) {</span>
-<span class="source-line-no">214</span><span id="line-214">                return v1;</span>
-<span class="source-line-no">215</span><span id="line-215">            }</span>
-<span class="source-line-no">216</span><span id="line-216">            if (smaller) {</span>
-<span class="source-line-no">217</span><span id="line-217">                v1 = i1.nextValue(v2 - 1);</span>
-<span class="source-line-no">218</span><span id="line-218">                smaller = false;</span>
-<span class="source-line-no">219</span><span id="line-219">            } else {</span>
-<span class="source-line-no">220</span><span id="line-220">                v2 = i2.nextValue(v1 - 1);</span>
-<span class="source-line-no">221</span><span id="line-221">                smaller = true;</span>
-<span class="source-line-no">222</span><span id="line-222">            }</span>
-<span class="source-line-no">223</span><span id="line-223">        } while (v1 != Integer.MAX_VALUE &amp;&amp; v2 != Integer.MAX_VALUE);</span>
-<span class="source-line-no">224</span><span id="line-224">        return Integer.MAX_VALUE;</span>
-<span class="source-line-no">225</span><span id="line-225">    }</span>
-<span class="source-line-no">226</span><span id="line-226"></span>
-<span class="source-line-no">227</span><span id="line-227">    public static int intersectionSize(ISet s1, ISet s2) {</span>
-<span class="source-line-no">228</span><span id="line-228">        ISetIterator iter = s1.iterator();</span>
-<span class="source-line-no">229</span><span id="line-229">        int count = 0;</span>
-<span class="source-line-no">230</span><span id="line-230">        while (iter.hasNext()) {</span>
-<span class="source-line-no">231</span><span id="line-231">            if (s2.contains(iter.nextInt())) {</span>
-<span class="source-line-no">232</span><span id="line-232">                count++;</span>
-<span class="source-line-no">233</span><span id="line-233">            }</span>
-<span class="source-line-no">234</span><span id="line-234">        }</span>
-<span class="source-line-no">235</span><span id="line-235">        return count;</span>
-<span class="source-line-no">236</span><span id="line-236">    }</span>
-<span class="source-line-no">237</span><span id="line-237"></span>
-<span class="source-line-no">238</span><span id="line-238">    /**</span>
-<span class="source-line-no">239</span><span id="line-239">     * Checks if an integer's domain is contained entirely in the set's</span>
-<span class="source-line-no">240</span><span id="line-240">     * envelope.</span>
-<span class="source-line-no">241</span><span id="line-241">     *</span>
-<span class="source-line-no">242</span><span id="line-242">     * @param i1 the first operand</span>
-<span class="source-line-no">243</span><span id="line-243">     * @param i2 the second operand</span>
-<span class="source-line-no">244</span><span id="line-244">     * @return {@code true} if {@code dom(i1) ⋂ env(i2) ≠ {}}, {@code false}</span>
-<span class="source-line-no">245</span><span id="line-245">     * otherwise</span>
-<span class="source-line-no">246</span><span id="line-246">     */</span>
-<span class="source-line-no">247</span><span id="line-247">    public static boolean isDomIntersectEnv(IntVar i1, SetVar i2) {</span>
-<span class="source-line-no">248</span><span id="line-248">        if (i1.getDomainSize() &lt; i2.getUB().size()) {</span>
-<span class="source-line-no">249</span><span id="line-249">            int i = i1.getLB();</span>
-<span class="source-line-no">250</span><span id="line-250">            int envFirst = i2.getUB().min();</span>
-<span class="source-line-no">251</span><span id="line-251">            if (envFirst &gt;= i) {</span>
-<span class="source-line-no">252</span><span id="line-252">                if (envFirst == i || i1.contains(envFirst)) {</span>
-<span class="source-line-no">253</span><span id="line-253">                    return true;</span>
-<span class="source-line-no">254</span><span id="line-254">                }</span>
-<span class="source-line-no">255</span><span id="line-255">                i = i1.nextValue(envFirst);</span>
-<span class="source-line-no">256</span><span id="line-256">            }</span>
-<span class="source-line-no">257</span><span id="line-257">            int ub = i1.getUB();</span>
-<span class="source-line-no">258</span><span id="line-258">            for (; i &lt;= ub; i = i1.nextValue(i)) {</span>
-<span class="source-line-no">259</span><span id="line-259">                if (i2.getUB().contains(i)) {</span>
-<span class="source-line-no">260</span><span id="line-260">                    return true;</span>
-<span class="source-line-no">261</span><span id="line-261">                }</span>
-<span class="source-line-no">262</span><span id="line-262">            }</span>
-<span class="source-line-no">263</span><span id="line-263">        } else {</span>
-<span class="source-line-no">264</span><span id="line-264">            ISetIterator iter = i2.getUB().iterator();</span>
-<span class="source-line-no">265</span><span id="line-265">            if (iter.hasNext()) {</span>
-<span class="source-line-no">266</span><span id="line-266">                int i = iter.nextInt();</span>
-<span class="source-line-no">267</span><span id="line-267">                while (true) {</span>
-<span class="source-line-no">268</span><span id="line-268">                    int next = i1.nextValue(i - 1);</span>
-<span class="source-line-no">269</span><span id="line-269">                    while (i &lt; next) {</span>
-<span class="source-line-no">270</span><span id="line-270">                        if (!iter.hasNext()) {</span>
-<span class="source-line-no">271</span><span id="line-271">                            return false;</span>
-<span class="source-line-no">272</span><span id="line-272">                        }</span>
-<span class="source-line-no">273</span><span id="line-273">                        i = iter.nextInt();</span>
-<span class="source-line-no">274</span><span id="line-274">                    }</span>
-<span class="source-line-no">275</span><span id="line-275">                    if (i == next) {</span>
-<span class="source-line-no">276</span><span id="line-276">                        return true;</span>
-<span class="source-line-no">277</span><span id="line-277">                    }</span>
-<span class="source-line-no">278</span><span id="line-278">                }</span>
-<span class="source-line-no">279</span><span id="line-279">            }</span>
-<span class="source-line-no">280</span><span id="line-280">        }</span>
-<span class="source-line-no">281</span><span id="line-281">        return false;</span>
-<span class="source-line-no">282</span><span id="line-282">    }</span>
-<span class="source-line-no">283</span><span id="line-283"></span>
-<span class="source-line-no">284</span><span id="line-284">    /**</span>
-<span class="source-line-no">285</span><span id="line-285">     * Checks if an integer's domain is contained entirely in the set's kernel.</span>
-<span class="source-line-no">286</span><span id="line-286">     *</span>
-<span class="source-line-no">287</span><span id="line-287">     * @param i1 the first operand</span>
-<span class="source-line-no">288</span><span id="line-288">     * @param i2 the second operand</span>
-<span class="source-line-no">289</span><span id="line-289">     * @return {@code true} if {@code dom(i1) ⋂ ker(i2) ≠ {}}, {@code false}</span>
-<span class="source-line-no">290</span><span id="line-290">     * otherwise</span>
-<span class="source-line-no">291</span><span id="line-291">     */</span>
-<span class="source-line-no">292</span><span id="line-292">    public static boolean isDomIntersectKer(IntVar i1, SetVar i2) {</span>
-<span class="source-line-no">293</span><span id="line-293">        if (i1.getDomainSize() &lt; i2.getLB().size()) {</span>
-<span class="source-line-no">294</span><span id="line-294">            int i = i1.getLB();</span>
-<span class="source-line-no">295</span><span id="line-295">            int kerFirst = i2.getLB().min();</span>
-<span class="source-line-no">296</span><span id="line-296">            if (kerFirst &gt;= i) {</span>
-<span class="source-line-no">297</span><span id="line-297">                if (kerFirst == i || i1.contains(kerFirst)) {</span>
-<span class="source-line-no">298</span><span id="line-298">                    return true;</span>
-<span class="source-line-no">299</span><span id="line-299">                }</span>
-<span class="source-line-no">300</span><span id="line-300">                i = i1.nextValue(kerFirst);</span>
-<span class="source-line-no">301</span><span id="line-301">            }</span>
-<span class="source-line-no">302</span><span id="line-302">            int ub = i1.getUB();</span>
-<span class="source-line-no">303</span><span id="line-303">            for (; i &lt;= ub; i = i1.nextValue(i)) {</span>
-<span class="source-line-no">304</span><span id="line-304">                if (i2.getLB().contains(i)) {</span>
-<span class="source-line-no">305</span><span id="line-305">                    return true;</span>
+<span class="source-line-no">141</span><span id="line-141">        if (iter.hasNext()) {</span>
+<span class="source-line-no">142</span><span id="line-142">            return iter.nextInt();</span>
+<span class="source-line-no">143</span><span id="line-143">        }</span>
+<span class="source-line-no">144</span><span id="line-144">        throw new IllegalArgumentException("Cannot retrieve element " + index + " in " + set);</span>
+<span class="source-line-no">145</span><span id="line-145">    }</span>
+<span class="source-line-no">146</span><span id="line-146"></span>
+<span class="source-line-no">147</span><span id="line-147">    /**</span>
+<span class="source-line-no">148</span><span id="line-148">     * Checks if at least one of the integer's domain contains a value.</span>
+<span class="source-line-no">149</span><span id="line-149">     *</span>
+<span class="source-line-no">150</span><span id="line-150">     * @param union the integers</span>
+<span class="source-line-no">151</span><span id="line-151">     * @param value the value</span>
+<span class="source-line-no">152</span><span id="line-152">     * @return {@code true} if {@code value ∈ dom(union[i]) for some i},</span>
+<span class="source-line-no">153</span><span id="line-153">     * {@code false} otherwise</span>
+<span class="source-line-no">154</span><span id="line-154">     */</span>
+<span class="source-line-no">155</span><span id="line-155">    public static boolean domsContain(IntVar[] union, int value) {</span>
+<span class="source-line-no">156</span><span id="line-156">        for (IntVar var : union) {</span>
+<span class="source-line-no">157</span><span id="line-157">            if (var.contains(value)) {</span>
+<span class="source-line-no">158</span><span id="line-158">                return true;</span>
+<span class="source-line-no">159</span><span id="line-159">            }</span>
+<span class="source-line-no">160</span><span id="line-160">        }</span>
+<span class="source-line-no">161</span><span id="line-161">        return false;</span>
+<span class="source-line-no">162</span><span id="line-162">    }</span>
+<span class="source-line-no">163</span><span id="line-163"></span>
+<span class="source-line-no">164</span><span id="line-164">    /**</span>
+<span class="source-line-no">165</span><span id="line-165">     * Checks if at least one of the set's envelope contains a value.</span>
+<span class="source-line-no">166</span><span id="line-166">     *</span>
+<span class="source-line-no">167</span><span id="line-167">     * @param union the sets</span>
+<span class="source-line-no">168</span><span id="line-168">     * @param value the value</span>
+<span class="source-line-no">169</span><span id="line-169">     * @return {@code true} if {@code value ∈ env(union[i]) for some i},</span>
+<span class="source-line-no">170</span><span id="line-170">     * {@code false} otherwise</span>
+<span class="source-line-no">171</span><span id="line-171">     */</span>
+<span class="source-line-no">172</span><span id="line-172">    public static boolean envsContain(SetVar[] union, int value) {</span>
+<span class="source-line-no">173</span><span id="line-173">        for (SetVar var : union) {</span>
+<span class="source-line-no">174</span><span id="line-174">            if (var.getUB().contains(value)) {</span>
+<span class="source-line-no">175</span><span id="line-175">                return true;</span>
+<span class="source-line-no">176</span><span id="line-176">            }</span>
+<span class="source-line-no">177</span><span id="line-177">        }</span>
+<span class="source-line-no">178</span><span id="line-178">        return false;</span>
+<span class="source-line-no">179</span><span id="line-179">    }</span>
+<span class="source-line-no">180</span><span id="line-180"></span>
+<span class="source-line-no">181</span><span id="line-181">    /**</span>
+<span class="source-line-no">182</span><span id="line-182">     * Checks if at least one of the set's kernel contains a value.</span>
+<span class="source-line-no">183</span><span id="line-183">     *</span>
+<span class="source-line-no">184</span><span id="line-184">     * @param union the sets</span>
+<span class="source-line-no">185</span><span id="line-185">     * @param value the value</span>
+<span class="source-line-no">186</span><span id="line-186">     * @return {@code true} if {@code value ∈ kernel(union[i]) for some i},</span>
+<span class="source-line-no">187</span><span id="line-187">     * {@code false} otherwise</span>
+<span class="source-line-no">188</span><span id="line-188">     */</span>
+<span class="source-line-no">189</span><span id="line-189">    public static boolean kersContain(SetVar[] union, int value) {</span>
+<span class="source-line-no">190</span><span id="line-190">        for (SetVar var : union) {</span>
+<span class="source-line-no">191</span><span id="line-191">            if (var.getLB().contains(value)) {</span>
+<span class="source-line-no">192</span><span id="line-192">                return true;</span>
+<span class="source-line-no">193</span><span id="line-193">            }</span>
+<span class="source-line-no">194</span><span id="line-194">        }</span>
+<span class="source-line-no">195</span><span id="line-195">        return false;</span>
+<span class="source-line-no">196</span><span id="line-196">    }</span>
+<span class="source-line-no">197</span><span id="line-197"></span>
+<span class="source-line-no">198</span><span id="line-198">    /**</span>
+<span class="source-line-no">199</span><span id="line-199">     * Checks if an integer's domain is contained entirely in the other</span>
+<span class="source-line-no">200</span><span id="line-200">     * integer's domain.</span>
+<span class="source-line-no">201</span><span id="line-201">     *</span>
+<span class="source-line-no">202</span><span id="line-202">     * @param i1 the first operand</span>
+<span class="source-line-no">203</span><span id="line-203">     * @param i2 the second operand</span>
+<span class="source-line-no">204</span><span id="line-204">     * @return {@code true} if {@code dom(i1) ⋂ dom(i2) ≠ {}}, {@code false}</span>
+<span class="source-line-no">205</span><span id="line-205">     * otherwise</span>
+<span class="source-line-no">206</span><span id="line-206">     */</span>
+<span class="source-line-no">207</span><span id="line-207">    public static boolean isDomIntersectDom(IntVar i1, IntVar i2) {</span>
+<span class="source-line-no">208</span><span id="line-208">        return getDomIntersectDom(i1, i2) != Integer.MAX_VALUE;</span>
+<span class="source-line-no">209</span><span id="line-209">    }</span>
+<span class="source-line-no">210</span><span id="line-210"></span>
+<span class="source-line-no">211</span><span id="line-211">    public static int getDomIntersectDom(IntVar i1, IntVar i2) {</span>
+<span class="source-line-no">212</span><span id="line-212">        int v1 = i1.getLB();</span>
+<span class="source-line-no">213</span><span id="line-213">        int v2 = i2.getLB();</span>
+<span class="source-line-no">214</span><span id="line-214">        boolean smaller = v1 &lt; v2;</span>
+<span class="source-line-no">215</span><span id="line-215">        do {</span>
+<span class="source-line-no">216</span><span id="line-216">            if (v1 == v2) {</span>
+<span class="source-line-no">217</span><span id="line-217">                return v1;</span>
+<span class="source-line-no">218</span><span id="line-218">            }</span>
+<span class="source-line-no">219</span><span id="line-219">            if (smaller) {</span>
+<span class="source-line-no">220</span><span id="line-220">                v1 = i1.nextValue(v2 - 1);</span>
+<span class="source-line-no">221</span><span id="line-221">                smaller = false;</span>
+<span class="source-line-no">222</span><span id="line-222">            } else {</span>
+<span class="source-line-no">223</span><span id="line-223">                v2 = i2.nextValue(v1 - 1);</span>
+<span class="source-line-no">224</span><span id="line-224">                smaller = true;</span>
+<span class="source-line-no">225</span><span id="line-225">            }</span>
+<span class="source-line-no">226</span><span id="line-226">        } while (v1 != Integer.MAX_VALUE &amp;&amp; v2 != Integer.MAX_VALUE);</span>
+<span class="source-line-no">227</span><span id="line-227">        return Integer.MAX_VALUE;</span>
+<span class="source-line-no">228</span><span id="line-228">    }</span>
+<span class="source-line-no">229</span><span id="line-229"></span>
+<span class="source-line-no">230</span><span id="line-230">    public static int getMaxDomIntersectDom(IntVar i1, IntVar i2) {</span>
+<span class="source-line-no">231</span><span id="line-231">        int v1 = i1.getUB();</span>
+<span class="source-line-no">232</span><span id="line-232">        int v2 = i2.getUB();</span>
+<span class="source-line-no">233</span><span id="line-233">        boolean larger = v1 &gt; v2;</span>
+<span class="source-line-no">234</span><span id="line-234">        do {</span>
+<span class="source-line-no">235</span><span id="line-235">            if (v1 == v2) {</span>
+<span class="source-line-no">236</span><span id="line-236">                return v1;</span>
+<span class="source-line-no">237</span><span id="line-237">            }</span>
+<span class="source-line-no">238</span><span id="line-238">            if (larger) {</span>
+<span class="source-line-no">239</span><span id="line-239">                v1 = i1.previousValue(v2 + 1);</span>
+<span class="source-line-no">240</span><span id="line-240">                larger = false;</span>
+<span class="source-line-no">241</span><span id="line-241">            } else {</span>
+<span class="source-line-no">242</span><span id="line-242">                v2 = i2.previousValue(v1 + 1);</span>
+<span class="source-line-no">243</span><span id="line-243">                larger = true;</span>
+<span class="source-line-no">244</span><span id="line-244">            }</span>
+<span class="source-line-no">245</span><span id="line-245">        } while (v1 != Integer.MIN_VALUE &amp;&amp; v2 != Integer.MIN_VALUE);</span>
+<span class="source-line-no">246</span><span id="line-246">        return Integer.MIN_VALUE;</span>
+<span class="source-line-no">247</span><span id="line-247">    }</span>
+<span class="source-line-no">248</span><span id="line-248"></span>
+<span class="source-line-no">249</span><span id="line-249">    public static int intersectionSize(ISet s1, ISet s2) {</span>
+<span class="source-line-no">250</span><span id="line-250">        ISet small = s1.size() &lt;= s2.size() ? s1 : s2;</span>
+<span class="source-line-no">251</span><span id="line-251">        ISet large = small == s1 ? s2 : s1;</span>
+<span class="source-line-no">252</span><span id="line-252">        ISetIterator iter = small.iterator();</span>
+<span class="source-line-no">253</span><span id="line-253">        int count = 0;</span>
+<span class="source-line-no">254</span><span id="line-254">        while (iter.hasNext()) {</span>
+<span class="source-line-no">255</span><span id="line-255">            if (large.contains(iter.nextInt())) {</span>
+<span class="source-line-no">256</span><span id="line-256">                count++;</span>
+<span class="source-line-no">257</span><span id="line-257">            }</span>
+<span class="source-line-no">258</span><span id="line-258">        }</span>
+<span class="source-line-no">259</span><span id="line-259">        return count;</span>
+<span class="source-line-no">260</span><span id="line-260">    }</span>
+<span class="source-line-no">261</span><span id="line-261"></span>
+<span class="source-line-no">262</span><span id="line-262">    public static int unionSize(ISet s1, ISet s2) {</span>
+<span class="source-line-no">263</span><span id="line-263">        return s1.size() + (s2.size() - intersectionSize(s1, s2));</span>
+<span class="source-line-no">264</span><span id="line-264">    }</span>
+<span class="source-line-no">265</span><span id="line-265"></span>
+<span class="source-line-no">266</span><span id="line-266">    /**</span>
+<span class="source-line-no">267</span><span id="line-267">     * Checks if an integer's domain is contained entirely in the set's</span>
+<span class="source-line-no">268</span><span id="line-268">     * envelope.</span>
+<span class="source-line-no">269</span><span id="line-269">     *</span>
+<span class="source-line-no">270</span><span id="line-270">     * @param i1 the first operand</span>
+<span class="source-line-no">271</span><span id="line-271">     * @param i2 the second operand</span>
+<span class="source-line-no">272</span><span id="line-272">     * @return {@code true} if {@code dom(i1) ⋂ env(i2) ≠ {}}, {@code false}</span>
+<span class="source-line-no">273</span><span id="line-273">     * otherwise</span>
+<span class="source-line-no">274</span><span id="line-274">     */</span>
+<span class="source-line-no">275</span><span id="line-275">    public static boolean isDomIntersectEnv(IntVar i1, SetVar i2) {</span>
+<span class="source-line-no">276</span><span id="line-276">        if (i1.getDomainSize() &lt; i2.getUB().size()) {</span>
+<span class="source-line-no">277</span><span id="line-277">            int i = i1.getLB();</span>
+<span class="source-line-no">278</span><span id="line-278">            int envFirst = i2.getUB().min();</span>
+<span class="source-line-no">279</span><span id="line-279">            if (envFirst &gt;= i) {</span>
+<span class="source-line-no">280</span><span id="line-280">                if (envFirst == i || i1.contains(envFirst)) {</span>
+<span class="source-line-no">281</span><span id="line-281">                    return true;</span>
+<span class="source-line-no">282</span><span id="line-282">                }</span>
+<span class="source-line-no">283</span><span id="line-283">                i = i1.nextValue(envFirst);</span>
+<span class="source-line-no">284</span><span id="line-284">            }</span>
+<span class="source-line-no">285</span><span id="line-285">            int ub = i1.getUB();</span>
+<span class="source-line-no">286</span><span id="line-286">            for (; i &lt;= ub; i = i1.nextValue(i)) {</span>
+<span class="source-line-no">287</span><span id="line-287">                if (i2.getUB().contains(i)) {</span>
+<span class="source-line-no">288</span><span id="line-288">                    return true;</span>
+<span class="source-line-no">289</span><span id="line-289">                }</span>
+<span class="source-line-no">290</span><span id="line-290">            }</span>
+<span class="source-line-no">291</span><span id="line-291">        } else {</span>
+<span class="source-line-no">292</span><span id="line-292">            ISetIterator iter = i2.getUB().iterator();</span>
+<span class="source-line-no">293</span><span id="line-293">            if (iter.hasNext()) {</span>
+<span class="source-line-no">294</span><span id="line-294">                int i = iter.nextInt();</span>
+<span class="source-line-no">295</span><span id="line-295">                while (true) {</span>
+<span class="source-line-no">296</span><span id="line-296">                    int next = i1.nextValue(i - 1);</span>
+<span class="source-line-no">297</span><span id="line-297">                    while (i &lt; next) {</span>
+<span class="source-line-no">298</span><span id="line-298">                        if (!iter.hasNext()) {</span>
+<span class="source-line-no">299</span><span id="line-299">                            return false;</span>
+<span class="source-line-no">300</span><span id="line-300">                        }</span>
+<span class="source-line-no">301</span><span id="line-301">                        i = iter.nextInt();</span>
+<span class="source-line-no">302</span><span id="line-302">                    }</span>
+<span class="source-line-no">303</span><span id="line-303">                    if (i == next) {</span>
+<span class="source-line-no">304</span><span id="line-304">                        return true;</span>
+<span class="source-line-no">305</span><span id="line-305">                    }</span>
 <span class="source-line-no">306</span><span id="line-306">                }</span>
 <span class="source-line-no">307</span><span id="line-307">            }</span>
-<span class="source-line-no">308</span><span id="line-308">        } else {</span>
-<span class="source-line-no">309</span><span id="line-309">            ISetIterator iter = i2.getLB().iterator();</span>
-<span class="source-line-no">310</span><span id="line-310">            if (iter.hasNext()) {</span>
-<span class="source-line-no">311</span><span id="line-311">                int i = iter.nextInt();</span>
-<span class="source-line-no">312</span><span id="line-312">                while (true) {</span>
-<span class="source-line-no">313</span><span id="line-313">                    int next = i1.nextValue(i - 1);</span>
-<span class="source-line-no">314</span><span id="line-314">                    while (i &lt; next) {</span>
-<span class="source-line-no">315</span><span id="line-315">                        if (!iter.hasNext()) {</span>
-<span class="source-line-no">316</span><span id="line-316">                            return false;</span>
-<span class="source-line-no">317</span><span id="line-317">                        }</span>
-<span class="source-line-no">318</span><span id="line-318">                        i = iter.nextInt();</span>
-<span class="source-line-no">319</span><span id="line-319">                    }</span>
-<span class="source-line-no">320</span><span id="line-320">                    if (i == next) {</span>
-<span class="source-line-no">321</span><span id="line-321">                        return true;</span>
-<span class="source-line-no">322</span><span id="line-322">                    }</span>
-<span class="source-line-no">323</span><span id="line-323">                }</span>
-<span class="source-line-no">324</span><span id="line-324">            }</span>
-<span class="source-line-no">325</span><span id="line-325">        }</span>
-<span class="source-line-no">326</span><span id="line-326">        return false;</span>
-<span class="source-line-no">327</span><span id="line-327">    }</span>
-<span class="source-line-no">328</span><span id="line-328"></span>
-<span class="source-line-no">329</span><span id="line-329">    /**</span>
-<span class="source-line-no">330</span><span id="line-330">     * Checks if a set's envelope is contained entirely in the other set's</span>
-<span class="source-line-no">331</span><span id="line-331">     * envelope.</span>
-<span class="source-line-no">332</span><span id="line-332">     *</span>
-<span class="source-line-no">333</span><span id="line-333">     * @param i1 the first operand</span>
-<span class="source-line-no">334</span><span id="line-334">     * @param i2 the second operand</span>
-<span class="source-line-no">335</span><span id="line-335">     * @return {@code true} if {@code env(i1) ⋂ env(i2) ≠ {}}, {@code false}</span>
-<span class="source-line-no">336</span><span id="line-336">     * otherwise</span>
-<span class="source-line-no">337</span><span id="line-337">     */</span>
-<span class="source-line-no">338</span><span id="line-338">    public static boolean isEnvIntersectEnv(SetVar i1, SetVar i2) {</span>
-<span class="source-line-no">339</span><span id="line-339">        SetVar small = i1;</span>
-<span class="source-line-no">340</span><span id="line-340">        SetVar large = i2;</span>
-<span class="source-line-no">341</span><span id="line-341">        if (i1.getUB().size() &gt; i2.getUB().size()) {</span>
-<span class="source-line-no">342</span><span id="line-342">            small = i2;</span>
-<span class="source-line-no">343</span><span id="line-343">            large = i1;</span>
-<span class="source-line-no">344</span><span id="line-344">        }</span>
-<span class="source-line-no">345</span><span id="line-345">        ISetIterator iter = small.getUB().iterator();</span>
-<span class="source-line-no">346</span><span id="line-346">        while (iter.hasNext()) {</span>
-<span class="source-line-no">347</span><span id="line-347">            int i = iter.nextInt();</span>
-<span class="source-line-no">348</span><span id="line-348">            if (large.getUB().contains(i)) {</span>
-<span class="source-line-no">349</span><span id="line-349">                return true;</span>
-<span class="source-line-no">350</span><span id="line-350">            }</span>
-<span class="source-line-no">351</span><span id="line-351">        }</span>
-<span class="source-line-no">352</span><span id="line-352">        return false;</span>
-<span class="source-line-no">353</span><span id="line-353">    }</span>
-<span class="source-line-no">354</span><span id="line-354"></span>
-<span class="source-line-no">355</span><span id="line-355">    /**</span>
-<span class="source-line-no">356</span><span id="line-356">     * Checks if a set's envelope is contained entirely in the set's kernel.</span>
-<span class="source-line-no">357</span><span id="line-357">     *</span>
-<span class="source-line-no">358</span><span id="line-358">     * @param i1 the first operand</span>
-<span class="source-line-no">359</span><span id="line-359">     * @param i2 the second operand</span>
-<span class="source-line-no">360</span><span id="line-360">     * @return {@code true} if {@code env(i1) ⋂ ker(i2) ≠ {}}, {@code false}</span>
-<span class="source-line-no">361</span><span id="line-361">     * otherwise</span>
-<span class="source-line-no">362</span><span id="line-362">     */</span>
-<span class="source-line-no">363</span><span id="line-363">    public static boolean isEnvIntersectKer(SetVar i1, SetVar i2) {</span>
-<span class="source-line-no">364</span><span id="line-364">        if (i1.getUB().size() &lt; i2.getUB().size()) {</span>
-<span class="source-line-no">365</span><span id="line-365">            ISetIterator iter = i1.getUB().iterator();</span>
-<span class="source-line-no">366</span><span id="line-366">            while (iter.hasNext()) {</span>
-<span class="source-line-no">367</span><span id="line-367">                int i = iter.nextInt();</span>
-<span class="source-line-no">368</span><span id="line-368">                if (i2.getLB().contains(i)) {</span>
-<span class="source-line-no">369</span><span id="line-369">                    return true;</span>
-<span class="source-line-no">370</span><span id="line-370">                }</span>
-<span class="source-line-no">371</span><span id="line-371">            }</span>
-<span class="source-line-no">372</span><span id="line-372">        } else {</span>
-<span class="source-line-no">373</span><span id="line-373">            ISetIterator iter = i2.getLB().iterator();</span>
-<span class="source-line-no">374</span><span id="line-374">            while (iter.hasNext()) {</span>
-<span class="source-line-no">375</span><span id="line-375">                int i = iter.nextInt();</span>
-<span class="source-line-no">376</span><span id="line-376">                if (i1.getUB().contains(i)) {</span>
-<span class="source-line-no">377</span><span id="line-377">                    return true;</span>
-<span class="source-line-no">378</span><span id="line-378">                }</span>
-<span class="source-line-no">379</span><span id="line-379">            }</span>
-<span class="source-line-no">380</span><span id="line-380">        }</span>
-<span class="source-line-no">381</span><span id="line-381"></span>
-<span class="source-line-no">382</span><span id="line-382">        return false;</span>
-<span class="source-line-no">383</span><span id="line-383">    }</span>
-<span class="source-line-no">384</span><span id="line-384"></span>
-<span class="source-line-no">385</span><span id="line-385">    /**</span>
-<span class="source-line-no">386</span><span id="line-386">     * Checks if a set's kernel is contained entirely in the other set's kernel.</span>
-<span class="source-line-no">387</span><span id="line-387">     *</span>
-<span class="source-line-no">388</span><span id="line-388">     * @param i1 the first operand</span>
-<span class="source-line-no">389</span><span id="line-389">     * @param i2 the second operand</span>
-<span class="source-line-no">390</span><span id="line-390">     * @return {@code true} if {@code ker(i1) ⋂ ker(i2) ≠ {}}, {@code false}</span>
-<span class="source-line-no">391</span><span id="line-391">     * otherwise</span>
-<span class="source-line-no">392</span><span id="line-392">     */</span>
-<span class="source-line-no">393</span><span id="line-393">    public static boolean isKerIntersectKer(SetVar i1, SetVar i2) {</span>
-<span class="source-line-no">394</span><span id="line-394">        SetVar small = i1;</span>
-<span class="source-line-no">395</span><span id="line-395">        SetVar large = i2;</span>
-<span class="source-line-no">396</span><span id="line-396">        if (i1.getLB().size() &gt; i2.getLB().size()) {</span>
-<span class="source-line-no">397</span><span id="line-397">            small = i2;</span>
-<span class="source-line-no">398</span><span id="line-398">            large = i1;</span>
-<span class="source-line-no">399</span><span id="line-399">        }</span>
-<span class="source-line-no">400</span><span id="line-400">        ISetIterator iter = small.getLB().iterator();</span>
-<span class="source-line-no">401</span><span id="line-401">        while (iter.hasNext()) {</span>
-<span class="source-line-no">402</span><span id="line-402">            int i = iter.nextInt();</span>
-<span class="source-line-no">403</span><span id="line-403">            if (large.getLB().contains(i)) {</span>
-<span class="source-line-no">404</span><span id="line-404">                return true;</span>
-<span class="source-line-no">405</span><span id="line-405">            }</span>
-<span class="source-line-no">406</span><span id="line-406">        }</span>
-<span class="source-line-no">407</span><span id="line-407">        return false;</span>
-<span class="source-line-no">408</span><span id="line-408">    }</span>
+<span class="source-line-no">308</span><span id="line-308">        }</span>
+<span class="source-line-no">309</span><span id="line-309">        return false;</span>
+<span class="source-line-no">310</span><span id="line-310">    }</span>
+<span class="source-line-no">311</span><span id="line-311"></span>
+<span class="source-line-no">312</span><span id="line-312">    /**</span>
+<span class="source-line-no">313</span><span id="line-313">     * Checks if an integer's domain is contained entirely in the set's kernel.</span>
+<span class="source-line-no">314</span><span id="line-314">     *</span>
+<span class="source-line-no">315</span><span id="line-315">     * @param i1 the first operand</span>
+<span class="source-line-no">316</span><span id="line-316">     * @param i2 the second operand</span>
+<span class="source-line-no">317</span><span id="line-317">     * @return {@code true} if {@code dom(i1) ⋂ ker(i2) ≠ {}}, {@code false}</span>
+<span class="source-line-no">318</span><span id="line-318">     * otherwise</span>
+<span class="source-line-no">319</span><span id="line-319">     */</span>
+<span class="source-line-no">320</span><span id="line-320">    public static boolean isDomIntersectKer(IntVar i1, SetVar i2) {</span>
+<span class="source-line-no">321</span><span id="line-321">        if (i1.getDomainSize() &lt; i2.getLB().size()) {</span>
+<span class="source-line-no">322</span><span id="line-322">            int i = i1.getLB();</span>
+<span class="source-line-no">323</span><span id="line-323">            int kerFirst = i2.getLB().min();</span>
+<span class="source-line-no">324</span><span id="line-324">            if (kerFirst &gt;= i) {</span>
+<span class="source-line-no">325</span><span id="line-325">                if (kerFirst == i || i1.contains(kerFirst)) {</span>
+<span class="source-line-no">326</span><span id="line-326">                    return true;</span>
+<span class="source-line-no">327</span><span id="line-327">                }</span>
+<span class="source-line-no">328</span><span id="line-328">                i = i1.nextValue(kerFirst);</span>
+<span class="source-line-no">329</span><span id="line-329">            }</span>
+<span class="source-line-no">330</span><span id="line-330">            int ub = i1.getUB();</span>
+<span class="source-line-no">331</span><span id="line-331">            for (; i &lt;= ub; i = i1.nextValue(i)) {</span>
+<span class="source-line-no">332</span><span id="line-332">                if (i2.getLB().contains(i)) {</span>
+<span class="source-line-no">333</span><span id="line-333">                    return true;</span>
+<span class="source-line-no">334</span><span id="line-334">                }</span>
+<span class="source-line-no">335</span><span id="line-335">            }</span>
+<span class="source-line-no">336</span><span id="line-336">        } else {</span>
+<span class="source-line-no">337</span><span id="line-337">            ISetIterator iter = i2.getLB().iterator();</span>
+<span class="source-line-no">338</span><span id="line-338">            if (iter.hasNext()) {</span>
+<span class="source-line-no">339</span><span id="line-339">                int i = iter.nextInt();</span>
+<span class="source-line-no">340</span><span id="line-340">                while (true) {</span>
+<span class="source-line-no">341</span><span id="line-341">                    int next = i1.nextValue(i - 1);</span>
+<span class="source-line-no">342</span><span id="line-342">                    while (i &lt; next) {</span>
+<span class="source-line-no">343</span><span id="line-343">                        if (!iter.hasNext()) {</span>
+<span class="source-line-no">344</span><span id="line-344">                            return false;</span>
+<span class="source-line-no">345</span><span id="line-345">                        }</span>
+<span class="source-line-no">346</span><span id="line-346">                        i = iter.nextInt();</span>
+<span class="source-line-no">347</span><span id="line-347">                    }</span>
+<span class="source-line-no">348</span><span id="line-348">                    if (i == next) {</span>
+<span class="source-line-no">349</span><span id="line-349">                        return true;</span>
+<span class="source-line-no">350</span><span id="line-350">                    }</span>
+<span class="source-line-no">351</span><span id="line-351">                }</span>
+<span class="source-line-no">352</span><span id="line-352">            }</span>
+<span class="source-line-no">353</span><span id="line-353">        }</span>
+<span class="source-line-no">354</span><span id="line-354">        return false;</span>
+<span class="source-line-no">355</span><span id="line-355">    }</span>
+<span class="source-line-no">356</span><span id="line-356"></span>
+<span class="source-line-no">357</span><span id="line-357">    /**</span>
+<span class="source-line-no">358</span><span id="line-358">     * Checks if a set's envelope is contained entirely in the other set's</span>
+<span class="source-line-no">359</span><span id="line-359">     * envelope.</span>
+<span class="source-line-no">360</span><span id="line-360">     *</span>
+<span class="source-line-no">361</span><span id="line-361">     * @param i1 the first operand</span>
+<span class="source-line-no">362</span><span id="line-362">     * @param i2 the second operand</span>
+<span class="source-line-no">363</span><span id="line-363">     * @return {@code true} if {@code env(i1) ⋂ env(i2) ≠ {}}, {@code false}</span>
+<span class="source-line-no">364</span><span id="line-364">     * otherwise</span>
+<span class="source-line-no">365</span><span id="line-365">     */</span>
+<span class="source-line-no">366</span><span id="line-366">    public static boolean isEnvIntersectEnv(SetVar i1, SetVar i2) {</span>
+<span class="source-line-no">367</span><span id="line-367">        SetVar small = i1;</span>
+<span class="source-line-no">368</span><span id="line-368">        SetVar large = i2;</span>
+<span class="source-line-no">369</span><span id="line-369">        if (i1.getUB().size() &gt; i2.getUB().size()) {</span>
+<span class="source-line-no">370</span><span id="line-370">            small = i2;</span>
+<span class="source-line-no">371</span><span id="line-371">            large = i1;</span>
+<span class="source-line-no">372</span><span id="line-372">        }</span>
+<span class="source-line-no">373</span><span id="line-373">        ISetIterator iter = small.getUB().iterator();</span>
+<span class="source-line-no">374</span><span id="line-374">        while (iter.hasNext()) {</span>
+<span class="source-line-no">375</span><span id="line-375">            int i = iter.nextInt();</span>
+<span class="source-line-no">376</span><span id="line-376">            if (large.getUB().contains(i)) {</span>
+<span class="source-line-no">377</span><span id="line-377">                return true;</span>
+<span class="source-line-no">378</span><span id="line-378">            }</span>
+<span class="source-line-no">379</span><span id="line-379">        }</span>
+<span class="source-line-no">380</span><span id="line-380">        return false;</span>
+<span class="source-line-no">381</span><span id="line-381">    }</span>
+<span class="source-line-no">382</span><span id="line-382"></span>
+<span class="source-line-no">383</span><span id="line-383">    /**</span>
+<span class="source-line-no">384</span><span id="line-384">     * Checks if a set's envelope is contained entirely in the set's kernel.</span>
+<span class="source-line-no">385</span><span id="line-385">     *</span>
+<span class="source-line-no">386</span><span id="line-386">     * @param i1 the first operand</span>
+<span class="source-line-no">387</span><span id="line-387">     * @param i2 the second operand</span>
+<span class="source-line-no">388</span><span id="line-388">     * @return {@code true} if {@code env(i1) ⋂ ker(i2) ≠ {}}, {@code false}</span>
+<span class="source-line-no">389</span><span id="line-389">     * otherwise</span>
+<span class="source-line-no">390</span><span id="line-390">     */</span>
+<span class="source-line-no">391</span><span id="line-391">    public static boolean isEnvIntersectKer(SetVar i1, SetVar i2) {</span>
+<span class="source-line-no">392</span><span id="line-392">        if (i1.getUB().size() &lt; i2.getUB().size()) {</span>
+<span class="source-line-no">393</span><span id="line-393">            ISetIterator iter = i1.getUB().iterator();</span>
+<span class="source-line-no">394</span><span id="line-394">            while (iter.hasNext()) {</span>
+<span class="source-line-no">395</span><span id="line-395">                int i = iter.nextInt();</span>
+<span class="source-line-no">396</span><span id="line-396">                if (i2.getLB().contains(i)) {</span>
+<span class="source-line-no">397</span><span id="line-397">                    return true;</span>
+<span class="source-line-no">398</span><span id="line-398">                }</span>
+<span class="source-line-no">399</span><span id="line-399">            }</span>
+<span class="source-line-no">400</span><span id="line-400">        } else {</span>
+<span class="source-line-no">401</span><span id="line-401">            ISetIterator iter = i2.getLB().iterator();</span>
+<span class="source-line-no">402</span><span id="line-402">            while (iter.hasNext()) {</span>
+<span class="source-line-no">403</span><span id="line-403">                int i = iter.nextInt();</span>
+<span class="source-line-no">404</span><span id="line-404">                if (i1.getUB().contains(i)) {</span>
+<span class="source-line-no">405</span><span id="line-405">                    return true;</span>
+<span class="source-line-no">406</span><span id="line-406">                }</span>
+<span class="source-line-no">407</span><span id="line-407">            }</span>
+<span class="source-line-no">408</span><span id="line-408">        }</span>
 <span class="source-line-no">409</span><span id="line-409"></span>
-<span class="source-line-no">410</span><span id="line-410">    /**</span>
-<span class="source-line-no">411</span><span id="line-411">     * Checks if an integer's domain is contained entirely in the other</span>
-<span class="source-line-no">412</span><span id="line-412">     * integer's domain.</span>
-<span class="source-line-no">413</span><span id="line-413">     *</span>
-<span class="source-line-no">414</span><span id="line-414">     * @param sub the subset</span>
-<span class="source-line-no">415</span><span id="line-415">     * @param sup the superset</span>
-<span class="source-line-no">416</span><span id="line-416">     * @return {@code true} if {@code dom(sub) ⊆ dom(sup)}, {@code false}</span>
-<span class="source-line-no">417</span><span id="line-417">     * otherwise</span>
-<span class="source-line-no">418</span><span id="line-418">     */</span>
-<span class="source-line-no">419</span><span id="line-419">    public static boolean isDomSubsetDom(IntVar sub, IntVar sup) {</span>
-<span class="source-line-no">420</span><span id="line-420">        if (sub.getDomainSize() &gt; sup.getDomainSize()) {</span>
-<span class="source-line-no">421</span><span id="line-421">            return false;</span>
-<span class="source-line-no">422</span><span id="line-422">        }</span>
-<span class="source-line-no">423</span><span id="line-423">        int ub = sub.getUB();</span>
-<span class="source-line-no">424</span><span id="line-424">        for (int i = sub.getLB(); i &lt;= ub; i = sub.nextValue(i)) {</span>
-<span class="source-line-no">425</span><span id="line-425">            if (!sup.contains(i)) {</span>
-<span class="source-line-no">426</span><span id="line-426">                return false;</span>
-<span class="source-line-no">427</span><span id="line-427">            }</span>
-<span class="source-line-no">428</span><span id="line-428">        }</span>
-<span class="source-line-no">429</span><span id="line-429">        return true;</span>
-<span class="source-line-no">430</span><span id="line-430">    }</span>
-<span class="source-line-no">431</span><span id="line-431"></span>
-<span class="source-line-no">432</span><span id="line-432">    /**</span>
-<span class="source-line-no">433</span><span id="line-433">     * Checks if an integer's domain is contained entirely in the set's</span>
-<span class="source-line-no">434</span><span id="line-434">     * envelope.</span>
-<span class="source-line-no">435</span><span id="line-435">     *</span>
-<span class="source-line-no">436</span><span id="line-436">     * @param sub the subset</span>
-<span class="source-line-no">437</span><span id="line-437">     * @param sup the superset</span>
-<span class="source-line-no">438</span><span id="line-438">     * @return {@code true} if {@code dom(sub) ⊆ env(sup)}, {@code false}</span>
-<span class="source-line-no">439</span><span id="line-439">     * otherwise</span>
-<span class="source-line-no">440</span><span id="line-440">     */</span>
-<span class="source-line-no">441</span><span id="line-441">    public static boolean isDomSubsetEnv(IntVar sub, SetVar sup) {</span>
-<span class="source-line-no">442</span><span id="line-442">        if (sub.getDomainSize() &gt; sup.getUB().size()) {</span>
-<span class="source-line-no">443</span><span id="line-443">            return false;</span>
-<span class="source-line-no">444</span><span id="line-444">        }</span>
-<span class="source-line-no">445</span><span id="line-445">        int ub = sub.getUB();</span>
-<span class="source-line-no">446</span><span id="line-446">        for (int i = sub.getLB(); i &lt;= ub; i = sub.nextValue(i)) {</span>
-<span class="source-line-no">447</span><span id="line-447">            if (!sup.getUB().contains(i)) {</span>
-<span class="source-line-no">448</span><span id="line-448">                return false;</span>
-<span class="source-line-no">449</span><span id="line-449">            }</span>
+<span class="source-line-no">410</span><span id="line-410">        return false;</span>
+<span class="source-line-no">411</span><span id="line-411">    }</span>
+<span class="source-line-no">412</span><span id="line-412"></span>
+<span class="source-line-no">413</span><span id="line-413">    /**</span>
+<span class="source-line-no">414</span><span id="line-414">     * Checks if a set's kernel is contained entirely in the other set's kernel.</span>
+<span class="source-line-no">415</span><span id="line-415">     *</span>
+<span class="source-line-no">416</span><span id="line-416">     * @param i1 the first operand</span>
+<span class="source-line-no">417</span><span id="line-417">     * @param i2 the second operand</span>
+<span class="source-line-no">418</span><span id="line-418">     * @return {@code true} if {@code ker(i1) ⋂ ker(i2) ≠ {}}, {@code false}</span>
+<span class="source-line-no">419</span><span id="line-419">     * otherwise</span>
+<span class="source-line-no">420</span><span id="line-420">     */</span>
+<span class="source-line-no">421</span><span id="line-421">    public static boolean isKerIntersectKer(SetVar i1, SetVar i2) {</span>
+<span class="source-line-no">422</span><span id="line-422">        SetVar small = i1;</span>
+<span class="source-line-no">423</span><span id="line-423">        SetVar large = i2;</span>
+<span class="source-line-no">424</span><span id="line-424">        if (i1.getLB().size() &gt; i2.getLB().size()) {</span>
+<span class="source-line-no">425</span><span id="line-425">            small = i2;</span>
+<span class="source-line-no">426</span><span id="line-426">            large = i1;</span>
+<span class="source-line-no">427</span><span id="line-427">        }</span>
+<span class="source-line-no">428</span><span id="line-428">        ISetIterator iter = small.getLB().iterator();</span>
+<span class="source-line-no">429</span><span id="line-429">        while (iter.hasNext()) {</span>
+<span class="source-line-no">430</span><span id="line-430">            int i = iter.nextInt();</span>
+<span class="source-line-no">431</span><span id="line-431">            if (large.getLB().contains(i)) {</span>
+<span class="source-line-no">432</span><span id="line-432">                return true;</span>
+<span class="source-line-no">433</span><span id="line-433">            }</span>
+<span class="source-line-no">434</span><span id="line-434">        }</span>
+<span class="source-line-no">435</span><span id="line-435">        return false;</span>
+<span class="source-line-no">436</span><span id="line-436">    }</span>
+<span class="source-line-no">437</span><span id="line-437"></span>
+<span class="source-line-no">438</span><span id="line-438">    /**</span>
+<span class="source-line-no">439</span><span id="line-439">     * Checks if an integer's domain is contained entirely in the other</span>
+<span class="source-line-no">440</span><span id="line-440">     * integer's domain.</span>
+<span class="source-line-no">441</span><span id="line-441">     *</span>
+<span class="source-line-no">442</span><span id="line-442">     * @param sub the subset</span>
+<span class="source-line-no">443</span><span id="line-443">     * @param sup the superset</span>
+<span class="source-line-no">444</span><span id="line-444">     * @return {@code true} if {@code dom(sub) ⊆ dom(sup)}, {@code false}</span>
+<span class="source-line-no">445</span><span id="line-445">     * otherwise</span>
+<span class="source-line-no">446</span><span id="line-446">     */</span>
+<span class="source-line-no">447</span><span id="line-447">    public static boolean isDomSubsetDom(IntVar sub, IntVar sup) {</span>
+<span class="source-line-no">448</span><span id="line-448">        if (sub.getDomainSize() &gt; sup.getDomainSize()) {</span>
+<span class="source-line-no">449</span><span id="line-449">            return false;</span>
 <span class="source-line-no">450</span><span id="line-450">        }</span>
-<span class="source-line-no">451</span><span id="line-451">        return true;</span>
-<span class="source-line-no">452</span><span id="line-452">    }</span>
-<span class="source-line-no">453</span><span id="line-453"></span>
-<span class="source-line-no">454</span><span id="line-454">    /**</span>
-<span class="source-line-no">455</span><span id="line-455">     * Checks if an integer's domain is contained entirely in the set's kernel.</span>
-<span class="source-line-no">456</span><span id="line-456">     *</span>
-<span class="source-line-no">457</span><span id="line-457">     * @param sub the subset</span>
-<span class="source-line-no">458</span><span id="line-458">     * @param sup the superset</span>
-<span class="source-line-no">459</span><span id="line-459">     * @return {@code true} if {@code dom(sub) ⊆ ker(sup)}, {@code false}</span>
-<span class="source-line-no">460</span><span id="line-460">     * otherwise</span>
-<span class="source-line-no">461</span><span id="line-461">     */</span>
-<span class="source-line-no">462</span><span id="line-462">    public static boolean isDomSubsetKer(IntVar sub, SetVar sup) {</span>
-<span class="source-line-no">463</span><span id="line-463">        if (sub.getDomainSize() &gt; sup.getLB().size()) {</span>
-<span class="source-line-no">464</span><span id="line-464">            return false;</span>
-<span class="source-line-no">465</span><span id="line-465">        }</span>
-<span class="source-line-no">466</span><span id="line-466">        int ub = sub.getUB();</span>
-<span class="source-line-no">467</span><span id="line-467">        for (int i = sub.getLB(); i &lt;= ub; i = sub.nextValue(i)) {</span>
-<span class="source-line-no">468</span><span id="line-468">            if (!sup.getLB().contains(i)) {</span>
-<span class="source-line-no">469</span><span id="line-469">                return false;</span>
-<span class="source-line-no">470</span><span id="line-470">            }</span>
-<span class="source-line-no">471</span><span id="line-471">        }</span>
-<span class="source-line-no">472</span><span id="line-472">        return true;</span>
-<span class="source-line-no">473</span><span id="line-473">    }</span>
-<span class="source-line-no">474</span><span id="line-474"></span>
-<span class="source-line-no">475</span><span id="line-475">    /**</span>
-<span class="source-line-no">476</span><span id="line-476">     * Checks if a set's envelope is contained entirely in the integer's domain.</span>
-<span class="source-line-no">477</span><span id="line-477">     *</span>
-<span class="source-line-no">478</span><span id="line-478">     * @param sub the subset</span>
-<span class="source-line-no">479</span><span id="line-479">     * @param sup the superset</span>
-<span class="source-line-no">480</span><span id="line-480">     * @return {@code true} if {@code env(sub) ⊆ dom(sup)}, {@code false}</span>
-<span class="source-line-no">481</span><span id="line-481">     * otherwise</span>
-<span class="source-line-no">482</span><span id="line-482">     */</span>
-<span class="source-line-no">483</span><span id="line-483">    public static boolean isEnvSubsetDom(SetVar sub, IntVar sup) {</span>
-<span class="source-line-no">484</span><span id="line-484">        if (sub.getUB().size() &gt; sup.getDomainSize()) {</span>
-<span class="source-line-no">485</span><span id="line-485">            return false;</span>
-<span class="source-line-no">486</span><span id="line-486">        }</span>
-<span class="source-line-no">487</span><span id="line-487">        ISetIterator iter = sub.getUB().iterator();</span>
-<span class="source-line-no">488</span><span id="line-488">        while (iter.hasNext()) {</span>
-<span class="source-line-no">489</span><span id="line-489">            int i = iter.nextInt();</span>
-<span class="source-line-no">490</span><span id="line-490">            if (!sup.contains(i)) {</span>
-<span class="source-line-no">491</span><span id="line-491">                return false;</span>
-<span class="source-line-no">492</span><span id="line-492">            }</span>
+<span class="source-line-no">451</span><span id="line-451">        int ub = sub.getUB();</span>
+<span class="source-line-no">452</span><span id="line-452">        for (int i = sub.getLB(); i &lt;= ub; i = sub.nextValue(i)) {</span>
+<span class="source-line-no">453</span><span id="line-453">            if (!sup.contains(i)) {</span>
+<span class="source-line-no">454</span><span id="line-454">                return false;</span>
+<span class="source-line-no">455</span><span id="line-455">            }</span>
+<span class="source-line-no">456</span><span id="line-456">        }</span>
+<span class="source-line-no">457</span><span id="line-457">        return true;</span>
+<span class="source-line-no">458</span><span id="line-458">    }</span>
+<span class="source-line-no">459</span><span id="line-459"></span>
+<span class="source-line-no">460</span><span id="line-460">    /**</span>
+<span class="source-line-no">461</span><span id="line-461">     * Checks if an integer's domain is contained entirely in the set's</span>
+<span class="source-line-no">462</span><span id="line-462">     * envelope.</span>
+<span class="source-line-no">463</span><span id="line-463">     *</span>
+<span class="source-line-no">464</span><span id="line-464">     * @param sub the subset</span>
+<span class="source-line-no">465</span><span id="line-465">     * @param sup the superset</span>
+<span class="source-line-no">466</span><span id="line-466">     * @return {@code true} if {@code dom(sub) ⊆ env(sup)}, {@code false}</span>
+<span class="source-line-no">467</span><span id="line-467">     * otherwise</span>
+<span class="source-line-no">468</span><span id="line-468">     */</span>
+<span class="source-line-no">469</span><span id="line-469">    public static boolean isDomSubsetEnv(IntVar sub, SetVar sup) {</span>
+<span class="source-line-no">470</span><span id="line-470">        if (sub.getDomainSize() &gt; sup.getUB().size()) {</span>
+<span class="source-line-no">471</span><span id="line-471">            return false;</span>
+<span class="source-line-no">472</span><span id="line-472">        }</span>
+<span class="source-line-no">473</span><span id="line-473">        int ub = sub.getUB();</span>
+<span class="source-line-no">474</span><span id="line-474">        for (int i = sub.getLB(); i &lt;= ub; i = sub.nextValue(i)) {</span>
+<span class="source-line-no">475</span><span id="line-475">            if (!sup.getUB().contains(i)) {</span>
+<span class="source-line-no">476</span><span id="line-476">                return false;</span>
+<span class="source-line-no">477</span><span id="line-477">            }</span>
+<span class="source-line-no">478</span><span id="line-478">        }</span>
+<span class="source-line-no">479</span><span id="line-479">        return true;</span>
+<span class="source-line-no">480</span><span id="line-480">    }</span>
+<span class="source-line-no">481</span><span id="line-481"></span>
+<span class="source-line-no">482</span><span id="line-482">    /**</span>
+<span class="source-line-no">483</span><span id="line-483">     * Checks if an integer's domain is contained entirely in the set's kernel.</span>
+<span class="source-line-no">484</span><span id="line-484">     *</span>
+<span class="source-line-no">485</span><span id="line-485">     * @param sub the subset</span>
+<span class="source-line-no">486</span><span id="line-486">     * @param sup the superset</span>
+<span class="source-line-no">487</span><span id="line-487">     * @return {@code true} if {@code dom(sub) ⊆ ker(sup)}, {@code false}</span>
+<span class="source-line-no">488</span><span id="line-488">     * otherwise</span>
+<span class="source-line-no">489</span><span id="line-489">     */</span>
+<span class="source-line-no">490</span><span id="line-490">    public static boolean isDomSubsetKer(IntVar sub, SetVar sup) {</span>
+<span class="source-line-no">491</span><span id="line-491">        if (sub.getDomainSize() &gt; sup.getLB().size()) {</span>
+<span class="source-line-no">492</span><span id="line-492">            return false;</span>
 <span class="source-line-no">493</span><span id="line-493">        }</span>
-<span class="source-line-no">494</span><span id="line-494">        return true;</span>
-<span class="source-line-no">495</span><span id="line-495">    }</span>
-<span class="source-line-no">496</span><span id="line-496"></span>
-<span class="source-line-no">497</span><span id="line-497">    /**</span>
-<span class="source-line-no">498</span><span id="line-498">     * Checks if a set's envelope is contained entirely in the other set's</span>
-<span class="source-line-no">499</span><span id="line-499">     * envelope.</span>
-<span class="source-line-no">500</span><span id="line-500">     *</span>
-<span class="source-line-no">501</span><span id="line-501">     * @param sub the subset</span>
-<span class="source-line-no">502</span><span id="line-502">     * @param sup the superset</span>
-<span class="source-line-no">503</span><span id="line-503">     * @return {@code true} if {@code env(sub) ⊆ env(sup)}, {@code false}</span>
-<span class="source-line-no">504</span><span id="line-504">     * otherwise</span>
-<span class="source-line-no">505</span><span id="line-505">     */</span>
-<span class="source-line-no">506</span><span id="line-506">    public static boolean isEnvSubsetEnv(SetVar sub, SetVar sup) {</span>
-<span class="source-line-no">507</span><span id="line-507">        if (sub.getUB().size() &gt; sup.getUB().size()) {</span>
-<span class="source-line-no">508</span><span id="line-508">            return false;</span>
-<span class="source-line-no">509</span><span id="line-509">        }</span>
-<span class="source-line-no">510</span><span id="line-510">        ISetIterator iter = sub.getUB().iterator();</span>
-<span class="source-line-no">511</span><span id="line-511">        while (iter.hasNext()) {</span>
-<span class="source-line-no">512</span><span id="line-512">            int i = iter.nextInt();</span>
-<span class="source-line-no">513</span><span id="line-513">            if (!sup.getUB().contains(i)) {</span>
-<span class="source-line-no">514</span><span id="line-514">                return false;</span>
-<span class="source-line-no">515</span><span id="line-515">            }</span>
-<span class="source-line-no">516</span><span id="line-516">        }</span>
-<span class="source-line-no">517</span><span id="line-517">        return true;</span>
-<span class="source-line-no">518</span><span id="line-518">    }</span>
-<span class="source-line-no">519</span><span id="line-519"></span>
-<span class="source-line-no">520</span><span id="line-520">    /**</span>
-<span class="source-line-no">521</span><span id="line-521">     * Checks if a set's envelope is contained entirely in the set's kernel.</span>
-<span class="source-line-no">522</span><span id="line-522">     *</span>
-<span class="source-line-no">523</span><span id="line-523">     * @param sub the subset</span>
-<span class="source-line-no">524</span><span id="line-524">     * @param sup the superset</span>
-<span class="source-line-no">525</span><span id="line-525">     * @return {@code true} if {@code env(sub) ⊆ ker(sup)}, {@code false}</span>
-<span class="source-line-no">526</span><span id="line-526">     * otherwise</span>
-<span class="source-line-no">527</span><span id="line-527">     */</span>
-<span class="source-line-no">528</span><span id="line-528">    public static boolean isEnvSubsetKer(SetVar sub, SetVar sup) {</span>
-<span class="source-line-no">529</span><span id="line-529">        if (sub.getUB().size() &gt; sup.getLB().size()) {</span>
-<span class="source-line-no">530</span><span id="line-530">            return false;</span>
-<span class="source-line-no">531</span><span id="line-531">        }</span>
-<span class="source-line-no">532</span><span id="line-532">        ISetIterator iter = sub.getUB().iterator();</span>
-<span class="source-line-no">533</span><span id="line-533">        while (iter.hasNext()) {</span>
-<span class="source-line-no">534</span><span id="line-534">            int i = iter.nextInt();</span>
-<span class="source-line-no">535</span><span id="line-535">            if (!sup.getLB().contains(i)) {</span>
-<span class="source-line-no">536</span><span id="line-536">                return false;</span>
-<span class="source-line-no">537</span><span id="line-537">            }</span>
-<span class="source-line-no">538</span><span id="line-538">        }</span>
-<span class="source-line-no">539</span><span id="line-539">        return true;</span>
-<span class="source-line-no">540</span><span id="line-540">    }</span>
-<span class="source-line-no">541</span><span id="line-541"></span>
-<span class="source-line-no">542</span><span id="line-542">    /**</span>
-<span class="source-line-no">543</span><span id="line-543">     * Checks if a set's kernel is contained entirely in the integer's domain.</span>
-<span class="source-line-no">544</span><span id="line-544">     *</span>
-<span class="source-line-no">545</span><span id="line-545">     * @param sub the subset</span>
-<span class="source-line-no">546</span><span id="line-546">     * @param sup the superset</span>
-<span class="source-line-no">547</span><span id="line-547">     * @return {@code true} if {@code ker(sub) ⊆ dom(sup)}, {@code false}</span>
-<span class="source-line-no">548</span><span id="line-548">     * otherwise</span>
-<span class="source-line-no">549</span><span id="line-549">     */</span>
-<span class="source-line-no">550</span><span id="line-550">    public static boolean isKerSubsetDom(SetVar sub, IntVar sup) {</span>
-<span class="source-line-no">551</span><span id="line-551">        ISetIterator iter = sub.getLB().iterator();</span>
-<span class="source-line-no">552</span><span id="line-552">        while (iter.hasNext()) {</span>
-<span class="source-line-no">553</span><span id="line-553">            int i = iter.nextInt();</span>
-<span class="source-line-no">554</span><span id="line-554">            if (!sup.contains(i)) {</span>
-<span class="source-line-no">555</span><span id="line-555">                return false;</span>
-<span class="source-line-no">556</span><span id="line-556">            }</span>
-<span class="source-line-no">557</span><span id="line-557">        }</span>
-<span class="source-line-no">558</span><span id="line-558">        return true;</span>
-<span class="source-line-no">559</span><span id="line-559">    }</span>
-<span class="source-line-no">560</span><span id="line-560"></span>
-<span class="source-line-no">561</span><span id="line-561">    /**</span>
-<span class="source-line-no">562</span><span id="line-562">     * Checks if a set's kernel is contained entirely in the set's envelope.</span>
-<span class="source-line-no">563</span><span id="line-563">     *</span>
-<span class="source-line-no">564</span><span id="line-564">     * @param sub the subset</span>
-<span class="source-line-no">565</span><span id="line-565">     * @param sup the superset</span>
-<span class="source-line-no">566</span><span id="line-566">     * @return {@code true} if {@code ker(sub) ⊆ env(sup)}, {@code false}</span>
-<span class="source-line-no">567</span><span id="line-567">     * otherwise</span>
-<span class="source-line-no">568</span><span id="line-568">     */</span>
-<span class="source-line-no">569</span><span id="line-569">    public static boolean isKerSubsetEnv(SetVar sub, SetVar sup) {</span>
-<span class="source-line-no">570</span><span id="line-570">        ISetIterator iter = sub.getLB().iterator();</span>
-<span class="source-line-no">571</span><span id="line-571">        while (iter.hasNext()) {</span>
-<span class="source-line-no">572</span><span id="line-572">            int i = iter.nextInt();</span>
-<span class="source-line-no">573</span><span id="line-573">            if (!sup.getUB().contains(i)) {</span>
-<span class="source-line-no">574</span><span id="line-574">                return false;</span>
-<span class="source-line-no">575</span><span id="line-575">            }</span>
-<span class="source-line-no">576</span><span id="line-576">        }</span>
-<span class="source-line-no">577</span><span id="line-577">        return true;</span>
-<span class="source-line-no">578</span><span id="line-578">    }</span>
-<span class="source-line-no">579</span><span id="line-579"></span>
-<span class="source-line-no">580</span><span id="line-580">    /**</span>
-<span class="source-line-no">581</span><span id="line-581">     * Checks if a set's kernel is contained entirely in the other set's kernel.</span>
-<span class="source-line-no">582</span><span id="line-582">     *</span>
-<span class="source-line-no">583</span><span id="line-583">     * @param sub the subset</span>
-<span class="source-line-no">584</span><span id="line-584">     * @param sup the superset</span>
-<span class="source-line-no">585</span><span id="line-585">     * @return {@code true} if {@code ker(sub) ⊆ ker(sup)}, {@code false}</span>
-<span class="source-line-no">586</span><span id="line-586">     * otherwise</span>
-<span class="source-line-no">587</span><span id="line-587">     */</span>
-<span class="source-line-no">588</span><span id="line-588">    public static boolean isKerSubsetKer(SetVar sub, SetVar sup) {</span>
-<span class="source-line-no">589</span><span id="line-589">        ISetIterator iter = sub.getLB().iterator();</span>
-<span class="source-line-no">590</span><span id="line-590">        while (iter.hasNext()) {</span>
-<span class="source-line-no">591</span><span id="line-591">            int i = iter.nextInt();</span>
-<span class="source-line-no">592</span><span id="line-592">            if (!sup.getLB().contains(i)) {</span>
-<span class="source-line-no">593</span><span id="line-593">                return false;</span>
-<span class="source-line-no">594</span><span id="line-594">            }</span>
-<span class="source-line-no">595</span><span id="line-595">        }</span>
-<span class="source-line-no">596</span><span id="line-596">        return true;</span>
-<span class="source-line-no">597</span><span id="line-597">    }</span>
-<span class="source-line-no">598</span><span id="line-598"></span>
-<span class="source-line-no">599</span><span id="line-599">    /**</span>
-<span class="source-line-no">600</span><span id="line-600">     * Removes every element in an integer's domain that is not in the set.</span>
-<span class="source-line-no">601</span><span id="line-601">     *</span>
-<span class="source-line-no">602</span><span id="line-602">     * @param sub the subset</span>
-<span class="source-line-no">603</span><span id="line-603">     * @param sup the superset</span>
-<span class="source-line-no">604</span><span id="line-604">     * @param propagator the propagator</span>
-<span class="source-line-no">605</span><span id="line-605">     * @throws ContradictionException</span>
-<span class="source-line-no">606</span><span id="line-606">     * @return {@code true} if a variable has been changed, {@code false}</span>
-<span class="source-line-no">607</span><span id="line-607">     * otherwise</span>
-<span class="source-line-no">608</span><span id="line-608">     */</span>
-<span class="source-line-no">609</span><span id="line-609">    public static boolean domSubsetSet(IntVar sub, TIntSet sup, ICause propagator) throws ContradictionException {</span>
-<span class="source-line-no">610</span><span id="line-610">        boolean changed = false;</span>
-<span class="source-line-no">611</span><span id="line-611">        int left = Integer.MIN_VALUE;</span>
-<span class="source-line-no">612</span><span id="line-612">        int right = left;</span>
-<span class="source-line-no">613</span><span id="line-613">        int ub = sub.getUB();</span>
-<span class="source-line-no">614</span><span id="line-614">        for (int val = sub.getLB(); val &lt;= ub; val = sub.nextValue(val)) {</span>
-<span class="source-line-no">615</span><span id="line-615">            if (!sup.contains(val)) {</span>
-<span class="source-line-no">616</span><span id="line-616">                if (val == right + 1) {</span>
-<span class="source-line-no">617</span><span id="line-617">                    right = val;</span>
-<span class="source-line-no">618</span><span id="line-618">                } else {</span>
-<span class="source-line-no">619</span><span id="line-619">                    changed |= sub.removeInterval(left, right, propagator);</span>
-<span class="source-line-no">620</span><span id="line-620">                    left = val;</span>
-<span class="source-line-no">621</span><span id="line-621">                    right = val;</span>
-<span class="source-line-no">622</span><span id="line-622">                }</span>
-<span class="source-line-no">623</span><span id="line-623">            }</span>
-<span class="source-line-no">624</span><span id="line-624">        }</span>
-<span class="source-line-no">625</span><span id="line-625">        changed |= sub.removeInterval(left, right, propagator);</span>
-<span class="source-line-no">626</span><span id="line-626">        return changed;</span>
-<span class="source-line-no">627</span><span id="line-627">    }</span>
-<span class="source-line-no">628</span><span id="line-628"></span>
-<span class="source-line-no">629</span><span id="line-629">    /**</span>
-<span class="source-line-no">630</span><span id="line-630">     * Removes every element in an integer's domain that is not in the other</span>
-<span class="source-line-no">631</span><span id="line-631">     * integer's domain.</span>
-<span class="source-line-no">632</span><span id="line-632">     *</span>
-<span class="source-line-no">633</span><span id="line-633">     * @param sub the subset</span>
-<span class="source-line-no">634</span><span id="line-634">     * @param sup the superset</span>
-<span class="source-line-no">635</span><span id="line-635">     * @param propagator the propagator</span>
-<span class="source-line-no">636</span><span id="line-636">     * @throws ContradictionException</span>
-<span class="source-line-no">637</span><span id="line-637">     * @return {@code true} if a variable has been changed, {@code false}</span>
-<span class="source-line-no">638</span><span id="line-638">     * otherwise</span>
-<span class="source-line-no">639</span><span id="line-639">     */</span>
-<span class="source-line-no">640</span><span id="line-640">    public static boolean domSubsetDom(IntVar sub, IntVar sup, ICause propagator) throws ContradictionException {</span>
-<span class="source-line-no">641</span><span id="line-641">        boolean changed = false;</span>
-<span class="source-line-no">642</span><span id="line-642">        changed |= sub.updateLowerBound(sup.getLB(), propagator);</span>
-<span class="source-line-no">643</span><span id="line-643">        changed |= sub.updateUpperBound(sup.getUB(), propagator);</span>
-<span class="source-line-no">644</span><span id="line-644">        int left = Integer.MIN_VALUE;</span>
-<span class="source-line-no">645</span><span id="line-645">        int right = left;</span>
-<span class="source-line-no">646</span><span id="line-646">        int ub = sub.getUB();</span>
-<span class="source-line-no">647</span><span id="line-647">        for (int val = sub.getLB(); val &lt;= ub; val = sub.nextValue(val)) {</span>
-<span class="source-line-no">648</span><span id="line-648">            if (!sup.contains(val)) {</span>
-<span class="source-line-no">649</span><span id="line-649">                if (val == right + 1) {</span>
-<span class="source-line-no">650</span><span id="line-650">                    right = val;</span>
-<span class="source-line-no">651</span><span id="line-651">                } else {</span>
-<span class="source-line-no">652</span><span id="line-652">                    changed |= sub.removeInterval(left, right, propagator);</span>
-<span class="source-line-no">653</span><span id="line-653">                    left = val;</span>
-<span class="source-line-no">654</span><span id="line-654">                    right = val;</span>
-<span class="source-line-no">655</span><span id="line-655">                }</span>
-<span class="source-line-no">656</span><span id="line-656">            }</span>
+<span class="source-line-no">494</span><span id="line-494">        int ub = sub.getUB();</span>
+<span class="source-line-no">495</span><span id="line-495">        for (int i = sub.getLB(); i &lt;= ub; i = sub.nextValue(i)) {</span>
+<span class="source-line-no">496</span><span id="line-496">            if (!sup.getLB().contains(i)) {</span>
+<span class="source-line-no">497</span><span id="line-497">                return false;</span>
+<span class="source-line-no">498</span><span id="line-498">            }</span>
+<span class="source-line-no">499</span><span id="line-499">        }</span>
+<span class="source-line-no">500</span><span id="line-500">        return true;</span>
+<span class="source-line-no">501</span><span id="line-501">    }</span>
+<span class="source-line-no">502</span><span id="line-502"></span>
+<span class="source-line-no">503</span><span id="line-503">    /**</span>
+<span class="source-line-no">504</span><span id="line-504">     * Checks if a set's envelope is contained entirely in the integer's domain.</span>
+<span class="source-line-no">505</span><span id="line-505">     *</span>
+<span class="source-line-no">506</span><span id="line-506">     * @param sub the subset</span>
+<span class="source-line-no">507</span><span id="line-507">     * @param sup the superset</span>
+<span class="source-line-no">508</span><span id="line-508">     * @return {@code true} if {@code env(sub) ⊆ dom(sup)}, {@code false}</span>
+<span class="source-line-no">509</span><span id="line-509">     * otherwise</span>
+<span class="source-line-no">510</span><span id="line-510">     */</span>
+<span class="source-line-no">511</span><span id="line-511">    public static boolean isEnvSubsetDom(SetVar sub, IntVar sup) {</span>
+<span class="source-line-no">512</span><span id="line-512">        if (sub.getUB().size() &gt; sup.getDomainSize()) {</span>
+<span class="source-line-no">513</span><span id="line-513">            return false;</span>
+<span class="source-line-no">514</span><span id="line-514">        }</span>
+<span class="source-line-no">515</span><span id="line-515">        ISetIterator iter = sub.getUB().iterator();</span>
+<span class="source-line-no">516</span><span id="line-516">        while (iter.hasNext()) {</span>
+<span class="source-line-no">517</span><span id="line-517">            int i = iter.nextInt();</span>
+<span class="source-line-no">518</span><span id="line-518">            if (!sup.contains(i)) {</span>
+<span class="source-line-no">519</span><span id="line-519">                return false;</span>
+<span class="source-line-no">520</span><span id="line-520">            }</span>
+<span class="source-line-no">521</span><span id="line-521">        }</span>
+<span class="source-line-no">522</span><span id="line-522">        return true;</span>
+<span class="source-line-no">523</span><span id="line-523">    }</span>
+<span class="source-line-no">524</span><span id="line-524"></span>
+<span class="source-line-no">525</span><span id="line-525">    /**</span>
+<span class="source-line-no">526</span><span id="line-526">     * Checks if a set's envelope is contained entirely in the other set's</span>
+<span class="source-line-no">527</span><span id="line-527">     * envelope.</span>
+<span class="source-line-no">528</span><span id="line-528">     *</span>
+<span class="source-line-no">529</span><span id="line-529">     * @param sub the subset</span>
+<span class="source-line-no">530</span><span id="line-530">     * @param sup the superset</span>
+<span class="source-line-no">531</span><span id="line-531">     * @return {@code true} if {@code env(sub) ⊆ env(sup)}, {@code false}</span>
+<span class="source-line-no">532</span><span id="line-532">     * otherwise</span>
+<span class="source-line-no">533</span><span id="line-533">     */</span>
+<span class="source-line-no">534</span><span id="line-534">    public static boolean isEnvSubsetEnv(SetVar sub, SetVar sup) {</span>
+<span class="source-line-no">535</span><span id="line-535">        if (sub.getUB().size() &gt; sup.getUB().size()) {</span>
+<span class="source-line-no">536</span><span id="line-536">            return false;</span>
+<span class="source-line-no">537</span><span id="line-537">        }</span>
+<span class="source-line-no">538</span><span id="line-538">        ISetIterator iter = sub.getUB().iterator();</span>
+<span class="source-line-no">539</span><span id="line-539">        while (iter.hasNext()) {</span>
+<span class="source-line-no">540</span><span id="line-540">            int i = iter.nextInt();</span>
+<span class="source-line-no">541</span><span id="line-541">            if (!sup.getUB().contains(i)) {</span>
+<span class="source-line-no">542</span><span id="line-542">                return false;</span>
+<span class="source-line-no">543</span><span id="line-543">            }</span>
+<span class="source-line-no">544</span><span id="line-544">        }</span>
+<span class="source-line-no">545</span><span id="line-545">        return true;</span>
+<span class="source-line-no">546</span><span id="line-546">    }</span>
+<span class="source-line-no">547</span><span id="line-547"></span>
+<span class="source-line-no">548</span><span id="line-548">    /**</span>
+<span class="source-line-no">549</span><span id="line-549">     * Checks if a set's envelope is contained entirely in the set's kernel.</span>
+<span class="source-line-no">550</span><span id="line-550">     *</span>
+<span class="source-line-no">551</span><span id="line-551">     * @param sub the subset</span>
+<span class="source-line-no">552</span><span id="line-552">     * @param sup the superset</span>
+<span class="source-line-no">553</span><span id="line-553">     * @return {@code true} if {@code env(sub) ⊆ ker(sup)}, {@code false}</span>
+<span class="source-line-no">554</span><span id="line-554">     * otherwise</span>
+<span class="source-line-no">555</span><span id="line-555">     */</span>
+<span class="source-line-no">556</span><span id="line-556">    public static boolean isEnvSubsetKer(SetVar sub, SetVar sup) {</span>
+<span class="source-line-no">557</span><span id="line-557">        if (sub.getUB().size() &gt; sup.getLB().size()) {</span>
+<span class="source-line-no">558</span><span id="line-558">            return false;</span>
+<span class="source-line-no">559</span><span id="line-559">        }</span>
+<span class="source-line-no">560</span><span id="line-560">        ISetIterator iter = sub.getUB().iterator();</span>
+<span class="source-line-no">561</span><span id="line-561">        while (iter.hasNext()) {</span>
+<span class="source-line-no">562</span><span id="line-562">            int i = iter.nextInt();</span>
+<span class="source-line-no">563</span><span id="line-563">            if (!sup.getLB().contains(i)) {</span>
+<span class="source-line-no">564</span><span id="line-564">                return false;</span>
+<span class="source-line-no">565</span><span id="line-565">            }</span>
+<span class="source-line-no">566</span><span id="line-566">        }</span>
+<span class="source-line-no">567</span><span id="line-567">        return true;</span>
+<span class="source-line-no">568</span><span id="line-568">    }</span>
+<span class="source-line-no">569</span><span id="line-569"></span>
+<span class="source-line-no">570</span><span id="line-570">    /**</span>
+<span class="source-line-no">571</span><span id="line-571">     * Checks if a set's kernel is contained entirely in the integer's domain.</span>
+<span class="source-line-no">572</span><span id="line-572">     *</span>
+<span class="source-line-no">573</span><span id="line-573">     * @param sub the subset</span>
+<span class="source-line-no">574</span><span id="line-574">     * @param sup the superset</span>
+<span class="source-line-no">575</span><span id="line-575">     * @return {@code true} if {@code ker(sub) ⊆ dom(sup)}, {@code false}</span>
+<span class="source-line-no">576</span><span id="line-576">     * otherwise</span>
+<span class="source-line-no">577</span><span id="line-577">     */</span>
+<span class="source-line-no">578</span><span id="line-578">    public static boolean isKerSubsetDom(SetVar sub, IntVar sup) {</span>
+<span class="source-line-no">579</span><span id="line-579">        ISetIterator iter = sub.getLB().iterator();</span>
+<span class="source-line-no">580</span><span id="line-580">        while (iter.hasNext()) {</span>
+<span class="source-line-no">581</span><span id="line-581">            int i = iter.nextInt();</span>
+<span class="source-line-no">582</span><span id="line-582">            if (!sup.contains(i)) {</span>
+<span class="source-line-no">583</span><span id="line-583">                return false;</span>
+<span class="source-line-no">584</span><span id="line-584">            }</span>
+<span class="source-line-no">585</span><span id="line-585">        }</span>
+<span class="source-line-no">586</span><span id="line-586">        return true;</span>
+<span class="source-line-no">587</span><span id="line-587">    }</span>
+<span class="source-line-no">588</span><span id="line-588"></span>
+<span class="source-line-no">589</span><span id="line-589">    /**</span>
+<span class="source-line-no">590</span><span id="line-590">     * Checks if a set's kernel is contained entirely in the set's envelope.</span>
+<span class="source-line-no">591</span><span id="line-591">     *</span>
+<span class="source-line-no">592</span><span id="line-592">     * @param sub the subset</span>
+<span class="source-line-no">593</span><span id="line-593">     * @param sup the superset</span>
+<span class="source-line-no">594</span><span id="line-594">     * @return {@code true} if {@code ker(sub) ⊆ env(sup)}, {@code false}</span>
+<span class="source-line-no">595</span><span id="line-595">     * otherwise</span>
+<span class="source-line-no">596</span><span id="line-596">     */</span>
+<span class="source-line-no">597</span><span id="line-597">    public static boolean isKerSubsetEnv(SetVar sub, SetVar sup) {</span>
+<span class="source-line-no">598</span><span id="line-598">        ISetIterator iter = sub.getLB().iterator();</span>
+<span class="source-line-no">599</span><span id="line-599">        while (iter.hasNext()) {</span>
+<span class="source-line-no">600</span><span id="line-600">            int i = iter.nextInt();</span>
+<span class="source-line-no">601</span><span id="line-601">            if (!sup.getUB().contains(i)) {</span>
+<span class="source-line-no">602</span><span id="line-602">                return false;</span>
+<span class="source-line-no">603</span><span id="line-603">            }</span>
+<span class="source-line-no">604</span><span id="line-604">        }</span>
+<span class="source-line-no">605</span><span id="line-605">        return true;</span>
+<span class="source-line-no">606</span><span id="line-606">    }</span>
+<span class="source-line-no">607</span><span id="line-607"></span>
+<span class="source-line-no">608</span><span id="line-608">    /**</span>
+<span class="source-line-no">609</span><span id="line-609">     * Checks if a set's kernel is contained entirely in the other set's kernel.</span>
+<span class="source-line-no">610</span><span id="line-610">     *</span>
+<span class="source-line-no">611</span><span id="line-611">     * @param sub the subset</span>
+<span class="source-line-no">612</span><span id="line-612">     * @param sup the superset</span>
+<span class="source-line-no">613</span><span id="line-613">     * @return {@code true} if {@code ker(sub) ⊆ ker(sup)}, {@code false}</span>
+<span class="source-line-no">614</span><span id="line-614">     * otherwise</span>
+<span class="source-line-no">615</span><span id="line-615">     */</span>
+<span class="source-line-no">616</span><span id="line-616">    public static boolean isKerSubsetKer(SetVar sub, SetVar sup) {</span>
+<span class="source-line-no">617</span><span id="line-617">        ISetIterator iter = sub.getLB().iterator();</span>
+<span class="source-line-no">618</span><span id="line-618">        while (iter.hasNext()) {</span>
+<span class="source-line-no">619</span><span id="line-619">            int i = iter.nextInt();</span>
+<span class="source-line-no">620</span><span id="line-620">            if (!sup.getLB().contains(i)) {</span>
+<span class="source-line-no">621</span><span id="line-621">                return false;</span>
+<span class="source-line-no">622</span><span id="line-622">            }</span>
+<span class="source-line-no">623</span><span id="line-623">        }</span>
+<span class="source-line-no">624</span><span id="line-624">        return true;</span>
+<span class="source-line-no">625</span><span id="line-625">    }</span>
+<span class="source-line-no">626</span><span id="line-626"></span>
+<span class="source-line-no">627</span><span id="line-627">    /**</span>
+<span class="source-line-no">628</span><span id="line-628">     * Checks whether {@code var} (unwrapping single-variable views such as</span>
+<span class="source-line-no">629</span><span id="line-629">     * {@code IntAffineView}) is backed by a bounded (interval-only) domain that</span>
+<span class="source-line-no">630</span><span id="line-630">     * ignores interior value removals.</span>
+<span class="source-line-no">631</span><span id="line-631">     */</span>
+<span class="source-line-no">632</span><span id="line-632">    public static boolean isBoundedDomain(IntVar var) {</span>
+<span class="source-line-no">633</span><span id="line-633">        while (var instanceof IView&lt;?&gt; view) {</span>
+<span class="source-line-no">634</span><span id="line-634">            Variable[] inner = view.getVariables();</span>
+<span class="source-line-no">635</span><span id="line-635">            if (inner.length == 1 &amp;&amp; inner[0] instanceof IntVar innerInt) {</span>
+<span class="source-line-no">636</span><span id="line-636">                var = innerInt;</span>
+<span class="source-line-no">637</span><span id="line-637">            } else {</span>
+<span class="source-line-no">638</span><span id="line-638">                break;</span>
+<span class="source-line-no">639</span><span id="line-639">            }</span>
+<span class="source-line-no">640</span><span id="line-640">        }</span>
+<span class="source-line-no">641</span><span id="line-641">        return !var.hasEnumeratedDomain();</span>
+<span class="source-line-no">642</span><span id="line-642">    }</span>
+<span class="source-line-no">643</span><span id="line-643"></span>
+<span class="source-line-no">644</span><span id="line-644">    /**</span>
+<span class="source-line-no">645</span><span id="line-645">     * Removes every element in an integer's domain that is not in the set.</span>
+<span class="source-line-no">646</span><span id="line-646">     *</span>
+<span class="source-line-no">647</span><span id="line-647">     * @param sub the subset</span>
+<span class="source-line-no">648</span><span id="line-648">     * @param sup the superset</span>
+<span class="source-line-no">649</span><span id="line-649">     * @param propagator the propagator</span>
+<span class="source-line-no">650</span><span id="line-650">     * @throws ContradictionException</span>
+<span class="source-line-no">651</span><span id="line-651">     * @return {@code true} if a variable has been changed, {@code false}</span>
+<span class="source-line-no">652</span><span id="line-652">     * otherwise</span>
+<span class="source-line-no">653</span><span id="line-653">     */</span>
+<span class="source-line-no">654</span><span id="line-654">    public static boolean domSubsetSet(IntVar sub, TIntSet sup, ICause propagator) throws ContradictionException {</span>
+<span class="source-line-no">655</span><span id="line-655">        if (sup.isEmpty()) {</span>
+<span class="source-line-no">656</span><span id="line-656">            return sub.removeInterval(sub.getLB(), sub.getUB(), propagator);</span>
 <span class="source-line-no">657</span><span id="line-657">        }</span>
-<span class="source-line-no">658</span><span id="line-658">        changed |= sub.removeInterval(left, right, propagator);</span>
-<span class="source-line-no">659</span><span id="line-659">        return changed;</span>
-<span class="source-line-no">660</span><span id="line-660">    }</span>
-<span class="source-line-no">661</span><span id="line-661"></span>
-<span class="source-line-no">662</span><span id="line-662">    /**</span>
-<span class="source-line-no">663</span><span id="line-663">     * Removes every element in an integer's domain that is not in the set's</span>
-<span class="source-line-no">664</span><span id="line-664">     * envelope.</span>
-<span class="source-line-no">665</span><span id="line-665">     *</span>
-<span class="source-line-no">666</span><span id="line-666">     * @param sub the subset</span>
-<span class="source-line-no">667</span><span id="line-667">     * @param sup the superset</span>
-<span class="source-line-no">668</span><span id="line-668">     * @param propagator the propagator</span>
-<span class="source-line-no">669</span><span id="line-669">     * @throws ContradictionException</span>
-<span class="source-line-no">670</span><span id="line-670">     * @return {@code true} if a variable has been changed, {@code false}</span>
-<span class="source-line-no">671</span><span id="line-671">     * otherwise</span>
-<span class="source-line-no">672</span><span id="line-672">     */</span>
-<span class="source-line-no">673</span><span id="line-673">    public static boolean domSubsetEnv(IntVar sub, SetVar sup, ICause propagator) throws ContradictionException {</span>
-<span class="source-line-no">674</span><span id="line-674">        boolean changed = false;</span>
-<span class="source-line-no">675</span><span id="line-675">        int left = Integer.MIN_VALUE;</span>
-<span class="source-line-no">676</span><span id="line-676">        int right = left;</span>
-<span class="source-line-no">677</span><span id="line-677">        int ub = sub.getUB();</span>
-<span class="source-line-no">678</span><span id="line-678">        for (int val = sub.getLB(); val &lt;= ub; val = sub.nextValue(val)) {</span>
-<span class="source-line-no">679</span><span id="line-679">            if (!sup.getUB().contains(val)) {</span>
-<span class="source-line-no">680</span><span id="line-680">                if (val == right + 1) {</span>
-<span class="source-line-no">681</span><span id="line-681">                    right = val;</span>
-<span class="source-line-no">682</span><span id="line-682">                } else {</span>
-<span class="source-line-no">683</span><span id="line-683">                    changed |= sub.removeInterval(left, right, propagator);</span>
-<span class="source-line-no">684</span><span id="line-684">                    left = val;</span>
-<span class="source-line-no">685</span><span id="line-685">                    right = val;</span>
-<span class="source-line-no">686</span><span id="line-686">                }</span>
-<span class="source-line-no">687</span><span id="line-687">            }</span>
-<span class="source-line-no">688</span><span id="line-688">        }</span>
-<span class="source-line-no">689</span><span id="line-689">        changed |= sub.removeInterval(left, right, propagator);</span>
-<span class="source-line-no">690</span><span id="line-690">        return changed;</span>
-<span class="source-line-no">691</span><span id="line-691">    }</span>
-<span class="source-line-no">692</span><span id="line-692"></span>
-<span class="source-line-no">693</span><span id="line-693">    /**</span>
-<span class="source-line-no">694</span><span id="line-694">     * Removes every element in an integer's domain that is not in the set's</span>
-<span class="source-line-no">695</span><span id="line-695">     * kernel.</span>
-<span class="source-line-no">696</span><span id="line-696">     *</span>
-<span class="source-line-no">697</span><span id="line-697">     * @param sub the subset</span>
-<span class="source-line-no">698</span><span id="line-698">     * @param sup the superset</span>
-<span class="source-line-no">699</span><span id="line-699">     * @param propagator the propagator</span>
-<span class="source-line-no">700</span><span id="line-700">     * @throws ContradictionException</span>
-<span class="source-line-no">701</span><span id="line-701">     * @return {@code true} if a variable has been changed, {@code false}</span>
-<span class="source-line-no">702</span><span id="line-702">     * otherwise</span>
-<span class="source-line-no">703</span><span id="line-703">     */</span>
-<span class="source-line-no">704</span><span id="line-704">    public static boolean domSubsetKer(IntVar sub, SetVar sup, ICause propagator) throws ContradictionException {</span>
-<span class="source-line-no">705</span><span id="line-705">        boolean changed = false;</span>
-<span class="source-line-no">706</span><span id="line-706">        int left = Integer.MIN_VALUE;</span>
-<span class="source-line-no">707</span><span id="line-707">        int right = left;</span>
-<span class="source-line-no">708</span><span id="line-708">        int ub = sub.getUB();</span>
-<span class="source-line-no">709</span><span id="line-709">        for (int val = sub.getLB(); val &lt;= ub; val = sub.nextValue(val)) {</span>
-<span class="source-line-no">710</span><span id="line-710">            if (!sup.getLB().contains(val)) {</span>
-<span class="source-line-no">711</span><span id="line-711">                if (val == right + 1) {</span>
-<span class="source-line-no">712</span><span id="line-712">                    right = val;</span>
-<span class="source-line-no">713</span><span id="line-713">                } else {</span>
-<span class="source-line-no">714</span><span id="line-714">                    changed |= sub.removeInterval(left, right, propagator);</span>
-<span class="source-line-no">715</span><span id="line-715">                    left = val;</span>
-<span class="source-line-no">716</span><span id="line-716">                    right = val;</span>
-<span class="source-line-no">717</span><span id="line-717">                }</span>
-<span class="source-line-no">718</span><span id="line-718">            }</span>
-<span class="source-line-no">719</span><span id="line-719">        }</span>
-<span class="source-line-no">720</span><span id="line-720">        changed |= sub.removeInterval(left, right, propagator);</span>
-<span class="source-line-no">721</span><span id="line-721">        return changed;</span>
-<span class="source-line-no">722</span><span id="line-722">    }</span>
-<span class="source-line-no">723</span><span id="line-723"></span>
-<span class="source-line-no">724</span><span id="line-724">    /**</span>
-<span class="source-line-no">725</span><span id="line-725">     * Removes every element in a set's envelope that is not in the set.</span>
-<span class="source-line-no">726</span><span id="line-726">     *</span>
-<span class="source-line-no">727</span><span id="line-727">     * @param sub the subset</span>
-<span class="source-line-no">728</span><span id="line-728">     * @param sup the superset</span>
-<span class="source-line-no">729</span><span id="line-729">     * @param propagator the propagator</span>
-<span class="source-line-no">730</span><span id="line-730">     * @throws ContradictionException</span>
-<span class="source-line-no">731</span><span id="line-731">     * @return {@code true} if a variable has been changed, {@code false}</span>
-<span class="source-line-no">732</span><span id="line-732">     * otherwise</span>
-<span class="source-line-no">733</span><span id="line-733">     */</span>
-<span class="source-line-no">734</span><span id="line-734">    public static boolean envSubsetSet(SetVar sub, TIntSet sup, ICause propagator) throws ContradictionException {</span>
-<span class="source-line-no">735</span><span id="line-735">        boolean changed = false;</span>
-<span class="source-line-no">736</span><span id="line-736">        ISetIterator iter = sub.getUB().iterator();</span>
-<span class="source-line-no">737</span><span id="line-737">        while (iter.hasNext()) {</span>
-<span class="source-line-no">738</span><span id="line-738">            int val = iter.nextInt();</span>
-<span class="source-line-no">739</span><span id="line-739">            if (!sup.contains(val)) {</span>
-<span class="source-line-no">740</span><span id="line-740">                changed |= sub.remove(val, propagator);</span>
-<span class="source-line-no">741</span><span id="line-741">            }</span>
-<span class="source-line-no">742</span><span id="line-742">        }</span>
-<span class="source-line-no">743</span><span id="line-743">        return changed;</span>
-<span class="source-line-no">744</span><span id="line-744">    }</span>
-<span class="source-line-no">745</span><span id="line-745"></span>
-<span class="source-line-no">746</span><span id="line-746">    /**</span>
-<span class="source-line-no">747</span><span id="line-747">     * Removes every element in a set's envelope that is not in the integer's</span>
-<span class="source-line-no">748</span><span id="line-748">     * domain.</span>
-<span class="source-line-no">749</span><span id="line-749">     *</span>
-<span class="source-line-no">750</span><span id="line-750">     * @param sub the subset</span>
-<span class="source-line-no">751</span><span id="line-751">     * @param sup the superset</span>
-<span class="source-line-no">752</span><span id="line-752">     * @param propagator the propagator</span>
-<span class="source-line-no">753</span><span id="line-753">     * @throws ContradictionException</span>
-<span class="source-line-no">754</span><span id="line-754">     * @return {@code true} if a variable has been changed, {@code false}</span>
-<span class="source-line-no">755</span><span id="line-755">     * otherwise</span>
-<span class="source-line-no">756</span><span id="line-756">     */</span>
-<span class="source-line-no">757</span><span id="line-757">    public static boolean envSubsetDom(SetVar sub, IntVar sup, ICause propagator) throws ContradictionException {</span>
-<span class="source-line-no">758</span><span id="line-758">        boolean changed = false;</span>
-<span class="source-line-no">759</span><span id="line-759">        ISetIterator iter = sub.getUB().iterator();</span>
-<span class="source-line-no">760</span><span id="line-760">        while (iter.hasNext()) {</span>
-<span class="source-line-no">761</span><span id="line-761">            int val = iter.nextInt();</span>
-<span class="source-line-no">762</span><span id="line-762">            if (!sup.contains(val)) {</span>
-<span class="source-line-no">763</span><span id="line-763">                changed |= sub.remove(val, propagator);</span>
-<span class="source-line-no">764</span><span id="line-764">            }</span>
-<span class="source-line-no">765</span><span id="line-765">        }</span>
-<span class="source-line-no">766</span><span id="line-766">        return changed;</span>
-<span class="source-line-no">767</span><span id="line-767">    }</span>
-<span class="source-line-no">768</span><span id="line-768"></span>
-<span class="source-line-no">769</span><span id="line-769">    /**</span>
-<span class="source-line-no">770</span><span id="line-770">     * Removes every element in a set's envelope that is not in the other set's</span>
-<span class="source-line-no">771</span><span id="line-771">     * envelope.</span>
-<span class="source-line-no">772</span><span id="line-772">     *</span>
-<span class="source-line-no">773</span><span id="line-773">     * @param sub the subset</span>
-<span class="source-line-no">774</span><span id="line-774">     * @param sup the superset</span>
-<span class="source-line-no">775</span><span id="line-775">     * @param propagator the propagator</span>
-<span class="source-line-no">776</span><span id="line-776">     * @throws ContradictionException</span>
-<span class="source-line-no">777</span><span id="line-777">     * @return {@code true} if a variable has been changed, {@code false}</span>
-<span class="source-line-no">778</span><span id="line-778">     * otherwise</span>
-<span class="source-line-no">779</span><span id="line-779">     */</span>
-<span class="source-line-no">780</span><span id="line-780">    public static boolean envSubsetEnv(SetVar sub, SetVar sup, ICause propagator) throws ContradictionException {</span>
-<span class="source-line-no">781</span><span id="line-781">        boolean changed = false;</span>
-<span class="source-line-no">782</span><span id="line-782">        ISetIterator iter = sub.getUB().iterator();</span>
-<span class="source-line-no">783</span><span id="line-783">        while (iter.hasNext()) {</span>
-<span class="source-line-no">784</span><span id="line-784">            int val = iter.nextInt();</span>
-<span class="source-line-no">785</span><span id="line-785">            if (!sup.getUB().contains(val)) {</span>
-<span class="source-line-no">786</span><span id="line-786">                changed |= sub.remove(val, propagator);</span>
-<span class="source-line-no">787</span><span id="line-787">            }</span>
-<span class="source-line-no">788</span><span id="line-788">        }</span>
-<span class="source-line-no">789</span><span id="line-789">        return changed;</span>
-<span class="source-line-no">790</span><span id="line-790">    }</span>
-<span class="source-line-no">791</span><span id="line-791"></span>
-<span class="source-line-no">792</span><span id="line-792">    /**</span>
-<span class="source-line-no">793</span><span id="line-793">     * Removes every element in a set's envelope that is not in the set's</span>
-<span class="source-line-no">794</span><span id="line-794">     * kernel.</span>
-<span class="source-line-no">795</span><span id="line-795">     *</span>
-<span class="source-line-no">796</span><span id="line-796">     * @param sub the subset</span>
-<span class="source-line-no">797</span><span id="line-797">     * @param sup the superset</span>
-<span class="source-line-no">798</span><span id="line-798">     * @param propagator the propagator</span>
-<span class="source-line-no">799</span><span id="line-799">     * @throws ContradictionException</span>
-<span class="source-line-no">800</span><span id="line-800">     * @return {@code true} if a variable has been changed, {@code false}</span>
-<span class="source-line-no">801</span><span id="line-801">     * otherwise</span>
-<span class="source-line-no">802</span><span id="line-802">     */</span>
-<span class="source-line-no">803</span><span id="line-803">    public static boolean envSubsetKer(SetVar sub, SetVar sup, ICause propagator) throws ContradictionException {</span>
-<span class="source-line-no">804</span><span id="line-804">        boolean changed = false;</span>
-<span class="source-line-no">805</span><span id="line-805">        ISetIterator iter = sub.getUB().iterator();</span>
-<span class="source-line-no">806</span><span id="line-806">        while (iter.hasNext()) {</span>
-<span class="source-line-no">807</span><span id="line-807">            int i = iter.nextInt();</span>
-<span class="source-line-no">808</span><span id="line-808">            if (!sup.getLB().contains(i)) {</span>
-<span class="source-line-no">809</span><span id="line-809">                changed |= sub.remove(i, propagator);</span>
-<span class="source-line-no">810</span><span id="line-810">            }</span>
-<span class="source-line-no">811</span><span id="line-811">        }</span>
-<span class="source-line-no">812</span><span id="line-812">        return changed;</span>
-<span class="source-line-no">813</span><span id="line-813">    }</span>
-<span class="source-line-no">814</span><span id="line-814"></span>
-<span class="source-line-no">815</span><span id="line-815">    /**</span>
-<span class="source-line-no">816</span><span id="line-816">     * Adds every element in a set's kernel to the other set's kernel.</span>
-<span class="source-line-no">817</span><span id="line-817">     *</span>
-<span class="source-line-no">818</span><span id="line-818">     * @param sub the subset</span>
-<span class="source-line-no">819</span><span id="line-819">     * @param sup the superset</span>
-<span class="source-line-no">820</span><span id="line-820">     * @param propagator the propagator</span>
-<span class="source-line-no">821</span><span id="line-821">     * @throws ContradictionException</span>
-<span class="source-line-no">822</span><span id="line-822">     * @return {@code true} if a variable has been changed, {@code false}</span>
-<span class="source-line-no">823</span><span id="line-823">     * otherwise</span>
-<span class="source-line-no">824</span><span id="line-824">     */</span>
-<span class="source-line-no">825</span><span id="line-825">    public static boolean kerSubsetKer(SetVar sub, SetVar sup, ICause propagator) throws ContradictionException {</span>
-<span class="source-line-no">826</span><span id="line-826">        boolean changed = false;</span>
-<span class="source-line-no">827</span><span id="line-827">        ISetIterator iter = sub.getLB().iterator();</span>
-<span class="source-line-no">828</span><span id="line-828">        while (iter.hasNext()) {</span>
-<span class="source-line-no">829</span><span id="line-829">            int i = iter.nextInt();</span>
-<span class="source-line-no">830</span><span id="line-830">            changed |= sup.force(i, propagator);</span>
-<span class="source-line-no">831</span><span id="line-831">        }</span>
-<span class="source-line-no">832</span><span id="line-832">        return changed;</span>
-<span class="source-line-no">833</span><span id="line-833">    }</span>
-<span class="source-line-no">834</span><span id="line-834"></span>
-<span class="source-line-no">835</span><span id="line-835">    /**</span>
-<span class="source-line-no">836</span><span id="line-836">     * Returns the null-terminated string.</span>
-<span class="source-line-no">837</span><span id="line-837">     *</span>
-<span class="source-line-no">838</span><span id="line-838">     * @param chars the characters</span>
-<span class="source-line-no">839</span><span id="line-839">     * @return the string</span>
-<span class="source-line-no">840</span><span id="line-840">     */</span>
-<span class="source-line-no">841</span><span id="line-841">    public static String toString(IntVar[] chars) {</span>
-<span class="source-line-no">842</span><span id="line-842">        char[] string = new char[chars.length];</span>
-<span class="source-line-no">843</span><span id="line-843">        for (int i = 0; i &lt; string.length; i++) {</span>
-<span class="source-line-no">844</span><span id="line-844">            assert chars[i].isInstantiated();</span>
-<span class="source-line-no">845</span><span id="line-845">            int val = chars[i].getValue();</span>
-<span class="source-line-no">846</span><span id="line-846">            if (val &lt; Character.MIN_VALUE || val &gt; Character.MAX_VALUE) {</span>
-<span class="source-line-no">847</span><span id="line-847">                throw new IllegalArgumentException();</span>
-<span class="source-line-no">848</span><span id="line-848">            }</span>
-<span class="source-line-no">849</span><span id="line-849">            if (val == 0) {</span>
-<span class="source-line-no">850</span><span id="line-850">                return new String(string, 0, i);</span>
-<span class="source-line-no">851</span><span id="line-851">            }</span>
-<span class="source-line-no">852</span><span id="line-852">            string[i] = (char) val;</span>
-<span class="source-line-no">853</span><span id="line-853">        }</span>
-<span class="source-line-no">854</span><span id="line-854">        return new String(string);</span>
-<span class="source-line-no">855</span><span id="line-855">    }</span>
-<span class="source-line-no">856</span><span id="line-856">}</span>
+<span class="source-line-no">658</span><span id="line-658">        boolean changed = false;</span>
+<span class="source-line-no">659</span><span id="line-659">        if (isBoundedDomain(sub)) {</span>
+<span class="source-line-no">660</span><span id="line-660">            int min = Integer.MAX_VALUE;</span>
+<span class="source-line-no">661</span><span id="line-661">            int max = Integer.MIN_VALUE;</span>
+<span class="source-line-no">662</span><span id="line-662">            boolean found = false;</span>
+<span class="source-line-no">663</span><span id="line-663">            TIntIterator iter = sup.iterator();</span>
+<span class="source-line-no">664</span><span id="line-664">            while (iter.hasNext()) {</span>
+<span class="source-line-no">665</span><span id="line-665">                int v = iter.next();</span>
+<span class="source-line-no">666</span><span id="line-666">                if (sub.contains(v)) {</span>
+<span class="source-line-no">667</span><span id="line-667">                    if (v &lt; min) {</span>
+<span class="source-line-no">668</span><span id="line-668">                        min = v;</span>
+<span class="source-line-no">669</span><span id="line-669">                    }</span>
+<span class="source-line-no">670</span><span id="line-670">                    if (v &gt; max) {</span>
+<span class="source-line-no">671</span><span id="line-671">                        max = v;</span>
+<span class="source-line-no">672</span><span id="line-672">                    }</span>
+<span class="source-line-no">673</span><span id="line-673">                    found = true;</span>
+<span class="source-line-no">674</span><span id="line-674">                }</span>
+<span class="source-line-no">675</span><span id="line-675">            }</span>
+<span class="source-line-no">676</span><span id="line-676">            if (!found) {</span>
+<span class="source-line-no">677</span><span id="line-677">                return sub.removeInterval(sub.getLB(), sub.getUB(), propagator);</span>
+<span class="source-line-no">678</span><span id="line-678">            }</span>
+<span class="source-line-no">679</span><span id="line-679">            changed |= sub.updateLowerBound(min, propagator);</span>
+<span class="source-line-no">680</span><span id="line-680">            changed |= sub.updateUpperBound(max, propagator);</span>
+<span class="source-line-no">681</span><span id="line-681">            return changed;</span>
+<span class="source-line-no">682</span><span id="line-682">        }</span>
+<span class="source-line-no">683</span><span id="line-683">        boolean inExcludedRun = false;</span>
+<span class="source-line-no">684</span><span id="line-684">        int left = 0;</span>
+<span class="source-line-no">685</span><span id="line-685">        int right = 0;</span>
+<span class="source-line-no">686</span><span id="line-686">        int ub = sub.getUB();</span>
+<span class="source-line-no">687</span><span id="line-687">        for (int val = sub.getLB(); val &lt;= ub; val = sub.nextValue(val)) {</span>
+<span class="source-line-no">688</span><span id="line-688">            if (!sup.contains(val)) {</span>
+<span class="source-line-no">689</span><span id="line-689">                if (inExcludedRun) {</span>
+<span class="source-line-no">690</span><span id="line-690">                    right = val;</span>
+<span class="source-line-no">691</span><span id="line-691">                } else {</span>
+<span class="source-line-no">692</span><span id="line-692">                    left = val;</span>
+<span class="source-line-no">693</span><span id="line-693">                    right = val;</span>
+<span class="source-line-no">694</span><span id="line-694">                    inExcludedRun = true;</span>
+<span class="source-line-no">695</span><span id="line-695">                }</span>
+<span class="source-line-no">696</span><span id="line-696">            } else if (inExcludedRun) {</span>
+<span class="source-line-no">697</span><span id="line-697">                changed |= sub.removeInterval(left, right, propagator);</span>
+<span class="source-line-no">698</span><span id="line-698">                inExcludedRun = false;</span>
+<span class="source-line-no">699</span><span id="line-699">            }</span>
+<span class="source-line-no">700</span><span id="line-700">        }</span>
+<span class="source-line-no">701</span><span id="line-701">        if (inExcludedRun) {</span>
+<span class="source-line-no">702</span><span id="line-702">            changed |= sub.removeInterval(left, right, propagator);</span>
+<span class="source-line-no">703</span><span id="line-703">        }</span>
+<span class="source-line-no">704</span><span id="line-704">        return changed;</span>
+<span class="source-line-no">705</span><span id="line-705">    }</span>
+<span class="source-line-no">706</span><span id="line-706"></span>
+<span class="source-line-no">707</span><span id="line-707">    /**</span>
+<span class="source-line-no">708</span><span id="line-708">     * Removes every element in an integer's domain that is not in the other</span>
+<span class="source-line-no">709</span><span id="line-709">     * integer's domain.</span>
+<span class="source-line-no">710</span><span id="line-710">     *</span>
+<span class="source-line-no">711</span><span id="line-711">     * @param sub the subset</span>
+<span class="source-line-no">712</span><span id="line-712">     * @param sup the superset</span>
+<span class="source-line-no">713</span><span id="line-713">     * @param propagator the propagator</span>
+<span class="source-line-no">714</span><span id="line-714">     * @throws ContradictionException</span>
+<span class="source-line-no">715</span><span id="line-715">     * @return {@code true} if a variable has been changed, {@code false}</span>
+<span class="source-line-no">716</span><span id="line-716">     * otherwise</span>
+<span class="source-line-no">717</span><span id="line-717">     */</span>
+<span class="source-line-no">718</span><span id="line-718">    public static boolean domSubsetDom(IntVar sub, IntVar sup, ICause propagator) throws ContradictionException {</span>
+<span class="source-line-no">719</span><span id="line-719">        boolean changed = false;</span>
+<span class="source-line-no">720</span><span id="line-720">        changed |= sub.updateLowerBound(sup.getLB(), propagator);</span>
+<span class="source-line-no">721</span><span id="line-721">        changed |= sub.updateUpperBound(sup.getUB(), propagator);</span>
+<span class="source-line-no">722</span><span id="line-722">        if (isBoundedDomain(sub)) {</span>
+<span class="source-line-no">723</span><span id="line-723">            int lb = sub.getLB();</span>
+<span class="source-line-no">724</span><span id="line-724">            int ub = sub.getUB();</span>
+<span class="source-line-no">725</span><span id="line-725">            while (!sup.contains(lb)) {</span>
+<span class="source-line-no">726</span><span id="line-726">                if (lb == ub) {</span>
+<span class="source-line-no">727</span><span id="line-727">                    return sub.removeInterval(sub.getLB(), sub.getUB(), propagator);</span>
+<span class="source-line-no">728</span><span id="line-728">                }</span>
+<span class="source-line-no">729</span><span id="line-729">                int supNext = sup.nextValue(lb);</span>
+<span class="source-line-no">730</span><span id="line-730">                if (supNext &gt; ub || supNext == Integer.MAX_VALUE) {</span>
+<span class="source-line-no">731</span><span id="line-731">                    return sub.removeInterval(sub.getLB(), sub.getUB(), propagator);</span>
+<span class="source-line-no">732</span><span id="line-732">                }</span>
+<span class="source-line-no">733</span><span id="line-733">                lb = sub.nextValue(supNext - 1);</span>
+<span class="source-line-no">734</span><span id="line-734">                if (lb &gt; ub || lb == Integer.MAX_VALUE) {</span>
+<span class="source-line-no">735</span><span id="line-735">                    return sub.removeInterval(sub.getLB(), sub.getUB(), propagator);</span>
+<span class="source-line-no">736</span><span id="line-736">                }</span>
+<span class="source-line-no">737</span><span id="line-737">            }</span>
+<span class="source-line-no">738</span><span id="line-738">            changed |= sub.updateLowerBound(lb, propagator);</span>
+<span class="source-line-no">739</span><span id="line-739">            while (ub &gt; lb &amp;&amp; !sup.contains(ub)) {</span>
+<span class="source-line-no">740</span><span id="line-740">                int supPrev = sup.previousValue(ub);</span>
+<span class="source-line-no">741</span><span id="line-741">                if (supPrev &lt; lb || supPrev == Integer.MIN_VALUE) {</span>
+<span class="source-line-no">742</span><span id="line-742">                    ub = lb;</span>
+<span class="source-line-no">743</span><span id="line-743">                    break;</span>
+<span class="source-line-no">744</span><span id="line-744">                }</span>
+<span class="source-line-no">745</span><span id="line-745">                ub = sub.previousValue(supPrev + 1);</span>
+<span class="source-line-no">746</span><span id="line-746">            }</span>
+<span class="source-line-no">747</span><span id="line-747">            changed |= sub.updateUpperBound(ub, propagator);</span>
+<span class="source-line-no">748</span><span id="line-748">            return changed;</span>
+<span class="source-line-no">749</span><span id="line-749">        }</span>
+<span class="source-line-no">750</span><span id="line-750">        boolean inExcludedRun = false;</span>
+<span class="source-line-no">751</span><span id="line-751">        int left = 0;</span>
+<span class="source-line-no">752</span><span id="line-752">        int right = 0;</span>
+<span class="source-line-no">753</span><span id="line-753">        int ub = sub.getUB();</span>
+<span class="source-line-no">754</span><span id="line-754">        for (int val = sub.getLB(); val &lt;= ub; val = sub.nextValue(val)) {</span>
+<span class="source-line-no">755</span><span id="line-755">            if (!sup.contains(val)) {</span>
+<span class="source-line-no">756</span><span id="line-756">                if (inExcludedRun) {</span>
+<span class="source-line-no">757</span><span id="line-757">                    right = val;</span>
+<span class="source-line-no">758</span><span id="line-758">                } else {</span>
+<span class="source-line-no">759</span><span id="line-759">                    left = val;</span>
+<span class="source-line-no">760</span><span id="line-760">                    right = val;</span>
+<span class="source-line-no">761</span><span id="line-761">                    inExcludedRun = true;</span>
+<span class="source-line-no">762</span><span id="line-762">                }</span>
+<span class="source-line-no">763</span><span id="line-763">            } else if (inExcludedRun) {</span>
+<span class="source-line-no">764</span><span id="line-764">                changed |= sub.removeInterval(left, right, propagator);</span>
+<span class="source-line-no">765</span><span id="line-765">                inExcludedRun = false;</span>
+<span class="source-line-no">766</span><span id="line-766">            }</span>
+<span class="source-line-no">767</span><span id="line-767">        }</span>
+<span class="source-line-no">768</span><span id="line-768">        if (inExcludedRun) {</span>
+<span class="source-line-no">769</span><span id="line-769">            changed |= sub.removeInterval(left, right, propagator);</span>
+<span class="source-line-no">770</span><span id="line-770">        }</span>
+<span class="source-line-no">771</span><span id="line-771">        return changed;</span>
+<span class="source-line-no">772</span><span id="line-772">    }</span>
+<span class="source-line-no">773</span><span id="line-773"></span>
+<span class="source-line-no">774</span><span id="line-774">    private static boolean domSubsetISet(IntVar sub, ISet sup, ICause propagator) throws ContradictionException {</span>
+<span class="source-line-no">775</span><span id="line-775">        if (sup.isEmpty()) {</span>
+<span class="source-line-no">776</span><span id="line-776">            return sub.removeInterval(sub.getLB(), sub.getUB(), propagator);</span>
+<span class="source-line-no">777</span><span id="line-777">        }</span>
+<span class="source-line-no">778</span><span id="line-778">        boolean changed = false;</span>
+<span class="source-line-no">779</span><span id="line-779">        changed |= sub.updateLowerBound(sup.min(), propagator);</span>
+<span class="source-line-no">780</span><span id="line-780">        changed |= sub.updateUpperBound(sup.max(), propagator);</span>
+<span class="source-line-no">781</span><span id="line-781">        if (isBoundedDomain(sub)) {</span>
+<span class="source-line-no">782</span><span id="line-782">            if (sup.size() &lt; sub.getDomainSize()) {</span>
+<span class="source-line-no">783</span><span id="line-783">                int min = Integer.MAX_VALUE;</span>
+<span class="source-line-no">784</span><span id="line-784">                int max = Integer.MIN_VALUE;</span>
+<span class="source-line-no">785</span><span id="line-785">                boolean found = false;</span>
+<span class="source-line-no">786</span><span id="line-786">                ISetIterator iter = sup.iterator();</span>
+<span class="source-line-no">787</span><span id="line-787">                while (iter.hasNext()) {</span>
+<span class="source-line-no">788</span><span id="line-788">                    int v = iter.nextInt();</span>
+<span class="source-line-no">789</span><span id="line-789">                    if (sub.contains(v)) {</span>
+<span class="source-line-no">790</span><span id="line-790">                        if (v &lt; min) {</span>
+<span class="source-line-no">791</span><span id="line-791">                            min = v;</span>
+<span class="source-line-no">792</span><span id="line-792">                        }</span>
+<span class="source-line-no">793</span><span id="line-793">                        if (v &gt; max) {</span>
+<span class="source-line-no">794</span><span id="line-794">                            max = v;</span>
+<span class="source-line-no">795</span><span id="line-795">                        }</span>
+<span class="source-line-no">796</span><span id="line-796">                        found = true;</span>
+<span class="source-line-no">797</span><span id="line-797">                    }</span>
+<span class="source-line-no">798</span><span id="line-798">                }</span>
+<span class="source-line-no">799</span><span id="line-799">                if (!found) {</span>
+<span class="source-line-no">800</span><span id="line-800">                    return sub.removeInterval(sub.getLB(), sub.getUB(), propagator);</span>
+<span class="source-line-no">801</span><span id="line-801">                }</span>
+<span class="source-line-no">802</span><span id="line-802">                changed |= sub.updateLowerBound(min, propagator);</span>
+<span class="source-line-no">803</span><span id="line-803">                changed |= sub.updateUpperBound(max, propagator);</span>
+<span class="source-line-no">804</span><span id="line-804">                return changed;</span>
+<span class="source-line-no">805</span><span id="line-805">            }</span>
+<span class="source-line-no">806</span><span id="line-806">            int lb = sub.getLB();</span>
+<span class="source-line-no">807</span><span id="line-807">            int ub = sub.getUB();</span>
+<span class="source-line-no">808</span><span id="line-808">            while (!sup.contains(lb)) {</span>
+<span class="source-line-no">809</span><span id="line-809">                if (lb == ub) {</span>
+<span class="source-line-no">810</span><span id="line-810">                    return sub.removeInterval(sub.getLB(), sub.getUB(), propagator);</span>
+<span class="source-line-no">811</span><span id="line-811">                }</span>
+<span class="source-line-no">812</span><span id="line-812">                lb = sub.nextValue(lb);</span>
+<span class="source-line-no">813</span><span id="line-813">            }</span>
+<span class="source-line-no">814</span><span id="line-814">            changed |= sub.updateLowerBound(lb, propagator);</span>
+<span class="source-line-no">815</span><span id="line-815">            while (ub &gt; lb &amp;&amp; !sup.contains(ub)) {</span>
+<span class="source-line-no">816</span><span id="line-816">                ub = sub.previousValue(ub);</span>
+<span class="source-line-no">817</span><span id="line-817">            }</span>
+<span class="source-line-no">818</span><span id="line-818">            changed |= sub.updateUpperBound(ub, propagator);</span>
+<span class="source-line-no">819</span><span id="line-819">            return changed;</span>
+<span class="source-line-no">820</span><span id="line-820">        }</span>
+<span class="source-line-no">821</span><span id="line-821">        boolean inExcludedRun = false;</span>
+<span class="source-line-no">822</span><span id="line-822">        int left = 0;</span>
+<span class="source-line-no">823</span><span id="line-823">        int right = 0;</span>
+<span class="source-line-no">824</span><span id="line-824">        int ub = sub.getUB();</span>
+<span class="source-line-no">825</span><span id="line-825">        for (int val = sub.getLB(); val &lt;= ub; val = sub.nextValue(val)) {</span>
+<span class="source-line-no">826</span><span id="line-826">            if (!sup.contains(val)) {</span>
+<span class="source-line-no">827</span><span id="line-827">                if (inExcludedRun) {</span>
+<span class="source-line-no">828</span><span id="line-828">                    right = val;</span>
+<span class="source-line-no">829</span><span id="line-829">                } else {</span>
+<span class="source-line-no">830</span><span id="line-830">                    left = val;</span>
+<span class="source-line-no">831</span><span id="line-831">                    right = val;</span>
+<span class="source-line-no">832</span><span id="line-832">                    inExcludedRun = true;</span>
+<span class="source-line-no">833</span><span id="line-833">                }</span>
+<span class="source-line-no">834</span><span id="line-834">            } else if (inExcludedRun) {</span>
+<span class="source-line-no">835</span><span id="line-835">                changed |= sub.removeInterval(left, right, propagator);</span>
+<span class="source-line-no">836</span><span id="line-836">                inExcludedRun = false;</span>
+<span class="source-line-no">837</span><span id="line-837">            }</span>
+<span class="source-line-no">838</span><span id="line-838">        }</span>
+<span class="source-line-no">839</span><span id="line-839">        if (inExcludedRun) {</span>
+<span class="source-line-no">840</span><span id="line-840">            changed |= sub.removeInterval(left, right, propagator);</span>
+<span class="source-line-no">841</span><span id="line-841">        }</span>
+<span class="source-line-no">842</span><span id="line-842">        return changed;</span>
+<span class="source-line-no">843</span><span id="line-843">    }</span>
+<span class="source-line-no">844</span><span id="line-844"></span>
+<span class="source-line-no">845</span><span id="line-845">    /**</span>
+<span class="source-line-no">846</span><span id="line-846">     * Removes every element in an integer's domain that is not in the set's</span>
+<span class="source-line-no">847</span><span id="line-847">     * envelope.</span>
+<span class="source-line-no">848</span><span id="line-848">     *</span>
+<span class="source-line-no">849</span><span id="line-849">     * @param sub the subset</span>
+<span class="source-line-no">850</span><span id="line-850">     * @param sup the superset</span>
+<span class="source-line-no">851</span><span id="line-851">     * @param propagator the propagator</span>
+<span class="source-line-no">852</span><span id="line-852">     * @throws ContradictionException</span>
+<span class="source-line-no">853</span><span id="line-853">     * @return {@code true} if a variable has been changed, {@code false}</span>
+<span class="source-line-no">854</span><span id="line-854">     * otherwise</span>
+<span class="source-line-no">855</span><span id="line-855">     */</span>
+<span class="source-line-no">856</span><span id="line-856">    public static boolean domSubsetEnv(IntVar sub, SetVar sup, ICause propagator) throws ContradictionException {</span>
+<span class="source-line-no">857</span><span id="line-857">        return domSubsetISet(sub, sup.getUB(), propagator);</span>
+<span class="source-line-no">858</span><span id="line-858">    }</span>
+<span class="source-line-no">859</span><span id="line-859"></span>
+<span class="source-line-no">860</span><span id="line-860">    /**</span>
+<span class="source-line-no">861</span><span id="line-861">     * Removes every element in an integer's domain that is not in the set's</span>
+<span class="source-line-no">862</span><span id="line-862">     * kernel.</span>
+<span class="source-line-no">863</span><span id="line-863">     *</span>
+<span class="source-line-no">864</span><span id="line-864">     * @param sub the subset</span>
+<span class="source-line-no">865</span><span id="line-865">     * @param sup the superset</span>
+<span class="source-line-no">866</span><span id="line-866">     * @param propagator the propagator</span>
+<span class="source-line-no">867</span><span id="line-867">     * @throws ContradictionException</span>
+<span class="source-line-no">868</span><span id="line-868">     * @return {@code true} if a variable has been changed, {@code false}</span>
+<span class="source-line-no">869</span><span id="line-869">     * otherwise</span>
+<span class="source-line-no">870</span><span id="line-870">     */</span>
+<span class="source-line-no">871</span><span id="line-871">    public static boolean domSubsetKer(IntVar sub, SetVar sup, ICause propagator) throws ContradictionException {</span>
+<span class="source-line-no">872</span><span id="line-872">        return domSubsetISet(sub, sup.getLB(), propagator);</span>
+<span class="source-line-no">873</span><span id="line-873">    }</span>
+<span class="source-line-no">874</span><span id="line-874"></span>
+<span class="source-line-no">875</span><span id="line-875">    /**</span>
+<span class="source-line-no">876</span><span id="line-876">     * Removes every element in a set's envelope that is not in the set.</span>
+<span class="source-line-no">877</span><span id="line-877">     *</span>
+<span class="source-line-no">878</span><span id="line-878">     * @param sub the subset</span>
+<span class="source-line-no">879</span><span id="line-879">     * @param sup the superset</span>
+<span class="source-line-no">880</span><span id="line-880">     * @param propagator the propagator</span>
+<span class="source-line-no">881</span><span id="line-881">     * @throws ContradictionException</span>
+<span class="source-line-no">882</span><span id="line-882">     * @return {@code true} if a variable has been changed, {@code false}</span>
+<span class="source-line-no">883</span><span id="line-883">     * otherwise</span>
+<span class="source-line-no">884</span><span id="line-884">     */</span>
+<span class="source-line-no">885</span><span id="line-885">    public static boolean envSubsetSet(SetVar sub, TIntSet sup, ICause propagator) throws ContradictionException {</span>
+<span class="source-line-no">886</span><span id="line-886">        boolean changed = false;</span>
+<span class="source-line-no">887</span><span id="line-887">        ISetIterator iter = sub.getUB().iterator();</span>
+<span class="source-line-no">888</span><span id="line-888">        while (iter.hasNext()) {</span>
+<span class="source-line-no">889</span><span id="line-889">            int val = iter.nextInt();</span>
+<span class="source-line-no">890</span><span id="line-890">            if (!sup.contains(val)) {</span>
+<span class="source-line-no">891</span><span id="line-891">                changed |= sub.remove(val, propagator);</span>
+<span class="source-line-no">892</span><span id="line-892">            }</span>
+<span class="source-line-no">893</span><span id="line-893">        }</span>
+<span class="source-line-no">894</span><span id="line-894">        return changed;</span>
+<span class="source-line-no">895</span><span id="line-895">    }</span>
+<span class="source-line-no">896</span><span id="line-896"></span>
+<span class="source-line-no">897</span><span id="line-897">    /**</span>
+<span class="source-line-no">898</span><span id="line-898">     * Removes every element in a set's envelope that is not in the integer's</span>
+<span class="source-line-no">899</span><span id="line-899">     * domain.</span>
+<span class="source-line-no">900</span><span id="line-900">     *</span>
+<span class="source-line-no">901</span><span id="line-901">     * @param sub the subset</span>
+<span class="source-line-no">902</span><span id="line-902">     * @param sup the superset</span>
+<span class="source-line-no">903</span><span id="line-903">     * @param propagator the propagator</span>
+<span class="source-line-no">904</span><span id="line-904">     * @throws ContradictionException</span>
+<span class="source-line-no">905</span><span id="line-905">     * @return {@code true} if a variable has been changed, {@code false}</span>
+<span class="source-line-no">906</span><span id="line-906">     * otherwise</span>
+<span class="source-line-no">907</span><span id="line-907">     */</span>
+<span class="source-line-no">908</span><span id="line-908">    public static boolean envSubsetDom(SetVar sub, IntVar sup, ICause propagator) throws ContradictionException {</span>
+<span class="source-line-no">909</span><span id="line-909">        boolean changed = false;</span>
+<span class="source-line-no">910</span><span id="line-910">        ISetIterator iter = sub.getUB().iterator();</span>
+<span class="source-line-no">911</span><span id="line-911">        while (iter.hasNext()) {</span>
+<span class="source-line-no">912</span><span id="line-912">            int val = iter.nextInt();</span>
+<span class="source-line-no">913</span><span id="line-913">            if (!sup.contains(val)) {</span>
+<span class="source-line-no">914</span><span id="line-914">                changed |= sub.remove(val, propagator);</span>
+<span class="source-line-no">915</span><span id="line-915">            }</span>
+<span class="source-line-no">916</span><span id="line-916">        }</span>
+<span class="source-line-no">917</span><span id="line-917">        return changed;</span>
+<span class="source-line-no">918</span><span id="line-918">    }</span>
+<span class="source-line-no">919</span><span id="line-919"></span>
+<span class="source-line-no">920</span><span id="line-920">    /**</span>
+<span class="source-line-no">921</span><span id="line-921">     * Removes every element in a set's envelope that is not in the other set's</span>
+<span class="source-line-no">922</span><span id="line-922">     * envelope.</span>
+<span class="source-line-no">923</span><span id="line-923">     *</span>
+<span class="source-line-no">924</span><span id="line-924">     * @param sub the subset</span>
+<span class="source-line-no">925</span><span id="line-925">     * @param sup the superset</span>
+<span class="source-line-no">926</span><span id="line-926">     * @param propagator the propagator</span>
+<span class="source-line-no">927</span><span id="line-927">     * @throws ContradictionException</span>
+<span class="source-line-no">928</span><span id="line-928">     * @return {@code true} if a variable has been changed, {@code false}</span>
+<span class="source-line-no">929</span><span id="line-929">     * otherwise</span>
+<span class="source-line-no">930</span><span id="line-930">     */</span>
+<span class="source-line-no">931</span><span id="line-931">    public static boolean envSubsetEnv(SetVar sub, SetVar sup, ICause propagator) throws ContradictionException {</span>
+<span class="source-line-no">932</span><span id="line-932">        boolean changed = false;</span>
+<span class="source-line-no">933</span><span id="line-933">        ISetIterator iter = sub.getUB().iterator();</span>
+<span class="source-line-no">934</span><span id="line-934">        while (iter.hasNext()) {</span>
+<span class="source-line-no">935</span><span id="line-935">            int val = iter.nextInt();</span>
+<span class="source-line-no">936</span><span id="line-936">            if (!sup.getUB().contains(val)) {</span>
+<span class="source-line-no">937</span><span id="line-937">                changed |= sub.remove(val, propagator);</span>
+<span class="source-line-no">938</span><span id="line-938">            }</span>
+<span class="source-line-no">939</span><span id="line-939">        }</span>
+<span class="source-line-no">940</span><span id="line-940">        return changed;</span>
+<span class="source-line-no">941</span><span id="line-941">    }</span>
+<span class="source-line-no">942</span><span id="line-942"></span>
+<span class="source-line-no">943</span><span id="line-943">    /**</span>
+<span class="source-line-no">944</span><span id="line-944">     * Removes every element in a set's envelope that is not in the set's</span>
+<span class="source-line-no">945</span><span id="line-945">     * kernel.</span>
+<span class="source-line-no">946</span><span id="line-946">     *</span>
+<span class="source-line-no">947</span><span id="line-947">     * @param sub the subset</span>
+<span class="source-line-no">948</span><span id="line-948">     * @param sup the superset</span>
+<span class="source-line-no">949</span><span id="line-949">     * @param propagator the propagator</span>
+<span class="source-line-no">950</span><span id="line-950">     * @throws ContradictionException</span>
+<span class="source-line-no">951</span><span id="line-951">     * @return {@code true} if a variable has been changed, {@code false}</span>
+<span class="source-line-no">952</span><span id="line-952">     * otherwise</span>
+<span class="source-line-no">953</span><span id="line-953">     */</span>
+<span class="source-line-no">954</span><span id="line-954">    public static boolean envSubsetKer(SetVar sub, SetVar sup, ICause propagator) throws ContradictionException {</span>
+<span class="source-line-no">955</span><span id="line-955">        boolean changed = false;</span>
+<span class="source-line-no">956</span><span id="line-956">        ISetIterator iter = sub.getUB().iterator();</span>
+<span class="source-line-no">957</span><span id="line-957">        while (iter.hasNext()) {</span>
+<span class="source-line-no">958</span><span id="line-958">            int i = iter.nextInt();</span>
+<span class="source-line-no">959</span><span id="line-959">            if (!sup.getLB().contains(i)) {</span>
+<span class="source-line-no">960</span><span id="line-960">                changed |= sub.remove(i, propagator);</span>
+<span class="source-line-no">961</span><span id="line-961">            }</span>
+<span class="source-line-no">962</span><span id="line-962">        }</span>
+<span class="source-line-no">963</span><span id="line-963">        return changed;</span>
+<span class="source-line-no">964</span><span id="line-964">    }</span>
+<span class="source-line-no">965</span><span id="line-965"></span>
+<span class="source-line-no">966</span><span id="line-966">    /**</span>
+<span class="source-line-no">967</span><span id="line-967">     * Adds every element in a set's kernel to the other set's kernel.</span>
+<span class="source-line-no">968</span><span id="line-968">     *</span>
+<span class="source-line-no">969</span><span id="line-969">     * @param sub the subset</span>
+<span class="source-line-no">970</span><span id="line-970">     * @param sup the superset</span>
+<span class="source-line-no">971</span><span id="line-971">     * @param propagator the propagator</span>
+<span class="source-line-no">972</span><span id="line-972">     * @throws ContradictionException</span>
+<span class="source-line-no">973</span><span id="line-973">     * @return {@code true} if a variable has been changed, {@code false}</span>
+<span class="source-line-no">974</span><span id="line-974">     * otherwise</span>
+<span class="source-line-no">975</span><span id="line-975">     */</span>
+<span class="source-line-no">976</span><span id="line-976">    public static boolean kerSubsetKer(SetVar sub, SetVar sup, ICause propagator) throws ContradictionException {</span>
+<span class="source-line-no">977</span><span id="line-977">        boolean changed = false;</span>
+<span class="source-line-no">978</span><span id="line-978">        ISetIterator iter = sub.getLB().iterator();</span>
+<span class="source-line-no">979</span><span id="line-979">        while (iter.hasNext()) {</span>
+<span class="source-line-no">980</span><span id="line-980">            int i = iter.nextInt();</span>
+<span class="source-line-no">981</span><span id="line-981">            changed |= sup.force(i, propagator);</span>
+<span class="source-line-no">982</span><span id="line-982">        }</span>
+<span class="source-line-no">983</span><span id="line-983">        return changed;</span>
+<span class="source-line-no">984</span><span id="line-984">    }</span>
+<span class="source-line-no">985</span><span id="line-985"></span>
+<span class="source-line-no">986</span><span id="line-986">    /**</span>
+<span class="source-line-no">987</span><span id="line-987">     * Returns the null-terminated string.</span>
+<span class="source-line-no">988</span><span id="line-988">     *</span>
+<span class="source-line-no">989</span><span id="line-989">     * @param chars the characters</span>
+<span class="source-line-no">990</span><span id="line-990">     * @return the string</span>
+<span class="source-line-no">991</span><span id="line-991">     */</span>
+<span class="source-line-no">992</span><span id="line-992">    public static String toString(IntVar[] chars) {</span>
+<span class="source-line-no">993</span><span id="line-993">        char[] string = new char[chars.length];</span>
+<span class="source-line-no">994</span><span id="line-994">        for (int i = 0; i &lt; string.length; i++) {</span>
+<span class="source-line-no">995</span><span id="line-995">            assert chars[i].isInstantiated();</span>
+<span class="source-line-no">996</span><span id="line-996">            int val = chars[i].getValue();</span>
+<span class="source-line-no">997</span><span id="line-997">            if (val &lt; Character.MIN_VALUE || val &gt; Character.MAX_VALUE) {</span>
+<span class="source-line-no">998</span><span id="line-998">                throw new IllegalArgumentException();</span>
+<span class="source-line-no">999</span><span id="line-999">            }</span>
+<span class="source-line-no">1000</span><span id="line-1000">            if (val == 0) {</span>
+<span class="source-line-no">1001</span><span id="line-1001">                return new String(string, 0, i);</span>
+<span class="source-line-no">1002</span><span id="line-1002">            }</span>
+<span class="source-line-no">1003</span><span id="line-1003">            string[i] = (char) val;</span>
+<span class="source-line-no">1004</span><span id="line-1004">        }</span>
+<span class="source-line-no">1005</span><span id="line-1005">        return new String(string);</span>
+<span class="source-line-no">1006</span><span id="line-1006">    }</span>
+<span class="source-line-no">1007</span><span id="line-1007">}</span>
 
 
 

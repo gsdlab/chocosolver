@@ -458,119 +458,146 @@
 <span class="source-line-no">445</span><span id="line-445">        }</span>
 <span class="source-line-no">446</span><span id="line-446">        switch (ast.op()) {</span>
 <span class="source-line-no">447</span><span id="line-447">            case Add:</span>
-<span class="source-line-no">448</span><span id="line-448">                return Optional.of(Domains.constantDomain(Util.sum(operands)));</span>
-<span class="source-line-no">449</span><span id="line-449">            case Sub:</span>
-<span class="source-line-no">450</span><span id="line-450">                int difference = operands[0];</span>
-<span class="source-line-no">451</span><span id="line-451">                for (int i = 1; i &lt; operands.length; i++) {</span>
-<span class="source-line-no">452</span><span id="line-452">                    difference -= operands[i];</span>
-<span class="source-line-no">453</span><span id="line-453">                }</span>
-<span class="source-line-no">454</span><span id="line-454">                return Optional.of(Domains.constantDomain(difference));</span>
-<span class="source-line-no">455</span><span id="line-455">            case Mul:</span>
-<span class="source-line-no">456</span><span id="line-456">                int product = 1;</span>
-<span class="source-line-no">457</span><span id="line-457">                for (int operand : operands) {</span>
-<span class="source-line-no">458</span><span id="line-458">                    product *= operand;</span>
-<span class="source-line-no">459</span><span id="line-459">                }</span>
-<span class="source-line-no">460</span><span id="line-460">                return Optional.of(Domains.constantDomain(product));</span>
-<span class="source-line-no">461</span><span id="line-461">            case Div:</span>
-<span class="source-line-no">462</span><span id="line-462">                int quotient = operands[0];</span>
-<span class="source-line-no">463</span><span id="line-463">                for (int i = 1; i &lt; operands.length; i++) {</span>
-<span class="source-line-no">464</span><span id="line-464">                    quotient /= operands[i];</span>
-<span class="source-line-no">465</span><span id="line-465">                }</span>
-<span class="source-line-no">466</span><span id="line-466">                return Optional.of(Domains.constantDomain(quotient));</span>
-<span class="source-line-no">467</span><span id="line-467">            default:</span>
-<span class="source-line-no">468</span><span id="line-468">                return Optional.empty();</span>
-<span class="source-line-no">469</span><span id="line-469">        }</span>
-<span class="source-line-no">470</span><span id="line-470">    }</span>
-<span class="source-line-no">471</span><span id="line-471"></span>
-<span class="source-line-no">472</span><span id="line-472">    private Optional&lt;Domain&gt; asDomain(AstMinus ast, AstClafer context, Oracle oracle) {</span>
-<span class="source-line-no">473</span><span id="line-473">        Optional&lt;Domain&gt; left = asDomain(ast.expr(), context, oracle);</span>
-<span class="source-line-no">474</span><span id="line-474">        return left.map(Domain::minus);</span>
-<span class="source-line-no">475</span><span id="line-475">    }</span>
-<span class="source-line-no">476</span><span id="line-476"></span>
-<span class="source-line-no">477</span><span id="line-477">    private Optional&lt;Domain&gt; asDomain(AstUnion ast, AstClafer context, Oracle oracle) {</span>
-<span class="source-line-no">478</span><span id="line-478">        Optional&lt;Domain&gt; left = asDomain(ast.left(), context, oracle);</span>
-<span class="source-line-no">479</span><span id="line-479">        if (left.isPresent()) {</span>
-<span class="source-line-no">480</span><span id="line-480">            Optional&lt;Domain&gt; right = asDomain(ast.right(), context, oracle);</span>
-<span class="source-line-no">481</span><span id="line-481">            if (right.isPresent()) {</span>
-<span class="source-line-no">482</span><span id="line-482">                return Optional.of(left.get().union(right.get()));</span>
-<span class="source-line-no">483</span><span id="line-483">            }</span>
-<span class="source-line-no">484</span><span id="line-484">        }</span>
-<span class="source-line-no">485</span><span id="line-485">        return Optional.empty();</span>
-<span class="source-line-no">486</span><span id="line-486">    }</span>
-<span class="source-line-no">487</span><span id="line-487"></span>
-<span class="source-line-no">488</span><span id="line-488">    private Optional&lt;Domain&gt; asDomain(AstTernary ast, AstClafer context, Oracle oracle) {</span>
-<span class="source-line-no">489</span><span id="line-489">        Optional&lt;Domain&gt; consequent = asDomain(ast.consequent(), context, oracle);</span>
-<span class="source-line-no">490</span><span id="line-490">        if (consequent.isPresent()) {</span>
-<span class="source-line-no">491</span><span id="line-491">            Optional&lt;Domain&gt; alternative = asDomain(ast.alternative(), context, oracle);</span>
-<span class="source-line-no">492</span><span id="line-492">            if (alternative.isPresent()) {</span>
-<span class="source-line-no">493</span><span id="line-493">                return Optional.of(consequent.get().union(alternative.get()));</span>
-<span class="source-line-no">494</span><span id="line-494">            }</span>
-<span class="source-line-no">495</span><span id="line-495">        }</span>
-<span class="source-line-no">496</span><span id="line-496">        return Optional.empty();</span>
+<span class="source-line-no">448</span><span id="line-448">                long sum = 0L;</span>
+<span class="source-line-no">449</span><span id="line-449">                for (int operand : operands) {</span>
+<span class="source-line-no">450</span><span id="line-450">                    try {</span>
+<span class="source-line-no">451</span><span id="line-451">                        sum = Math.addExact(sum, (long) operand);</span>
+<span class="source-line-no">452</span><span id="line-452">                    } catch (ArithmeticException e) {</span>
+<span class="source-line-no">453</span><span id="line-453">                        return Optional.empty();</span>
+<span class="source-line-no">454</span><span id="line-454">                    }</span>
+<span class="source-line-no">455</span><span id="line-455">                }</span>
+<span class="source-line-no">456</span><span id="line-456">                return sum &gt;= Integer.MIN_VALUE &amp;&amp; sum &lt; Integer.MAX_VALUE</span>
+<span class="source-line-no">457</span><span id="line-457">                        ? Optional.of(Domains.constantDomain((int) sum))</span>
+<span class="source-line-no">458</span><span id="line-458">                        : Optional.empty();</span>
+<span class="source-line-no">459</span><span id="line-459">            case Sub:</span>
+<span class="source-line-no">460</span><span id="line-460">                long difference = operands[0];</span>
+<span class="source-line-no">461</span><span id="line-461">                for (int i = 1; i &lt; operands.length; i++) {</span>
+<span class="source-line-no">462</span><span id="line-462">                    try {</span>
+<span class="source-line-no">463</span><span id="line-463">                        difference = Math.subtractExact(difference, (long) operands[i]);</span>
+<span class="source-line-no">464</span><span id="line-464">                    } catch (ArithmeticException e) {</span>
+<span class="source-line-no">465</span><span id="line-465">                        return Optional.empty();</span>
+<span class="source-line-no">466</span><span id="line-466">                    }</span>
+<span class="source-line-no">467</span><span id="line-467">                }</span>
+<span class="source-line-no">468</span><span id="line-468">                return difference &gt;= Integer.MIN_VALUE &amp;&amp; difference &lt; Integer.MAX_VALUE</span>
+<span class="source-line-no">469</span><span id="line-469">                        ? Optional.of(Domains.constantDomain((int) difference))</span>
+<span class="source-line-no">470</span><span id="line-470">                        : Optional.empty();</span>
+<span class="source-line-no">471</span><span id="line-471">            case Mul:</span>
+<span class="source-line-no">472</span><span id="line-472">                long product = 1L;</span>
+<span class="source-line-no">473</span><span id="line-473">                for (int operand : operands) {</span>
+<span class="source-line-no">474</span><span id="line-474">                    try {</span>
+<span class="source-line-no">475</span><span id="line-475">                        product = Math.multiplyExact(product, (long) operand);</span>
+<span class="source-line-no">476</span><span id="line-476">                    } catch (ArithmeticException e) {</span>
+<span class="source-line-no">477</span><span id="line-477">                        return Optional.empty();</span>
+<span class="source-line-no">478</span><span id="line-478">                    }</span>
+<span class="source-line-no">479</span><span id="line-479">                }</span>
+<span class="source-line-no">480</span><span id="line-480">                return product &gt;= Integer.MIN_VALUE &amp;&amp; product &lt; Integer.MAX_VALUE</span>
+<span class="source-line-no">481</span><span id="line-481">                        ? Optional.of(Domains.constantDomain((int) product))</span>
+<span class="source-line-no">482</span><span id="line-482">                        : Optional.empty();</span>
+<span class="source-line-no">483</span><span id="line-483">            case Div:</span>
+<span class="source-line-no">484</span><span id="line-484">                long quotient = operands[0];</span>
+<span class="source-line-no">485</span><span id="line-485">                for (int i = 1; i &lt; operands.length; i++) {</span>
+<span class="source-line-no">486</span><span id="line-486">                    if (operands[i] == 0) {</span>
+<span class="source-line-no">487</span><span id="line-487">                        return Optional.empty();</span>
+<span class="source-line-no">488</span><span id="line-488">                    }</span>
+<span class="source-line-no">489</span><span id="line-489">                    quotient /= operands[i];</span>
+<span class="source-line-no">490</span><span id="line-490">                }</span>
+<span class="source-line-no">491</span><span id="line-491">                return quotient &gt;= Integer.MIN_VALUE &amp;&amp; quotient &lt; Integer.MAX_VALUE</span>
+<span class="source-line-no">492</span><span id="line-492">                        ? Optional.of(Domains.constantDomain((int) quotient))</span>
+<span class="source-line-no">493</span><span id="line-493">                        : Optional.empty();</span>
+<span class="source-line-no">494</span><span id="line-494">            default:</span>
+<span class="source-line-no">495</span><span id="line-495">                return Optional.empty();</span>
+<span class="source-line-no">496</span><span id="line-496">        }</span>
 <span class="source-line-no">497</span><span id="line-497">    }</span>
 <span class="source-line-no">498</span><span id="line-498"></span>
-<span class="source-line-no">499</span><span id="line-499">    private Optional&lt;Domain&gt; asDomain(AstUpcast ast, AstClafer context, Oracle oracle) {</span>
-<span class="source-line-no">500</span><span id="line-500">        Optional&lt;Domain&gt; base = asDomain(ast.base(), context, oracle);</span>
-<span class="source-line-no">501</span><span id="line-501">        if (base.isPresent()) {</span>
-<span class="source-line-no">502</span><span id="line-502">            int offset = analysis.getOffset(</span>
-<span class="source-line-no">503</span><span id="line-503">                    ast.target().getClaferType(),</span>
-<span class="source-line-no">504</span><span id="line-504">                    analysis.getType(ast.base()).getClaferType());</span>
-<span class="source-line-no">505</span><span id="line-505">            return Optional.of(base.get().offset(offset));</span>
-<span class="source-line-no">506</span><span id="line-506">        }</span>
-<span class="source-line-no">507</span><span id="line-507">        return Optional.empty();</span>
-<span class="source-line-no">508</span><span id="line-508">    }</span>
-<span class="source-line-no">509</span><span id="line-509"></span>
-<span class="source-line-no">510</span><span id="line-510">    private class LocalPath extends Path {</span>
-<span class="source-line-no">511</span><span id="line-511"></span>
-<span class="source-line-no">512</span><span id="line-512">        public LocalPath(Concept... steps) {</span>
-<span class="source-line-no">513</span><span id="line-513">            super(steps);</span>
-<span class="source-line-no">514</span><span id="line-514">        }</span>
-<span class="source-line-no">515</span><span id="line-515"></span>
-<span class="source-line-no">516</span><span id="line-516">        @Override</span>
-<span class="source-line-no">517</span><span id="line-517">        protected Path newPath(Concept... steps) {</span>
-<span class="source-line-no">518</span><span id="line-518">            return new LocalPath(steps);</span>
-<span class="source-line-no">519</span><span id="line-519">        }</span>
-<span class="source-line-no">520</span><span id="line-520">    }</span>
-<span class="source-line-no">521</span><span id="line-521"></span>
-<span class="source-line-no">522</span><span id="line-522">    private static class Conjunction {</span>
-<span class="source-line-no">523</span><span id="line-523"></span>
-<span class="source-line-no">524</span><span id="line-524">        final List&lt;Either&lt;Subset, Equal&gt;&gt; paths;</span>
+<span class="source-line-no">499</span><span id="line-499">    private Optional&lt;Domain&gt; asDomain(AstMinus ast, AstClafer context, Oracle oracle) {</span>
+<span class="source-line-no">500</span><span id="line-500">        Optional&lt;Domain&gt; left = asDomain(ast.expr(), context, oracle);</span>
+<span class="source-line-no">501</span><span id="line-501">        return left.map(Domain::minus);</span>
+<span class="source-line-no">502</span><span id="line-502">    }</span>
+<span class="source-line-no">503</span><span id="line-503"></span>
+<span class="source-line-no">504</span><span id="line-504">    private Optional&lt;Domain&gt; asDomain(AstUnion ast, AstClafer context, Oracle oracle) {</span>
+<span class="source-line-no">505</span><span id="line-505">        Optional&lt;Domain&gt; left = asDomain(ast.left(), context, oracle);</span>
+<span class="source-line-no">506</span><span id="line-506">        if (left.isPresent()) {</span>
+<span class="source-line-no">507</span><span id="line-507">            Optional&lt;Domain&gt; right = asDomain(ast.right(), context, oracle);</span>
+<span class="source-line-no">508</span><span id="line-508">            if (right.isPresent()) {</span>
+<span class="source-line-no">509</span><span id="line-509">                return Optional.of(left.get().union(right.get()));</span>
+<span class="source-line-no">510</span><span id="line-510">            }</span>
+<span class="source-line-no">511</span><span id="line-511">        }</span>
+<span class="source-line-no">512</span><span id="line-512">        return Optional.empty();</span>
+<span class="source-line-no">513</span><span id="line-513">    }</span>
+<span class="source-line-no">514</span><span id="line-514"></span>
+<span class="source-line-no">515</span><span id="line-515">    private Optional&lt;Domain&gt; asDomain(AstTernary ast, AstClafer context, Oracle oracle) {</span>
+<span class="source-line-no">516</span><span id="line-516">        Optional&lt;Domain&gt; consequent = asDomain(ast.consequent(), context, oracle);</span>
+<span class="source-line-no">517</span><span id="line-517">        if (consequent.isPresent()) {</span>
+<span class="source-line-no">518</span><span id="line-518">            Optional&lt;Domain&gt; alternative = asDomain(ast.alternative(), context, oracle);</span>
+<span class="source-line-no">519</span><span id="line-519">            if (alternative.isPresent()) {</span>
+<span class="source-line-no">520</span><span id="line-520">                return Optional.of(consequent.get().union(alternative.get()));</span>
+<span class="source-line-no">521</span><span id="line-521">            }</span>
+<span class="source-line-no">522</span><span id="line-522">        }</span>
+<span class="source-line-no">523</span><span id="line-523">        return Optional.empty();</span>
+<span class="source-line-no">524</span><span id="line-524">    }</span>
 <span class="source-line-no">525</span><span id="line-525"></span>
-<span class="source-line-no">526</span><span id="line-526">        Conjunction(List&lt;Either&lt;Subset, Equal&gt;&gt; paths) {</span>
-<span class="source-line-no">527</span><span id="line-527">            this.paths = paths;</span>
-<span class="source-line-no">528</span><span id="line-528">        }</span>
-<span class="source-line-no">529</span><span id="line-529">    }</span>
-<span class="source-line-no">530</span><span id="line-530"></span>
-<span class="source-line-no">531</span><span id="line-531">    private static class Disjunction {</span>
-<span class="source-line-no">532</span><span id="line-532"></span>
-<span class="source-line-no">533</span><span id="line-533">        final List&lt;Conjunction&gt; conjunctions;</span>
-<span class="source-line-no">534</span><span id="line-534"></span>
-<span class="source-line-no">535</span><span id="line-535">        public Disjunction(List&lt;Conjunction&gt; conjunctions) {</span>
-<span class="source-line-no">536</span><span id="line-536">            this.conjunctions = conjunctions;</span>
-<span class="source-line-no">537</span><span id="line-537">        }</span>
-<span class="source-line-no">538</span><span id="line-538">    }</span>
-<span class="source-line-no">539</span><span id="line-539"></span>
-<span class="source-line-no">540</span><span id="line-540">    private static class Subset {</span>
-<span class="source-line-no">541</span><span id="line-541"></span>
-<span class="source-line-no">542</span><span id="line-542">        final Path sub;</span>
-<span class="source-line-no">543</span><span id="line-543">        final Domain sup;</span>
-<span class="source-line-no">544</span><span id="line-544"></span>
-<span class="source-line-no">545</span><span id="line-545">        Subset(Path sub, Domain sup) {</span>
-<span class="source-line-no">546</span><span id="line-546">            this.sub = sub;</span>
-<span class="source-line-no">547</span><span id="line-547">            this.sup = sup;</span>
-<span class="source-line-no">548</span><span id="line-548">        }</span>
-<span class="source-line-no">549</span><span id="line-549">    }</span>
+<span class="source-line-no">526</span><span id="line-526">    private Optional&lt;Domain&gt; asDomain(AstUpcast ast, AstClafer context, Oracle oracle) {</span>
+<span class="source-line-no">527</span><span id="line-527">        Optional&lt;Domain&gt; base = asDomain(ast.base(), context, oracle);</span>
+<span class="source-line-no">528</span><span id="line-528">        if (base.isPresent()) {</span>
+<span class="source-line-no">529</span><span id="line-529">            int offset = analysis.getOffset(</span>
+<span class="source-line-no">530</span><span id="line-530">                    ast.target().getClaferType(),</span>
+<span class="source-line-no">531</span><span id="line-531">                    analysis.getType(ast.base()).getClaferType());</span>
+<span class="source-line-no">532</span><span id="line-532">            return Optional.of(base.get().offset(offset));</span>
+<span class="source-line-no">533</span><span id="line-533">        }</span>
+<span class="source-line-no">534</span><span id="line-534">        return Optional.empty();</span>
+<span class="source-line-no">535</span><span id="line-535">    }</span>
+<span class="source-line-no">536</span><span id="line-536"></span>
+<span class="source-line-no">537</span><span id="line-537">    private class LocalPath extends Path {</span>
+<span class="source-line-no">538</span><span id="line-538"></span>
+<span class="source-line-no">539</span><span id="line-539">        public LocalPath(Concept... steps) {</span>
+<span class="source-line-no">540</span><span id="line-540">            super(steps);</span>
+<span class="source-line-no">541</span><span id="line-541">        }</span>
+<span class="source-line-no">542</span><span id="line-542"></span>
+<span class="source-line-no">543</span><span id="line-543">        @Override</span>
+<span class="source-line-no">544</span><span id="line-544">        protected Path newPath(Concept... steps) {</span>
+<span class="source-line-no">545</span><span id="line-545">            return new LocalPath(steps);</span>
+<span class="source-line-no">546</span><span id="line-546">        }</span>
+<span class="source-line-no">547</span><span id="line-547">    }</span>
+<span class="source-line-no">548</span><span id="line-548"></span>
+<span class="source-line-no">549</span><span id="line-549">    private static class Conjunction {</span>
 <span class="source-line-no">550</span><span id="line-550"></span>
-<span class="source-line-no">551</span><span id="line-551">    private static class Equal {</span>
+<span class="source-line-no">551</span><span id="line-551">        final List&lt;Either&lt;Subset, Equal&gt;&gt; paths;</span>
 <span class="source-line-no">552</span><span id="line-552"></span>
-<span class="source-line-no">553</span><span id="line-553">        final Path p1, p2;</span>
-<span class="source-line-no">554</span><span id="line-554"></span>
-<span class="source-line-no">555</span><span id="line-555">        Equal(Path p1, Path p2) {</span>
-<span class="source-line-no">556</span><span id="line-556">            this.p1 = p1;</span>
-<span class="source-line-no">557</span><span id="line-557">            this.p2 = p2;</span>
-<span class="source-line-no">558</span><span id="line-558">        }</span>
-<span class="source-line-no">559</span><span id="line-559">    }</span>
-<span class="source-line-no">560</span><span id="line-560">}</span>
+<span class="source-line-no">553</span><span id="line-553">        Conjunction(List&lt;Either&lt;Subset, Equal&gt;&gt; paths) {</span>
+<span class="source-line-no">554</span><span id="line-554">            this.paths = paths;</span>
+<span class="source-line-no">555</span><span id="line-555">        }</span>
+<span class="source-line-no">556</span><span id="line-556">    }</span>
+<span class="source-line-no">557</span><span id="line-557"></span>
+<span class="source-line-no">558</span><span id="line-558">    private static class Disjunction {</span>
+<span class="source-line-no">559</span><span id="line-559"></span>
+<span class="source-line-no">560</span><span id="line-560">        final List&lt;Conjunction&gt; conjunctions;</span>
+<span class="source-line-no">561</span><span id="line-561"></span>
+<span class="source-line-no">562</span><span id="line-562">        public Disjunction(List&lt;Conjunction&gt; conjunctions) {</span>
+<span class="source-line-no">563</span><span id="line-563">            this.conjunctions = conjunctions;</span>
+<span class="source-line-no">564</span><span id="line-564">        }</span>
+<span class="source-line-no">565</span><span id="line-565">    }</span>
+<span class="source-line-no">566</span><span id="line-566"></span>
+<span class="source-line-no">567</span><span id="line-567">    private static class Subset {</span>
+<span class="source-line-no">568</span><span id="line-568"></span>
+<span class="source-line-no">569</span><span id="line-569">        final Path sub;</span>
+<span class="source-line-no">570</span><span id="line-570">        final Domain sup;</span>
+<span class="source-line-no">571</span><span id="line-571"></span>
+<span class="source-line-no">572</span><span id="line-572">        Subset(Path sub, Domain sup) {</span>
+<span class="source-line-no">573</span><span id="line-573">            this.sub = sub;</span>
+<span class="source-line-no">574</span><span id="line-574">            this.sup = sup;</span>
+<span class="source-line-no">575</span><span id="line-575">        }</span>
+<span class="source-line-no">576</span><span id="line-576">    }</span>
+<span class="source-line-no">577</span><span id="line-577"></span>
+<span class="source-line-no">578</span><span id="line-578">    private static class Equal {</span>
+<span class="source-line-no">579</span><span id="line-579"></span>
+<span class="source-line-no">580</span><span id="line-580">        final Path p1, p2;</span>
+<span class="source-line-no">581</span><span id="line-581"></span>
+<span class="source-line-no">582</span><span id="line-582">        Equal(Path p1, Path p2) {</span>
+<span class="source-line-no">583</span><span id="line-583">            this.p1 = p1;</span>
+<span class="source-line-no">584</span><span id="line-584">            this.p2 = p2;</span>
+<span class="source-line-no">585</span><span id="line-585">        }</span>
+<span class="source-line-no">586</span><span id="line-586">    }</span>
+<span class="source-line-no">587</span><span id="line-587">}</span>
 
 
 

@@ -160,73 +160,78 @@
 <span class="source-line-no">147</span><span id="line-147">                c.add(e.then());</span>
 <span class="source-line-no">148</span><span id="line-148">                c.add(e.otherwise());</span>
 <span class="source-line-no">149</span><span id="line-149">            }</span>
-<span class="source-line-no">150</span><span id="line-150">            case Quantified e -&gt; {</span>
-<span class="source-line-no">151</span><span id="line-151">                c.addAll(e.decls());</span>
-<span class="source-line-no">152</span><span id="line-152">                c.add(e.body());</span>
-<span class="source-line-no">153</span><span id="line-153">            }</span>
-<span class="source-line-no">154</span><span id="line-154">            case QuantifiedSet e -&gt; c.add(e.set());</span>
-<span class="source-line-no">155</span><span id="line-155">            case Call e -&gt; c.addAll(e.args());</span>
-<span class="source-line-no">156</span><span id="line-156">            case RelationOf e -&gt; c.add(e.clafer());</span>
-<span class="source-line-no">157</span><span id="line-157">            case Cast e -&gt; {</span>
-<span class="source-line-no">158</span><span id="line-158">                c.add(e.base());</span>
-<span class="source-line-no">159</span><span id="line-159">                c.addAll(e.type());</span>
-<span class="source-line-no">160</span><span id="line-160">            }</span>
-<span class="source-line-no">161</span><span id="line-161">            case Connected e -&gt; {</span>
-<span class="source-line-no">162</span><span id="line-162">                c.add(e.nodes());</span>
-<span class="source-line-no">163</span><span id="line-163">                c.add(e.relation());</span>
-<span class="source-line-no">164</span><span id="line-164">            }</span>
-<span class="source-line-no">165</span><span id="line-165">            case ConstantSet e -&gt; c.addAll(e.type());</span>
-<span class="source-line-no">166</span><span id="line-166">            case Temporal e -&gt; c.addAll(e.args());</span>
-<span class="source-line-no">167</span><span id="line-167">            case Anchor e -&gt; c.add(e.body());</span>
-<span class="source-line-no">168</span><span id="line-168">            case Pattern e -&gt; c.addAll(e.args());</span>
-<span class="source-line-no">169</span><span id="line-169">            case Transition e -&gt; {</span>
-<span class="source-line-no">170</span><span id="line-170">                c.add(e.from());</span>
-<span class="source-line-no">171</span><span id="line-171">                e.guard().ifPresent(c::add);</span>
-<span class="source-line-no">172</span><span id="line-172">                c.add(e.to());</span>
-<span class="source-line-no">173</span><span id="line-173">            }</span>
-<span class="source-line-no">174</span><span id="line-174">            case This e -&gt; {</span>
-<span class="source-line-no">175</span><span id="line-175">            }</span>
-<span class="source-line-no">176</span><span id="line-176">            case NameExp e -&gt; {</span>
-<span class="source-line-no">177</span><span id="line-177">            }</span>
-<span class="source-line-no">178</span><span id="line-178">            case IntLit e -&gt; {</span>
-<span class="source-line-no">179</span><span id="line-179">            }</span>
-<span class="source-line-no">180</span><span id="line-180">            case DecimalLit e -&gt; {</span>
-<span class="source-line-no">181</span><span id="line-181">            }</span>
-<span class="source-line-no">182</span><span id="line-182">            case DoubleLit e -&gt; {</span>
-<span class="source-line-no">183</span><span id="line-183">            }</span>
-<span class="source-line-no">184</span><span id="line-184">            case StringLit e -&gt; {</span>
-<span class="source-line-no">185</span><span id="line-185">            }</span>
-<span class="source-line-no">186</span><span id="line-186">            case NoClafer e -&gt; {</span>
-<span class="source-line-no">187</span><span id="line-187">            }</span>
-<span class="source-line-no">188</span><span id="line-188">            case Name e -&gt; {</span>
-<span class="source-line-no">189</span><span id="line-189">            }</span>
-<span class="source-line-no">190</span><span id="line-190">            case Card e -&gt; {</span>
-<span class="source-line-no">191</span><span id="line-191">            }</span>
-<span class="source-line-no">192</span><span id="line-192">            case Modifier e -&gt; {</span>
-<span class="source-line-no">193</span><span id="line-193">            }</span>
-<span class="source-line-no">194</span><span id="line-194">        }</span>
-<span class="source-line-no">195</span><span id="line-195">        return c;</span>
-<span class="source-line-no">196</span><span id="line-196">    }</span>
-<span class="source-line-no">197</span><span id="line-197"></span>
-<span class="source-line-no">198</span><span id="line-198">    /**</span>
-<span class="source-line-no">199</span><span id="line-199">     * @param node a node</span>
-<span class="source-line-no">200</span><span id="line-200">     * @return the first temporal node of a tree, core or rich, if any: a</span>
-<span class="source-line-no">201</span><span id="line-201">     * temporal operator, modifier, anchor, pattern or transition</span>
-<span class="source-line-no">202</span><span id="line-202">     */</span>
-<span class="source-line-no">203</span><span id="line-203">    public static Optional&lt;Node&gt; firstTemporal(Node node) {</span>
-<span class="source-line-no">204</span><span id="line-204">        if (node instanceof Temporal || node instanceof Modifier || node instanceof Anchor</span>
-<span class="source-line-no">205</span><span id="line-205">                || node instanceof Pattern || node instanceof Transition) {</span>
-<span class="source-line-no">206</span><span id="line-206">            return Optional.of(node);</span>
-<span class="source-line-no">207</span><span id="line-207">        }</span>
-<span class="source-line-no">208</span><span id="line-208">        for (Node child : children(node)) {</span>
-<span class="source-line-no">209</span><span id="line-209">            Optional&lt;Node&gt; t = firstTemporal(child);</span>
-<span class="source-line-no">210</span><span id="line-210">            if (t.isPresent()) {</span>
-<span class="source-line-no">211</span><span id="line-211">                return t;</span>
-<span class="source-line-no">212</span><span id="line-212">            }</span>
-<span class="source-line-no">213</span><span id="line-213">        }</span>
-<span class="source-line-no">214</span><span id="line-214">        return Optional.empty();</span>
-<span class="source-line-no">215</span><span id="line-215">    }</span>
-<span class="source-line-no">216</span><span id="line-216">}</span>
+<span class="source-line-no">150</span><span id="line-150">            case FilteredAggregate a -&gt; {</span>
+<span class="source-line-no">151</span><span id="line-151">                c.add(a.local()); c.add(a.domain()); c.add(a.filter()); c.add(a.body());</span>
+<span class="source-line-no">152</span><span id="line-152">            }</span>
+<span class="source-line-no">153</span><span id="line-153">            case Quantified e -&gt; {</span>
+<span class="source-line-no">154</span><span id="line-154">                c.addAll(e.decls());</span>
+<span class="source-line-no">155</span><span id="line-155">                c.add(e.body());</span>
+<span class="source-line-no">156</span><span id="line-156">            }</span>
+<span class="source-line-no">157</span><span id="line-157">            case QuantifiedSet e -&gt; c.add(e.set());</span>
+<span class="source-line-no">158</span><span id="line-158">            case Call e -&gt; c.addAll(e.args());</span>
+<span class="source-line-no">159</span><span id="line-159">            case RelationOf e -&gt; c.add(e.clafer());</span>
+<span class="source-line-no">160</span><span id="line-160">            case Cast e -&gt; {</span>
+<span class="source-line-no">161</span><span id="line-161">                c.add(e.base());</span>
+<span class="source-line-no">162</span><span id="line-162">                c.addAll(e.type());</span>
+<span class="source-line-no">163</span><span id="line-163">            }</span>
+<span class="source-line-no">164</span><span id="line-164">            case Connected e -&gt; {</span>
+<span class="source-line-no">165</span><span id="line-165">                c.add(e.nodes());</span>
+<span class="source-line-no">166</span><span id="line-166">                c.add(e.relation());</span>
+<span class="source-line-no">167</span><span id="line-167">            }</span>
+<span class="source-line-no">168</span><span id="line-168">            case ConstantSet e -&gt; c.addAll(e.type());</span>
+<span class="source-line-no">169</span><span id="line-169">            case Temporal e -&gt; c.addAll(e.args());</span>
+<span class="source-line-no">170</span><span id="line-170">            case Anchor e -&gt; c.add(e.body());</span>
+<span class="source-line-no">171</span><span id="line-171">            case Pattern e -&gt; c.addAll(e.args());</span>
+<span class="source-line-no">172</span><span id="line-172">            case Transition e -&gt; {</span>
+<span class="source-line-no">173</span><span id="line-173">                c.add(e.from());</span>
+<span class="source-line-no">174</span><span id="line-174">                e.guard().ifPresent(c::add);</span>
+<span class="source-line-no">175</span><span id="line-175">                c.add(e.to());</span>
+<span class="source-line-no">176</span><span id="line-176">            }</span>
+<span class="source-line-no">177</span><span id="line-177">            case This e -&gt; {</span>
+<span class="source-line-no">178</span><span id="line-178">            }</span>
+<span class="source-line-no">179</span><span id="line-179">            case NameExp e -&gt; {</span>
+<span class="source-line-no">180</span><span id="line-180">            }</span>
+<span class="source-line-no">181</span><span id="line-181">            case IntLit e -&gt; {</span>
+<span class="source-line-no">182</span><span id="line-182">            }</span>
+<span class="source-line-no">183</span><span id="line-183">            case BitVecLit e -&gt; {</span>
+<span class="source-line-no">184</span><span id="line-184">            }</span>
+<span class="source-line-no">185</span><span id="line-185">            case DecimalLit e -&gt; {</span>
+<span class="source-line-no">186</span><span id="line-186">            }</span>
+<span class="source-line-no">187</span><span id="line-187">            case DoubleLit e -&gt; {</span>
+<span class="source-line-no">188</span><span id="line-188">            }</span>
+<span class="source-line-no">189</span><span id="line-189">            case StringLit e -&gt; {</span>
+<span class="source-line-no">190</span><span id="line-190">            }</span>
+<span class="source-line-no">191</span><span id="line-191">            case NoClafer e -&gt; {</span>
+<span class="source-line-no">192</span><span id="line-192">            }</span>
+<span class="source-line-no">193</span><span id="line-193">            case Name e -&gt; {</span>
+<span class="source-line-no">194</span><span id="line-194">            }</span>
+<span class="source-line-no">195</span><span id="line-195">            case Card e -&gt; {</span>
+<span class="source-line-no">196</span><span id="line-196">            }</span>
+<span class="source-line-no">197</span><span id="line-197">            case Modifier e -&gt; {</span>
+<span class="source-line-no">198</span><span id="line-198">            }</span>
+<span class="source-line-no">199</span><span id="line-199">        }</span>
+<span class="source-line-no">200</span><span id="line-200">        return c;</span>
+<span class="source-line-no">201</span><span id="line-201">    }</span>
+<span class="source-line-no">202</span><span id="line-202"></span>
+<span class="source-line-no">203</span><span id="line-203">    /**</span>
+<span class="source-line-no">204</span><span id="line-204">     * @param node a node</span>
+<span class="source-line-no">205</span><span id="line-205">     * @return the first temporal node of a tree, core or rich, if any: a</span>
+<span class="source-line-no">206</span><span id="line-206">     * temporal operator, modifier, anchor, pattern or transition</span>
+<span class="source-line-no">207</span><span id="line-207">     */</span>
+<span class="source-line-no">208</span><span id="line-208">    public static Optional&lt;Node&gt; firstTemporal(Node node) {</span>
+<span class="source-line-no">209</span><span id="line-209">        if (node instanceof Temporal || node instanceof Modifier || node instanceof Anchor</span>
+<span class="source-line-no">210</span><span id="line-210">                || node instanceof Pattern || node instanceof Transition) {</span>
+<span class="source-line-no">211</span><span id="line-211">            return Optional.of(node);</span>
+<span class="source-line-no">212</span><span id="line-212">        }</span>
+<span class="source-line-no">213</span><span id="line-213">        for (Node child : children(node)) {</span>
+<span class="source-line-no">214</span><span id="line-214">            Optional&lt;Node&gt; t = firstTemporal(child);</span>
+<span class="source-line-no">215</span><span id="line-215">            if (t.isPresent()) {</span>
+<span class="source-line-no">216</span><span id="line-216">                return t;</span>
+<span class="source-line-no">217</span><span id="line-217">            }</span>
+<span class="source-line-no">218</span><span id="line-218">        }</span>
+<span class="source-line-no">219</span><span id="line-219">        return Optional.empty();</span>
+<span class="source-line-no">220</span><span id="line-220">    }</span>
+<span class="source-line-no">221</span><span id="line-221">}</span>
 
 
 

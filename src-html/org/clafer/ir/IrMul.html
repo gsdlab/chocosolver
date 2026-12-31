@@ -13,75 +13,138 @@
 <div class="source-container">
 <pre><span class="source-line-no">001</span><span id="line-1">package org.clafer.ir;</span>
 <span class="source-line-no">002</span><span id="line-2"></span>
-<span class="source-line-no">003</span><span id="line-3">import org.clafer.common.Check;</span>
-<span class="source-line-no">004</span><span id="line-4">import org.clafer.domain.Domain;</span>
-<span class="source-line-no">005</span><span id="line-5"></span>
-<span class="source-line-no">006</span><span id="line-6">/**</span>
-<span class="source-line-no">007</span><span id="line-7"> * multiplicand * multiplier</span>
-<span class="source-line-no">008</span><span id="line-8"> *</span>
-<span class="source-line-no">009</span><span id="line-9"> * @author jimmy</span>
-<span class="source-line-no">010</span><span id="line-10"> */</span>
-<span class="source-line-no">011</span><span id="line-11">public class IrMul extends IrAbstractInt {</span>
-<span class="source-line-no">012</span><span id="line-12"></span>
-<span class="source-line-no">013</span><span id="line-13">    /**</span>
-<span class="source-line-no">014</span><span id="line-14">     * Multiplication is internally represented as a binary operation unlike</span>
-<span class="source-line-no">015</span><span id="line-15">     * addition and subtraction. The reason is that this makes optimizing for</span>
-<span class="source-line-no">016</span><span id="line-16">     * Choco easier.</span>
-<span class="source-line-no">017</span><span id="line-17">     */</span>
-<span class="source-line-no">018</span><span id="line-18">    private final IrIntExpr multiplicand, multiplier;</span>
-<span class="source-line-no">019</span><span id="line-19">    /**</span>
-<span class="source-line-no">020</span><span id="line-20">     * The intRange explicitly limits the domain of the multiplication. That is</span>
-<span class="source-line-no">021</span><span id="line-21">     * it must be the case that domain is a subset of intRange. This intRange</span>
-<span class="source-line-no">022</span><span id="line-22">     * needs to be stored so that any rewriting of the multiplication will</span>
-<span class="source-line-no">023</span><span id="line-23">     * remember the limit. Note that this limit is only a recommendation and is</span>
-<span class="source-line-no">024</span><span id="line-24">     * typically set by the end user to avoid excessive memory usage.</span>
-<span class="source-line-no">025</span><span id="line-25">     */</span>
-<span class="source-line-no">026</span><span id="line-26">    private final Domain intRange;</span>
-<span class="source-line-no">027</span><span id="line-27"></span>
-<span class="source-line-no">028</span><span id="line-28">    IrMul(IrIntExpr multiplicand, IrIntExpr multiplier, Domain intRange, Domain domain) {</span>
-<span class="source-line-no">029</span><span id="line-29">        super(domain);</span>
-<span class="source-line-no">030</span><span id="line-30">        this.multiplicand = Check.notNull(multiplicand);</span>
-<span class="source-line-no">031</span><span id="line-31">        this.multiplier = Check.notNull(multiplier);</span>
-<span class="source-line-no">032</span><span id="line-32">        this.intRange = intRange;</span>
-<span class="source-line-no">033</span><span id="line-33">    }</span>
-<span class="source-line-no">034</span><span id="line-34"></span>
-<span class="source-line-no">035</span><span id="line-35">    public IrIntExpr getMultiplicand() {</span>
-<span class="source-line-no">036</span><span id="line-36">        return multiplicand;</span>
-<span class="source-line-no">037</span><span id="line-37">    }</span>
-<span class="source-line-no">038</span><span id="line-38"></span>
-<span class="source-line-no">039</span><span id="line-39">    public IrIntExpr getMultiplier() {</span>
-<span class="source-line-no">040</span><span id="line-40">        return multiplier;</span>
-<span class="source-line-no">041</span><span id="line-41">    }</span>
-<span class="source-line-no">042</span><span id="line-42"></span>
-<span class="source-line-no">043</span><span id="line-43">    public Domain getIntRange() {</span>
-<span class="source-line-no">044</span><span id="line-44">        return intRange;</span>
-<span class="source-line-no">045</span><span id="line-45">    }</span>
-<span class="source-line-no">046</span><span id="line-46"></span>
-<span class="source-line-no">047</span><span id="line-47">    @Override</span>
-<span class="source-line-no">048</span><span id="line-48">    public &lt;A, B&gt; B accept(IrIntExprVisitor&lt; A, B&gt; visitor, A a) {</span>
-<span class="source-line-no">049</span><span id="line-49">        return visitor.visit(this, a);</span>
-<span class="source-line-no">050</span><span id="line-50">    }</span>
-<span class="source-line-no">051</span><span id="line-51"></span>
-<span class="source-line-no">052</span><span id="line-52">    @Override</span>
-<span class="source-line-no">053</span><span id="line-53">    public boolean equals(Object obj) {</span>
-<span class="source-line-no">054</span><span id="line-54">        if (obj instanceof IrMul) {</span>
-<span class="source-line-no">055</span><span id="line-55">            IrMul other = (IrMul) obj;</span>
-<span class="source-line-no">056</span><span id="line-56">            return multiplicand.equals(other.multiplicand) &amp;&amp; multiplier.equals(other.multiplier)</span>
-<span class="source-line-no">057</span><span id="line-57">                    &amp;&amp; intRange.equals(other.intRange);</span>
-<span class="source-line-no">058</span><span id="line-58">        }</span>
-<span class="source-line-no">059</span><span id="line-59">        return false;</span>
-<span class="source-line-no">060</span><span id="line-60">    }</span>
-<span class="source-line-no">061</span><span id="line-61"></span>
-<span class="source-line-no">062</span><span id="line-62">    @Override</span>
-<span class="source-line-no">063</span><span id="line-63">    public int hashCode() {</span>
-<span class="source-line-no">064</span><span id="line-64">        return multiplicand.hashCode() ^ multiplier.hashCode() ^ intRange.hashCode();</span>
-<span class="source-line-no">065</span><span id="line-65">    }</span>
-<span class="source-line-no">066</span><span id="line-66"></span>
-<span class="source-line-no">067</span><span id="line-67">    @Override</span>
-<span class="source-line-no">068</span><span id="line-68">    public String toString() {</span>
-<span class="source-line-no">069</span><span id="line-69">        return "(" + multiplicand + ") * (" + multiplier + ")";</span>
+<span class="source-line-no">003</span><span id="line-3">import java.math.BigInteger;</span>
+<span class="source-line-no">004</span><span id="line-4">import org.clafer.common.Check;</span>
+<span class="source-line-no">005</span><span id="line-5">import org.clafer.domain.Domain;</span>
+<span class="source-line-no">006</span><span id="line-6"></span>
+<span class="source-line-no">007</span><span id="line-7">/**</span>
+<span class="source-line-no">008</span><span id="line-8"> * multiplicand * multiplier</span>
+<span class="source-line-no">009</span><span id="line-9"> *</span>
+<span class="source-line-no">010</span><span id="line-10"> * @author jimmy</span>
+<span class="source-line-no">011</span><span id="line-11"> */</span>
+<span class="source-line-no">012</span><span id="line-12">public class IrMul extends IrAbstractInt {</span>
+<span class="source-line-no">013</span><span id="line-13"></span>
+<span class="source-line-no">014</span><span id="line-14">    /**</span>
+<span class="source-line-no">015</span><span id="line-15">     * Multiplication is internally represented as a binary operation unlike</span>
+<span class="source-line-no">016</span><span id="line-16">     * addition and subtraction. The reason is that this makes optimizing for</span>
+<span class="source-line-no">017</span><span id="line-17">     * Choco easier.</span>
+<span class="source-line-no">018</span><span id="line-18">     */</span>
+<span class="source-line-no">019</span><span id="line-19">    private final IrIntExpr multiplicand, multiplier;</span>
+<span class="source-line-no">020</span><span id="line-20">    /**</span>
+<span class="source-line-no">021</span><span id="line-21">     * The intRange explicitly limits the domain of the multiplication. That is</span>
+<span class="source-line-no">022</span><span id="line-22">     * it must be the case that domain is a subset of intRange. This intRange</span>
+<span class="source-line-no">023</span><span id="line-23">     * needs to be stored so that any rewriting of the multiplication will</span>
+<span class="source-line-no">024</span><span id="line-24">     * remember the limit. Note that this limit is only a recommendation and is</span>
+<span class="source-line-no">025</span><span id="line-25">     * typically set by the end user to avoid excessive memory usage.</span>
+<span class="source-line-no">026</span><span id="line-26">     */</span>
+<span class="source-line-no">027</span><span id="line-27">    private final Domain intRange;</span>
+<span class="source-line-no">028</span><span id="line-28">    private final long exactLow;</span>
+<span class="source-line-no">029</span><span id="line-29">    private final long exactHigh;</span>
+<span class="source-line-no">030</span><span id="line-30">    private final BigInteger exactLowBig;</span>
+<span class="source-line-no">031</span><span id="line-31">    private final BigInteger exactHighBig;</span>
+<span class="source-line-no">032</span><span id="line-32">    private final boolean exactIntDomain;</span>
+<span class="source-line-no">033</span><span id="line-33"></span>
+<span class="source-line-no">034</span><span id="line-34">    private static final BigInteger MIN_LONG = BigInteger.valueOf(Long.MIN_VALUE);</span>
+<span class="source-line-no">035</span><span id="line-35">    private static final BigInteger MAX_LONG = BigInteger.valueOf(Long.MAX_VALUE);</span>
+<span class="source-line-no">036</span><span id="line-36"></span>
+<span class="source-line-no">037</span><span id="line-37">    IrMul(IrIntExpr multiplicand, IrIntExpr multiplier, Domain intRange, Domain domain) {</span>
+<span class="source-line-no">038</span><span id="line-38">        this(multiplicand, multiplier, intRange, domain,</span>
+<span class="source-line-no">039</span><span id="line-39">                domain.getLowBound(), domain.getHighBound(), true);</span>
+<span class="source-line-no">040</span><span id="line-40">    }</span>
+<span class="source-line-no">041</span><span id="line-41"></span>
+<span class="source-line-no">042</span><span id="line-42">    IrMul(IrIntExpr multiplicand, IrIntExpr multiplier, Domain intRange, Domain domain,</span>
+<span class="source-line-no">043</span><span id="line-43">            long exactLow, long exactHigh, boolean exactIntDomain) {</span>
+<span class="source-line-no">044</span><span id="line-44">        super(domain);</span>
+<span class="source-line-no">045</span><span id="line-45">        this.multiplicand = Check.notNull(multiplicand);</span>
+<span class="source-line-no">046</span><span id="line-46">        this.multiplier = Check.notNull(multiplier);</span>
+<span class="source-line-no">047</span><span id="line-47">        this.intRange = intRange;</span>
+<span class="source-line-no">048</span><span id="line-48">        this.exactLow = exactLow;</span>
+<span class="source-line-no">049</span><span id="line-49">        this.exactHigh = exactHigh;</span>
+<span class="source-line-no">050</span><span id="line-50">        this.exactLowBig = null;</span>
+<span class="source-line-no">051</span><span id="line-51">        this.exactHighBig = null;</span>
+<span class="source-line-no">052</span><span id="line-52">        this.exactIntDomain = exactIntDomain;</span>
+<span class="source-line-no">053</span><span id="line-53">    }</span>
+<span class="source-line-no">054</span><span id="line-54"></span>
+<span class="source-line-no">055</span><span id="line-55">    IrMul(IrIntExpr multiplicand, IrIntExpr multiplier, Domain intRange, Domain domain,</span>
+<span class="source-line-no">056</span><span id="line-56">            BigInteger exactLowBig, BigInteger exactHighBig) {</span>
+<span class="source-line-no">057</span><span id="line-57">        super(domain);</span>
+<span class="source-line-no">058</span><span id="line-58">        this.multiplicand = Check.notNull(multiplicand);</span>
+<span class="source-line-no">059</span><span id="line-59">        this.multiplier = Check.notNull(multiplier);</span>
+<span class="source-line-no">060</span><span id="line-60">        this.intRange = intRange;</span>
+<span class="source-line-no">061</span><span id="line-61">        this.exactLowBig = Check.notNull(exactLowBig);</span>
+<span class="source-line-no">062</span><span id="line-62">        this.exactHighBig = Check.notNull(exactHighBig);</span>
+<span class="source-line-no">063</span><span id="line-63">        this.exactLow = exactLowBig.max(MIN_LONG).min(MAX_LONG).longValue();</span>
+<span class="source-line-no">064</span><span id="line-64">        this.exactHigh = exactHighBig.max(MIN_LONG).min(MAX_LONG).longValue();</span>
+<span class="source-line-no">065</span><span id="line-65">        this.exactIntDomain = false;</span>
+<span class="source-line-no">066</span><span id="line-66">    }</span>
+<span class="source-line-no">067</span><span id="line-67"></span>
+<span class="source-line-no">068</span><span id="line-68">    public IrIntExpr getMultiplicand() {</span>
+<span class="source-line-no">069</span><span id="line-69">        return multiplicand;</span>
 <span class="source-line-no">070</span><span id="line-70">    }</span>
-<span class="source-line-no">071</span><span id="line-71">}</span>
+<span class="source-line-no">071</span><span id="line-71"></span>
+<span class="source-line-no">072</span><span id="line-72">    public IrIntExpr getMultiplier() {</span>
+<span class="source-line-no">073</span><span id="line-73">        return multiplier;</span>
+<span class="source-line-no">074</span><span id="line-74">    }</span>
+<span class="source-line-no">075</span><span id="line-75"></span>
+<span class="source-line-no">076</span><span id="line-76">    public Domain getIntRange() {</span>
+<span class="source-line-no">077</span><span id="line-77">        return intRange;</span>
+<span class="source-line-no">078</span><span id="line-78">    }</span>
+<span class="source-line-no">079</span><span id="line-79"></span>
+<span class="source-line-no">080</span><span id="line-80">    @Override</span>
+<span class="source-line-no">081</span><span id="line-81">    public long getLowBoundLong() {</span>
+<span class="source-line-no">082</span><span id="line-82">        return exactLow;</span>
+<span class="source-line-no">083</span><span id="line-83">    }</span>
+<span class="source-line-no">084</span><span id="line-84"></span>
+<span class="source-line-no">085</span><span id="line-85">    @Override</span>
+<span class="source-line-no">086</span><span id="line-86">    public long getHighBoundLong() {</span>
+<span class="source-line-no">087</span><span id="line-87">        return exactHigh;</span>
+<span class="source-line-no">088</span><span id="line-88">    }</span>
+<span class="source-line-no">089</span><span id="line-89"></span>
+<span class="source-line-no">090</span><span id="line-90">    @Override</span>
+<span class="source-line-no">091</span><span id="line-91">    public BigInteger getLowBoundBig() {</span>
+<span class="source-line-no">092</span><span id="line-92">        return exactLowBig != null ? exactLowBig : BigInteger.valueOf(exactLow);</span>
+<span class="source-line-no">093</span><span id="line-93">    }</span>
+<span class="source-line-no">094</span><span id="line-94"></span>
+<span class="source-line-no">095</span><span id="line-95">    @Override</span>
+<span class="source-line-no">096</span><span id="line-96">    public BigInteger getHighBoundBig() {</span>
+<span class="source-line-no">097</span><span id="line-97">        return exactHighBig != null ? exactHighBig : BigInteger.valueOf(exactHigh);</span>
+<span class="source-line-no">098</span><span id="line-98">    }</span>
+<span class="source-line-no">099</span><span id="line-99"></span>
+<span class="source-line-no">100</span><span id="line-100">    @Override</span>
+<span class="source-line-no">101</span><span id="line-101">    public boolean hasExactIntDomain() {</span>
+<span class="source-line-no">102</span><span id="line-102">        return exactIntDomain;</span>
+<span class="source-line-no">103</span><span id="line-103">    }</span>
+<span class="source-line-no">104</span><span id="line-104"></span>
+<span class="source-line-no">105</span><span id="line-105">    @Override</span>
+<span class="source-line-no">106</span><span id="line-106">    public boolean isConstant() {</span>
+<span class="source-line-no">107</span><span id="line-107">        return exactIntDomain &amp;&amp; super.isConstant();</span>
+<span class="source-line-no">108</span><span id="line-108">    }</span>
+<span class="source-line-no">109</span><span id="line-109"></span>
+<span class="source-line-no">110</span><span id="line-110">    @Override</span>
+<span class="source-line-no">111</span><span id="line-111">    public &lt;A, B&gt; B accept(IrIntExprVisitor&lt; A, B&gt; visitor, A a) {</span>
+<span class="source-line-no">112</span><span id="line-112">        return visitor.visit(this, a);</span>
+<span class="source-line-no">113</span><span id="line-113">    }</span>
+<span class="source-line-no">114</span><span id="line-114"></span>
+<span class="source-line-no">115</span><span id="line-115">    @Override</span>
+<span class="source-line-no">116</span><span id="line-116">    public boolean equals(Object obj) {</span>
+<span class="source-line-no">117</span><span id="line-117">        if (obj instanceof IrMul) {</span>
+<span class="source-line-no">118</span><span id="line-118">            IrMul other = (IrMul) obj;</span>
+<span class="source-line-no">119</span><span id="line-119">            return multiplicand.equals(other.multiplicand) &amp;&amp; multiplier.equals(other.multiplier)</span>
+<span class="source-line-no">120</span><span id="line-120">                    &amp;&amp; intRange.equals(other.intRange);</span>
+<span class="source-line-no">121</span><span id="line-121">        }</span>
+<span class="source-line-no">122</span><span id="line-122">        return false;</span>
+<span class="source-line-no">123</span><span id="line-123">    }</span>
+<span class="source-line-no">124</span><span id="line-124"></span>
+<span class="source-line-no">125</span><span id="line-125">    @Override</span>
+<span class="source-line-no">126</span><span id="line-126">    public int hashCode() {</span>
+<span class="source-line-no">127</span><span id="line-127">        return multiplicand.hashCode() ^ multiplier.hashCode() ^ intRange.hashCode();</span>
+<span class="source-line-no">128</span><span id="line-128">    }</span>
+<span class="source-line-no">129</span><span id="line-129"></span>
+<span class="source-line-no">130</span><span id="line-130">    @Override</span>
+<span class="source-line-no">131</span><span id="line-131">    public String toString() {</span>
+<span class="source-line-no">132</span><span id="line-132">        return "(" + multiplicand + ") * (" + multiplier + ")";</span>
+<span class="source-line-no">133</span><span id="line-133">    }</span>
+<span class="source-line-no">134</span><span id="line-134">}</span>
 
 
 

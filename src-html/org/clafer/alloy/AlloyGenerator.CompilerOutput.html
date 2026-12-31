@@ -132,7 +132,7 @@
 <span class="source-line-no">119</span><span id="line-119">            AlloyLtl.Result output = AlloyLtl.genAlloyLtlModule(input.statics(), input.staticRefs(), input.literals(),</span>
 <span class="source-line-no">120</span><span id="line-120">                    validate, input.root(), input.scopes(), input.traceLength(), escapes);</span>
 <span class="source-line-no">121</span><span id="line-121">            Map&lt;Object, SourceSpan&gt; spans = new IdentityHashMap&lt;&gt;();</span>
-<span class="source-line-no">122</span><span id="line-122">            positions(input.root(), spans, new ArrayList&lt;&gt;());</span>
+<span class="source-line-no">122</span><span id="line-122">            positions(input.root(), spans, new ArrayList&lt;&gt;(), output.assertionNames());</span>
 <span class="source-line-no">123</span><span id="line-123">            Map&lt;Object, String&gt; ids = new IdentityHashMap&lt;&gt;();</span>
 <span class="source-line-no">124</span><span id="line-124">            Map&lt;String, String&gt; originalNames = new java.util.HashMap&lt;&gt;();</span>
 <span class="source-line-no">125</span><span id="line-125">            input.names().forEach((uid, name) -&gt; originalNames.put(name, uid));</span>
@@ -233,80 +233,83 @@
 <span class="source-line-no">220</span><span id="line-220">        AlloyInput.Input in;</span>
 <span class="source-line-no">221</span><span id="line-221">        AlloyLtl.Result result;</span>
 <span class="source-line-no">222</span><span id="line-222">        try {</span>
-<span class="source-line-no">223</span><span id="line-223">            in = AlloyInput.input(rich, scopes, traceLength, true);</span>
-<span class="source-line-no">224</span><span id="line-224">            result = AlloyLtl.genAlloyLtlModule(in.statics(), in.staticRefs(), in.literals(), false, in.root(),</span>
-<span class="source-line-no">225</span><span id="line-225">                    in.scopes(), in.traceLength(), escapes, rich.options().traceLength().isEmpty()</span>
-<span class="source-line-no">226</span><span id="line-226">                            &amp;&amp; org.clafer.frontend.Core.firstTemporal(rich).isEmpty());</span>
-<span class="source-line-no">227</span><span id="line-227">        } catch (AlloyInput.Unsupported e) {</span>
-<span class="source-line-no">228</span><span id="line-228">            throw new UnsupportedModel(e);</span>
-<span class="source-line-no">229</span><span id="line-229">        }</span>
-<span class="source-line-no">230</span><span id="line-230">        Map&lt;Object, SourceSpan&gt; spans = new IdentityHashMap&lt;&gt;();</span>
-<span class="source-line-no">231</span><span id="line-231">        List&lt;Assertion&gt; assertions = new ArrayList&lt;&gt;();</span>
-<span class="source-line-no">232</span><span id="line-232">        positions(in.root(), spans, assertions);</span>
-<span class="source-line-no">233</span><span id="line-233">        assertions.sort(Comparator.comparing(Assertion::span,</span>
-<span class="source-line-no">234</span><span id="line-234">                Comparator.comparingInt(SourceSpan::line).thenComparingInt(SourceSpan::column)));</span>
-<span class="source-line-no">235</span><span id="line-235">        List&lt;Mapped&gt; mapping = new ArrayList&lt;&gt;();</span>
-<span class="source-line-no">236</span><span id="line-236">        for (var e : result.mapping()) {</span>
-<span class="source-line-no">237</span><span id="line-237">            AlloyLtl.Span at = e.legacySpan();</span>
-<span class="source-line-no">238</span><span id="line-238">            Mapped m = switch (e.trace()) {</span>
-<span class="source-line-no">239</span><span id="line-239">                case IrPExp p -&gt; spans.containsKey(p.pUid())</span>
-<span class="source-line-no">240</span><span id="line-240">                        ? new Mapped(at.startLine(), at.startColumn(), at.endLine(), at.endColumn(), Kind.CONSTRAINT,</span>
-<span class="source-line-no">241</span><span id="line-241">                                null, spans.get(p.pUid())) : null;</span>
-<span class="source-line-no">242</span><span id="line-242">                case LowerCard c when !c.isGroup() -&gt; new Mapped(at.startLine(), at.startColumn(), at.endLine(),</span>
-<span class="source-line-no">243</span><span id="line-243">                        at.endColumn(), Kind.LOWER_CARD, c.pUid(), null);</span>
-<span class="source-line-no">244</span><span id="line-244">                case UpperCard c when !c.isGroup() -&gt; new Mapped(at.startLine(), at.startColumn(), at.endLine(),</span>
-<span class="source-line-no">245</span><span id="line-245">                        at.endColumn(), Kind.UPPER_CARD, c.pUid(), null);</span>
-<span class="source-line-no">246</span><span id="line-246">                case ExactCard c when !c.isGroup() -&gt; new Mapped(at.startLine(), at.startColumn(), at.endLine(),</span>
-<span class="source-line-no">247</span><span id="line-247">                        at.endColumn(), Kind.EXACT_CARD, c.pUid(), null);</span>
-<span class="source-line-no">248</span><span id="line-248">                default -&gt; null;</span>
-<span class="source-line-no">249</span><span id="line-249">            };</span>
-<span class="source-line-no">250</span><span id="line-250">            if (m != null) {</span>
-<span class="source-line-no">251</span><span id="line-251">                mapping.add(m);</span>
-<span class="source-line-no">252</span><span id="line-252">            }</span>
-<span class="source-line-no">253</span><span id="line-253">        }</span>
-<span class="source-line-no">254</span><span id="line-254">        Map&lt;Integer, String&gt; strings = new LinkedHashMap&lt;&gt;();</span>
-<span class="source-line-no">255</span><span id="line-255">        in.strings().forEach((text, i) -&gt; strings.put(i, org.clafer.frontend.Lexer.unescape(text)));</span>
-<span class="source-line-no">256</span><span id="line-256">        return new Translation(result.code(), List.copyOf(mapping), strings, Map.copyOf(in.names()),</span>
-<span class="source-line-no">257</span><span id="line-257">                List.copyOf(assertions), AlloyInput.maxInModel(rich));</span>
-<span class="source-line-no">258</span><span id="line-258">    }</span>
-<span class="source-line-no">259</span><span id="line-259"></span>
-<span class="source-line-no">260</span><span id="line-260">    /**</span>
-<span class="source-line-no">261</span><span id="line-261">     * The spans of the expressions of the constraints, by their ids, and the</span>
-<span class="source-line-no">262</span><span id="line-262">     * assertions ({@code parseConstraints}, {@code parseAssertions}).</span>
-<span class="source-line-no">263</span><span id="line-263">     */</span>
-<span class="source-line-no">264</span><span id="line-264">    private static void positions(IClafer c, Map&lt;Object, SourceSpan&gt; spans, List&lt;Assertion&gt; assertions) {</span>
-<span class="source-line-no">265</span><span id="line-265">        for (IElement e : c.elements) {</span>
-<span class="source-line-no">266</span><span id="line-266">            switch (e) {</span>
-<span class="source-line-no">267</span><span id="line-267">                case IClafer sub -&gt; positions(sub, spans, assertions);</span>
-<span class="source-line-no">268</span><span id="line-268">                case IConstraint k -&gt; {</span>
-<span class="source-line-no">269</span><span id="line-269">                    subexpressions(k.pexp(), spans);</span>
-<span class="source-line-no">270</span><span id="line-270">                    if (!k.isHard()) {</span>
-<span class="source-line-no">271</span><span id="line-271">                        assertions.add(new Assertion(AlloyLtl.assertionName(k.pexp()), k.pexp().inPos()));</span>
-<span class="source-line-no">272</span><span id="line-272">                    }</span>
-<span class="source-line-no">273</span><span id="line-273">                }</span>
-<span class="source-line-no">274</span><span id="line-274">                default -&gt; {</span>
-<span class="source-line-no">275</span><span id="line-275">                }</span>
-<span class="source-line-no">276</span><span id="line-276">            }</span>
-<span class="source-line-no">277</span><span id="line-277">        }</span>
-<span class="source-line-no">278</span><span id="line-278">    }</span>
-<span class="source-line-no">279</span><span id="line-279"></span>
-<span class="source-line-no">280</span><span id="line-280">    private static void subexpressions(PExp p, Map&lt;Object, SourceSpan&gt; spans) {</span>
-<span class="source-line-no">281</span><span id="line-281">        spans.putIfAbsent(p.pid(), p.inPos());</span>
-<span class="source-line-no">282</span><span id="line-282">        switch (p.exp()) {</span>
-<span class="source-line-no">283</span><span id="line-283">            case Mirror.ILet l -&gt; {</span>
-<span class="source-line-no">284</span><span id="line-284">                subexpressions(l.value(), spans);</span>
-<span class="source-line-no">285</span><span id="line-285">                subexpressions(l.body(), spans);</span>
-<span class="source-line-no">286</span><span id="line-286">            }</span>
-<span class="source-line-no">287</span><span id="line-287">            case IDeclPExp d -&gt; {</span>
-<span class="source-line-no">288</span><span id="line-288">                d.oDecls().forEach(x -&gt; subexpressions(x.body(), spans));</span>
-<span class="source-line-no">289</span><span id="line-289">                subexpressions(d.bpexp(), spans);</span>
-<span class="source-line-no">290</span><span id="line-290">            }</span>
-<span class="source-line-no">291</span><span id="line-291">            case IFunExp f -&gt; f.exps().forEach(x -&gt; subexpressions(x, spans));</span>
-<span class="source-line-no">292</span><span id="line-292">            default -&gt; {</span>
+<span class="source-line-no">223</span><span id="line-223">            boolean staticModel = rich.options().traceLength().isEmpty()</span>
+<span class="source-line-no">224</span><span id="line-224">                    &amp;&amp; org.clafer.frontend.Core.firstTemporal(rich).isEmpty();</span>
+<span class="source-line-no">225</span><span id="line-225">            in = AlloyInput.input(rich, scopes, traceLength, true, true, escapes.isEmpty(), staticModel);</span>
+<span class="source-line-no">226</span><span id="line-226">            result = AlloyLtl.genAlloyLtlModule(in.statics(), in.staticRefs(), in.literals(), false, in.root(),</span>
+<span class="source-line-no">227</span><span id="line-227">                    in.scopes(), in.traceLength(), escapes, staticModel);</span>
+<span class="source-line-no">228</span><span id="line-228">        } catch (AlloyInput.Unsupported e) {</span>
+<span class="source-line-no">229</span><span id="line-229">            throw new UnsupportedModel(e);</span>
+<span class="source-line-no">230</span><span id="line-230">        }</span>
+<span class="source-line-no">231</span><span id="line-231">        Map&lt;Object, SourceSpan&gt; spans = new IdentityHashMap&lt;&gt;();</span>
+<span class="source-line-no">232</span><span id="line-232">        List&lt;Assertion&gt; assertions = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">233</span><span id="line-233">        positions(in.root(), spans, assertions, result.assertionNames());</span>
+<span class="source-line-no">234</span><span id="line-234">        assertions.sort(Comparator.comparing(Assertion::span,</span>
+<span class="source-line-no">235</span><span id="line-235">                Comparator.comparingInt(SourceSpan::line).thenComparingInt(SourceSpan::column)));</span>
+<span class="source-line-no">236</span><span id="line-236">        List&lt;Mapped&gt; mapping = new ArrayList&lt;&gt;();</span>
+<span class="source-line-no">237</span><span id="line-237">        for (var e : result.mapping()) {</span>
+<span class="source-line-no">238</span><span id="line-238">            AlloyLtl.Span at = e.legacySpan();</span>
+<span class="source-line-no">239</span><span id="line-239">            Mapped m = switch (e.trace()) {</span>
+<span class="source-line-no">240</span><span id="line-240">                case IrPExp p -&gt; spans.containsKey(p.pUid())</span>
+<span class="source-line-no">241</span><span id="line-241">                        ? new Mapped(at.startLine(), at.startColumn(), at.endLine(), at.endColumn(), Kind.CONSTRAINT,</span>
+<span class="source-line-no">242</span><span id="line-242">                                null, spans.get(p.pUid())) : null;</span>
+<span class="source-line-no">243</span><span id="line-243">                case LowerCard c when !c.isGroup() -&gt; new Mapped(at.startLine(), at.startColumn(), at.endLine(),</span>
+<span class="source-line-no">244</span><span id="line-244">                        at.endColumn(), Kind.LOWER_CARD, c.pUid(), null);</span>
+<span class="source-line-no">245</span><span id="line-245">                case UpperCard c when !c.isGroup() -&gt; new Mapped(at.startLine(), at.startColumn(), at.endLine(),</span>
+<span class="source-line-no">246</span><span id="line-246">                        at.endColumn(), Kind.UPPER_CARD, c.pUid(), null);</span>
+<span class="source-line-no">247</span><span id="line-247">                case ExactCard c when !c.isGroup() -&gt; new Mapped(at.startLine(), at.startColumn(), at.endLine(),</span>
+<span class="source-line-no">248</span><span id="line-248">                        at.endColumn(), Kind.EXACT_CARD, c.pUid(), null);</span>
+<span class="source-line-no">249</span><span id="line-249">                default -&gt; null;</span>
+<span class="source-line-no">250</span><span id="line-250">            };</span>
+<span class="source-line-no">251</span><span id="line-251">            if (m != null) {</span>
+<span class="source-line-no">252</span><span id="line-252">                mapping.add(m);</span>
+<span class="source-line-no">253</span><span id="line-253">            }</span>
+<span class="source-line-no">254</span><span id="line-254">        }</span>
+<span class="source-line-no">255</span><span id="line-255">        Map&lt;Integer, String&gt; strings = new LinkedHashMap&lt;&gt;();</span>
+<span class="source-line-no">256</span><span id="line-256">        in.strings().forEach((text, i) -&gt; strings.put(i, org.clafer.frontend.Lexer.unescape(text)));</span>
+<span class="source-line-no">257</span><span id="line-257">        return new Translation(result.code(), List.copyOf(mapping), strings, Map.copyOf(in.names()),</span>
+<span class="source-line-no">258</span><span id="line-258">                List.copyOf(assertions), AlloyInput.maxInModel(rich));</span>
+<span class="source-line-no">259</span><span id="line-259">    }</span>
+<span class="source-line-no">260</span><span id="line-260"></span>
+<span class="source-line-no">261</span><span id="line-261">    /**</span>
+<span class="source-line-no">262</span><span id="line-262">     * The spans of the expressions of the constraints, by their ids, and the</span>
+<span class="source-line-no">263</span><span id="line-263">     * assertions ({@code parseConstraints}, {@code parseAssertions}).</span>
+<span class="source-line-no">264</span><span id="line-264">     */</span>
+<span class="source-line-no">265</span><span id="line-265">    private static void positions(IClafer c, Map&lt;Object, SourceSpan&gt; spans, List&lt;Assertion&gt; assertions,</span>
+<span class="source-line-no">266</span><span id="line-266">            Map&lt;PExp, String&gt; assertionNames) {</span>
+<span class="source-line-no">267</span><span id="line-267">        for (IElement e : c.elements) {</span>
+<span class="source-line-no">268</span><span id="line-268">            switch (e) {</span>
+<span class="source-line-no">269</span><span id="line-269">                case IClafer sub -&gt; positions(sub, spans, assertions, assertionNames);</span>
+<span class="source-line-no">270</span><span id="line-270">                case IConstraint k -&gt; {</span>
+<span class="source-line-no">271</span><span id="line-271">                    subexpressions(k.pexp(), spans);</span>
+<span class="source-line-no">272</span><span id="line-272">                    if (!k.isHard()) {</span>
+<span class="source-line-no">273</span><span id="line-273">                        String name = assertionNames.getOrDefault(k.pexp(), AlloyLtl.assertionName(k.pexp()));</span>
+<span class="source-line-no">274</span><span id="line-274">                        assertions.add(new Assertion(name, k.pexp().inPos()));</span>
+<span class="source-line-no">275</span><span id="line-275">                    }</span>
+<span class="source-line-no">276</span><span id="line-276">                }</span>
+<span class="source-line-no">277</span><span id="line-277">                default -&gt; {</span>
+<span class="source-line-no">278</span><span id="line-278">                }</span>
+<span class="source-line-no">279</span><span id="line-279">            }</span>
+<span class="source-line-no">280</span><span id="line-280">        }</span>
+<span class="source-line-no">281</span><span id="line-281">    }</span>
+<span class="source-line-no">282</span><span id="line-282"></span>
+<span class="source-line-no">283</span><span id="line-283">    private static void subexpressions(PExp p, Map&lt;Object, SourceSpan&gt; spans) {</span>
+<span class="source-line-no">284</span><span id="line-284">        spans.putIfAbsent(p.pid(), p.inPos());</span>
+<span class="source-line-no">285</span><span id="line-285">        switch (p.exp()) {</span>
+<span class="source-line-no">286</span><span id="line-286">            case Mirror.ILet l -&gt; {</span>
+<span class="source-line-no">287</span><span id="line-287">                subexpressions(l.value(), spans);</span>
+<span class="source-line-no">288</span><span id="line-288">                subexpressions(l.body(), spans);</span>
+<span class="source-line-no">289</span><span id="line-289">            }</span>
+<span class="source-line-no">290</span><span id="line-290">            case IDeclPExp d -&gt; {</span>
+<span class="source-line-no">291</span><span id="line-291">                d.oDecls().forEach(x -&gt; subexpressions(x.body(), spans));</span>
+<span class="source-line-no">292</span><span id="line-292">                subexpressions(d.bpexp(), spans);</span>
 <span class="source-line-no">293</span><span id="line-293">            }</span>
-<span class="source-line-no">294</span><span id="line-294">        }</span>
-<span class="source-line-no">295</span><span id="line-295">    }</span>
-<span class="source-line-no">296</span><span id="line-296">}</span>
+<span class="source-line-no">294</span><span id="line-294">            case IFunExp f -&gt; f.exps().forEach(x -&gt; subexpressions(x, spans));</span>
+<span class="source-line-no">295</span><span id="line-295">            default -&gt; {</span>
+<span class="source-line-no">296</span><span id="line-296">            }</span>
+<span class="source-line-no">297</span><span id="line-297">        }</span>
+<span class="source-line-no">298</span><span id="line-298">    }</span>
+<span class="source-line-no">299</span><span id="line-299">}</span>
 
 
 

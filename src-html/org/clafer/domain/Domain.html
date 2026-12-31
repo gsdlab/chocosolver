@@ -63,776 +63,822 @@
 <span class="source-line-no">050</span><span id="line-50">    }</span>
 <span class="source-line-no">051</span><span id="line-51"></span>
 <span class="source-line-no">052</span><span id="line-52">    public static Domain boundDomain(int low, int high) {</span>
-<span class="source-line-no">053</span><span id="line-53">        return new Domain(low, high + 1);</span>
-<span class="source-line-no">054</span><span id="line-54">    }</span>
-<span class="source-line-no">055</span><span id="line-55"></span>
-<span class="source-line-no">056</span><span id="line-56">    public static Domain constantDomain(int value) {</span>
-<span class="source-line-no">057</span><span id="line-57">        return boundDomain(value, value);</span>
-<span class="source-line-no">058</span><span id="line-58">    }</span>
-<span class="source-line-no">059</span><span id="line-59"></span>
-<span class="source-line-no">060</span><span id="line-60">    public static Domain enumDomain(int... values) {</span>
-<span class="source-line-no">061</span><span id="line-61">        if (values.length == 1) {</span>
-<span class="source-line-no">062</span><span id="line-62">            return constantDomain(values[0]);</span>
-<span class="source-line-no">063</span><span id="line-63">        }</span>
-<span class="source-line-no">064</span><span id="line-64">        return enumDomain(new TIntHashSet(values));</span>
-<span class="source-line-no">065</span><span id="line-65">    }</span>
-<span class="source-line-no">066</span><span id="line-66"></span>
-<span class="source-line-no">067</span><span id="line-67">    public static Domain enumDomain(TIntSet values) {</span>
-<span class="source-line-no">068</span><span id="line-68">        int[] bounds = new int[2 * values.size()];</span>
-<span class="source-line-no">069</span><span id="line-69">        int regions = 0;</span>
-<span class="source-line-no">070</span><span id="line-70">        int[] array = values.toArray();</span>
-<span class="source-line-no">071</span><span id="line-71">        Arrays.sort(array);</span>
-<span class="source-line-no">072</span><span id="line-72">        int i = 0;</span>
-<span class="source-line-no">073</span><span id="line-73">        while (i &lt; array.length) {</span>
-<span class="source-line-no">074</span><span id="line-74">            int prev = i;</span>
-<span class="source-line-no">075</span><span id="line-75">            do {</span>
-<span class="source-line-no">076</span><span id="line-76">                i++;</span>
-<span class="source-line-no">077</span><span id="line-77">            } while (i &lt; array.length &amp;&amp; array[i] == array[i - 1] + 1);</span>
-<span class="source-line-no">078</span><span id="line-78">            bounds[regions++] = array[prev];</span>
-<span class="source-line-no">079</span><span id="line-79">            bounds[regions++] = array[i - 1] + 1;</span>
-<span class="source-line-no">080</span><span id="line-80">        }</span>
-<span class="source-line-no">081</span><span id="line-81">        if (regions &lt; bounds.length) {</span>
-<span class="source-line-no">082</span><span id="line-82">            return new Domain(Arrays.copyOf(bounds, regions));</span>
+<span class="source-line-no">053</span><span id="line-53">        if (high == Integer.MAX_VALUE &amp;&amp; low &lt;= high) {</span>
+<span class="source-line-no">054</span><span id="line-54">            throw new IntegerRangeException("integer domain", low, high);</span>
+<span class="source-line-no">055</span><span id="line-55">        }</span>
+<span class="source-line-no">056</span><span id="line-56">        return new Domain(low, high + 1);</span>
+<span class="source-line-no">057</span><span id="line-57">    }</span>
+<span class="source-line-no">058</span><span id="line-58"></span>
+<span class="source-line-no">059</span><span id="line-59">    public static Domain constantDomain(int value) {</span>
+<span class="source-line-no">060</span><span id="line-60">        return boundDomain(value, value);</span>
+<span class="source-line-no">061</span><span id="line-61">    }</span>
+<span class="source-line-no">062</span><span id="line-62"></span>
+<span class="source-line-no">063</span><span id="line-63">    public static Domain enumDomain(int... values) {</span>
+<span class="source-line-no">064</span><span id="line-64">        if (values.length == 1) {</span>
+<span class="source-line-no">065</span><span id="line-65">            return constantDomain(values[0]);</span>
+<span class="source-line-no">066</span><span id="line-66">        }</span>
+<span class="source-line-no">067</span><span id="line-67">        return enumDomain(new TIntHashSet(values));</span>
+<span class="source-line-no">068</span><span id="line-68">    }</span>
+<span class="source-line-no">069</span><span id="line-69"></span>
+<span class="source-line-no">070</span><span id="line-70">    public static Domain enumDomain(TIntSet values) {</span>
+<span class="source-line-no">071</span><span id="line-71">        int[] bounds = new int[2 * values.size()];</span>
+<span class="source-line-no">072</span><span id="line-72">        int regions = 0;</span>
+<span class="source-line-no">073</span><span id="line-73">        int[] array = values.toArray();</span>
+<span class="source-line-no">074</span><span id="line-74">        Arrays.sort(array);</span>
+<span class="source-line-no">075</span><span id="line-75">        int i = 0;</span>
+<span class="source-line-no">076</span><span id="line-76">        while (i &lt; array.length) {</span>
+<span class="source-line-no">077</span><span id="line-77">            int prev = i;</span>
+<span class="source-line-no">078</span><span id="line-78">            do {</span>
+<span class="source-line-no">079</span><span id="line-79">                i++;</span>
+<span class="source-line-no">080</span><span id="line-80">            } while (i &lt; array.length &amp;&amp; array[i] == array[i - 1] + 1);</span>
+<span class="source-line-no">081</span><span id="line-81">            bounds[regions++] = array[prev];</span>
+<span class="source-line-no">082</span><span id="line-82">            bounds[regions++] = array[i - 1] + 1;</span>
 <span class="source-line-no">083</span><span id="line-83">        }</span>
-<span class="source-line-no">084</span><span id="line-84">        return new Domain(bounds);</span>
-<span class="source-line-no">085</span><span id="line-85">    }</span>
-<span class="source-line-no">086</span><span id="line-86"></span>
-<span class="source-line-no">087</span><span id="line-87">    public static Domain enumDomain(IntStream values) {</span>
-<span class="source-line-no">088</span><span id="line-88">        PrimitiveIterator.OfInt iter = values.sorted().iterator();</span>
-<span class="source-line-no">089</span><span id="line-89">        if (!iter.hasNext()) {</span>
-<span class="source-line-no">090</span><span id="line-90">            return EmptyDomain;</span>
-<span class="source-line-no">091</span><span id="line-91">        }</span>
-<span class="source-line-no">092</span><span id="line-92">        int[] bounds = new int[16];</span>
-<span class="source-line-no">093</span><span id="line-93">        int regions = 0;</span>
-<span class="source-line-no">094</span><span id="line-94">        int start = iter.nextInt();</span>
-<span class="source-line-no">095</span><span id="line-95">        int end = start;</span>
-<span class="source-line-no">096</span><span id="line-96">        while (iter.hasNext()) {</span>
-<span class="source-line-no">097</span><span id="line-97">            int i = iter.nextInt();</span>
-<span class="source-line-no">098</span><span id="line-98">            if (i == end + 1) {</span>
-<span class="source-line-no">099</span><span id="line-99">                end = i;</span>
-<span class="source-line-no">100</span><span id="line-100">            } else {</span>
-<span class="source-line-no">101</span><span id="line-101">                if (regions == bounds.length) {</span>
-<span class="source-line-no">102</span><span id="line-102">                    bounds = Arrays.copyOf(bounds, 2 * bounds.length);</span>
-<span class="source-line-no">103</span><span id="line-103">                }</span>
-<span class="source-line-no">104</span><span id="line-104">                bounds[regions++] = start;</span>
-<span class="source-line-no">105</span><span id="line-105">                bounds[regions++] = end + 1;</span>
-<span class="source-line-no">106</span><span id="line-106">                start = i;</span>
-<span class="source-line-no">107</span><span id="line-107">                end = start;</span>
-<span class="source-line-no">108</span><span id="line-108">            }</span>
-<span class="source-line-no">109</span><span id="line-109">        }</span>
-<span class="source-line-no">110</span><span id="line-110">        if (regions == bounds.length) {</span>
-<span class="source-line-no">111</span><span id="line-111">            bounds = Arrays.copyOf(bounds, 2 + bounds.length);</span>
+<span class="source-line-no">084</span><span id="line-84">        if (regions &lt; bounds.length) {</span>
+<span class="source-line-no">085</span><span id="line-85">            return new Domain(Arrays.copyOf(bounds, regions));</span>
+<span class="source-line-no">086</span><span id="line-86">        }</span>
+<span class="source-line-no">087</span><span id="line-87">        return new Domain(bounds);</span>
+<span class="source-line-no">088</span><span id="line-88">    }</span>
+<span class="source-line-no">089</span><span id="line-89"></span>
+<span class="source-line-no">090</span><span id="line-90">    public static Domain enumDomain(IntStream values) {</span>
+<span class="source-line-no">091</span><span id="line-91">        PrimitiveIterator.OfInt iter = values.sorted().iterator();</span>
+<span class="source-line-no">092</span><span id="line-92">        if (!iter.hasNext()) {</span>
+<span class="source-line-no">093</span><span id="line-93">            return EmptyDomain;</span>
+<span class="source-line-no">094</span><span id="line-94">        }</span>
+<span class="source-line-no">095</span><span id="line-95">        int[] bounds = new int[16];</span>
+<span class="source-line-no">096</span><span id="line-96">        int regions = 0;</span>
+<span class="source-line-no">097</span><span id="line-97">        int start = iter.nextInt();</span>
+<span class="source-line-no">098</span><span id="line-98">        int end = start;</span>
+<span class="source-line-no">099</span><span id="line-99">        while (iter.hasNext()) {</span>
+<span class="source-line-no">100</span><span id="line-100">            int i = iter.nextInt();</span>
+<span class="source-line-no">101</span><span id="line-101">            if (i == end + 1) {</span>
+<span class="source-line-no">102</span><span id="line-102">                end = i;</span>
+<span class="source-line-no">103</span><span id="line-103">            } else {</span>
+<span class="source-line-no">104</span><span id="line-104">                if (regions == bounds.length) {</span>
+<span class="source-line-no">105</span><span id="line-105">                    bounds = Arrays.copyOf(bounds, 2 * bounds.length);</span>
+<span class="source-line-no">106</span><span id="line-106">                }</span>
+<span class="source-line-no">107</span><span id="line-107">                bounds[regions++] = start;</span>
+<span class="source-line-no">108</span><span id="line-108">                bounds[regions++] = end + 1;</span>
+<span class="source-line-no">109</span><span id="line-109">                start = i;</span>
+<span class="source-line-no">110</span><span id="line-110">                end = start;</span>
+<span class="source-line-no">111</span><span id="line-111">            }</span>
 <span class="source-line-no">112</span><span id="line-112">        }</span>
-<span class="source-line-no">113</span><span id="line-113">        bounds[regions++] = start;</span>
-<span class="source-line-no">114</span><span id="line-114">        bounds[regions++] = end + 1;</span>
-<span class="source-line-no">115</span><span id="line-115">        if (regions &lt; bounds.length) {</span>
-<span class="source-line-no">116</span><span id="line-116">            return new Domain(Arrays.copyOf(bounds, regions));</span>
-<span class="source-line-no">117</span><span id="line-117">        }</span>
-<span class="source-line-no">118</span><span id="line-118">        return new Domain(bounds);</span>
-<span class="source-line-no">119</span><span id="line-119">    }</span>
-<span class="source-line-no">120</span><span id="line-120"></span>
-<span class="source-line-no">121</span><span id="line-121">    /**</span>
-<span class="source-line-no">122</span><span id="line-122">     * Checks if this domain is defined as a lower and upper bound. If the</span>
-<span class="source-line-no">123</span><span id="line-123">     * domain is bounded then it contains every value between its lower and</span>
-<span class="source-line-no">124</span><span id="line-124">     * upper bound.</span>
-<span class="source-line-no">125</span><span id="line-125">     *</span>
-<span class="source-line-no">126</span><span id="line-126">     * @return {@code true} if and only if this domain is a single contiguous</span>
-<span class="source-line-no">127</span><span id="line-127">     * region, {@code false} otherwise</span>
-<span class="source-line-no">128</span><span id="line-128">     */</span>
-<span class="source-line-no">129</span><span id="line-129">    public boolean isBounded() {</span>
-<span class="source-line-no">130</span><span id="line-130">        return bounds.length &lt;= 2;</span>
-<span class="source-line-no">131</span><span id="line-131">    }</span>
-<span class="source-line-no">132</span><span id="line-132"></span>
-<span class="source-line-no">133</span><span id="line-133">    /**</span>
-<span class="source-line-no">134</span><span id="line-134">     * Checks if a value is within this domain.</span>
-<span class="source-line-no">135</span><span id="line-135">     *</span>
-<span class="source-line-no">136</span><span id="line-136">     * @param value test this value</span>
-<span class="source-line-no">137</span><span id="line-137">     * @return {@code true} if and only if this domain contains the</span>
-<span class="source-line-no">138</span><span id="line-138">     * {@code value}, {@code false} otherwise</span>
-<span class="source-line-no">139</span><span id="line-139">     */</span>
-<span class="source-line-no">140</span><span id="line-140">    public boolean contains(int value) {</span>
-<span class="source-line-no">141</span><span id="line-141">        return Util.ordinal(value, bounds) % 2 == 1;</span>
-<span class="source-line-no">142</span><span id="line-142">    }</span>
-<span class="source-line-no">143</span><span id="line-143"></span>
-<span class="source-line-no">144</span><span id="line-144">    public boolean containsAll(TIntCollection values) {</span>
-<span class="source-line-no">145</span><span id="line-145">        TIntIterator iter = values.iterator();</span>
-<span class="source-line-no">146</span><span id="line-146">        while (iter.hasNext()) {</span>
-<span class="source-line-no">147</span><span id="line-147">            if (!contains(iter.next())) {</span>
-<span class="source-line-no">148</span><span id="line-148">                return false;</span>
-<span class="source-line-no">149</span><span id="line-149">            }</span>
-<span class="source-line-no">150</span><span id="line-150">        }</span>
-<span class="source-line-no">151</span><span id="line-151">        return true;</span>
-<span class="source-line-no">152</span><span id="line-152">    }</span>
-<span class="source-line-no">153</span><span id="line-153"></span>
-<span class="source-line-no">154</span><span id="line-154">    public boolean containsAll(int[] values) {</span>
-<span class="source-line-no">155</span><span id="line-155">        for (int value : values) {</span>
-<span class="source-line-no">156</span><span id="line-156">            if (!contains(value)) {</span>
-<span class="source-line-no">157</span><span id="line-157">                return false;</span>
-<span class="source-line-no">158</span><span id="line-158">            }</span>
-<span class="source-line-no">159</span><span id="line-159">        }</span>
-<span class="source-line-no">160</span><span id="line-160">        return true;</span>
-<span class="source-line-no">161</span><span id="line-161">    }</span>
-<span class="source-line-no">162</span><span id="line-162"></span>
-<span class="source-line-no">163</span><span id="line-163">    public boolean containsAll(int low, int high) {</span>
-<span class="source-line-no">164</span><span id="line-164">        int lowOrdinal = Util.ordinal(low, bounds);</span>
-<span class="source-line-no">165</span><span id="line-165">        if (lowOrdinal % 2 == 0) {</span>
-<span class="source-line-no">166</span><span id="line-166">            return false;</span>
-<span class="source-line-no">167</span><span id="line-167">        }</span>
-<span class="source-line-no">168</span><span id="line-168">        if (low == high) {</span>
-<span class="source-line-no">169</span><span id="line-169">            return true;</span>
+<span class="source-line-no">113</span><span id="line-113">        if (regions == bounds.length) {</span>
+<span class="source-line-no">114</span><span id="line-114">            bounds = Arrays.copyOf(bounds, 2 + bounds.length);</span>
+<span class="source-line-no">115</span><span id="line-115">        }</span>
+<span class="source-line-no">116</span><span id="line-116">        bounds[regions++] = start;</span>
+<span class="source-line-no">117</span><span id="line-117">        bounds[regions++] = end + 1;</span>
+<span class="source-line-no">118</span><span id="line-118">        if (regions &lt; bounds.length) {</span>
+<span class="source-line-no">119</span><span id="line-119">            return new Domain(Arrays.copyOf(bounds, regions));</span>
+<span class="source-line-no">120</span><span id="line-120">        }</span>
+<span class="source-line-no">121</span><span id="line-121">        return new Domain(bounds);</span>
+<span class="source-line-no">122</span><span id="line-122">    }</span>
+<span class="source-line-no">123</span><span id="line-123"></span>
+<span class="source-line-no">124</span><span id="line-124">    /**</span>
+<span class="source-line-no">125</span><span id="line-125">     * Checks if this domain is defined as a lower and upper bound. If the</span>
+<span class="source-line-no">126</span><span id="line-126">     * domain is bounded then it contains every value between its lower and</span>
+<span class="source-line-no">127</span><span id="line-127">     * upper bound.</span>
+<span class="source-line-no">128</span><span id="line-128">     *</span>
+<span class="source-line-no">129</span><span id="line-129">     * @return {@code true} if and only if this domain is a single contiguous</span>
+<span class="source-line-no">130</span><span id="line-130">     * region, {@code false} otherwise</span>
+<span class="source-line-no">131</span><span id="line-131">     */</span>
+<span class="source-line-no">132</span><span id="line-132">    public boolean isBounded() {</span>
+<span class="source-line-no">133</span><span id="line-133">        return bounds.length &lt;= 2;</span>
+<span class="source-line-no">134</span><span id="line-134">    }</span>
+<span class="source-line-no">135</span><span id="line-135"></span>
+<span class="source-line-no">136</span><span id="line-136">    /**</span>
+<span class="source-line-no">137</span><span id="line-137">     * Checks if a value is within this domain.</span>
+<span class="source-line-no">138</span><span id="line-138">     *</span>
+<span class="source-line-no">139</span><span id="line-139">     * @param value test this value</span>
+<span class="source-line-no">140</span><span id="line-140">     * @return {@code true} if and only if this domain contains the</span>
+<span class="source-line-no">141</span><span id="line-141">     * {@code value}, {@code false} otherwise</span>
+<span class="source-line-no">142</span><span id="line-142">     */</span>
+<span class="source-line-no">143</span><span id="line-143">    public boolean contains(int value) {</span>
+<span class="source-line-no">144</span><span id="line-144">        return Util.ordinal(value, bounds) % 2 == 1;</span>
+<span class="source-line-no">145</span><span id="line-145">    }</span>
+<span class="source-line-no">146</span><span id="line-146"></span>
+<span class="source-line-no">147</span><span id="line-147">    public boolean containsAll(TIntCollection values) {</span>
+<span class="source-line-no">148</span><span id="line-148">        TIntIterator iter = values.iterator();</span>
+<span class="source-line-no">149</span><span id="line-149">        while (iter.hasNext()) {</span>
+<span class="source-line-no">150</span><span id="line-150">            if (!contains(iter.next())) {</span>
+<span class="source-line-no">151</span><span id="line-151">                return false;</span>
+<span class="source-line-no">152</span><span id="line-152">            }</span>
+<span class="source-line-no">153</span><span id="line-153">        }</span>
+<span class="source-line-no">154</span><span id="line-154">        return true;</span>
+<span class="source-line-no">155</span><span id="line-155">    }</span>
+<span class="source-line-no">156</span><span id="line-156"></span>
+<span class="source-line-no">157</span><span id="line-157">    public boolean containsAll(int[] values) {</span>
+<span class="source-line-no">158</span><span id="line-158">        for (int value : values) {</span>
+<span class="source-line-no">159</span><span id="line-159">            if (!contains(value)) {</span>
+<span class="source-line-no">160</span><span id="line-160">                return false;</span>
+<span class="source-line-no">161</span><span id="line-161">            }</span>
+<span class="source-line-no">162</span><span id="line-162">        }</span>
+<span class="source-line-no">163</span><span id="line-163">        return true;</span>
+<span class="source-line-no">164</span><span id="line-164">    }</span>
+<span class="source-line-no">165</span><span id="line-165"></span>
+<span class="source-line-no">166</span><span id="line-166">    public boolean containsAll(int low, int high) {</span>
+<span class="source-line-no">167</span><span id="line-167">        int lowOrdinal = Util.ordinal(low, bounds);</span>
+<span class="source-line-no">168</span><span id="line-168">        if (lowOrdinal % 2 == 0) {</span>
+<span class="source-line-no">169</span><span id="line-169">            return false;</span>
 <span class="source-line-no">170</span><span id="line-170">        }</span>
-<span class="source-line-no">171</span><span id="line-171">        int highOrdinal = Util.ordinal(high, bounds);</span>
-<span class="source-line-no">172</span><span id="line-172">        return lowOrdinal == highOrdinal;</span>
-<span class="source-line-no">173</span><span id="line-173">    }</span>
-<span class="source-line-no">174</span><span id="line-174"></span>
-<span class="source-line-no">175</span><span id="line-175">    public boolean containsAny(TIntCollection values) {</span>
-<span class="source-line-no">176</span><span id="line-176">        TIntIterator iter = values.iterator();</span>
-<span class="source-line-no">177</span><span id="line-177">        while (iter.hasNext()) {</span>
-<span class="source-line-no">178</span><span id="line-178">            if (contains(iter.next())) {</span>
-<span class="source-line-no">179</span><span id="line-179">                return true;</span>
-<span class="source-line-no">180</span><span id="line-180">            }</span>
-<span class="source-line-no">181</span><span id="line-181">        }</span>
-<span class="source-line-no">182</span><span id="line-182">        return false;</span>
-<span class="source-line-no">183</span><span id="line-183">    }</span>
-<span class="source-line-no">184</span><span id="line-184"></span>
-<span class="source-line-no">185</span><span id="line-185">    public boolean containsAny(int[] values) {</span>
-<span class="source-line-no">186</span><span id="line-186">        for (int value : values) {</span>
-<span class="source-line-no">187</span><span id="line-187">            if (contains(value)) {</span>
-<span class="source-line-no">188</span><span id="line-188">                return true;</span>
-<span class="source-line-no">189</span><span id="line-189">            }</span>
-<span class="source-line-no">190</span><span id="line-190">        }</span>
-<span class="source-line-no">191</span><span id="line-191">        return false;</span>
-<span class="source-line-no">192</span><span id="line-192">    }</span>
-<span class="source-line-no">193</span><span id="line-193"></span>
-<span class="source-line-no">194</span><span id="line-194">    public boolean containsAny(int low, int high) {</span>
-<span class="source-line-no">195</span><span id="line-195">        int lowOrdinal = Util.ordinal(low, bounds);</span>
-<span class="source-line-no">196</span><span id="line-196">        if (lowOrdinal % 2 == 1) {</span>
-<span class="source-line-no">197</span><span id="line-197">            return true;</span>
-<span class="source-line-no">198</span><span id="line-198">        }</span>
-<span class="source-line-no">199</span><span id="line-199">        int highOrdinal = Util.ordinal(high, bounds);</span>
-<span class="source-line-no">200</span><span id="line-200">        return lowOrdinal != highOrdinal;</span>
-<span class="source-line-no">201</span><span id="line-201">    }</span>
-<span class="source-line-no">202</span><span id="line-202"></span>
-<span class="source-line-no">203</span><span id="line-203">    /**</span>
-<span class="source-line-no">204</span><span id="line-204">     * Returns the smallest integer contained in this domain. Undefined if this</span>
-<span class="source-line-no">205</span><span id="line-205">     * domain is empty.</span>
-<span class="source-line-no">206</span><span id="line-206">     *</span>
-<span class="source-line-no">207</span><span id="line-207">     * @return the smallest integer contained in this domain</span>
-<span class="source-line-no">208</span><span id="line-208">     */</span>
-<span class="source-line-no">209</span><span id="line-209">    public int getLowBound() {</span>
-<span class="source-line-no">210</span><span id="line-210">        if (bounds.length == 0) {</span>
-<span class="source-line-no">211</span><span id="line-211">            throw new IrException("Emtpy domain does not have a low bound.");</span>
-<span class="source-line-no">212</span><span id="line-212">        }</span>
-<span class="source-line-no">213</span><span id="line-213">        return bounds[0];</span>
-<span class="source-line-no">214</span><span id="line-214">    }</span>
-<span class="source-line-no">215</span><span id="line-215"></span>
-<span class="source-line-no">216</span><span id="line-216">    /**</span>
-<span class="source-line-no">217</span><span id="line-217">     * Returns the largest integer contained in this domain. Undefined if this</span>
-<span class="source-line-no">218</span><span id="line-218">     * domain is empty.</span>
-<span class="source-line-no">219</span><span id="line-219">     *</span>
-<span class="source-line-no">220</span><span id="line-220">     * @return the largest integer contained in this domain</span>
-<span class="source-line-no">221</span><span id="line-221">     */</span>
-<span class="source-line-no">222</span><span id="line-222">    public int getHighBound() {</span>
-<span class="source-line-no">223</span><span id="line-223">        if (bounds.length == 0) {</span>
-<span class="source-line-no">224</span><span id="line-224">            throw new IrException("Emtpy domain does not have a low bound.");</span>
-<span class="source-line-no">225</span><span id="line-225">        }</span>
-<span class="source-line-no">226</span><span id="line-226">        return bounds[bounds.length - 1] - 1;</span>
-<span class="source-line-no">227</span><span id="line-227">    }</span>
-<span class="source-line-no">228</span><span id="line-228"></span>
-<span class="source-line-no">229</span><span id="line-229">    /**</span>
-<span class="source-line-no">230</span><span id="line-230">     * Checks if this domain contains no values.</span>
-<span class="source-line-no">231</span><span id="line-231">     *</span>
-<span class="source-line-no">232</span><span id="line-232">     * @return {@code true} if and only if the size of this domain is zero,</span>
-<span class="source-line-no">233</span><span id="line-233">     * {@code false} otherwise</span>
-<span class="source-line-no">234</span><span id="line-234">     */</span>
-<span class="source-line-no">235</span><span id="line-235">    public boolean isEmpty() {</span>
-<span class="source-line-no">236</span><span id="line-236">        return bounds.length == 0;</span>
-<span class="source-line-no">237</span><span id="line-237">    }</span>
-<span class="source-line-no">238</span><span id="line-238"></span>
-<span class="source-line-no">239</span><span id="line-239">    /**</span>
-<span class="source-line-no">240</span><span id="line-240">     * Checks if this domain contains a single value.</span>
-<span class="source-line-no">241</span><span id="line-241">     *</span>
-<span class="source-line-no">242</span><span id="line-242">     * @return {@code true} if and only if the size of this domain is one,</span>
-<span class="source-line-no">243</span><span id="line-243">     * {@code false} otherwise</span>
-<span class="source-line-no">244</span><span id="line-244">     */</span>
-<span class="source-line-no">245</span><span id="line-245">    public boolean isConstant() {</span>
-<span class="source-line-no">246</span><span id="line-246">        return bounds.length == 2 &amp;&amp; bounds[0] + 1 == bounds[1];</span>
-<span class="source-line-no">247</span><span id="line-247">    }</span>
-<span class="source-line-no">248</span><span id="line-248"></span>
-<span class="source-line-no">249</span><span id="line-249">    /**</span>
-<span class="source-line-no">250</span><span id="line-250">     * Returns how many values are contained in this domain.</span>
-<span class="source-line-no">251</span><span id="line-251">     *</span>
-<span class="source-line-no">252</span><span id="line-252">     * @return the size of this domain</span>
-<span class="source-line-no">253</span><span id="line-253">     */</span>
-<span class="source-line-no">254</span><span id="line-254">    public int size() {</span>
-<span class="source-line-no">255</span><span id="line-255">        int size = 0;</span>
-<span class="source-line-no">256</span><span id="line-256">        for (int i = 0; i &lt; bounds.length; i += 2) {</span>
-<span class="source-line-no">257</span><span id="line-257">            size += bounds[i + 1] - bounds[i];</span>
-<span class="source-line-no">258</span><span id="line-258">        }</span>
-<span class="source-line-no">259</span><span id="line-259">        return size;</span>
-<span class="source-line-no">260</span><span id="line-260">    }</span>
-<span class="source-line-no">261</span><span id="line-261"></span>
-<span class="source-line-no">262</span><span id="line-262">    /**</span>
-<span class="source-line-no">263</span><span id="line-263">     * Check if this domain is a (non-strict) subset of another domain.</span>
-<span class="source-line-no">264</span><span id="line-264">     *</span>
-<span class="source-line-no">265</span><span id="line-265">     * @param superset</span>
-<span class="source-line-no">266</span><span id="line-266">     * @return {@code true} if and only if this domain is a subset of</span>
-<span class="source-line-no">267</span><span id="line-267">     * {@code superset}, {@code false} otherwise</span>
-<span class="source-line-no">268</span><span id="line-268">     */</span>
-<span class="source-line-no">269</span><span id="line-269">    public boolean isSubsetOf(Domain superset) {</span>
-<span class="source-line-no">270</span><span id="line-270">        if (this == superset) {</span>
-<span class="source-line-no">271</span><span id="line-271">            return true;</span>
-<span class="source-line-no">272</span><span id="line-272">        }</span>
-<span class="source-line-no">273</span><span id="line-273">        for (int i = 0; i &lt; bounds.length; i += 2) {</span>
-<span class="source-line-no">274</span><span id="line-274">            if (!superset.containsAll(bounds[i], bounds[i + 1] - 1)) {</span>
-<span class="source-line-no">275</span><span id="line-275">                return false;</span>
-<span class="source-line-no">276</span><span id="line-276">            }</span>
-<span class="source-line-no">277</span><span id="line-277">        }</span>
-<span class="source-line-no">278</span><span id="line-278">        return true;</span>
-<span class="source-line-no">279</span><span id="line-279">    }</span>
-<span class="source-line-no">280</span><span id="line-280"></span>
-<span class="source-line-no">281</span><span id="line-281">    public boolean isSupersetOf(Domain subset) {</span>
-<span class="source-line-no">282</span><span id="line-282">        return subset.isSubsetOf(this);</span>
-<span class="source-line-no">283</span><span id="line-283">    }</span>
-<span class="source-line-no">284</span><span id="line-284"></span>
-<span class="source-line-no">285</span><span id="line-285">    /**</span>
-<span class="source-line-no">286</span><span id="line-286">     * Check if this domain intersects another domain.</span>
-<span class="source-line-no">287</span><span id="line-287">     *</span>
-<span class="source-line-no">288</span><span id="line-288">     * @param other</span>
-<span class="source-line-no">289</span><span id="line-289">     * @return {@code true} if and only if this domain is intersects</span>
-<span class="source-line-no">290</span><span id="line-290">     * {@code other}, {@code false} otherwise</span>
-<span class="source-line-no">291</span><span id="line-291">     */</span>
-<span class="source-line-no">292</span><span id="line-292">    public boolean intersects(Domain other) {</span>
-<span class="source-line-no">293</span><span id="line-293">        if (this == other &amp;&amp; !isEmpty()) {</span>
-<span class="source-line-no">294</span><span id="line-294">            return true;</span>
-<span class="source-line-no">295</span><span id="line-295">        }</span>
-<span class="source-line-no">296</span><span id="line-296">        for (int i = 0; i &lt; bounds.length; i += 2) {</span>
-<span class="source-line-no">297</span><span id="line-297">            if (other.containsAny(bounds[i], bounds[i + 1] - 1)) {</span>
-<span class="source-line-no">298</span><span id="line-298">                return true;</span>
-<span class="source-line-no">299</span><span id="line-299">            }</span>
-<span class="source-line-no">300</span><span id="line-300">        }</span>
-<span class="source-line-no">301</span><span id="line-301">        return false;</span>
-<span class="source-line-no">302</span><span id="line-302">    }</span>
-<span class="source-line-no">303</span><span id="line-303"></span>
-<span class="source-line-no">304</span><span id="line-304">    private Domain insertOrRemove(boolean insertOrRemove, int value) {</span>
-<span class="source-line-no">305</span><span id="line-305">        int ordinal = Util.ordinal(value, bounds);</span>
-<span class="source-line-no">306</span><span id="line-306">        if (ordinal % 2 == (insertOrRemove ? 1 : 0)) {</span>
-<span class="source-line-no">307</span><span id="line-307">            return this;</span>
-<span class="source-line-no">308</span><span id="line-308">        }</span>
-<span class="source-line-no">309</span><span id="line-309">        if (ordinal &gt; 0 &amp;&amp; bounds[ordinal - 1] == value) {</span>
-<span class="source-line-no">310</span><span id="line-310">            if (ordinal &lt; bounds.length &amp;&amp; bounds[ordinal] == value + 1) {</span>
-<span class="source-line-no">311</span><span id="line-311">                // Merge the two regions.</span>
-<span class="source-line-no">312</span><span id="line-312">                int[] newBounds = new int[bounds.length - 2];</span>
-<span class="source-line-no">313</span><span id="line-313">                System.arraycopy(bounds, 0, newBounds, 0, ordinal - 1);</span>
-<span class="source-line-no">314</span><span id="line-314">                System.arraycopy(bounds, ordinal + 1, newBounds, ordinal - 1, bounds.length - ordinal - 1);</span>
-<span class="source-line-no">315</span><span id="line-315">                return new Domain(newBounds);</span>
-<span class="source-line-no">316</span><span id="line-316">            }</span>
-<span class="source-line-no">317</span><span id="line-317">            int[] newBounds = bounds.clone();</span>
-<span class="source-line-no">318</span><span id="line-318">            newBounds[ordinal - 1]++;</span>
-<span class="source-line-no">319</span><span id="line-319">            return new Domain(newBounds);</span>
-<span class="source-line-no">320</span><span id="line-320">        } else if (ordinal &lt; bounds.length &amp;&amp; bounds[ordinal] == value + 1) {</span>
-<span class="source-line-no">321</span><span id="line-321">            int[] newBounds = bounds.clone();</span>
-<span class="source-line-no">322</span><span id="line-322">            newBounds[ordinal]--;</span>
-<span class="source-line-no">323</span><span id="line-323">            return new Domain(newBounds);</span>
-<span class="source-line-no">324</span><span id="line-324">        } else {</span>
-<span class="source-line-no">325</span><span id="line-325">            int[] newBounds = new int[bounds.length + 2];</span>
-<span class="source-line-no">326</span><span id="line-326">            System.arraycopy(bounds, 0, newBounds, 0, ordinal);</span>
-<span class="source-line-no">327</span><span id="line-327">            newBounds[ordinal] = value;</span>
-<span class="source-line-no">328</span><span id="line-328">            newBounds[ordinal + 1] = value + 1;</span>
-<span class="source-line-no">329</span><span id="line-329">            System.arraycopy(bounds, ordinal, newBounds, ordinal + 2, bounds.length - ordinal);</span>
-<span class="source-line-no">330</span><span id="line-330">            return new Domain(newBounds);</span>
-<span class="source-line-no">331</span><span id="line-331">        }</span>
-<span class="source-line-no">332</span><span id="line-332">    }</span>
-<span class="source-line-no">333</span><span id="line-333"></span>
-<span class="source-line-no">334</span><span id="line-334">    /**</span>
-<span class="source-line-no">335</span><span id="line-335">     * Add an element into this domain.</span>
-<span class="source-line-no">336</span><span id="line-336">     *</span>
-<span class="source-line-no">337</span><span id="line-337">     * @param value</span>
-<span class="source-line-no">338</span><span id="line-338">     * @return {@code this.union({value})}</span>
-<span class="source-line-no">339</span><span id="line-339">     */</span>
-<span class="source-line-no">340</span><span id="line-340">    public Domain insert(int value) {</span>
-<span class="source-line-no">341</span><span id="line-341">        return insertOrRemove(true, value);</span>
-<span class="source-line-no">342</span><span id="line-342">    }</span>
-<span class="source-line-no">343</span><span id="line-343"></span>
-<span class="source-line-no">344</span><span id="line-344">    /**</span>
-<span class="source-line-no">345</span><span id="line-345">     * Remove an element from this domain.</span>
-<span class="source-line-no">346</span><span id="line-346">     *</span>
-<span class="source-line-no">347</span><span id="line-347">     * @param value</span>
-<span class="source-line-no">348</span><span id="line-348">     * @return {@code this.difference({value})}</span>
-<span class="source-line-no">349</span><span id="line-349">     */</span>
-<span class="source-line-no">350</span><span id="line-350">    public Domain remove(int value) {</span>
-<span class="source-line-no">351</span><span id="line-351">        return insertOrRemove(false, value);</span>
-<span class="source-line-no">352</span><span id="line-352">    }</span>
-<span class="source-line-no">353</span><span id="line-353"></span>
-<span class="source-line-no">354</span><span id="line-354">    /**</span>
-<span class="source-line-no">355</span><span id="line-355">     * Remove all elements from this domain where the predicate evaluates to</span>
-<span class="source-line-no">356</span><span id="line-356">     * {@code true}.</span>
-<span class="source-line-no">357</span><span id="line-357">     *</span>
-<span class="source-line-no">358</span><span id="line-358">     * @param predicate</span>
-<span class="source-line-no">359</span><span id="line-359">     * @return a subset of this domain where the predicate evaluates to</span>
-<span class="source-line-no">360</span><span id="line-360">     * {@code false}.</span>
-<span class="source-line-no">361</span><span id="line-361">     */</span>
-<span class="source-line-no">362</span><span id="line-362">    public Domain removeAll(IntPredicate predicate) {</span>
-<span class="source-line-no">363</span><span id="line-363">        Domain remove = this;</span>
-<span class="source-line-no">364</span><span id="line-364">        for (int region = 0; region &lt; bounds.length; region += 2) {</span>
-<span class="source-line-no">365</span><span id="line-365">            for (int i = bounds[region]; i &lt; bounds[region + 1]; i++) {</span>
-<span class="source-line-no">366</span><span id="line-366">                if (predicate.test(i)) {</span>
-<span class="source-line-no">367</span><span id="line-367">                    remove = remove.remove(i);</span>
-<span class="source-line-no">368</span><span id="line-368">                }</span>
-<span class="source-line-no">369</span><span id="line-369">            }</span>
-<span class="source-line-no">370</span><span id="line-370">        }</span>
-<span class="source-line-no">371</span><span id="line-371">        return remove;</span>
-<span class="source-line-no">372</span><span id="line-372">    }</span>
-<span class="source-line-no">373</span><span id="line-373"></span>
-<span class="source-line-no">374</span><span id="line-374">    /**</span>
-<span class="source-line-no">375</span><span id="line-375">     * Retains all elements from this domain where the predicate evaluates to</span>
-<span class="source-line-no">376</span><span id="line-376">     * {@code true}.</span>
-<span class="source-line-no">377</span><span id="line-377">     *</span>
-<span class="source-line-no">378</span><span id="line-378">     * @param predicate</span>
-<span class="source-line-no">379</span><span id="line-379">     * @return a subset of this domain where the predicate evaluates to</span>
-<span class="source-line-no">380</span><span id="line-380">     * {@code true}.</span>
-<span class="source-line-no">381</span><span id="line-381">     */</span>
-<span class="source-line-no">382</span><span id="line-382">    public Domain retainAll(IntPredicate predicate) {</span>
-<span class="source-line-no">383</span><span id="line-383">        return removeAll(predicate.negate());</span>
-<span class="source-line-no">384</span><span id="line-384">    }</span>
-<span class="source-line-no">385</span><span id="line-385"></span>
-<span class="source-line-no">386</span><span id="line-386">    /**</span>
-<span class="source-line-no">387</span><span id="line-387">     * Remove all elements less than the bound from this domain.</span>
-<span class="source-line-no">388</span><span id="line-388">     *</span>
-<span class="source-line-no">389</span><span id="line-389">     * @param low</span>
-<span class="source-line-no">390</span><span id="line-390">     * @return {@code this.intersection({low, low + 1, ...})}</span>
-<span class="source-line-no">391</span><span id="line-391">     */</span>
-<span class="source-line-no">392</span><span id="line-392">    public Domain boundLow(int low) {</span>
-<span class="source-line-no">393</span><span id="line-393">        if (isEmpty() || low &lt;= getLowBound()) {</span>
-<span class="source-line-no">394</span><span id="line-394">            return this;</span>
-<span class="source-line-no">395</span><span id="line-395">        }</span>
-<span class="source-line-no">396</span><span id="line-396">        int ordinal = Util.ordinal(low, bounds);</span>
-<span class="source-line-no">397</span><span id="line-397">        if (ordinal % 2 == 0) {</span>
-<span class="source-line-no">398</span><span id="line-398">            int[] newBounds = Arrays.copyOfRange(bounds, ordinal, bounds.length);</span>
-<span class="source-line-no">399</span><span id="line-399">            return new Domain(newBounds);</span>
-<span class="source-line-no">400</span><span id="line-400">        }</span>
-<span class="source-line-no">401</span><span id="line-401">        int[] newBounds = Arrays.copyOfRange(bounds, ordinal - 1, bounds.length);</span>
-<span class="source-line-no">402</span><span id="line-402">        newBounds[0] = low;</span>
-<span class="source-line-no">403</span><span id="line-403">        return new Domain(newBounds);</span>
-<span class="source-line-no">404</span><span id="line-404">    }</span>
-<span class="source-line-no">405</span><span id="line-405"></span>
-<span class="source-line-no">406</span><span id="line-406">    /**</span>
-<span class="source-line-no">407</span><span id="line-407">     * Remove all elements greater than the bound from this domain.</span>
-<span class="source-line-no">408</span><span id="line-408">     *</span>
-<span class="source-line-no">409</span><span id="line-409">     * @param high</span>
-<span class="source-line-no">410</span><span id="line-410">     * @return {@code this.intersection({high, high - 1, ...})}</span>
-<span class="source-line-no">411</span><span id="line-411">     */</span>
-<span class="source-line-no">412</span><span id="line-412">    public Domain boundHigh(int high) {</span>
-<span class="source-line-no">413</span><span id="line-413">        if (isEmpty() || high &gt;= getHighBound()) {</span>
-<span class="source-line-no">414</span><span id="line-414">            return this;</span>
+<span class="source-line-no">171</span><span id="line-171">        if (low == high) {</span>
+<span class="source-line-no">172</span><span id="line-172">            return true;</span>
+<span class="source-line-no">173</span><span id="line-173">        }</span>
+<span class="source-line-no">174</span><span id="line-174">        int highOrdinal = Util.ordinal(high, bounds);</span>
+<span class="source-line-no">175</span><span id="line-175">        return lowOrdinal == highOrdinal;</span>
+<span class="source-line-no">176</span><span id="line-176">    }</span>
+<span class="source-line-no">177</span><span id="line-177"></span>
+<span class="source-line-no">178</span><span id="line-178">    public boolean containsAny(TIntCollection values) {</span>
+<span class="source-line-no">179</span><span id="line-179">        TIntIterator iter = values.iterator();</span>
+<span class="source-line-no">180</span><span id="line-180">        while (iter.hasNext()) {</span>
+<span class="source-line-no">181</span><span id="line-181">            if (contains(iter.next())) {</span>
+<span class="source-line-no">182</span><span id="line-182">                return true;</span>
+<span class="source-line-no">183</span><span id="line-183">            }</span>
+<span class="source-line-no">184</span><span id="line-184">        }</span>
+<span class="source-line-no">185</span><span id="line-185">        return false;</span>
+<span class="source-line-no">186</span><span id="line-186">    }</span>
+<span class="source-line-no">187</span><span id="line-187"></span>
+<span class="source-line-no">188</span><span id="line-188">    public boolean containsAny(int[] values) {</span>
+<span class="source-line-no">189</span><span id="line-189">        for (int value : values) {</span>
+<span class="source-line-no">190</span><span id="line-190">            if (contains(value)) {</span>
+<span class="source-line-no">191</span><span id="line-191">                return true;</span>
+<span class="source-line-no">192</span><span id="line-192">            }</span>
+<span class="source-line-no">193</span><span id="line-193">        }</span>
+<span class="source-line-no">194</span><span id="line-194">        return false;</span>
+<span class="source-line-no">195</span><span id="line-195">    }</span>
+<span class="source-line-no">196</span><span id="line-196"></span>
+<span class="source-line-no">197</span><span id="line-197">    public boolean containsAny(int low, int high) {</span>
+<span class="source-line-no">198</span><span id="line-198">        int lowOrdinal = Util.ordinal(low, bounds);</span>
+<span class="source-line-no">199</span><span id="line-199">        if (lowOrdinal % 2 == 1) {</span>
+<span class="source-line-no">200</span><span id="line-200">            return true;</span>
+<span class="source-line-no">201</span><span id="line-201">        }</span>
+<span class="source-line-no">202</span><span id="line-202">        int highOrdinal = Util.ordinal(high, bounds);</span>
+<span class="source-line-no">203</span><span id="line-203">        return lowOrdinal != highOrdinal;</span>
+<span class="source-line-no">204</span><span id="line-204">    }</span>
+<span class="source-line-no">205</span><span id="line-205"></span>
+<span class="source-line-no">206</span><span id="line-206">    /**</span>
+<span class="source-line-no">207</span><span id="line-207">     * Returns the smallest integer contained in this domain. Undefined if this</span>
+<span class="source-line-no">208</span><span id="line-208">     * domain is empty.</span>
+<span class="source-line-no">209</span><span id="line-209">     *</span>
+<span class="source-line-no">210</span><span id="line-210">     * @return the smallest integer contained in this domain</span>
+<span class="source-line-no">211</span><span id="line-211">     */</span>
+<span class="source-line-no">212</span><span id="line-212">    public int getLowBound() {</span>
+<span class="source-line-no">213</span><span id="line-213">        if (bounds.length == 0) {</span>
+<span class="source-line-no">214</span><span id="line-214">            throw new IrException("Emtpy domain does not have a low bound.");</span>
+<span class="source-line-no">215</span><span id="line-215">        }</span>
+<span class="source-line-no">216</span><span id="line-216">        return bounds[0];</span>
+<span class="source-line-no">217</span><span id="line-217">    }</span>
+<span class="source-line-no">218</span><span id="line-218"></span>
+<span class="source-line-no">219</span><span id="line-219">    /**</span>
+<span class="source-line-no">220</span><span id="line-220">     * Returns the largest integer contained in this domain. Undefined if this</span>
+<span class="source-line-no">221</span><span id="line-221">     * domain is empty.</span>
+<span class="source-line-no">222</span><span id="line-222">     *</span>
+<span class="source-line-no">223</span><span id="line-223">     * @return the largest integer contained in this domain</span>
+<span class="source-line-no">224</span><span id="line-224">     */</span>
+<span class="source-line-no">225</span><span id="line-225">    public int getHighBound() {</span>
+<span class="source-line-no">226</span><span id="line-226">        if (bounds.length == 0) {</span>
+<span class="source-line-no">227</span><span id="line-227">            throw new IrException("Emtpy domain does not have a low bound.");</span>
+<span class="source-line-no">228</span><span id="line-228">        }</span>
+<span class="source-line-no">229</span><span id="line-229">        return bounds[bounds.length - 1] - 1;</span>
+<span class="source-line-no">230</span><span id="line-230">    }</span>
+<span class="source-line-no">231</span><span id="line-231"></span>
+<span class="source-line-no">232</span><span id="line-232">    /**</span>
+<span class="source-line-no">233</span><span id="line-233">     * Checks if this domain contains no values.</span>
+<span class="source-line-no">234</span><span id="line-234">     *</span>
+<span class="source-line-no">235</span><span id="line-235">     * @return {@code true} if and only if the size of this domain is zero,</span>
+<span class="source-line-no">236</span><span id="line-236">     * {@code false} otherwise</span>
+<span class="source-line-no">237</span><span id="line-237">     */</span>
+<span class="source-line-no">238</span><span id="line-238">    public boolean isEmpty() {</span>
+<span class="source-line-no">239</span><span id="line-239">        return bounds.length == 0;</span>
+<span class="source-line-no">240</span><span id="line-240">    }</span>
+<span class="source-line-no">241</span><span id="line-241"></span>
+<span class="source-line-no">242</span><span id="line-242">    /**</span>
+<span class="source-line-no">243</span><span id="line-243">     * Checks if this domain contains a single value.</span>
+<span class="source-line-no">244</span><span id="line-244">     *</span>
+<span class="source-line-no">245</span><span id="line-245">     * @return {@code true} if and only if the size of this domain is one,</span>
+<span class="source-line-no">246</span><span id="line-246">     * {@code false} otherwise</span>
+<span class="source-line-no">247</span><span id="line-247">     */</span>
+<span class="source-line-no">248</span><span id="line-248">    public boolean isConstant() {</span>
+<span class="source-line-no">249</span><span id="line-249">        return bounds.length == 2 &amp;&amp; bounds[0] + 1 == bounds[1];</span>
+<span class="source-line-no">250</span><span id="line-250">    }</span>
+<span class="source-line-no">251</span><span id="line-251"></span>
+<span class="source-line-no">252</span><span id="line-252">    /**</span>
+<span class="source-line-no">253</span><span id="line-253">     * Returns how many values are contained in this domain as a {@code long},</span>
+<span class="source-line-no">254</span><span id="line-254">     * avoiding 32-bit overflow on domains wider than {@link Integer#MAX_VALUE}.</span>
+<span class="source-line-no">255</span><span id="line-255">     *</span>
+<span class="source-line-no">256</span><span id="line-256">     * @return the exact size of this domain</span>
+<span class="source-line-no">257</span><span id="line-257">     */</span>
+<span class="source-line-no">258</span><span id="line-258">    public long sizeLong() {</span>
+<span class="source-line-no">259</span><span id="line-259">        long size = 0;</span>
+<span class="source-line-no">260</span><span id="line-260">        for (int i = 0; i &lt; bounds.length; i += 2) {</span>
+<span class="source-line-no">261</span><span id="line-261">            size += (long) bounds[i + 1] - (long) bounds[i];</span>
+<span class="source-line-no">262</span><span id="line-262">        }</span>
+<span class="source-line-no">263</span><span id="line-263">        return size;</span>
+<span class="source-line-no">264</span><span id="line-264">    }</span>
+<span class="source-line-no">265</span><span id="line-265"></span>
+<span class="source-line-no">266</span><span id="line-266">    /**</span>
+<span class="source-line-no">267</span><span id="line-267">     * Returns how many values are contained in this domain, saturated at</span>
+<span class="source-line-no">268</span><span id="line-268">     * {@link Integer#MAX_VALUE} when the domain contains more values.</span>
+<span class="source-line-no">269</span><span id="line-269">     *</span>
+<span class="source-line-no">270</span><span id="line-270">     * @return the size of this domain</span>
+<span class="source-line-no">271</span><span id="line-271">     */</span>
+<span class="source-line-no">272</span><span id="line-272">    public int size() {</span>
+<span class="source-line-no">273</span><span id="line-273">        long size = sizeLong();</span>
+<span class="source-line-no">274</span><span id="line-274">        return size &gt; Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) size;</span>
+<span class="source-line-no">275</span><span id="line-275">    }</span>
+<span class="source-line-no">276</span><span id="line-276"></span>
+<span class="source-line-no">277</span><span id="line-277">    /**</span>
+<span class="source-line-no">278</span><span id="line-278">     * Check if this domain is a (non-strict) subset of another domain.</span>
+<span class="source-line-no">279</span><span id="line-279">     *</span>
+<span class="source-line-no">280</span><span id="line-280">     * @param superset</span>
+<span class="source-line-no">281</span><span id="line-281">     * @return {@code true} if and only if this domain is a subset of</span>
+<span class="source-line-no">282</span><span id="line-282">     * {@code superset}, {@code false} otherwise</span>
+<span class="source-line-no">283</span><span id="line-283">     */</span>
+<span class="source-line-no">284</span><span id="line-284">    public boolean isSubsetOf(Domain superset) {</span>
+<span class="source-line-no">285</span><span id="line-285">        if (this == superset) {</span>
+<span class="source-line-no">286</span><span id="line-286">            return true;</span>
+<span class="source-line-no">287</span><span id="line-287">        }</span>
+<span class="source-line-no">288</span><span id="line-288">        for (int i = 0; i &lt; bounds.length; i += 2) {</span>
+<span class="source-line-no">289</span><span id="line-289">            if (!superset.containsAll(bounds[i], bounds[i + 1] - 1)) {</span>
+<span class="source-line-no">290</span><span id="line-290">                return false;</span>
+<span class="source-line-no">291</span><span id="line-291">            }</span>
+<span class="source-line-no">292</span><span id="line-292">        }</span>
+<span class="source-line-no">293</span><span id="line-293">        return true;</span>
+<span class="source-line-no">294</span><span id="line-294">    }</span>
+<span class="source-line-no">295</span><span id="line-295"></span>
+<span class="source-line-no">296</span><span id="line-296">    public boolean isSupersetOf(Domain subset) {</span>
+<span class="source-line-no">297</span><span id="line-297">        return subset.isSubsetOf(this);</span>
+<span class="source-line-no">298</span><span id="line-298">    }</span>
+<span class="source-line-no">299</span><span id="line-299"></span>
+<span class="source-line-no">300</span><span id="line-300">    /**</span>
+<span class="source-line-no">301</span><span id="line-301">     * Check if this domain intersects another domain.</span>
+<span class="source-line-no">302</span><span id="line-302">     *</span>
+<span class="source-line-no">303</span><span id="line-303">     * @param other</span>
+<span class="source-line-no">304</span><span id="line-304">     * @return {@code true} if and only if this domain is intersects</span>
+<span class="source-line-no">305</span><span id="line-305">     * {@code other}, {@code false} otherwise</span>
+<span class="source-line-no">306</span><span id="line-306">     */</span>
+<span class="source-line-no">307</span><span id="line-307">    public boolean intersects(Domain other) {</span>
+<span class="source-line-no">308</span><span id="line-308">        if (this == other &amp;&amp; !isEmpty()) {</span>
+<span class="source-line-no">309</span><span id="line-309">            return true;</span>
+<span class="source-line-no">310</span><span id="line-310">        }</span>
+<span class="source-line-no">311</span><span id="line-311">        for (int i = 0; i &lt; bounds.length; i += 2) {</span>
+<span class="source-line-no">312</span><span id="line-312">            if (other.containsAny(bounds[i], bounds[i + 1] - 1)) {</span>
+<span class="source-line-no">313</span><span id="line-313">                return true;</span>
+<span class="source-line-no">314</span><span id="line-314">            }</span>
+<span class="source-line-no">315</span><span id="line-315">        }</span>
+<span class="source-line-no">316</span><span id="line-316">        return false;</span>
+<span class="source-line-no">317</span><span id="line-317">    }</span>
+<span class="source-line-no">318</span><span id="line-318"></span>
+<span class="source-line-no">319</span><span id="line-319">    private Domain insertOrRemove(boolean insertOrRemove, int value) {</span>
+<span class="source-line-no">320</span><span id="line-320">        int ordinal = Util.ordinal(value, bounds);</span>
+<span class="source-line-no">321</span><span id="line-321">        if (ordinal % 2 == (insertOrRemove ? 1 : 0)) {</span>
+<span class="source-line-no">322</span><span id="line-322">            return this;</span>
+<span class="source-line-no">323</span><span id="line-323">        }</span>
+<span class="source-line-no">324</span><span id="line-324">        if (ordinal &gt; 0 &amp;&amp; bounds[ordinal - 1] == value) {</span>
+<span class="source-line-no">325</span><span id="line-325">            if (ordinal &lt; bounds.length &amp;&amp; bounds[ordinal] == value + 1) {</span>
+<span class="source-line-no">326</span><span id="line-326">                // Merge the two regions.</span>
+<span class="source-line-no">327</span><span id="line-327">                int[] newBounds = new int[bounds.length - 2];</span>
+<span class="source-line-no">328</span><span id="line-328">                System.arraycopy(bounds, 0, newBounds, 0, ordinal - 1);</span>
+<span class="source-line-no">329</span><span id="line-329">                System.arraycopy(bounds, ordinal + 1, newBounds, ordinal - 1, bounds.length - ordinal - 1);</span>
+<span class="source-line-no">330</span><span id="line-330">                return new Domain(newBounds);</span>
+<span class="source-line-no">331</span><span id="line-331">            }</span>
+<span class="source-line-no">332</span><span id="line-332">            int[] newBounds = bounds.clone();</span>
+<span class="source-line-no">333</span><span id="line-333">            newBounds[ordinal - 1]++;</span>
+<span class="source-line-no">334</span><span id="line-334">            return new Domain(newBounds);</span>
+<span class="source-line-no">335</span><span id="line-335">        } else if (ordinal &lt; bounds.length &amp;&amp; bounds[ordinal] == value + 1) {</span>
+<span class="source-line-no">336</span><span id="line-336">            int[] newBounds = bounds.clone();</span>
+<span class="source-line-no">337</span><span id="line-337">            newBounds[ordinal]--;</span>
+<span class="source-line-no">338</span><span id="line-338">            return new Domain(newBounds);</span>
+<span class="source-line-no">339</span><span id="line-339">        } else {</span>
+<span class="source-line-no">340</span><span id="line-340">            int[] newBounds = new int[bounds.length + 2];</span>
+<span class="source-line-no">341</span><span id="line-341">            System.arraycopy(bounds, 0, newBounds, 0, ordinal);</span>
+<span class="source-line-no">342</span><span id="line-342">            newBounds[ordinal] = value;</span>
+<span class="source-line-no">343</span><span id="line-343">            newBounds[ordinal + 1] = value + 1;</span>
+<span class="source-line-no">344</span><span id="line-344">            System.arraycopy(bounds, ordinal, newBounds, ordinal + 2, bounds.length - ordinal);</span>
+<span class="source-line-no">345</span><span id="line-345">            return new Domain(newBounds);</span>
+<span class="source-line-no">346</span><span id="line-346">        }</span>
+<span class="source-line-no">347</span><span id="line-347">    }</span>
+<span class="source-line-no">348</span><span id="line-348"></span>
+<span class="source-line-no">349</span><span id="line-349">    /**</span>
+<span class="source-line-no">350</span><span id="line-350">     * Add an element into this domain.</span>
+<span class="source-line-no">351</span><span id="line-351">     *</span>
+<span class="source-line-no">352</span><span id="line-352">     * @param value</span>
+<span class="source-line-no">353</span><span id="line-353">     * @return {@code this.union({value})}</span>
+<span class="source-line-no">354</span><span id="line-354">     */</span>
+<span class="source-line-no">355</span><span id="line-355">    public Domain insert(int value) {</span>
+<span class="source-line-no">356</span><span id="line-356">        return insertOrRemove(true, value);</span>
+<span class="source-line-no">357</span><span id="line-357">    }</span>
+<span class="source-line-no">358</span><span id="line-358"></span>
+<span class="source-line-no">359</span><span id="line-359">    /**</span>
+<span class="source-line-no">360</span><span id="line-360">     * Remove an element from this domain.</span>
+<span class="source-line-no">361</span><span id="line-361">     *</span>
+<span class="source-line-no">362</span><span id="line-362">     * @param value</span>
+<span class="source-line-no">363</span><span id="line-363">     * @return {@code this.difference({value})}</span>
+<span class="source-line-no">364</span><span id="line-364">     */</span>
+<span class="source-line-no">365</span><span id="line-365">    public Domain remove(int value) {</span>
+<span class="source-line-no">366</span><span id="line-366">        return insertOrRemove(false, value);</span>
+<span class="source-line-no">367</span><span id="line-367">    }</span>
+<span class="source-line-no">368</span><span id="line-368"></span>
+<span class="source-line-no">369</span><span id="line-369">    /**</span>
+<span class="source-line-no">370</span><span id="line-370">     * Remove all elements from this domain where the predicate evaluates to</span>
+<span class="source-line-no">371</span><span id="line-371">     * {@code true}.</span>
+<span class="source-line-no">372</span><span id="line-372">     *</span>
+<span class="source-line-no">373</span><span id="line-373">     * @param predicate</span>
+<span class="source-line-no">374</span><span id="line-374">     * @return a subset of this domain where the predicate evaluates to</span>
+<span class="source-line-no">375</span><span id="line-375">     * {@code false}.</span>
+<span class="source-line-no">376</span><span id="line-376">     */</span>
+<span class="source-line-no">377</span><span id="line-377">    public Domain removeAll(IntPredicate predicate) {</span>
+<span class="source-line-no">378</span><span id="line-378">        Domain remove = this;</span>
+<span class="source-line-no">379</span><span id="line-379">        for (int region = 0; region &lt; bounds.length; region += 2) {</span>
+<span class="source-line-no">380</span><span id="line-380">            for (int i = bounds[region]; i &lt; bounds[region + 1]; i++) {</span>
+<span class="source-line-no">381</span><span id="line-381">                if (predicate.test(i)) {</span>
+<span class="source-line-no">382</span><span id="line-382">                    remove = remove.remove(i);</span>
+<span class="source-line-no">383</span><span id="line-383">                }</span>
+<span class="source-line-no">384</span><span id="line-384">            }</span>
+<span class="source-line-no">385</span><span id="line-385">        }</span>
+<span class="source-line-no">386</span><span id="line-386">        return remove;</span>
+<span class="source-line-no">387</span><span id="line-387">    }</span>
+<span class="source-line-no">388</span><span id="line-388"></span>
+<span class="source-line-no">389</span><span id="line-389">    /**</span>
+<span class="source-line-no">390</span><span id="line-390">     * Retains all elements from this domain where the predicate evaluates to</span>
+<span class="source-line-no">391</span><span id="line-391">     * {@code true}.</span>
+<span class="source-line-no">392</span><span id="line-392">     *</span>
+<span class="source-line-no">393</span><span id="line-393">     * @param predicate</span>
+<span class="source-line-no">394</span><span id="line-394">     * @return a subset of this domain where the predicate evaluates to</span>
+<span class="source-line-no">395</span><span id="line-395">     * {@code true}.</span>
+<span class="source-line-no">396</span><span id="line-396">     */</span>
+<span class="source-line-no">397</span><span id="line-397">    public Domain retainAll(IntPredicate predicate) {</span>
+<span class="source-line-no">398</span><span id="line-398">        return removeAll(predicate.negate());</span>
+<span class="source-line-no">399</span><span id="line-399">    }</span>
+<span class="source-line-no">400</span><span id="line-400"></span>
+<span class="source-line-no">401</span><span id="line-401">    /**</span>
+<span class="source-line-no">402</span><span id="line-402">     * Remove all elements less than the bound from this domain.</span>
+<span class="source-line-no">403</span><span id="line-403">     *</span>
+<span class="source-line-no">404</span><span id="line-404">     * @param low</span>
+<span class="source-line-no">405</span><span id="line-405">     * @return {@code this.intersection({low, low + 1, ...})}</span>
+<span class="source-line-no">406</span><span id="line-406">     */</span>
+<span class="source-line-no">407</span><span id="line-407">    public Domain boundLow(int low) {</span>
+<span class="source-line-no">408</span><span id="line-408">        if (isEmpty() || low &lt;= getLowBound()) {</span>
+<span class="source-line-no">409</span><span id="line-409">            return this;</span>
+<span class="source-line-no">410</span><span id="line-410">        }</span>
+<span class="source-line-no">411</span><span id="line-411">        int ordinal = Util.ordinal(low, bounds);</span>
+<span class="source-line-no">412</span><span id="line-412">        if (ordinal % 2 == 0) {</span>
+<span class="source-line-no">413</span><span id="line-413">            int[] newBounds = Arrays.copyOfRange(bounds, ordinal, bounds.length);</span>
+<span class="source-line-no">414</span><span id="line-414">            return new Domain(newBounds);</span>
 <span class="source-line-no">415</span><span id="line-415">        }</span>
-<span class="source-line-no">416</span><span id="line-416">        int ordinal = Util.ordinal(high, bounds);</span>
-<span class="source-line-no">417</span><span id="line-417">        if (ordinal % 2 == 0) {</span>
-<span class="source-line-no">418</span><span id="line-418">            int[] newBounds = Arrays.copyOfRange(bounds, 0, ordinal);</span>
-<span class="source-line-no">419</span><span id="line-419">            return new Domain(newBounds);</span>
-<span class="source-line-no">420</span><span id="line-420">        }</span>
-<span class="source-line-no">421</span><span id="line-421">        int[] newBounds = Arrays.copyOfRange(bounds, 0, ordinal + 1);</span>
-<span class="source-line-no">422</span><span id="line-422">        newBounds[ordinal] = high + 1;</span>
-<span class="source-line-no">423</span><span id="line-423">        return new Domain(newBounds);</span>
-<span class="source-line-no">424</span><span id="line-424">    }</span>
-<span class="source-line-no">425</span><span id="line-425"></span>
-<span class="source-line-no">426</span><span id="line-426">    /**</span>
-<span class="source-line-no">427</span><span id="line-427">     * Remove all elements less than the low bound or greater than the high</span>
-<span class="source-line-no">428</span><span id="line-428">     * bound from this domain.</span>
-<span class="source-line-no">429</span><span id="line-429">     *</span>
-<span class="source-line-no">430</span><span id="line-430">     * @param low</span>
-<span class="source-line-no">431</span><span id="line-431">     * @param high</span>
-<span class="source-line-no">432</span><span id="line-432">     * @return {@code this.intersection({low, low + 1, ..., high})}</span>
-<span class="source-line-no">433</span><span id="line-433">     */</span>
-<span class="source-line-no">434</span><span id="line-434">    public Domain boundBetween(int low, int high) {</span>
-<span class="source-line-no">435</span><span id="line-435">        return boundLow(low).boundHigh(high);</span>
-<span class="source-line-no">436</span><span id="line-436">    }</span>
-<span class="source-line-no">437</span><span id="line-437"></span>
-<span class="source-line-no">438</span><span id="line-438">    public Domain minus() {</span>
-<span class="source-line-no">439</span><span id="line-439">        int[] newBounds = new int[bounds.length];</span>
-<span class="source-line-no">440</span><span id="line-440">        for (int i = 0; i &lt; newBounds.length; i++) {</span>
-<span class="source-line-no">441</span><span id="line-441">            newBounds[i] = -bounds[bounds.length - i - 1] + 1;</span>
-<span class="source-line-no">442</span><span id="line-442">        }</span>
-<span class="source-line-no">443</span><span id="line-443">        return new Domain(newBounds);</span>
-<span class="source-line-no">444</span><span id="line-444">    }</span>
-<span class="source-line-no">445</span><span id="line-445"></span>
-<span class="source-line-no">446</span><span id="line-446">    /**</span>
-<span class="source-line-no">447</span><span id="line-447">     * Subtract this domain with the other domain.</span>
-<span class="source-line-no">448</span><span id="line-448">     *</span>
-<span class="source-line-no">449</span><span id="line-449">     * @param other</span>
-<span class="source-line-no">450</span><span id="line-450">     * @return the difference of this domain with the other domain</span>
-<span class="source-line-no">451</span><span id="line-451">     */</span>
-<span class="source-line-no">452</span><span id="line-452">    public Domain difference(Domain other) {</span>
-<span class="source-line-no">453</span><span id="line-453">        if (isEmpty() || !intersects(other)) {</span>
-<span class="source-line-no">454</span><span id="line-454">            return this;</span>
-<span class="source-line-no">455</span><span id="line-455">        }</span>
-<span class="source-line-no">456</span><span id="line-456">        int[] newBounds = new int[bounds.length + other.bounds.length];</span>
-<span class="source-line-no">457</span><span id="line-457">        int length = 0;</span>
-<span class="source-line-no">458</span><span id="line-458">        int i = 0;</span>
-<span class="source-line-no">459</span><span id="line-459">        int j = 0;</span>
-<span class="source-line-no">460</span><span id="line-460"></span>
-<span class="source-line-no">461</span><span id="line-461">        int from = bounds[i];</span>
-<span class="source-line-no">462</span><span id="line-462">        int to = bounds[i + 1];</span>
-<span class="source-line-no">463</span><span id="line-463"></span>
-<span class="source-line-no">464</span><span id="line-464">        while (true) {</span>
-<span class="source-line-no">465</span><span id="line-465">            while (j &lt; other.bounds.length</span>
-<span class="source-line-no">466</span><span id="line-466">                    &amp;&amp; from &gt;= other.bounds[j + 1]) {</span>
-<span class="source-line-no">467</span><span id="line-467">                j += 2;</span>
-<span class="source-line-no">468</span><span id="line-468">            }</span>
-<span class="source-line-no">469</span><span id="line-469">            if (j == other.bounds.length</span>
-<span class="source-line-no">470</span><span id="line-470">                    || to &lt;= other.bounds[j]) {</span>
-<span class="source-line-no">471</span><span id="line-471">                newBounds[length++] = from;</span>
-<span class="source-line-no">472</span><span id="line-472">                newBounds[length++] = to;</span>
-<span class="source-line-no">473</span><span id="line-473">                from = to;</span>
-<span class="source-line-no">474</span><span id="line-474">            } else if (from &lt; other.bounds[j]</span>
-<span class="source-line-no">475</span><span id="line-475">                    &amp;&amp; to &gt; other.bounds[j]) {</span>
-<span class="source-line-no">476</span><span id="line-476">                newBounds[length++] = from;</span>
-<span class="source-line-no">477</span><span id="line-477">                newBounds[length++] = other.bounds[j];</span>
-<span class="source-line-no">478</span><span id="line-478">                from = other.bounds[j + 1];</span>
-<span class="source-line-no">479</span><span id="line-479">            } else {</span>
-<span class="source-line-no">480</span><span id="line-480">                from = other.bounds[j + 1];</span>
-<span class="source-line-no">481</span><span id="line-481">            }</span>
-<span class="source-line-no">482</span><span id="line-482">            if (from &gt;= to) {</span>
-<span class="source-line-no">483</span><span id="line-483">                i += 2;</span>
-<span class="source-line-no">484</span><span id="line-484">                if (i &gt;= bounds.length) {</span>
-<span class="source-line-no">485</span><span id="line-485">                    break;</span>
-<span class="source-line-no">486</span><span id="line-486">                }</span>
-<span class="source-line-no">487</span><span id="line-487">                from = bounds[i];</span>
-<span class="source-line-no">488</span><span id="line-488">                to = bounds[i + 1];</span>
-<span class="source-line-no">489</span><span id="line-489">            }</span>
-<span class="source-line-no">490</span><span id="line-490">        }</span>
-<span class="source-line-no">491</span><span id="line-491">        if (length == newBounds.length) {</span>
-<span class="source-line-no">492</span><span id="line-492">            return new Domain(newBounds);</span>
-<span class="source-line-no">493</span><span id="line-493">        }</span>
-<span class="source-line-no">494</span><span id="line-494">        return new Domain(Arrays.copyOf(newBounds, length));</span>
-<span class="source-line-no">495</span><span id="line-495">    }</span>
-<span class="source-line-no">496</span><span id="line-496"></span>
-<span class="source-line-no">497</span><span id="line-497">    /**</span>
-<span class="source-line-no">498</span><span id="line-498">     * Intersect this domain with the other domain.</span>
-<span class="source-line-no">499</span><span id="line-499">     *</span>
-<span class="source-line-no">500</span><span id="line-500">     * @param other</span>
-<span class="source-line-no">501</span><span id="line-501">     * @return the intersection of this domain with the other domain</span>
-<span class="source-line-no">502</span><span id="line-502">     */</span>
-<span class="source-line-no">503</span><span id="line-503">    public Domain intersection(Domain other) {</span>
-<span class="source-line-no">504</span><span id="line-504">        if (isSubsetOf(other)) {</span>
-<span class="source-line-no">505</span><span id="line-505">            return this;</span>
-<span class="source-line-no">506</span><span id="line-506">        }</span>
-<span class="source-line-no">507</span><span id="line-507">        if (other.isSubsetOf(this)) {</span>
-<span class="source-line-no">508</span><span id="line-508">            return other;</span>
-<span class="source-line-no">509</span><span id="line-509">        }</span>
-<span class="source-line-no">510</span><span id="line-510">        int[] newBounds = new int[bounds.length + other.bounds.length];</span>
-<span class="source-line-no">511</span><span id="line-511">        int length = 0;</span>
-<span class="source-line-no">512</span><span id="line-512">        int i = 0;</span>
-<span class="source-line-no">513</span><span id="line-513">        int j = 0;</span>
-<span class="source-line-no">514</span><span id="line-514"></span>
-<span class="source-line-no">515</span><span id="line-515">        int from = bounds[i];</span>
-<span class="source-line-no">516</span><span id="line-516">        int to = bounds[i + 1];</span>
-<span class="source-line-no">517</span><span id="line-517"></span>
-<span class="source-line-no">518</span><span id="line-518">        while (true) {</span>
-<span class="source-line-no">519</span><span id="line-519">            while (j &lt; other.bounds.length</span>
-<span class="source-line-no">520</span><span id="line-520">                    &amp;&amp; from &gt;= other.bounds[j + 1]) {</span>
-<span class="source-line-no">521</span><span id="line-521">                j += 2;</span>
-<span class="source-line-no">522</span><span id="line-522">            }</span>
-<span class="source-line-no">523</span><span id="line-523">            if (j == other.bounds.length</span>
-<span class="source-line-no">524</span><span id="line-524">                    || to &lt;= other.bounds[j]) {</span>
-<span class="source-line-no">525</span><span id="line-525">                from = to;</span>
-<span class="source-line-no">526</span><span id="line-526">            } else if (from &gt;= other.bounds[j]</span>
-<span class="source-line-no">527</span><span id="line-527">                    &amp;&amp; to &lt;= other.bounds[j + 1]) {</span>
-<span class="source-line-no">528</span><span id="line-528">                newBounds[length++] = from;</span>
-<span class="source-line-no">529</span><span id="line-529">                newBounds[length++] = to;</span>
-<span class="source-line-no">530</span><span id="line-530">                from = to;</span>
-<span class="source-line-no">531</span><span id="line-531">            } else {</span>
-<span class="source-line-no">532</span><span id="line-532">                newBounds[length++] = Math.max(from, other.bounds[j]);</span>
-<span class="source-line-no">533</span><span id="line-533">                newBounds[length++] = Math.min(to, other.bounds[j + 1]);</span>
-<span class="source-line-no">534</span><span id="line-534">                from = newBounds[length - 1];</span>
-<span class="source-line-no">535</span><span id="line-535">            }</span>
-<span class="source-line-no">536</span><span id="line-536">            if (from &gt;= to) {</span>
-<span class="source-line-no">537</span><span id="line-537">                i += 2;</span>
-<span class="source-line-no">538</span><span id="line-538">                if (i &gt;= bounds.length) {</span>
-<span class="source-line-no">539</span><span id="line-539">                    break;</span>
-<span class="source-line-no">540</span><span id="line-540">                }</span>
-<span class="source-line-no">541</span><span id="line-541">                from = bounds[i];</span>
-<span class="source-line-no">542</span><span id="line-542">                to = bounds[i + 1];</span>
-<span class="source-line-no">543</span><span id="line-543">            }</span>
-<span class="source-line-no">544</span><span id="line-544">        }</span>
-<span class="source-line-no">545</span><span id="line-545">        if (length == newBounds.length) {</span>
-<span class="source-line-no">546</span><span id="line-546">            return new Domain(newBounds);</span>
-<span class="source-line-no">547</span><span id="line-547">        }</span>
-<span class="source-line-no">548</span><span id="line-548">        return new Domain(Arrays.copyOf(newBounds, length));</span>
-<span class="source-line-no">549</span><span id="line-549">    }</span>
-<span class="source-line-no">550</span><span id="line-550"></span>
-<span class="source-line-no">551</span><span id="line-551">    private static int[] mergeRegions(int[] bounds) {</span>
-<span class="source-line-no">552</span><span id="line-552">        int length = 0;</span>
-<span class="source-line-no">553</span><span id="line-553">        int head = 0;</span>
-<span class="source-line-no">554</span><span id="line-554">        while (head &lt; bounds.length) {</span>
-<span class="source-line-no">555</span><span id="line-555">            int from = bounds[head];</span>
-<span class="source-line-no">556</span><span id="line-556">            int to = bounds[head + 1];</span>
-<span class="source-line-no">557</span><span id="line-557">            while (head &lt; bounds.length - 2</span>
-<span class="source-line-no">558</span><span id="line-558">                    &amp;&amp; to &gt;= bounds[head + 2]) {</span>
-<span class="source-line-no">559</span><span id="line-559">                head += 2;</span>
-<span class="source-line-no">560</span><span id="line-560">                to = Math.max(to, bounds[head + 1]);</span>
-<span class="source-line-no">561</span><span id="line-561">            }</span>
-<span class="source-line-no">562</span><span id="line-562">            bounds[length++] = from;</span>
-<span class="source-line-no">563</span><span id="line-563">            bounds[length++] = to;</span>
-<span class="source-line-no">564</span><span id="line-564">            head += 2;</span>
-<span class="source-line-no">565</span><span id="line-565">        }</span>
-<span class="source-line-no">566</span><span id="line-566">        if (length == bounds.length) {</span>
-<span class="source-line-no">567</span><span id="line-567">            return bounds;</span>
-<span class="source-line-no">568</span><span id="line-568">        }</span>
-<span class="source-line-no">569</span><span id="line-569">        return Arrays.copyOf(bounds, length);</span>
-<span class="source-line-no">570</span><span id="line-570">    }</span>
-<span class="source-line-no">571</span><span id="line-571"></span>
-<span class="source-line-no">572</span><span id="line-572">    /**</span>
-<span class="source-line-no">573</span><span id="line-573">     * Union this domain with the other domain.</span>
-<span class="source-line-no">574</span><span id="line-574">     *</span>
-<span class="source-line-no">575</span><span id="line-575">     * @param other</span>
-<span class="source-line-no">576</span><span id="line-576">     * @return the union of this domain with the other domain</span>
-<span class="source-line-no">577</span><span id="line-577">     */</span>
-<span class="source-line-no">578</span><span id="line-578">    public Domain union(Domain other) {</span>
-<span class="source-line-no">579</span><span id="line-579">        if (other.isSubsetOf(this)) {</span>
-<span class="source-line-no">580</span><span id="line-580">            return this;</span>
-<span class="source-line-no">581</span><span id="line-581">        }</span>
-<span class="source-line-no">582</span><span id="line-582">        if (isSubsetOf(other)) {</span>
-<span class="source-line-no">583</span><span id="line-583">            return other;</span>
-<span class="source-line-no">584</span><span id="line-584">        }</span>
-<span class="source-line-no">585</span><span id="line-585">        int[] newBounds = new int[bounds.length + other.bounds.length];</span>
-<span class="source-line-no">586</span><span id="line-586">        int length = 0;</span>
-<span class="source-line-no">587</span><span id="line-587">        int j = 0;</span>
-<span class="source-line-no">588</span><span id="line-588"></span>
-<span class="source-line-no">589</span><span id="line-589">        for (int i = 0; i &lt; bounds.length; i += 2) {</span>
-<span class="source-line-no">590</span><span id="line-590">            while (j &lt; other.bounds.length</span>
-<span class="source-line-no">591</span><span id="line-591">                    &amp;&amp; bounds[i] &gt;= other.bounds[j]) {</span>
-<span class="source-line-no">592</span><span id="line-592">                newBounds[length++] = other.bounds[j];</span>
-<span class="source-line-no">593</span><span id="line-593">                newBounds[length++] = other.bounds[j + 1];</span>
-<span class="source-line-no">594</span><span id="line-594">                j += 2;</span>
-<span class="source-line-no">595</span><span id="line-595">            }</span>
-<span class="source-line-no">596</span><span id="line-596">            newBounds[length++] = bounds[i];</span>
-<span class="source-line-no">597</span><span id="line-597">            newBounds[length++] = bounds[i + 1];</span>
-<span class="source-line-no">598</span><span id="line-598">        }</span>
-<span class="source-line-no">599</span><span id="line-599">        while (j &lt; other.bounds.length) {</span>
-<span class="source-line-no">600</span><span id="line-600">            newBounds[length++] = other.bounds[j];</span>
-<span class="source-line-no">601</span><span id="line-601">            newBounds[length++] = other.bounds[j + 1];</span>
-<span class="source-line-no">602</span><span id="line-602">            j += 2;</span>
-<span class="source-line-no">603</span><span id="line-603">        }</span>
-<span class="source-line-no">604</span><span id="line-604">        return new Domain(mergeRegions(newBounds));</span>
-<span class="source-line-no">605</span><span id="line-605">    }</span>
-<span class="source-line-no">606</span><span id="line-606"></span>
-<span class="source-line-no">607</span><span id="line-607">    /**</span>
-<span class="source-line-no">608</span><span id="line-608">     * Shift the elements in this domain.</span>
-<span class="source-line-no">609</span><span id="line-609">     *</span>
-<span class="source-line-no">610</span><span id="line-610">     * @param c</span>
-<span class="source-line-no">611</span><span id="line-611">     * @return the shifted domain</span>
-<span class="source-line-no">612</span><span id="line-612">     */</span>
-<span class="source-line-no">613</span><span id="line-613">    public Domain offset(int c) {</span>
-<span class="source-line-no">614</span><span id="line-614">        return offset((long) c);</span>
-<span class="source-line-no">615</span><span id="line-615">    }</span>
-<span class="source-line-no">616</span><span id="line-616"></span>
-<span class="source-line-no">617</span><span id="line-617">    /** Shift using a wide offset, for example when undoing an int offset. */</span>
-<span class="source-line-no">618</span><span id="line-618">    public Domain offset(long c) {</span>
-<span class="source-line-no">619</span><span id="line-619">        if (c == 0 || isEmpty()) {</span>
-<span class="source-line-no">620</span><span id="line-620">            return this;</span>
+<span class="source-line-no">416</span><span id="line-416">        int[] newBounds = Arrays.copyOfRange(bounds, ordinal - 1, bounds.length);</span>
+<span class="source-line-no">417</span><span id="line-417">        newBounds[0] = low;</span>
+<span class="source-line-no">418</span><span id="line-418">        return new Domain(newBounds);</span>
+<span class="source-line-no">419</span><span id="line-419">    }</span>
+<span class="source-line-no">420</span><span id="line-420"></span>
+<span class="source-line-no">421</span><span id="line-421">    /**</span>
+<span class="source-line-no">422</span><span id="line-422">     * Remove all elements greater than the bound from this domain.</span>
+<span class="source-line-no">423</span><span id="line-423">     *</span>
+<span class="source-line-no">424</span><span id="line-424">     * @param high</span>
+<span class="source-line-no">425</span><span id="line-425">     * @return {@code this.intersection({high, high - 1, ...})}</span>
+<span class="source-line-no">426</span><span id="line-426">     */</span>
+<span class="source-line-no">427</span><span id="line-427">    public Domain boundHigh(int high) {</span>
+<span class="source-line-no">428</span><span id="line-428">        if (isEmpty() || high &gt;= getHighBound()) {</span>
+<span class="source-line-no">429</span><span id="line-429">            return this;</span>
+<span class="source-line-no">430</span><span id="line-430">        }</span>
+<span class="source-line-no">431</span><span id="line-431">        int ordinal = Util.ordinal(high, bounds);</span>
+<span class="source-line-no">432</span><span id="line-432">        if (ordinal % 2 == 0) {</span>
+<span class="source-line-no">433</span><span id="line-433">            int[] newBounds = Arrays.copyOfRange(bounds, 0, ordinal);</span>
+<span class="source-line-no">434</span><span id="line-434">            return new Domain(newBounds);</span>
+<span class="source-line-no">435</span><span id="line-435">        }</span>
+<span class="source-line-no">436</span><span id="line-436">        int[] newBounds = Arrays.copyOfRange(bounds, 0, ordinal + 1);</span>
+<span class="source-line-no">437</span><span id="line-437">        newBounds[ordinal] = high + 1;</span>
+<span class="source-line-no">438</span><span id="line-438">        return new Domain(newBounds);</span>
+<span class="source-line-no">439</span><span id="line-439">    }</span>
+<span class="source-line-no">440</span><span id="line-440"></span>
+<span class="source-line-no">441</span><span id="line-441">    /**</span>
+<span class="source-line-no">442</span><span id="line-442">     * Remove all elements less than the low bound or greater than the high</span>
+<span class="source-line-no">443</span><span id="line-443">     * bound from this domain.</span>
+<span class="source-line-no">444</span><span id="line-444">     *</span>
+<span class="source-line-no">445</span><span id="line-445">     * @param low</span>
+<span class="source-line-no">446</span><span id="line-446">     * @param high</span>
+<span class="source-line-no">447</span><span id="line-447">     * @return {@code this.intersection({low, low + 1, ..., high})}</span>
+<span class="source-line-no">448</span><span id="line-448">     */</span>
+<span class="source-line-no">449</span><span id="line-449">    public Domain boundBetween(int low, int high) {</span>
+<span class="source-line-no">450</span><span id="line-450">        return boundLow(low).boundHigh(high);</span>
+<span class="source-line-no">451</span><span id="line-451">    }</span>
+<span class="source-line-no">452</span><span id="line-452"></span>
+<span class="source-line-no">453</span><span id="line-453">    public Domain minus() {</span>
+<span class="source-line-no">454</span><span id="line-454">        if (isEmpty()) {</span>
+<span class="source-line-no">455</span><span id="line-455">            return this;</span>
+<span class="source-line-no">456</span><span id="line-456">        }</span>
+<span class="source-line-no">457</span><span id="line-457">        long low = -(long) getHighBound();</span>
+<span class="source-line-no">458</span><span id="line-458">        long high = -(long) getLowBound();</span>
+<span class="source-line-no">459</span><span id="line-459">        if (low &lt; Integer.MIN_VALUE || high &gt;= Integer.MAX_VALUE) {</span>
+<span class="source-line-no">460</span><span id="line-460">            throw new IntegerRangeException("integer negation", low, high);</span>
+<span class="source-line-no">461</span><span id="line-461">        }</span>
+<span class="source-line-no">462</span><span id="line-462">        int[] newBounds = new int[bounds.length];</span>
+<span class="source-line-no">463</span><span id="line-463">        for (int i = 0; i &lt; newBounds.length; i++) {</span>
+<span class="source-line-no">464</span><span id="line-464">            newBounds[i] = (int) (-(long) bounds[bounds.length - i - 1] + 1);</span>
+<span class="source-line-no">465</span><span id="line-465">        }</span>
+<span class="source-line-no">466</span><span id="line-466">        return new Domain(newBounds);</span>
+<span class="source-line-no">467</span><span id="line-467">    }</span>
+<span class="source-line-no">468</span><span id="line-468"></span>
+<span class="source-line-no">469</span><span id="line-469">    /**</span>
+<span class="source-line-no">470</span><span id="line-470">     * Subtract this domain with the other domain.</span>
+<span class="source-line-no">471</span><span id="line-471">     *</span>
+<span class="source-line-no">472</span><span id="line-472">     * @param other</span>
+<span class="source-line-no">473</span><span id="line-473">     * @return the difference of this domain with the other domain</span>
+<span class="source-line-no">474</span><span id="line-474">     */</span>
+<span class="source-line-no">475</span><span id="line-475">    public Domain difference(Domain other) {</span>
+<span class="source-line-no">476</span><span id="line-476">        if (isEmpty() || !intersects(other)) {</span>
+<span class="source-line-no">477</span><span id="line-477">            return this;</span>
+<span class="source-line-no">478</span><span id="line-478">        }</span>
+<span class="source-line-no">479</span><span id="line-479">        int[] newBounds = new int[bounds.length + other.bounds.length];</span>
+<span class="source-line-no">480</span><span id="line-480">        int length = 0;</span>
+<span class="source-line-no">481</span><span id="line-481">        int i = 0;</span>
+<span class="source-line-no">482</span><span id="line-482">        int j = 0;</span>
+<span class="source-line-no">483</span><span id="line-483"></span>
+<span class="source-line-no">484</span><span id="line-484">        int from = bounds[i];</span>
+<span class="source-line-no">485</span><span id="line-485">        int to = bounds[i + 1];</span>
+<span class="source-line-no">486</span><span id="line-486"></span>
+<span class="source-line-no">487</span><span id="line-487">        while (true) {</span>
+<span class="source-line-no">488</span><span id="line-488">            while (j &lt; other.bounds.length</span>
+<span class="source-line-no">489</span><span id="line-489">                    &amp;&amp; from &gt;= other.bounds[j + 1]) {</span>
+<span class="source-line-no">490</span><span id="line-490">                j += 2;</span>
+<span class="source-line-no">491</span><span id="line-491">            }</span>
+<span class="source-line-no">492</span><span id="line-492">            if (j == other.bounds.length</span>
+<span class="source-line-no">493</span><span id="line-493">                    || to &lt;= other.bounds[j]) {</span>
+<span class="source-line-no">494</span><span id="line-494">                newBounds[length++] = from;</span>
+<span class="source-line-no">495</span><span id="line-495">                newBounds[length++] = to;</span>
+<span class="source-line-no">496</span><span id="line-496">                from = to;</span>
+<span class="source-line-no">497</span><span id="line-497">            } else if (from &lt; other.bounds[j]</span>
+<span class="source-line-no">498</span><span id="line-498">                    &amp;&amp; to &gt; other.bounds[j]) {</span>
+<span class="source-line-no">499</span><span id="line-499">                newBounds[length++] = from;</span>
+<span class="source-line-no">500</span><span id="line-500">                newBounds[length++] = other.bounds[j];</span>
+<span class="source-line-no">501</span><span id="line-501">                from = other.bounds[j + 1];</span>
+<span class="source-line-no">502</span><span id="line-502">            } else {</span>
+<span class="source-line-no">503</span><span id="line-503">                from = other.bounds[j + 1];</span>
+<span class="source-line-no">504</span><span id="line-504">            }</span>
+<span class="source-line-no">505</span><span id="line-505">            if (from &gt;= to) {</span>
+<span class="source-line-no">506</span><span id="line-506">                i += 2;</span>
+<span class="source-line-no">507</span><span id="line-507">                if (i &gt;= bounds.length) {</span>
+<span class="source-line-no">508</span><span id="line-508">                    break;</span>
+<span class="source-line-no">509</span><span id="line-509">                }</span>
+<span class="source-line-no">510</span><span id="line-510">                from = bounds[i];</span>
+<span class="source-line-no">511</span><span id="line-511">                to = bounds[i + 1];</span>
+<span class="source-line-no">512</span><span id="line-512">            }</span>
+<span class="source-line-no">513</span><span id="line-513">        }</span>
+<span class="source-line-no">514</span><span id="line-514">        if (length == newBounds.length) {</span>
+<span class="source-line-no">515</span><span id="line-515">            return new Domain(newBounds);</span>
+<span class="source-line-no">516</span><span id="line-516">        }</span>
+<span class="source-line-no">517</span><span id="line-517">        return new Domain(Arrays.copyOf(newBounds, length));</span>
+<span class="source-line-no">518</span><span id="line-518">    }</span>
+<span class="source-line-no">519</span><span id="line-519"></span>
+<span class="source-line-no">520</span><span id="line-520">    /**</span>
+<span class="source-line-no">521</span><span id="line-521">     * Intersect this domain with the other domain.</span>
+<span class="source-line-no">522</span><span id="line-522">     *</span>
+<span class="source-line-no">523</span><span id="line-523">     * @param other</span>
+<span class="source-line-no">524</span><span id="line-524">     * @return the intersection of this domain with the other domain</span>
+<span class="source-line-no">525</span><span id="line-525">     */</span>
+<span class="source-line-no">526</span><span id="line-526">    public Domain intersection(Domain other) {</span>
+<span class="source-line-no">527</span><span id="line-527">        if (isSubsetOf(other)) {</span>
+<span class="source-line-no">528</span><span id="line-528">            return this;</span>
+<span class="source-line-no">529</span><span id="line-529">        }</span>
+<span class="source-line-no">530</span><span id="line-530">        if (other.isSubsetOf(this)) {</span>
+<span class="source-line-no">531</span><span id="line-531">            return other;</span>
+<span class="source-line-no">532</span><span id="line-532">        }</span>
+<span class="source-line-no">533</span><span id="line-533">        int[] newBounds = new int[bounds.length + other.bounds.length];</span>
+<span class="source-line-no">534</span><span id="line-534">        int length = 0;</span>
+<span class="source-line-no">535</span><span id="line-535">        int i = 0;</span>
+<span class="source-line-no">536</span><span id="line-536">        int j = 0;</span>
+<span class="source-line-no">537</span><span id="line-537"></span>
+<span class="source-line-no">538</span><span id="line-538">        int from = bounds[i];</span>
+<span class="source-line-no">539</span><span id="line-539">        int to = bounds[i + 1];</span>
+<span class="source-line-no">540</span><span id="line-540"></span>
+<span class="source-line-no">541</span><span id="line-541">        while (true) {</span>
+<span class="source-line-no">542</span><span id="line-542">            while (j &lt; other.bounds.length</span>
+<span class="source-line-no">543</span><span id="line-543">                    &amp;&amp; from &gt;= other.bounds[j + 1]) {</span>
+<span class="source-line-no">544</span><span id="line-544">                j += 2;</span>
+<span class="source-line-no">545</span><span id="line-545">            }</span>
+<span class="source-line-no">546</span><span id="line-546">            if (j == other.bounds.length</span>
+<span class="source-line-no">547</span><span id="line-547">                    || to &lt;= other.bounds[j]) {</span>
+<span class="source-line-no">548</span><span id="line-548">                from = to;</span>
+<span class="source-line-no">549</span><span id="line-549">            } else if (from &gt;= other.bounds[j]</span>
+<span class="source-line-no">550</span><span id="line-550">                    &amp;&amp; to &lt;= other.bounds[j + 1]) {</span>
+<span class="source-line-no">551</span><span id="line-551">                newBounds[length++] = from;</span>
+<span class="source-line-no">552</span><span id="line-552">                newBounds[length++] = to;</span>
+<span class="source-line-no">553</span><span id="line-553">                from = to;</span>
+<span class="source-line-no">554</span><span id="line-554">            } else {</span>
+<span class="source-line-no">555</span><span id="line-555">                newBounds[length++] = Math.max(from, other.bounds[j]);</span>
+<span class="source-line-no">556</span><span id="line-556">                newBounds[length++] = Math.min(to, other.bounds[j + 1]);</span>
+<span class="source-line-no">557</span><span id="line-557">                from = newBounds[length - 1];</span>
+<span class="source-line-no">558</span><span id="line-558">            }</span>
+<span class="source-line-no">559</span><span id="line-559">            if (from &gt;= to) {</span>
+<span class="source-line-no">560</span><span id="line-560">                i += 2;</span>
+<span class="source-line-no">561</span><span id="line-561">                if (i &gt;= bounds.length) {</span>
+<span class="source-line-no">562</span><span id="line-562">                    break;</span>
+<span class="source-line-no">563</span><span id="line-563">                }</span>
+<span class="source-line-no">564</span><span id="line-564">                from = bounds[i];</span>
+<span class="source-line-no">565</span><span id="line-565">                to = bounds[i + 1];</span>
+<span class="source-line-no">566</span><span id="line-566">            }</span>
+<span class="source-line-no">567</span><span id="line-567">        }</span>
+<span class="source-line-no">568</span><span id="line-568">        if (length == newBounds.length) {</span>
+<span class="source-line-no">569</span><span id="line-569">            return new Domain(newBounds);</span>
+<span class="source-line-no">570</span><span id="line-570">        }</span>
+<span class="source-line-no">571</span><span id="line-571">        return new Domain(Arrays.copyOf(newBounds, length));</span>
+<span class="source-line-no">572</span><span id="line-572">    }</span>
+<span class="source-line-no">573</span><span id="line-573"></span>
+<span class="source-line-no">574</span><span id="line-574">    private static int[] mergeRegions(int[] bounds) {</span>
+<span class="source-line-no">575</span><span id="line-575">        int length = 0;</span>
+<span class="source-line-no">576</span><span id="line-576">        int head = 0;</span>
+<span class="source-line-no">577</span><span id="line-577">        while (head &lt; bounds.length) {</span>
+<span class="source-line-no">578</span><span id="line-578">            int from = bounds[head];</span>
+<span class="source-line-no">579</span><span id="line-579">            int to = bounds[head + 1];</span>
+<span class="source-line-no">580</span><span id="line-580">            while (head &lt; bounds.length - 2</span>
+<span class="source-line-no">581</span><span id="line-581">                    &amp;&amp; to &gt;= bounds[head + 2]) {</span>
+<span class="source-line-no">582</span><span id="line-582">                head += 2;</span>
+<span class="source-line-no">583</span><span id="line-583">                to = Math.max(to, bounds[head + 1]);</span>
+<span class="source-line-no">584</span><span id="line-584">            }</span>
+<span class="source-line-no">585</span><span id="line-585">            bounds[length++] = from;</span>
+<span class="source-line-no">586</span><span id="line-586">            bounds[length++] = to;</span>
+<span class="source-line-no">587</span><span id="line-587">            head += 2;</span>
+<span class="source-line-no">588</span><span id="line-588">        }</span>
+<span class="source-line-no">589</span><span id="line-589">        if (length == bounds.length) {</span>
+<span class="source-line-no">590</span><span id="line-590">            return bounds;</span>
+<span class="source-line-no">591</span><span id="line-591">        }</span>
+<span class="source-line-no">592</span><span id="line-592">        return Arrays.copyOf(bounds, length);</span>
+<span class="source-line-no">593</span><span id="line-593">    }</span>
+<span class="source-line-no">594</span><span id="line-594"></span>
+<span class="source-line-no">595</span><span id="line-595">    /**</span>
+<span class="source-line-no">596</span><span id="line-596">     * Union this domain with the other domain.</span>
+<span class="source-line-no">597</span><span id="line-597">     *</span>
+<span class="source-line-no">598</span><span id="line-598">     * @param other</span>
+<span class="source-line-no">599</span><span id="line-599">     * @return the union of this domain with the other domain</span>
+<span class="source-line-no">600</span><span id="line-600">     */</span>
+<span class="source-line-no">601</span><span id="line-601">    public Domain union(Domain other) {</span>
+<span class="source-line-no">602</span><span id="line-602">        if (other.isSubsetOf(this)) {</span>
+<span class="source-line-no">603</span><span id="line-603">            return this;</span>
+<span class="source-line-no">604</span><span id="line-604">        }</span>
+<span class="source-line-no">605</span><span id="line-605">        if (isSubsetOf(other)) {</span>
+<span class="source-line-no">606</span><span id="line-606">            return other;</span>
+<span class="source-line-no">607</span><span id="line-607">        }</span>
+<span class="source-line-no">608</span><span id="line-608">        int[] newBounds = new int[bounds.length + other.bounds.length];</span>
+<span class="source-line-no">609</span><span id="line-609">        int length = 0;</span>
+<span class="source-line-no">610</span><span id="line-610">        int j = 0;</span>
+<span class="source-line-no">611</span><span id="line-611"></span>
+<span class="source-line-no">612</span><span id="line-612">        for (int i = 0; i &lt; bounds.length; i += 2) {</span>
+<span class="source-line-no">613</span><span id="line-613">            while (j &lt; other.bounds.length</span>
+<span class="source-line-no">614</span><span id="line-614">                    &amp;&amp; bounds[i] &gt;= other.bounds[j]) {</span>
+<span class="source-line-no">615</span><span id="line-615">                newBounds[length++] = other.bounds[j];</span>
+<span class="source-line-no">616</span><span id="line-616">                newBounds[length++] = other.bounds[j + 1];</span>
+<span class="source-line-no">617</span><span id="line-617">                j += 2;</span>
+<span class="source-line-no">618</span><span id="line-618">            }</span>
+<span class="source-line-no">619</span><span id="line-619">            newBounds[length++] = bounds[i];</span>
+<span class="source-line-no">620</span><span id="line-620">            newBounds[length++] = bounds[i + 1];</span>
 <span class="source-line-no">621</span><span id="line-621">        }</span>
-<span class="source-line-no">622</span><span id="line-622">        checkAdditionBounds(Math.addExact(getLowBound(), c), Math.addExact(getHighBound(), c));</span>
-<span class="source-line-no">623</span><span id="line-623">        int[] newBounds = new int[bounds.length];</span>
-<span class="source-line-no">624</span><span id="line-624">        for (int i = 0; i &lt; newBounds.length; i++) {</span>
-<span class="source-line-no">625</span><span id="line-625">            newBounds[i] = (int) (bounds[i] + c);</span>
+<span class="source-line-no">622</span><span id="line-622">        while (j &lt; other.bounds.length) {</span>
+<span class="source-line-no">623</span><span id="line-623">            newBounds[length++] = other.bounds[j];</span>
+<span class="source-line-no">624</span><span id="line-624">            newBounds[length++] = other.bounds[j + 1];</span>
+<span class="source-line-no">625</span><span id="line-625">            j += 2;</span>
 <span class="source-line-no">626</span><span id="line-626">        }</span>
-<span class="source-line-no">627</span><span id="line-627">        return new Domain(newBounds);</span>
+<span class="source-line-no">627</span><span id="line-627">        return new Domain(mergeRegions(newBounds));</span>
 <span class="source-line-no">628</span><span id="line-628">    }</span>
 <span class="source-line-no">629</span><span id="line-629"></span>
-<span class="source-line-no">630</span><span id="line-630">    private static void checkAdditionBounds(long low, long high) {</span>
-<span class="source-line-no">631</span><span id="line-631">        // Regions store their upper bound exclusively, so MAX_VALUE itself</span>
-<span class="source-line-no">632</span><span id="line-632">        // cannot be represented. Never turn an overflow into a false domain.</span>
-<span class="source-line-no">633</span><span id="line-633">        if (low &lt; Integer.MIN_VALUE || high &gt;= Integer.MAX_VALUE) {</span>
-<span class="source-line-no">634</span><span id="line-634">            throw new IntegerRangeException("integer addition", low, high);</span>
-<span class="source-line-no">635</span><span id="line-635">        }</span>
-<span class="source-line-no">636</span><span id="line-636">    }</span>
-<span class="source-line-no">637</span><span id="line-637"></span>
-<span class="source-line-no">638</span><span id="line-638">    public Domain add(Domain other) {</span>
-<span class="source-line-no">639</span><span id="line-639">        if (isEmpty()) {</span>
-<span class="source-line-no">640</span><span id="line-640">            return this;</span>
-<span class="source-line-no">641</span><span id="line-641">        }</span>
-<span class="source-line-no">642</span><span id="line-642">        if (other.isEmpty()) {</span>
-<span class="source-line-no">643</span><span id="line-643">            return other;</span>
+<span class="source-line-no">630</span><span id="line-630">    /**</span>
+<span class="source-line-no">631</span><span id="line-631">     * Shift the elements in this domain.</span>
+<span class="source-line-no">632</span><span id="line-632">     *</span>
+<span class="source-line-no">633</span><span id="line-633">     * @param c</span>
+<span class="source-line-no">634</span><span id="line-634">     * @return the shifted domain</span>
+<span class="source-line-no">635</span><span id="line-635">     */</span>
+<span class="source-line-no">636</span><span id="line-636">    public Domain offset(int c) {</span>
+<span class="source-line-no">637</span><span id="line-637">        return offset((long) c);</span>
+<span class="source-line-no">638</span><span id="line-638">    }</span>
+<span class="source-line-no">639</span><span id="line-639"></span>
+<span class="source-line-no">640</span><span id="line-640">    /** Shift using a wide offset, for example when undoing an int offset. */</span>
+<span class="source-line-no">641</span><span id="line-641">    public Domain offset(long c) {</span>
+<span class="source-line-no">642</span><span id="line-642">        if (c == 0 || isEmpty()) {</span>
+<span class="source-line-no">643</span><span id="line-643">            return this;</span>
 <span class="source-line-no">644</span><span id="line-644">        }</span>
-<span class="source-line-no">645</span><span id="line-645">        checkAdditionBounds((long) getLowBound() + other.getLowBound(),</span>
-<span class="source-line-no">646</span><span id="line-646">                (long) getHighBound() + other.getHighBound());</span>
-<span class="source-line-no">647</span><span id="line-647">        if (isConstant()) {</span>
-<span class="source-line-no">648</span><span id="line-648">            return other.offset(getLowBound());</span>
+<span class="source-line-no">645</span><span id="line-645">        checkAdditionBounds(Math.addExact(getLowBound(), c), Math.addExact(getHighBound(), c));</span>
+<span class="source-line-no">646</span><span id="line-646">        int[] newBounds = new int[bounds.length];</span>
+<span class="source-line-no">647</span><span id="line-647">        for (int i = 0; i &lt; newBounds.length; i++) {</span>
+<span class="source-line-no">648</span><span id="line-648">            newBounds[i] = (int) (bounds[i] + c);</span>
 <span class="source-line-no">649</span><span id="line-649">        }</span>
-<span class="source-line-no">650</span><span id="line-650">        if (other.isConstant()) {</span>
-<span class="source-line-no">651</span><span id="line-651">            return offset(other.getLowBound());</span>
-<span class="source-line-no">652</span><span id="line-652">        }</span>
-<span class="source-line-no">653</span><span id="line-653">        // Addition is commutative. Shift the larger region array fewer times,</span>
-<span class="source-line-no">654</span><span id="line-654">        // avoiding repeated growing unions for fragmented partial sums.</span>
-<span class="source-line-no">655</span><span id="line-655">        if (bounds.length &gt; other.bounds.length) {</span>
-<span class="source-line-no">656</span><span id="line-656">            return other.add(this);</span>
-<span class="source-line-no">657</span><span id="line-657">        }</span>
-<span class="source-line-no">658</span><span id="line-658">        Domain sum = null;</span>
-<span class="source-line-no">659</span><span id="line-659">        for (int i = 0; i &lt; bounds.length; i += 2) {</span>
-<span class="source-line-no">660</span><span id="line-660">            int[] newBounds = new int[other.bounds.length];</span>
-<span class="source-line-no">661</span><span id="line-661">            for (int j = 0; j &lt; other.bounds.length; j += 2) {</span>
-<span class="source-line-no">662</span><span id="line-662">                newBounds[j] = bounds[i] + other.bounds[j];</span>
-<span class="source-line-no">663</span><span id="line-663">                newBounds[j + 1] = bounds[i + 1] + other.bounds[j + 1] - 1;</span>
-<span class="source-line-no">664</span><span id="line-664">            }</span>
-<span class="source-line-no">665</span><span id="line-665">            Domain domain = new Domain(mergeRegions(newBounds));</span>
-<span class="source-line-no">666</span><span id="line-666">            sum = sum == null ? domain : sum.union(domain);</span>
+<span class="source-line-no">650</span><span id="line-650">        return new Domain(newBounds);</span>
+<span class="source-line-no">651</span><span id="line-651">    }</span>
+<span class="source-line-no">652</span><span id="line-652"></span>
+<span class="source-line-no">653</span><span id="line-653">    private static void checkAdditionBounds(long low, long high) {</span>
+<span class="source-line-no">654</span><span id="line-654">        // Regions store their upper bound exclusively, so MAX_VALUE itself</span>
+<span class="source-line-no">655</span><span id="line-655">        // cannot be represented. Never turn an overflow into a false domain.</span>
+<span class="source-line-no">656</span><span id="line-656">        if (low &lt; Integer.MIN_VALUE || high &gt;= Integer.MAX_VALUE) {</span>
+<span class="source-line-no">657</span><span id="line-657">            throw new IntegerRangeException("integer addition", low, high);</span>
+<span class="source-line-no">658</span><span id="line-658">        }</span>
+<span class="source-line-no">659</span><span id="line-659">    }</span>
+<span class="source-line-no">660</span><span id="line-660"></span>
+<span class="source-line-no">661</span><span id="line-661">    public Domain add(Domain other) {</span>
+<span class="source-line-no">662</span><span id="line-662">        if (isEmpty()) {</span>
+<span class="source-line-no">663</span><span id="line-663">            return this;</span>
+<span class="source-line-no">664</span><span id="line-664">        }</span>
+<span class="source-line-no">665</span><span id="line-665">        if (other.isEmpty()) {</span>
+<span class="source-line-no">666</span><span id="line-666">            return other;</span>
 <span class="source-line-no">667</span><span id="line-667">        }</span>
-<span class="source-line-no">668</span><span id="line-668">        return sum;</span>
-<span class="source-line-no">669</span><span id="line-669">    }</span>
-<span class="source-line-no">670</span><span id="line-670"></span>
-<span class="source-line-no">671</span><span id="line-671">    /**</span>
-<span class="source-line-no">672</span><span id="line-672">     * Returns all the values contained in this domain.</span>
-<span class="source-line-no">673</span><span id="line-673">     *</span>
-<span class="source-line-no">674</span><span id="line-674">     * @return values contained in this domain</span>
-<span class="source-line-no">675</span><span id="line-675">     */</span>
-<span class="source-line-no">676</span><span id="line-676">    public int[] getValues() {</span>
-<span class="source-line-no">677</span><span id="line-677">        int[] values = new int[size()];</span>
-<span class="source-line-no">678</span><span id="line-678">        int size = 0;</span>
-<span class="source-line-no">679</span><span id="line-679">        for (int region = 0; region &lt; bounds.length; region += 2) {</span>
-<span class="source-line-no">680</span><span id="line-680">            for (int i = bounds[region]; i &lt; bounds[region + 1]; i++) {</span>
-<span class="source-line-no">681</span><span id="line-681">                values[size++] = i;</span>
-<span class="source-line-no">682</span><span id="line-682">            }</span>
-<span class="source-line-no">683</span><span id="line-683">        }</span>
-<span class="source-line-no">684</span><span id="line-684">        assert size == values.length;</span>
-<span class="source-line-no">685</span><span id="line-685">        return values;</span>
-<span class="source-line-no">686</span><span id="line-686">    }</span>
-<span class="source-line-no">687</span><span id="line-687"></span>
-<span class="source-line-no">688</span><span id="line-688">    /**</span>
-<span class="source-line-no">689</span><span id="line-689">     * Perform the action for every value in this domain in increasing order.</span>
-<span class="source-line-no">690</span><span id="line-690">     *</span>
-<span class="source-line-no">691</span><span id="line-691">     * @param action the action to perform</span>
-<span class="source-line-no">692</span><span id="line-692">     */</span>
-<span class="source-line-no">693</span><span id="line-693">    public void forEach(IntConsumer action) {</span>
-<span class="source-line-no">694</span><span id="line-694">        for (int region = 0; region &lt; bounds.length; region += 2) {</span>
-<span class="source-line-no">695</span><span id="line-695">            for (int i = bounds[region]; i &lt; bounds[region + 1]; i++) {</span>
-<span class="source-line-no">696</span><span id="line-696">                action.accept(i);</span>
-<span class="source-line-no">697</span><span id="line-697">            }</span>
-<span class="source-line-no">698</span><span id="line-698">        }</span>
-<span class="source-line-no">699</span><span id="line-699">    }</span>
-<span class="source-line-no">700</span><span id="line-700"></span>
-<span class="source-line-no">701</span><span id="line-701">    /**</span>
-<span class="source-line-no">702</span><span id="line-702">     * Iterate over the domain in increasing order.</span>
-<span class="source-line-no">703</span><span id="line-703">     *</span>
-<span class="source-line-no">704</span><span id="line-704">     * @return an iterator over the values in this domain in increasing order</span>
-<span class="source-line-no">705</span><span id="line-705">     */</span>
-<span class="source-line-no">706</span><span id="line-706">    public PrimitiveIterator.OfInt iterator() {</span>
-<span class="source-line-no">707</span><span id="line-707">        return new ForwardIterator();</span>
-<span class="source-line-no">708</span><span id="line-708">    }</span>
-<span class="source-line-no">709</span><span id="line-709"></span>
-<span class="source-line-no">710</span><span id="line-710">    /**</span>
-<span class="source-line-no">711</span><span id="line-711">     * Iterate over the domain in the specified order.</span>
-<span class="source-line-no">712</span><span id="line-712">     *</span>
-<span class="source-line-no">713</span><span id="line-713">     * @param increasing increasing or decreasing order</span>
-<span class="source-line-no">714</span><span id="line-714">     * @return an iterator over the values in this domain in the order specified</span>
-<span class="source-line-no">715</span><span id="line-715">     */</span>
-<span class="source-line-no">716</span><span id="line-716">    public PrimitiveIterator.OfInt iterator(boolean increasing) {</span>
-<span class="source-line-no">717</span><span id="line-717">        return increasing ? new ForwardIterator() : new ReverseIterator();</span>
-<span class="source-line-no">718</span><span id="line-718">    }</span>
-<span class="source-line-no">719</span><span id="line-719"></span>
-<span class="source-line-no">720</span><span id="line-720">    public IntStream stream() {</span>
-<span class="source-line-no">721</span><span id="line-721">        Spliterator.OfInt spliterator = Spliterators.spliterator(</span>
-<span class="source-line-no">722</span><span id="line-722">                iterator(), size(),</span>
-<span class="source-line-no">723</span><span id="line-723">                Spliterator.DISTINCT | Spliterator.IMMUTABLE</span>
-<span class="source-line-no">724</span><span id="line-724">                | Spliterator.ORDERED | Spliterator.SORTED | Spliterator.SIZED);</span>
-<span class="source-line-no">725</span><span id="line-725">        return StreamSupport.intStream(spliterator, false);</span>
-<span class="source-line-no">726</span><span id="line-726">    }</span>
-<span class="source-line-no">727</span><span id="line-727"></span>
-<span class="source-line-no">728</span><span id="line-728">    @Override</span>
-<span class="source-line-no">729</span><span id="line-729">    public boolean equals(Object obj) {</span>
-<span class="source-line-no">730</span><span id="line-730">        if (obj instanceof Domain) {</span>
-<span class="source-line-no">731</span><span id="line-731">            Domain other = (Domain) obj;</span>
-<span class="source-line-no">732</span><span id="line-732">            return Arrays.equals(bounds, other.bounds);</span>
-<span class="source-line-no">733</span><span id="line-733">        }</span>
-<span class="source-line-no">734</span><span id="line-734">        return false;</span>
-<span class="source-line-no">735</span><span id="line-735">    }</span>
-<span class="source-line-no">736</span><span id="line-736"></span>
-<span class="source-line-no">737</span><span id="line-737">    @Override</span>
-<span class="source-line-no">738</span><span id="line-738">    public int hashCode() {</span>
-<span class="source-line-no">739</span><span id="line-739">        return Arrays.hashCode(bounds);</span>
-<span class="source-line-no">740</span><span id="line-740">    }</span>
-<span class="source-line-no">741</span><span id="line-741"></span>
-<span class="source-line-no">742</span><span id="line-742">    @Override</span>
-<span class="source-line-no">743</span><span id="line-743">    public String toString() {</span>
-<span class="source-line-no">744</span><span id="line-744">        StringBuilder result = new StringBuilder();</span>
-<span class="source-line-no">745</span><span id="line-745">        result.append('{');</span>
-<span class="source-line-no">746</span><span id="line-746">        for (int i = 0; i &lt; bounds.length; i += 2) {</span>
-<span class="source-line-no">747</span><span id="line-747">            if (i &gt; 0) {</span>
-<span class="source-line-no">748</span><span id="line-748">                result.append(", ");</span>
-<span class="source-line-no">749</span><span id="line-749">            }</span>
-<span class="source-line-no">750</span><span id="line-750">            if (bounds[i + 1] &gt; bounds[i] + 2) {</span>
-<span class="source-line-no">751</span><span id="line-751">                result.append(bounds[i]);</span>
-<span class="source-line-no">752</span><span id="line-752">                result.append("...");</span>
-<span class="source-line-no">753</span><span id="line-753">                result.append(bounds[i + 1] - 1);</span>
-<span class="source-line-no">754</span><span id="line-754">            } else {</span>
-<span class="source-line-no">755</span><span id="line-755">                for (int j = bounds[i]; j &lt; bounds[i + 1]; j++) {</span>
-<span class="source-line-no">756</span><span id="line-756">                    if (j &gt; bounds[i]) {</span>
-<span class="source-line-no">757</span><span id="line-757">                        result.append(", ");</span>
-<span class="source-line-no">758</span><span id="line-758">                    }</span>
-<span class="source-line-no">759</span><span id="line-759">                    result.append(j);</span>
-<span class="source-line-no">760</span><span id="line-760">                }</span>
-<span class="source-line-no">761</span><span id="line-761">            }</span>
-<span class="source-line-no">762</span><span id="line-762">        }</span>
-<span class="source-line-no">763</span><span id="line-763">        result.append('}');</span>
-<span class="source-line-no">764</span><span id="line-764">        return result.toString();</span>
-<span class="source-line-no">765</span><span id="line-765">    }</span>
-<span class="source-line-no">766</span><span id="line-766"></span>
-<span class="source-line-no">767</span><span id="line-767">    private class ForwardIterator implements PrimitiveIterator.OfInt {</span>
-<span class="source-line-no">768</span><span id="line-768"></span>
-<span class="source-line-no">769</span><span id="line-769">        int region = 0;</span>
-<span class="source-line-no">770</span><span id="line-770">        int i = 0;</span>
-<span class="source-line-no">771</span><span id="line-771"></span>
-<span class="source-line-no">772</span><span id="line-772">        @Override</span>
-<span class="source-line-no">773</span><span id="line-773">        public int nextInt() {</span>
-<span class="source-line-no">774</span><span id="line-774">            int next = bounds[region] + i;</span>
-<span class="source-line-no">775</span><span id="line-775">            if (next == bounds[region + 1] - 1) {</span>
-<span class="source-line-no">776</span><span id="line-776">                region += 2;</span>
-<span class="source-line-no">777</span><span id="line-777">                i = 0;</span>
-<span class="source-line-no">778</span><span id="line-778">            } else {</span>
-<span class="source-line-no">779</span><span id="line-779">                i++;</span>
-<span class="source-line-no">780</span><span id="line-780">            }</span>
-<span class="source-line-no">781</span><span id="line-781">            return next;</span>
-<span class="source-line-no">782</span><span id="line-782">        }</span>
-<span class="source-line-no">783</span><span id="line-783"></span>
-<span class="source-line-no">784</span><span id="line-784">        @Override</span>
-<span class="source-line-no">785</span><span id="line-785">        public boolean hasNext() {</span>
-<span class="source-line-no">786</span><span id="line-786">            return region &lt; bounds.length;</span>
-<span class="source-line-no">787</span><span id="line-787">        }</span>
-<span class="source-line-no">788</span><span id="line-788"></span>
-<span class="source-line-no">789</span><span id="line-789">        @Override</span>
-<span class="source-line-no">790</span><span id="line-790">        public void remove() {</span>
-<span class="source-line-no">791</span><span id="line-791">            throw new UnsupportedOperationException();</span>
-<span class="source-line-no">792</span><span id="line-792">        }</span>
-<span class="source-line-no">793</span><span id="line-793">    }</span>
-<span class="source-line-no">794</span><span id="line-794"></span>
-<span class="source-line-no">795</span><span id="line-795">    private class ReverseIterator implements PrimitiveIterator.OfInt {</span>
-<span class="source-line-no">796</span><span id="line-796"></span>
-<span class="source-line-no">797</span><span id="line-797">        int region = bounds.length - 2;</span>
-<span class="source-line-no">798</span><span id="line-798">        int i = 1;</span>
-<span class="source-line-no">799</span><span id="line-799"></span>
-<span class="source-line-no">800</span><span id="line-800">        @Override</span>
-<span class="source-line-no">801</span><span id="line-801">        public int nextInt() {</span>
-<span class="source-line-no">802</span><span id="line-802">            int next = bounds[region + 1] - i;</span>
-<span class="source-line-no">803</span><span id="line-803">            if (next == bounds[region]) {</span>
-<span class="source-line-no">804</span><span id="line-804">                region -= 2;</span>
-<span class="source-line-no">805</span><span id="line-805">                i = 1;</span>
-<span class="source-line-no">806</span><span id="line-806">            } else {</span>
-<span class="source-line-no">807</span><span id="line-807">                i++;</span>
-<span class="source-line-no">808</span><span id="line-808">            }</span>
-<span class="source-line-no">809</span><span id="line-809">            return next;</span>
-<span class="source-line-no">810</span><span id="line-810">        }</span>
-<span class="source-line-no">811</span><span id="line-811"></span>
-<span class="source-line-no">812</span><span id="line-812">        @Override</span>
-<span class="source-line-no">813</span><span id="line-813">        public boolean hasNext() {</span>
-<span class="source-line-no">814</span><span id="line-814">            return region &gt;= 0;</span>
-<span class="source-line-no">815</span><span id="line-815">        }</span>
-<span class="source-line-no">816</span><span id="line-816"></span>
-<span class="source-line-no">817</span><span id="line-817">        @Override</span>
-<span class="source-line-no">818</span><span id="line-818">        public void remove() {</span>
-<span class="source-line-no">819</span><span id="line-819">            throw new UnsupportedOperationException();</span>
-<span class="source-line-no">820</span><span id="line-820">        }</span>
-<span class="source-line-no">821</span><span id="line-821">    }</span>
-<span class="source-line-no">822</span><span id="line-822">}</span>
+<span class="source-line-no">668</span><span id="line-668">        checkAdditionBounds((long) getLowBound() + other.getLowBound(),</span>
+<span class="source-line-no">669</span><span id="line-669">                (long) getHighBound() + other.getHighBound());</span>
+<span class="source-line-no">670</span><span id="line-670">        if (isConstant()) {</span>
+<span class="source-line-no">671</span><span id="line-671">            return other.offset(getLowBound());</span>
+<span class="source-line-no">672</span><span id="line-672">        }</span>
+<span class="source-line-no">673</span><span id="line-673">        if (other.isConstant()) {</span>
+<span class="source-line-no">674</span><span id="line-674">            return offset(other.getLowBound());</span>
+<span class="source-line-no">675</span><span id="line-675">        }</span>
+<span class="source-line-no">676</span><span id="line-676">        // Addition is commutative. Shift the larger region array fewer times,</span>
+<span class="source-line-no">677</span><span id="line-677">        // avoiding repeated growing unions for fragmented partial sums.</span>
+<span class="source-line-no">678</span><span id="line-678">        if (bounds.length &gt; other.bounds.length) {</span>
+<span class="source-line-no">679</span><span id="line-679">            return other.add(this);</span>
+<span class="source-line-no">680</span><span id="line-680">        }</span>
+<span class="source-line-no">681</span><span id="line-681">        int regions = bounds.length / 2;</span>
+<span class="source-line-no">682</span><span id="line-682">        if (regions == 1) {</span>
+<span class="source-line-no">683</span><span id="line-683">            int low = bounds[0];</span>
+<span class="source-line-no">684</span><span id="line-684">            int high = bounds[1] - 1;</span>
+<span class="source-line-no">685</span><span id="line-685">            int[] newBounds = new int[other.bounds.length];</span>
+<span class="source-line-no">686</span><span id="line-686">            for (int j = 0; j &lt; other.bounds.length; j += 2) {</span>
+<span class="source-line-no">687</span><span id="line-687">                newBounds[j] = low + other.bounds[j];</span>
+<span class="source-line-no">688</span><span id="line-688">                newBounds[j + 1] = high + other.bounds[j + 1];</span>
+<span class="source-line-no">689</span><span id="line-689">            }</span>
+<span class="source-line-no">690</span><span id="line-690">            return new Domain(mergeRegions(newBounds));</span>
+<span class="source-line-no">691</span><span id="line-691">        }</span>
+<span class="source-line-no">692</span><span id="line-692">        Domain[] parts = new Domain[regions];</span>
+<span class="source-line-no">693</span><span id="line-693">        for (int i = 0, r = 0; i &lt; bounds.length; i += 2, r++) {</span>
+<span class="source-line-no">694</span><span id="line-694">            int low = bounds[i];</span>
+<span class="source-line-no">695</span><span id="line-695">            int high = bounds[i + 1] - 1;</span>
+<span class="source-line-no">696</span><span id="line-696">            int[] newBounds = new int[other.bounds.length];</span>
+<span class="source-line-no">697</span><span id="line-697">            for (int j = 0; j &lt; other.bounds.length; j += 2) {</span>
+<span class="source-line-no">698</span><span id="line-698">                newBounds[j] = low + other.bounds[j];</span>
+<span class="source-line-no">699</span><span id="line-699">                newBounds[j + 1] = high + other.bounds[j + 1];</span>
+<span class="source-line-no">700</span><span id="line-700">            }</span>
+<span class="source-line-no">701</span><span id="line-701">            parts[r] = new Domain(mergeRegions(newBounds));</span>
+<span class="source-line-no">702</span><span id="line-702">        }</span>
+<span class="source-line-no">703</span><span id="line-703">        int count = regions;</span>
+<span class="source-line-no">704</span><span id="line-704">        while (count &gt; 1) {</span>
+<span class="source-line-no">705</span><span id="line-705">            int next = 0;</span>
+<span class="source-line-no">706</span><span id="line-706">            for (int i = 0; i + 1 &lt; count; i += 2) {</span>
+<span class="source-line-no">707</span><span id="line-707">                parts[next++] = parts[i].union(parts[i + 1]);</span>
+<span class="source-line-no">708</span><span id="line-708">            }</span>
+<span class="source-line-no">709</span><span id="line-709">            if ((count &amp; 1) != 0) {</span>
+<span class="source-line-no">710</span><span id="line-710">                parts[next++] = parts[count - 1];</span>
+<span class="source-line-no">711</span><span id="line-711">            }</span>
+<span class="source-line-no">712</span><span id="line-712">            count = next;</span>
+<span class="source-line-no">713</span><span id="line-713">        }</span>
+<span class="source-line-no">714</span><span id="line-714">        return parts[0];</span>
+<span class="source-line-no">715</span><span id="line-715">    }</span>
+<span class="source-line-no">716</span><span id="line-716"></span>
+<span class="source-line-no">717</span><span id="line-717">    /**</span>
+<span class="source-line-no">718</span><span id="line-718">     * Returns all the values contained in this domain.</span>
+<span class="source-line-no">719</span><span id="line-719">     *</span>
+<span class="source-line-no">720</span><span id="line-720">     * @return values contained in this domain</span>
+<span class="source-line-no">721</span><span id="line-721">     */</span>
+<span class="source-line-no">722</span><span id="line-722">    public int[] getValues() {</span>
+<span class="source-line-no">723</span><span id="line-723">        int[] values = new int[size()];</span>
+<span class="source-line-no">724</span><span id="line-724">        int size = 0;</span>
+<span class="source-line-no">725</span><span id="line-725">        for (int region = 0; region &lt; bounds.length; region += 2) {</span>
+<span class="source-line-no">726</span><span id="line-726">            for (int i = bounds[region]; i &lt; bounds[region + 1]; i++) {</span>
+<span class="source-line-no">727</span><span id="line-727">                values[size++] = i;</span>
+<span class="source-line-no">728</span><span id="line-728">            }</span>
+<span class="source-line-no">729</span><span id="line-729">        }</span>
+<span class="source-line-no">730</span><span id="line-730">        assert size == values.length;</span>
+<span class="source-line-no">731</span><span id="line-731">        return values;</span>
+<span class="source-line-no">732</span><span id="line-732">    }</span>
+<span class="source-line-no">733</span><span id="line-733"></span>
+<span class="source-line-no">734</span><span id="line-734">    /**</span>
+<span class="source-line-no">735</span><span id="line-735">     * Perform the action for every value in this domain in increasing order.</span>
+<span class="source-line-no">736</span><span id="line-736">     *</span>
+<span class="source-line-no">737</span><span id="line-737">     * @param action the action to perform</span>
+<span class="source-line-no">738</span><span id="line-738">     */</span>
+<span class="source-line-no">739</span><span id="line-739">    public void forEach(IntConsumer action) {</span>
+<span class="source-line-no">740</span><span id="line-740">        for (int region = 0; region &lt; bounds.length; region += 2) {</span>
+<span class="source-line-no">741</span><span id="line-741">            for (int i = bounds[region]; i &lt; bounds[region + 1]; i++) {</span>
+<span class="source-line-no">742</span><span id="line-742">                action.accept(i);</span>
+<span class="source-line-no">743</span><span id="line-743">            }</span>
+<span class="source-line-no">744</span><span id="line-744">        }</span>
+<span class="source-line-no">745</span><span id="line-745">    }</span>
+<span class="source-line-no">746</span><span id="line-746"></span>
+<span class="source-line-no">747</span><span id="line-747">    /**</span>
+<span class="source-line-no">748</span><span id="line-748">     * Iterate over the domain in increasing order.</span>
+<span class="source-line-no">749</span><span id="line-749">     *</span>
+<span class="source-line-no">750</span><span id="line-750">     * @return an iterator over the values in this domain in increasing order</span>
+<span class="source-line-no">751</span><span id="line-751">     */</span>
+<span class="source-line-no">752</span><span id="line-752">    public PrimitiveIterator.OfInt iterator() {</span>
+<span class="source-line-no">753</span><span id="line-753">        return new ForwardIterator();</span>
+<span class="source-line-no">754</span><span id="line-754">    }</span>
+<span class="source-line-no">755</span><span id="line-755"></span>
+<span class="source-line-no">756</span><span id="line-756">    /**</span>
+<span class="source-line-no">757</span><span id="line-757">     * Iterate over the domain in the specified order.</span>
+<span class="source-line-no">758</span><span id="line-758">     *</span>
+<span class="source-line-no">759</span><span id="line-759">     * @param increasing increasing or decreasing order</span>
+<span class="source-line-no">760</span><span id="line-760">     * @return an iterator over the values in this domain in the order specified</span>
+<span class="source-line-no">761</span><span id="line-761">     */</span>
+<span class="source-line-no">762</span><span id="line-762">    public PrimitiveIterator.OfInt iterator(boolean increasing) {</span>
+<span class="source-line-no">763</span><span id="line-763">        return increasing ? new ForwardIterator() : new ReverseIterator();</span>
+<span class="source-line-no">764</span><span id="line-764">    }</span>
+<span class="source-line-no">765</span><span id="line-765"></span>
+<span class="source-line-no">766</span><span id="line-766">    public IntStream stream() {</span>
+<span class="source-line-no">767</span><span id="line-767">        Spliterator.OfInt spliterator = Spliterators.spliterator(</span>
+<span class="source-line-no">768</span><span id="line-768">                iterator(), sizeLong(),</span>
+<span class="source-line-no">769</span><span id="line-769">                Spliterator.DISTINCT | Spliterator.IMMUTABLE</span>
+<span class="source-line-no">770</span><span id="line-770">                | Spliterator.ORDERED | Spliterator.SORTED | Spliterator.SIZED);</span>
+<span class="source-line-no">771</span><span id="line-771">        return StreamSupport.intStream(spliterator, false);</span>
+<span class="source-line-no">772</span><span id="line-772">    }</span>
+<span class="source-line-no">773</span><span id="line-773"></span>
+<span class="source-line-no">774</span><span id="line-774">    @Override</span>
+<span class="source-line-no">775</span><span id="line-775">    public boolean equals(Object obj) {</span>
+<span class="source-line-no">776</span><span id="line-776">        if (obj instanceof Domain) {</span>
+<span class="source-line-no">777</span><span id="line-777">            Domain other = (Domain) obj;</span>
+<span class="source-line-no">778</span><span id="line-778">            return Arrays.equals(bounds, other.bounds);</span>
+<span class="source-line-no">779</span><span id="line-779">        }</span>
+<span class="source-line-no">780</span><span id="line-780">        return false;</span>
+<span class="source-line-no">781</span><span id="line-781">    }</span>
+<span class="source-line-no">782</span><span id="line-782"></span>
+<span class="source-line-no">783</span><span id="line-783">    @Override</span>
+<span class="source-line-no">784</span><span id="line-784">    public int hashCode() {</span>
+<span class="source-line-no">785</span><span id="line-785">        return Arrays.hashCode(bounds);</span>
+<span class="source-line-no">786</span><span id="line-786">    }</span>
+<span class="source-line-no">787</span><span id="line-787"></span>
+<span class="source-line-no">788</span><span id="line-788">    @Override</span>
+<span class="source-line-no">789</span><span id="line-789">    public String toString() {</span>
+<span class="source-line-no">790</span><span id="line-790">        StringBuilder result = new StringBuilder();</span>
+<span class="source-line-no">791</span><span id="line-791">        result.append('{');</span>
+<span class="source-line-no">792</span><span id="line-792">        for (int i = 0; i &lt; bounds.length; i += 2) {</span>
+<span class="source-line-no">793</span><span id="line-793">            if (i &gt; 0) {</span>
+<span class="source-line-no">794</span><span id="line-794">                result.append(", ");</span>
+<span class="source-line-no">795</span><span id="line-795">            }</span>
+<span class="source-line-no">796</span><span id="line-796">            if (bounds[i + 1] &gt; bounds[i] + 2) {</span>
+<span class="source-line-no">797</span><span id="line-797">                result.append(bounds[i]);</span>
+<span class="source-line-no">798</span><span id="line-798">                result.append("...");</span>
+<span class="source-line-no">799</span><span id="line-799">                result.append(bounds[i + 1] - 1);</span>
+<span class="source-line-no">800</span><span id="line-800">            } else {</span>
+<span class="source-line-no">801</span><span id="line-801">                for (int j = bounds[i]; j &lt; bounds[i + 1]; j++) {</span>
+<span class="source-line-no">802</span><span id="line-802">                    if (j &gt; bounds[i]) {</span>
+<span class="source-line-no">803</span><span id="line-803">                        result.append(", ");</span>
+<span class="source-line-no">804</span><span id="line-804">                    }</span>
+<span class="source-line-no">805</span><span id="line-805">                    result.append(j);</span>
+<span class="source-line-no">806</span><span id="line-806">                }</span>
+<span class="source-line-no">807</span><span id="line-807">            }</span>
+<span class="source-line-no">808</span><span id="line-808">        }</span>
+<span class="source-line-no">809</span><span id="line-809">        result.append('}');</span>
+<span class="source-line-no">810</span><span id="line-810">        return result.toString();</span>
+<span class="source-line-no">811</span><span id="line-811">    }</span>
+<span class="source-line-no">812</span><span id="line-812"></span>
+<span class="source-line-no">813</span><span id="line-813">    private class ForwardIterator implements PrimitiveIterator.OfInt {</span>
+<span class="source-line-no">814</span><span id="line-814"></span>
+<span class="source-line-no">815</span><span id="line-815">        int region = 0;</span>
+<span class="source-line-no">816</span><span id="line-816">        int i = 0;</span>
+<span class="source-line-no">817</span><span id="line-817"></span>
+<span class="source-line-no">818</span><span id="line-818">        @Override</span>
+<span class="source-line-no">819</span><span id="line-819">        public int nextInt() {</span>
+<span class="source-line-no">820</span><span id="line-820">            int next = bounds[region] + i;</span>
+<span class="source-line-no">821</span><span id="line-821">            if (next == bounds[region + 1] - 1) {</span>
+<span class="source-line-no">822</span><span id="line-822">                region += 2;</span>
+<span class="source-line-no">823</span><span id="line-823">                i = 0;</span>
+<span class="source-line-no">824</span><span id="line-824">            } else {</span>
+<span class="source-line-no">825</span><span id="line-825">                i++;</span>
+<span class="source-line-no">826</span><span id="line-826">            }</span>
+<span class="source-line-no">827</span><span id="line-827">            return next;</span>
+<span class="source-line-no">828</span><span id="line-828">        }</span>
+<span class="source-line-no">829</span><span id="line-829"></span>
+<span class="source-line-no">830</span><span id="line-830">        @Override</span>
+<span class="source-line-no">831</span><span id="line-831">        public boolean hasNext() {</span>
+<span class="source-line-no">832</span><span id="line-832">            return region &lt; bounds.length;</span>
+<span class="source-line-no">833</span><span id="line-833">        }</span>
+<span class="source-line-no">834</span><span id="line-834"></span>
+<span class="source-line-no">835</span><span id="line-835">        @Override</span>
+<span class="source-line-no">836</span><span id="line-836">        public void remove() {</span>
+<span class="source-line-no">837</span><span id="line-837">            throw new UnsupportedOperationException();</span>
+<span class="source-line-no">838</span><span id="line-838">        }</span>
+<span class="source-line-no">839</span><span id="line-839">    }</span>
+<span class="source-line-no">840</span><span id="line-840"></span>
+<span class="source-line-no">841</span><span id="line-841">    private class ReverseIterator implements PrimitiveIterator.OfInt {</span>
+<span class="source-line-no">842</span><span id="line-842"></span>
+<span class="source-line-no">843</span><span id="line-843">        int region = bounds.length - 2;</span>
+<span class="source-line-no">844</span><span id="line-844">        int i = 1;</span>
+<span class="source-line-no">845</span><span id="line-845"></span>
+<span class="source-line-no">846</span><span id="line-846">        @Override</span>
+<span class="source-line-no">847</span><span id="line-847">        public int nextInt() {</span>
+<span class="source-line-no">848</span><span id="line-848">            int next = bounds[region + 1] - i;</span>
+<span class="source-line-no">849</span><span id="line-849">            if (next == bounds[region]) {</span>
+<span class="source-line-no">850</span><span id="line-850">                region -= 2;</span>
+<span class="source-line-no">851</span><span id="line-851">                i = 1;</span>
+<span class="source-line-no">852</span><span id="line-852">            } else {</span>
+<span class="source-line-no">853</span><span id="line-853">                i++;</span>
+<span class="source-line-no">854</span><span id="line-854">            }</span>
+<span class="source-line-no">855</span><span id="line-855">            return next;</span>
+<span class="source-line-no">856</span><span id="line-856">        }</span>
+<span class="source-line-no">857</span><span id="line-857"></span>
+<span class="source-line-no">858</span><span id="line-858">        @Override</span>
+<span class="source-line-no">859</span><span id="line-859">        public boolean hasNext() {</span>
+<span class="source-line-no">860</span><span id="line-860">            return region &gt;= 0;</span>
+<span class="source-line-no">861</span><span id="line-861">        }</span>
+<span class="source-line-no">862</span><span id="line-862"></span>
+<span class="source-line-no">863</span><span id="line-863">        @Override</span>
+<span class="source-line-no">864</span><span id="line-864">        public void remove() {</span>
+<span class="source-line-no">865</span><span id="line-865">            throw new UnsupportedOperationException();</span>
+<span class="source-line-no">866</span><span id="line-866">        }</span>
+<span class="source-line-no">867</span><span id="line-867">    }</span>
+<span class="source-line-no">868</span><span id="line-868">}</span>
 
 
 

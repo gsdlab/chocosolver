@@ -84,7 +84,7 @@
 <span class="source-line-no">071</span><span id="line-71">                // If the values are over a contiguous interval, then return a bound domain.</span>
 <span class="source-line-no">072</span><span id="line-72">                int low = array[0];</span>
 <span class="source-line-no">073</span><span id="line-73">                int high = array[array.length - 1];</span>
-<span class="source-line-no">074</span><span id="line-74">                if (high - low + 1 == array.length) {</span>
+<span class="source-line-no">074</span><span id="line-74">                if ((long) high - (long) low + 1 == array.length) {</span>
 <span class="source-line-no">075</span><span id="line-75">                    // A contigious interval.</span>
 <span class="source-line-no">076</span><span id="line-76">                    return boundDomain(low, high);</span>
 <span class="source-line-no">077</span><span id="line-77">                }</span>

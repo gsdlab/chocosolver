@@ -24,55 +24,67 @@
 <span class="source-line-no">011</span><span id="line-11">public class IrAcyclic extends IrAbstractBool {</span>
 <span class="source-line-no">012</span><span id="line-12"></span>
 <span class="source-line-no">013</span><span id="line-13">    private final IrIntExpr[] edges;</span>
-<span class="source-line-no">014</span><span id="line-14"></span>
-<span class="source-line-no">015</span><span id="line-15">    public IrAcyclic(IrIntExpr[] edges, BoolDomain domain) {</span>
-<span class="source-line-no">016</span><span id="line-16">        super(domain);</span>
-<span class="source-line-no">017</span><span id="line-17">        this.edges = Check.noNullsNotEmpty(edges);</span>
+<span class="source-line-no">014</span><span id="line-14">    private final boolean allowAbsent;</span>
+<span class="source-line-no">015</span><span id="line-15"></span>
+<span class="source-line-no">016</span><span id="line-16">    public IrAcyclic(IrIntExpr[] edges, BoolDomain domain) {</span>
+<span class="source-line-no">017</span><span id="line-17">        this(edges, false, domain);</span>
 <span class="source-line-no">018</span><span id="line-18">    }</span>
 <span class="source-line-no">019</span><span id="line-19"></span>
-<span class="source-line-no">020</span><span id="line-20">    public IrIntExpr[] getEdges() {</span>
-<span class="source-line-no">021</span><span id="line-21">        return edges;</span>
-<span class="source-line-no">022</span><span id="line-22">    }</span>
-<span class="source-line-no">023</span><span id="line-23"></span>
-<span class="source-line-no">024</span><span id="line-24">    @Override</span>
-<span class="source-line-no">025</span><span id="line-25">    public IrBoolExpr negate() {</span>
-<span class="source-line-no">026</span><span id="line-26">        return new IrNot(this, getDomain().invert());</span>
-<span class="source-line-no">027</span><span id="line-27">    }</span>
-<span class="source-line-no">028</span><span id="line-28"></span>
-<span class="source-line-no">029</span><span id="line-29">    @Override</span>
-<span class="source-line-no">030</span><span id="line-30">    public boolean isNegative() {</span>
-<span class="source-line-no">031</span><span id="line-31">        return false;</span>
+<span class="source-line-no">020</span><span id="line-20">    public IrAcyclic(IrIntExpr[] edges, boolean allowAbsent, BoolDomain domain) {</span>
+<span class="source-line-no">021</span><span id="line-21">        super(domain);</span>
+<span class="source-line-no">022</span><span id="line-22">        this.edges = Check.noNullsNotEmpty(edges);</span>
+<span class="source-line-no">023</span><span id="line-23">        this.allowAbsent = allowAbsent;</span>
+<span class="source-line-no">024</span><span id="line-24">    }</span>
+<span class="source-line-no">025</span><span id="line-25"></span>
+<span class="source-line-no">026</span><span id="line-26">    public IrIntExpr[] getEdges() {</span>
+<span class="source-line-no">027</span><span id="line-27">        return edges;</span>
+<span class="source-line-no">028</span><span id="line-28">    }</span>
+<span class="source-line-no">029</span><span id="line-29"></span>
+<span class="source-line-no">030</span><span id="line-30">    public boolean isAllowAbsent() {</span>
+<span class="source-line-no">031</span><span id="line-31">        return allowAbsent;</span>
 <span class="source-line-no">032</span><span id="line-32">    }</span>
 <span class="source-line-no">033</span><span id="line-33"></span>
 <span class="source-line-no">034</span><span id="line-34">    @Override</span>
-<span class="source-line-no">035</span><span id="line-35">    public &lt;A, B&gt; B accept(IrBoolExprVisitor&lt;A, B&gt; visitor, A a) {</span>
-<span class="source-line-no">036</span><span id="line-36">        return visitor.visit(this, a);</span>
+<span class="source-line-no">035</span><span id="line-35">    public IrBoolExpr negate() {</span>
+<span class="source-line-no">036</span><span id="line-36">        return new IrNot(this, getDomain().invert());</span>
 <span class="source-line-no">037</span><span id="line-37">    }</span>
 <span class="source-line-no">038</span><span id="line-38"></span>
 <span class="source-line-no">039</span><span id="line-39">    @Override</span>
-<span class="source-line-no">040</span><span id="line-40">    public &lt;A, B&gt; B accept(IrIntExprVisitor&lt;A, B&gt; visitor, A a) {</span>
-<span class="source-line-no">041</span><span id="line-41">        return visitor.visit(this, a);</span>
+<span class="source-line-no">040</span><span id="line-40">    public boolean isNegative() {</span>
+<span class="source-line-no">041</span><span id="line-41">        return false;</span>
 <span class="source-line-no">042</span><span id="line-42">    }</span>
 <span class="source-line-no">043</span><span id="line-43"></span>
 <span class="source-line-no">044</span><span id="line-44">    @Override</span>
-<span class="source-line-no">045</span><span id="line-45">    public boolean equals(Object obj) {</span>
-<span class="source-line-no">046</span><span id="line-46">        if (obj instanceof IrAcyclic) {</span>
-<span class="source-line-no">047</span><span id="line-47">            IrAcyclic other = (IrAcyclic) obj;</span>
-<span class="source-line-no">048</span><span id="line-48">            return Arrays.equals(edges, other.edges) &amp;&amp; super.equals(other);</span>
-<span class="source-line-no">049</span><span id="line-49">        }</span>
-<span class="source-line-no">050</span><span id="line-50">        return false;</span>
-<span class="source-line-no">051</span><span id="line-51">    }</span>
-<span class="source-line-no">052</span><span id="line-52"></span>
-<span class="source-line-no">053</span><span id="line-53">    @Override</span>
-<span class="source-line-no">054</span><span id="line-54">    public int hashCode() {</span>
-<span class="source-line-no">055</span><span id="line-55">        return 739 * Arrays.hashCode(edges);</span>
-<span class="source-line-no">056</span><span id="line-56">    }</span>
-<span class="source-line-no">057</span><span id="line-57"></span>
-<span class="source-line-no">058</span><span id="line-58">    @Override</span>
-<span class="source-line-no">059</span><span id="line-59">    public String toString() {</span>
-<span class="source-line-no">060</span><span id="line-60">        return "acyclic(" + Arrays.toString(edges) + ")";</span>
-<span class="source-line-no">061</span><span id="line-61">    }</span>
-<span class="source-line-no">062</span><span id="line-62">}</span>
+<span class="source-line-no">045</span><span id="line-45">    public &lt;A, B&gt; B accept(IrBoolExprVisitor&lt;A, B&gt; visitor, A a) {</span>
+<span class="source-line-no">046</span><span id="line-46">        return visitor.visit(this, a);</span>
+<span class="source-line-no">047</span><span id="line-47">    }</span>
+<span class="source-line-no">048</span><span id="line-48"></span>
+<span class="source-line-no">049</span><span id="line-49">    @Override</span>
+<span class="source-line-no">050</span><span id="line-50">    public &lt;A, B&gt; B accept(IrIntExprVisitor&lt;A, B&gt; visitor, A a) {</span>
+<span class="source-line-no">051</span><span id="line-51">        return visitor.visit(this, a);</span>
+<span class="source-line-no">052</span><span id="line-52">    }</span>
+<span class="source-line-no">053</span><span id="line-53"></span>
+<span class="source-line-no">054</span><span id="line-54">    @Override</span>
+<span class="source-line-no">055</span><span id="line-55">    public boolean equals(Object obj) {</span>
+<span class="source-line-no">056</span><span id="line-56">        if (obj instanceof IrAcyclic) {</span>
+<span class="source-line-no">057</span><span id="line-57">            IrAcyclic other = (IrAcyclic) obj;</span>
+<span class="source-line-no">058</span><span id="line-58">            return allowAbsent == other.allowAbsent</span>
+<span class="source-line-no">059</span><span id="line-59">                    &amp;&amp; Arrays.equals(edges, other.edges)</span>
+<span class="source-line-no">060</span><span id="line-60">                    &amp;&amp; super.equals(other);</span>
+<span class="source-line-no">061</span><span id="line-61">        }</span>
+<span class="source-line-no">062</span><span id="line-62">        return false;</span>
+<span class="source-line-no">063</span><span id="line-63">    }</span>
+<span class="source-line-no">064</span><span id="line-64"></span>
+<span class="source-line-no">065</span><span id="line-65">    @Override</span>
+<span class="source-line-no">066</span><span id="line-66">    public int hashCode() {</span>
+<span class="source-line-no">067</span><span id="line-67">        return 739 * Arrays.hashCode(edges) + (allowAbsent ? 1 : 0);</span>
+<span class="source-line-no">068</span><span id="line-68">    }</span>
+<span class="source-line-no">069</span><span id="line-69"></span>
+<span class="source-line-no">070</span><span id="line-70">    @Override</span>
+<span class="source-line-no">071</span><span id="line-71">    public String toString() {</span>
+<span class="source-line-no">072</span><span id="line-72">        return (allowAbsent ? "rootedAcyclic(" : "acyclic(") + Arrays.toString(edges) + ")";</span>
+<span class="source-line-no">073</span><span id="line-73">    }</span>
+<span class="source-line-no">074</span><span id="line-74">}</span>
 
 
 

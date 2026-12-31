@@ -179,151 +179,192 @@
 <span class="source-line-no">166</span><span id="line-166">        emit(tokens, TokenKind.WORD, startPos, startLine, startColumn);</span>
 <span class="source-line-no">167</span><span id="line-167">    }</span>
 <span class="source-line-no">168</span><span id="line-168"></span>
-<span class="source-line-no">169</span><span id="line-169">    /**</span>
-<span class="source-line-no">170</span><span id="line-170">     * An integer, or a decimal if a point and a digit follow the digits, so</span>
-<span class="source-line-no">171</span><span id="line-171">     * that {@code 1..2} is a range of integers.</span>
-<span class="source-line-no">172</span><span id="line-172">     */</span>
-<span class="source-line-no">173</span><span id="line-173">    private void number() {</span>
-<span class="source-line-no">174</span><span id="line-174">        int startPos = pos, startLine = line, startColumn = column;</span>
-<span class="source-line-no">175</span><span id="line-175">        while (pos &lt; source.length() &amp;&amp; isDigit(source.charAt(pos))) {</span>
-<span class="source-line-no">176</span><span id="line-176">            advance();</span>
-<span class="source-line-no">177</span><span id="line-177">        }</span>
-<span class="source-line-no">178</span><span id="line-178">        TokenKind kind = TokenKind.INT;</span>
-<span class="source-line-no">179</span><span id="line-179">        if (peek(0) == '.' &amp;&amp; isDigit(peek(1))) {</span>
-<span class="source-line-no">180</span><span id="line-180">            kind = TokenKind.DECIMAL;</span>
-<span class="source-line-no">181</span><span id="line-181">            advance();</span>
-<span class="source-line-no">182</span><span id="line-182">            while (pos &lt; source.length() &amp;&amp; isDigit(source.charAt(pos))) {</span>
-<span class="source-line-no">183</span><span id="line-183">                advance();</span>
-<span class="source-line-no">184</span><span id="line-184">            }</span>
-<span class="source-line-no">185</span><span id="line-185">            // a double, with its exponent, e.g., 1.2e2 or 1.0e-2</span>
-<span class="source-line-no">186</span><span id="line-186">            int sign = peek(1) == '-' ? 1 : 0;</span>
-<span class="source-line-no">187</span><span id="line-187">            if (peek(0) == 'e' &amp;&amp; isDigit(peek(1 + sign))) {</span>
-<span class="source-line-no">188</span><span id="line-188">                kind = TokenKind.DOUBLE;</span>
-<span class="source-line-no">189</span><span id="line-189">                for (int i = 0; i &lt;= sign; i++) {</span>
-<span class="source-line-no">190</span><span id="line-190">                    advance();</span>
-<span class="source-line-no">191</span><span id="line-191">                }</span>
-<span class="source-line-no">192</span><span id="line-192">                while (pos &lt; source.length() &amp;&amp; isDigit(source.charAt(pos))) {</span>
-<span class="source-line-no">193</span><span id="line-193">                    advance();</span>
-<span class="source-line-no">194</span><span id="line-194">                }</span>
-<span class="source-line-no">195</span><span id="line-195">            }</span>
-<span class="source-line-no">196</span><span id="line-196">        }</span>
-<span class="source-line-no">197</span><span id="line-197">        emit(tokens, kind, startPos, startLine, startColumn);</span>
-<span class="source-line-no">198</span><span id="line-198">    }</span>
-<span class="source-line-no">199</span><span id="line-199"></span>
-<span class="source-line-no">200</span><span id="line-200">    /**</span>
-<span class="source-line-no">201</span><span id="line-201">     * A string on one line. The escapes are checked here, and</span>
-<span class="source-line-no">202</span><span id="line-202">     * {@link #unescape} decodes them.</span>
-<span class="source-line-no">203</span><span id="line-203">     */</span>
-<span class="source-line-no">204</span><span id="line-204">    private void string() {</span>
-<span class="source-line-no">205</span><span id="line-205">        int startPos = pos, startLine = line, startColumn = column;</span>
-<span class="source-line-no">206</span><span id="line-206">        advance();</span>
-<span class="source-line-no">207</span><span id="line-207">        while (pos &lt; source.length()) {</span>
-<span class="source-line-no">208</span><span id="line-208">            char c = source.charAt(pos);</span>
-<span class="source-line-no">209</span><span id="line-209">            if (c == '"') {</span>
-<span class="source-line-no">210</span><span id="line-210">                advance();</span>
-<span class="source-line-no">211</span><span id="line-211">                emit(tokens, TokenKind.STRING, startPos, startLine, startColumn);</span>
-<span class="source-line-no">212</span><span id="line-212">                return;</span>
+<span class="source-line-no">169</span><span id="line-169">    private static boolean isHexDigit(char c) {</span>
+<span class="source-line-no">170</span><span id="line-170">        return (c &gt;= '0' &amp;&amp; c &lt;= '9') || (c &gt;= 'a' &amp;&amp; c &lt;= 'f') || (c &gt;= 'A' &amp;&amp; c &lt;= 'F');</span>
+<span class="source-line-no">171</span><span id="line-171">    }</span>
+<span class="source-line-no">172</span><span id="line-172"></span>
+<span class="source-line-no">173</span><span id="line-173">    private static boolean isBinDigit(char c) {</span>
+<span class="source-line-no">174</span><span id="line-174">        return c == '0' || c == '1';</span>
+<span class="source-line-no">175</span><span id="line-175">    }</span>
+<span class="source-line-no">176</span><span id="line-176"></span>
+<span class="source-line-no">177</span><span id="line-177">    /**</span>
+<span class="source-line-no">178</span><span id="line-178">     * An integer (decimal, hexadecimal {@code 0x...}, or binary {@code 0b...}),</span>
+<span class="source-line-no">179</span><span id="line-179">     * or a decimal if a point and a digit follow the digits, so that</span>
+<span class="source-line-no">180</span><span id="line-180">     * {@code 1..2} is a range of integers.</span>
+<span class="source-line-no">181</span><span id="line-181">     */</span>
+<span class="source-line-no">182</span><span id="line-182">    private void number() {</span>
+<span class="source-line-no">183</span><span id="line-183">        int startPos = pos, startLine = line, startColumn = column;</span>
+<span class="source-line-no">184</span><span id="line-184">        if (peek(0) == '0' &amp;&amp; (peek(1) == 'x' || peek(1) == 'X' || peek(1) == 'b' || peek(1) == 'B')) {</span>
+<span class="source-line-no">185</span><span id="line-185">            boolean hex = peek(1) == 'x' || peek(1) == 'X';</span>
+<span class="source-line-no">186</span><span id="line-186">            advance();</span>
+<span class="source-line-no">187</span><span id="line-187">            advance();</span>
+<span class="source-line-no">188</span><span id="line-188">            int digitCount = 0;</span>
+<span class="source-line-no">189</span><span id="line-189">            boolean prevUnderscore = false;</span>
+<span class="source-line-no">190</span><span id="line-190">            boolean invalid = false;</span>
+<span class="source-line-no">191</span><span id="line-191">            while (pos &lt; source.length() &amp;&amp; isWordPart(source.charAt(pos))) {</span>
+<span class="source-line-no">192</span><span id="line-192">                char ch = source.charAt(pos);</span>
+<span class="source-line-no">193</span><span id="line-193">                if (ch == '_') {</span>
+<span class="source-line-no">194</span><span id="line-194">                    if (digitCount == 0 || prevUnderscore) {</span>
+<span class="source-line-no">195</span><span id="line-195">                        invalid = true;</span>
+<span class="source-line-no">196</span><span id="line-196">                    }</span>
+<span class="source-line-no">197</span><span id="line-197">                    prevUnderscore = true;</span>
+<span class="source-line-no">198</span><span id="line-198">                } else if (hex ? isHexDigit(ch) : isBinDigit(ch)) {</span>
+<span class="source-line-no">199</span><span id="line-199">                    digitCount++;</span>
+<span class="source-line-no">200</span><span id="line-200">                    prevUnderscore = false;</span>
+<span class="source-line-no">201</span><span id="line-201">                } else {</span>
+<span class="source-line-no">202</span><span id="line-202">                    invalid = true;</span>
+<span class="source-line-no">203</span><span id="line-203">                    prevUnderscore = false;</span>
+<span class="source-line-no">204</span><span id="line-204">                }</span>
+<span class="source-line-no">205</span><span id="line-205">                advance();</span>
+<span class="source-line-no">206</span><span id="line-206">            }</span>
+<span class="source-line-no">207</span><span id="line-207">            if (digitCount == 0 || prevUnderscore || invalid) {</span>
+<span class="source-line-no">208</span><span id="line-208">                Token error = emit(tokens, TokenKind.ERROR, startPos, startLine, startColumn);</span>
+<span class="source-line-no">209</span><span id="line-209">                diagnostics.add(new Diagnostic(error.span(),</span>
+<span class="source-line-no">210</span><span id="line-210">                        "Invalid " + (hex ? "hexadecimal" : "binary") + " literal '" + error.text() + "'"));</span>
+<span class="source-line-no">211</span><span id="line-211">            } else {</span>
+<span class="source-line-no">212</span><span id="line-212">                emit(tokens, TokenKind.INT, startPos, startLine, startColumn);</span>
 <span class="source-line-no">213</span><span id="line-213">            }</span>
-<span class="source-line-no">214</span><span id="line-214">            if (c == '\n' || c == '\r') {</span>
-<span class="source-line-no">215</span><span id="line-215">                break;</span>
-<span class="source-line-no">216</span><span id="line-216">            }</span>
-<span class="source-line-no">217</span><span id="line-217">            if (c == '\\') {</span>
-<span class="source-line-no">218</span><span id="line-218">                int escapeLine = line, escapeColumn = column;</span>
-<span class="source-line-no">219</span><span id="line-219">                advance();</span>
-<span class="source-line-no">220</span><span id="line-220">                int length = escapeLength(peek(0), pos);</span>
-<span class="source-line-no">221</span><span id="line-221">                if (length == 0) {</span>
-<span class="source-line-no">222</span><span id="line-222">                    // Report the backslash and the character after it, unless</span>
-<span class="source-line-no">223</span><span id="line-223">                    // that ends the string or the line, and go on.</span>
-<span class="source-line-no">224</span><span id="line-224">                    char next = peek(0);</span>
-<span class="source-line-no">225</span><span id="line-225">                    if (pos &lt; source.length() &amp;&amp; next != '"' &amp;&amp; next != '\n' &amp;&amp; next != '\r') {</span>
-<span class="source-line-no">226</span><span id="line-226">                        advance();</span>
-<span class="source-line-no">227</span><span id="line-227">                    }</span>
-<span class="source-line-no">228</span><span id="line-228">                    diagnostics.add(new Diagnostic(new SourceSpan(escapeLine, escapeColumn, line, column),</span>
-<span class="source-line-no">229</span><span id="line-229">                            "Unknown escape in a string; use \\\", \\\\, \\n, \\t or \\uXXXX"));</span>
-<span class="source-line-no">230</span><span id="line-230">                }</span>
-<span class="source-line-no">231</span><span id="line-231">                for (int i = 0; i &lt; length; i++) {</span>
-<span class="source-line-no">232</span><span id="line-232">                    advance();</span>
-<span class="source-line-no">233</span><span id="line-233">                }</span>
-<span class="source-line-no">234</span><span id="line-234">            } else {</span>
-<span class="source-line-no">235</span><span id="line-235">                advance();</span>
+<span class="source-line-no">214</span><span id="line-214">            return;</span>
+<span class="source-line-no">215</span><span id="line-215">        }</span>
+<span class="source-line-no">216</span><span id="line-216">        while (pos &lt; source.length() &amp;&amp; isDigit(source.charAt(pos))) {</span>
+<span class="source-line-no">217</span><span id="line-217">            advance();</span>
+<span class="source-line-no">218</span><span id="line-218">        }</span>
+<span class="source-line-no">219</span><span id="line-219">        TokenKind kind = TokenKind.INT;</span>
+<span class="source-line-no">220</span><span id="line-220">        if (peek(0) == '.' &amp;&amp; isDigit(peek(1))) {</span>
+<span class="source-line-no">221</span><span id="line-221">            kind = TokenKind.DECIMAL;</span>
+<span class="source-line-no">222</span><span id="line-222">            advance();</span>
+<span class="source-line-no">223</span><span id="line-223">            while (pos &lt; source.length() &amp;&amp; isDigit(source.charAt(pos))) {</span>
+<span class="source-line-no">224</span><span id="line-224">                advance();</span>
+<span class="source-line-no">225</span><span id="line-225">            }</span>
+<span class="source-line-no">226</span><span id="line-226">            // a double, with its exponent, e.g., 1.2e2 or 1.0e-2</span>
+<span class="source-line-no">227</span><span id="line-227">            int sign = peek(1) == '-' ? 1 : 0;</span>
+<span class="source-line-no">228</span><span id="line-228">            if (peek(0) == 'e' &amp;&amp; isDigit(peek(1 + sign))) {</span>
+<span class="source-line-no">229</span><span id="line-229">                kind = TokenKind.DOUBLE;</span>
+<span class="source-line-no">230</span><span id="line-230">                for (int i = 0; i &lt;= sign; i++) {</span>
+<span class="source-line-no">231</span><span id="line-231">                    advance();</span>
+<span class="source-line-no">232</span><span id="line-232">                }</span>
+<span class="source-line-no">233</span><span id="line-233">                while (pos &lt; source.length() &amp;&amp; isDigit(source.charAt(pos))) {</span>
+<span class="source-line-no">234</span><span id="line-234">                    advance();</span>
+<span class="source-line-no">235</span><span id="line-235">                }</span>
 <span class="source-line-no">236</span><span id="line-236">            }</span>
 <span class="source-line-no">237</span><span id="line-237">        }</span>
-<span class="source-line-no">238</span><span id="line-238">        Token error = emit(tokens, TokenKind.ERROR, startPos, startLine, startColumn);</span>
-<span class="source-line-no">239</span><span id="line-239">        diagnostics.add(new Diagnostic(error.span(), "Unterminated string"));</span>
-<span class="source-line-no">240</span><span id="line-240">    }</span>
-<span class="source-line-no">241</span><span id="line-241"></span>
-<span class="source-line-no">242</span><span id="line-242">    /**</span>
-<span class="source-line-no">243</span><span id="line-243">     * @return how many characters after the backslash the escape takes, or 0</span>
-<span class="source-line-no">244</span><span id="line-244">     * if it is not one</span>
-<span class="source-line-no">245</span><span id="line-245">     */</span>
-<span class="source-line-no">246</span><span id="line-246">    private int escapeLength(char c, int at) {</span>
-<span class="source-line-no">247</span><span id="line-247">        switch (c) {</span>
-<span class="source-line-no">248</span><span id="line-248">            case '"', '\\', 'n', 't' -&gt; {</span>
-<span class="source-line-no">249</span><span id="line-249">                return 1;</span>
-<span class="source-line-no">250</span><span id="line-250">            }</span>
-<span class="source-line-no">251</span><span id="line-251">            case 'u' -&gt; {</span>
-<span class="source-line-no">252</span><span id="line-252">                for (int i = 1; i &lt;= 4; i++) {</span>
-<span class="source-line-no">253</span><span id="line-253">                    int j = at + i;</span>
-<span class="source-line-no">254</span><span id="line-254">                    if (j &gt;= source.length() || Character.digit(source.charAt(j), 16) &lt; 0) {</span>
-<span class="source-line-no">255</span><span id="line-255">                        return 0;</span>
-<span class="source-line-no">256</span><span id="line-256">                    }</span>
-<span class="source-line-no">257</span><span id="line-257">                }</span>
-<span class="source-line-no">258</span><span id="line-258">                return 5;</span>
-<span class="source-line-no">259</span><span id="line-259">            }</span>
-<span class="source-line-no">260</span><span id="line-260">            default -&gt; {</span>
-<span class="source-line-no">261</span><span id="line-261">                return 0;</span>
-<span class="source-line-no">262</span><span id="line-262">            }</span>
-<span class="source-line-no">263</span><span id="line-263">        }</span>
-<span class="source-line-no">264</span><span id="line-264">    }</span>
-<span class="source-line-no">265</span><span id="line-265"></span>
-<span class="source-line-no">266</span><span id="line-266">    private void symbol() {</span>
-<span class="source-line-no">267</span><span id="line-267">        int startPos = pos, startLine = line, startColumn = column;</span>
-<span class="source-line-no">268</span><span id="line-268">        for (String symbol : Symbols) {</span>
-<span class="source-line-no">269</span><span id="line-269">            if (source.startsWith(symbol, pos)) {</span>
-<span class="source-line-no">270</span><span id="line-270">                for (int i = 0; i &lt; symbol.length(); i++) {</span>
-<span class="source-line-no">271</span><span id="line-271">                    advance();</span>
-<span class="source-line-no">272</span><span id="line-272">                }</span>
-<span class="source-line-no">273</span><span id="line-273">                emit(tokens, TokenKind.SYMBOL, startPos, startLine, startColumn);</span>
-<span class="source-line-no">274</span><span id="line-274">                return;</span>
-<span class="source-line-no">275</span><span id="line-275">            }</span>
-<span class="source-line-no">276</span><span id="line-276">        }</span>
-<span class="source-line-no">277</span><span id="line-277">        advance();</span>
-<span class="source-line-no">278</span><span id="line-278">        Token error = emit(tokens, TokenKind.ERROR, startPos, startLine, startColumn);</span>
-<span class="source-line-no">279</span><span id="line-279">        diagnostics.add(new Diagnostic(error.span(), "Unexpected character " + describe(error.text().charAt(0))));</span>
-<span class="source-line-no">280</span><span id="line-280">    }</span>
-<span class="source-line-no">281</span><span id="line-281"></span>
-<span class="source-line-no">282</span><span id="line-282">    private static String describe(char c) {</span>
-<span class="source-line-no">283</span><span id="line-283">        return c &gt;= ' ' &amp;&amp; c &lt;= '~' ? "'" + c + "'" : String.format("U+%04X", (int) c);</span>
-<span class="source-line-no">284</span><span id="line-284">    }</span>
-<span class="source-line-no">285</span><span id="line-285"></span>
-<span class="source-line-no">286</span><span id="line-286">    /**</span>
-<span class="source-line-no">287</span><span id="line-287">     * Decodes a string token: drops the quotes and replaces the escapes.</span>
-<span class="source-line-no">288</span><span id="line-288">     *</span>
-<span class="source-line-no">289</span><span id="line-289">     * @param token the text of a {@link TokenKind#STRING} token</span>
-<span class="source-line-no">290</span><span id="line-290">     * @return the string it denotes</span>
-<span class="source-line-no">291</span><span id="line-291">     */</span>
-<span class="source-line-no">292</span><span id="line-292">    public static String unescape(String token) {</span>
-<span class="source-line-no">293</span><span id="line-293">        StringBuilder out = new StringBuilder();</span>
-<span class="source-line-no">294</span><span id="line-294">        for (int i = 1; i &lt; token.length() - 1; i++) {</span>
-<span class="source-line-no">295</span><span id="line-295">            char c = token.charAt(i);</span>
-<span class="source-line-no">296</span><span id="line-296">            if (c != '\\') {</span>
-<span class="source-line-no">297</span><span id="line-297">                out.append(c);</span>
-<span class="source-line-no">298</span><span id="line-298">                continue;</span>
-<span class="source-line-no">299</span><span id="line-299">            }</span>
-<span class="source-line-no">300</span><span id="line-300">            char e = token.charAt(++i);</span>
-<span class="source-line-no">301</span><span id="line-301">            switch (e) {</span>
-<span class="source-line-no">302</span><span id="line-302">                case 'n' -&gt; out.append('\n');</span>
-<span class="source-line-no">303</span><span id="line-303">                case 't' -&gt; out.append('\t');</span>
-<span class="source-line-no">304</span><span id="line-304">                case 'u' -&gt; {</span>
-<span class="source-line-no">305</span><span id="line-305">                    out.append((char) Integer.parseInt(token.substring(i + 1, i + 5), 16));</span>
-<span class="source-line-no">306</span><span id="line-306">                    i += 4;</span>
-<span class="source-line-no">307</span><span id="line-307">                }</span>
-<span class="source-line-no">308</span><span id="line-308">                default -&gt; out.append(e);</span>
-<span class="source-line-no">309</span><span id="line-309">            }</span>
-<span class="source-line-no">310</span><span id="line-310">        }</span>
-<span class="source-line-no">311</span><span id="line-311">        return out.toString();</span>
-<span class="source-line-no">312</span><span id="line-312">    }</span>
-<span class="source-line-no">313</span><span id="line-313">}</span>
+<span class="source-line-no">238</span><span id="line-238">        emit(tokens, kind, startPos, startLine, startColumn);</span>
+<span class="source-line-no">239</span><span id="line-239">    }</span>
+<span class="source-line-no">240</span><span id="line-240"></span>
+<span class="source-line-no">241</span><span id="line-241">    /**</span>
+<span class="source-line-no">242</span><span id="line-242">     * A string on one line. The escapes are checked here, and</span>
+<span class="source-line-no">243</span><span id="line-243">     * {@link #unescape} decodes them.</span>
+<span class="source-line-no">244</span><span id="line-244">     */</span>
+<span class="source-line-no">245</span><span id="line-245">    private void string() {</span>
+<span class="source-line-no">246</span><span id="line-246">        int startPos = pos, startLine = line, startColumn = column;</span>
+<span class="source-line-no">247</span><span id="line-247">        advance();</span>
+<span class="source-line-no">248</span><span id="line-248">        while (pos &lt; source.length()) {</span>
+<span class="source-line-no">249</span><span id="line-249">            char c = source.charAt(pos);</span>
+<span class="source-line-no">250</span><span id="line-250">            if (c == '"') {</span>
+<span class="source-line-no">251</span><span id="line-251">                advance();</span>
+<span class="source-line-no">252</span><span id="line-252">                emit(tokens, TokenKind.STRING, startPos, startLine, startColumn);</span>
+<span class="source-line-no">253</span><span id="line-253">                return;</span>
+<span class="source-line-no">254</span><span id="line-254">            }</span>
+<span class="source-line-no">255</span><span id="line-255">            if (c == '\n' || c == '\r') {</span>
+<span class="source-line-no">256</span><span id="line-256">                break;</span>
+<span class="source-line-no">257</span><span id="line-257">            }</span>
+<span class="source-line-no">258</span><span id="line-258">            if (c == '\\') {</span>
+<span class="source-line-no">259</span><span id="line-259">                int escapeLine = line, escapeColumn = column;</span>
+<span class="source-line-no">260</span><span id="line-260">                advance();</span>
+<span class="source-line-no">261</span><span id="line-261">                int length = escapeLength(peek(0), pos);</span>
+<span class="source-line-no">262</span><span id="line-262">                if (length == 0) {</span>
+<span class="source-line-no">263</span><span id="line-263">                    // Report the backslash and the character after it, unless</span>
+<span class="source-line-no">264</span><span id="line-264">                    // that ends the string or the line, and go on.</span>
+<span class="source-line-no">265</span><span id="line-265">                    char next = peek(0);</span>
+<span class="source-line-no">266</span><span id="line-266">                    if (pos &lt; source.length() &amp;&amp; next != '"' &amp;&amp; next != '\n' &amp;&amp; next != '\r') {</span>
+<span class="source-line-no">267</span><span id="line-267">                        advance();</span>
+<span class="source-line-no">268</span><span id="line-268">                    }</span>
+<span class="source-line-no">269</span><span id="line-269">                    diagnostics.add(new Diagnostic(new SourceSpan(escapeLine, escapeColumn, line, column),</span>
+<span class="source-line-no">270</span><span id="line-270">                            "Unknown escape in a string; use \\\", \\\\, \\n, \\t or \\uXXXX"));</span>
+<span class="source-line-no">271</span><span id="line-271">                }</span>
+<span class="source-line-no">272</span><span id="line-272">                for (int i = 0; i &lt; length; i++) {</span>
+<span class="source-line-no">273</span><span id="line-273">                    advance();</span>
+<span class="source-line-no">274</span><span id="line-274">                }</span>
+<span class="source-line-no">275</span><span id="line-275">            } else {</span>
+<span class="source-line-no">276</span><span id="line-276">                advance();</span>
+<span class="source-line-no">277</span><span id="line-277">            }</span>
+<span class="source-line-no">278</span><span id="line-278">        }</span>
+<span class="source-line-no">279</span><span id="line-279">        Token error = emit(tokens, TokenKind.ERROR, startPos, startLine, startColumn);</span>
+<span class="source-line-no">280</span><span id="line-280">        diagnostics.add(new Diagnostic(error.span(), "Unterminated string"));</span>
+<span class="source-line-no">281</span><span id="line-281">    }</span>
+<span class="source-line-no">282</span><span id="line-282"></span>
+<span class="source-line-no">283</span><span id="line-283">    /**</span>
+<span class="source-line-no">284</span><span id="line-284">     * @return how many characters after the backslash the escape takes, or 0</span>
+<span class="source-line-no">285</span><span id="line-285">     * if it is not one</span>
+<span class="source-line-no">286</span><span id="line-286">     */</span>
+<span class="source-line-no">287</span><span id="line-287">    private int escapeLength(char c, int at) {</span>
+<span class="source-line-no">288</span><span id="line-288">        switch (c) {</span>
+<span class="source-line-no">289</span><span id="line-289">            case '"', '\\', 'n', 't' -&gt; {</span>
+<span class="source-line-no">290</span><span id="line-290">                return 1;</span>
+<span class="source-line-no">291</span><span id="line-291">            }</span>
+<span class="source-line-no">292</span><span id="line-292">            case 'u' -&gt; {</span>
+<span class="source-line-no">293</span><span id="line-293">                for (int i = 1; i &lt;= 4; i++) {</span>
+<span class="source-line-no">294</span><span id="line-294">                    int j = at + i;</span>
+<span class="source-line-no">295</span><span id="line-295">                    if (j &gt;= source.length() || Character.digit(source.charAt(j), 16) &lt; 0) {</span>
+<span class="source-line-no">296</span><span id="line-296">                        return 0;</span>
+<span class="source-line-no">297</span><span id="line-297">                    }</span>
+<span class="source-line-no">298</span><span id="line-298">                }</span>
+<span class="source-line-no">299</span><span id="line-299">                return 5;</span>
+<span class="source-line-no">300</span><span id="line-300">            }</span>
+<span class="source-line-no">301</span><span id="line-301">            default -&gt; {</span>
+<span class="source-line-no">302</span><span id="line-302">                return 0;</span>
+<span class="source-line-no">303</span><span id="line-303">            }</span>
+<span class="source-line-no">304</span><span id="line-304">        }</span>
+<span class="source-line-no">305</span><span id="line-305">    }</span>
+<span class="source-line-no">306</span><span id="line-306"></span>
+<span class="source-line-no">307</span><span id="line-307">    private void symbol() {</span>
+<span class="source-line-no">308</span><span id="line-308">        int startPos = pos, startLine = line, startColumn = column;</span>
+<span class="source-line-no">309</span><span id="line-309">        for (String symbol : Symbols) {</span>
+<span class="source-line-no">310</span><span id="line-310">            if (source.startsWith(symbol, pos)) {</span>
+<span class="source-line-no">311</span><span id="line-311">                for (int i = 0; i &lt; symbol.length(); i++) {</span>
+<span class="source-line-no">312</span><span id="line-312">                    advance();</span>
+<span class="source-line-no">313</span><span id="line-313">                }</span>
+<span class="source-line-no">314</span><span id="line-314">                emit(tokens, TokenKind.SYMBOL, startPos, startLine, startColumn);</span>
+<span class="source-line-no">315</span><span id="line-315">                return;</span>
+<span class="source-line-no">316</span><span id="line-316">            }</span>
+<span class="source-line-no">317</span><span id="line-317">        }</span>
+<span class="source-line-no">318</span><span id="line-318">        advance();</span>
+<span class="source-line-no">319</span><span id="line-319">        Token error = emit(tokens, TokenKind.ERROR, startPos, startLine, startColumn);</span>
+<span class="source-line-no">320</span><span id="line-320">        diagnostics.add(new Diagnostic(error.span(), "Unexpected character " + describe(error.text().charAt(0))));</span>
+<span class="source-line-no">321</span><span id="line-321">    }</span>
+<span class="source-line-no">322</span><span id="line-322"></span>
+<span class="source-line-no">323</span><span id="line-323">    private static String describe(char c) {</span>
+<span class="source-line-no">324</span><span id="line-324">        return c &gt;= ' ' &amp;&amp; c &lt;= '~' ? "'" + c + "'" : String.format("U+%04X", (int) c);</span>
+<span class="source-line-no">325</span><span id="line-325">    }</span>
+<span class="source-line-no">326</span><span id="line-326"></span>
+<span class="source-line-no">327</span><span id="line-327">    /**</span>
+<span class="source-line-no">328</span><span id="line-328">     * Decodes a string token: drops the quotes and replaces the escapes.</span>
+<span class="source-line-no">329</span><span id="line-329">     *</span>
+<span class="source-line-no">330</span><span id="line-330">     * @param token the text of a {@link TokenKind#STRING} token</span>
+<span class="source-line-no">331</span><span id="line-331">     * @return the string it denotes</span>
+<span class="source-line-no">332</span><span id="line-332">     */</span>
+<span class="source-line-no">333</span><span id="line-333">    public static String unescape(String token) {</span>
+<span class="source-line-no">334</span><span id="line-334">        StringBuilder out = new StringBuilder();</span>
+<span class="source-line-no">335</span><span id="line-335">        for (int i = 1; i &lt; token.length() - 1; i++) {</span>
+<span class="source-line-no">336</span><span id="line-336">            char c = token.charAt(i);</span>
+<span class="source-line-no">337</span><span id="line-337">            if (c != '\\') {</span>
+<span class="source-line-no">338</span><span id="line-338">                out.append(c);</span>
+<span class="source-line-no">339</span><span id="line-339">                continue;</span>
+<span class="source-line-no">340</span><span id="line-340">            }</span>
+<span class="source-line-no">341</span><span id="line-341">            char e = token.charAt(++i);</span>
+<span class="source-line-no">342</span><span id="line-342">            switch (e) {</span>
+<span class="source-line-no">343</span><span id="line-343">                case 'n' -&gt; out.append('\n');</span>
+<span class="source-line-no">344</span><span id="line-344">                case 't' -&gt; out.append('\t');</span>
+<span class="source-line-no">345</span><span id="line-345">                case 'u' -&gt; {</span>
+<span class="source-line-no">346</span><span id="line-346">                    out.append((char) Integer.parseInt(token.substring(i + 1, i + 5), 16));</span>
+<span class="source-line-no">347</span><span id="line-347">                    i += 4;</span>
+<span class="source-line-no">348</span><span id="line-348">                }</span>
+<span class="source-line-no">349</span><span id="line-349">                default -&gt; out.append(e);</span>
+<span class="source-line-no">350</span><span id="line-350">            }</span>
+<span class="source-line-no">351</span><span id="line-351">        }</span>
+<span class="source-line-no">352</span><span id="line-352">        return out.toString();</span>
+<span class="source-line-no">353</span><span id="line-353">    }</span>
+<span class="source-line-no">354</span><span id="line-354">}</span>
 
 
 

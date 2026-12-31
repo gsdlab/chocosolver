@@ -38,132 +38,139 @@
 <span class="source-line-no">025</span><span id="line-25">    private final Map&lt;AstClafer, IrBoolVar[]&gt; memberVars;</span>
 <span class="source-line-no">026</span><span id="line-26">    private final Map&lt;AstClafer, IrSetVar[]&gt; siblingVars;</span>
 <span class="source-line-no">027</span><span id="line-27">    private final Map&lt;AstClafer, IrIntVar[]&gt; siblingBounds;</span>
-<span class="source-line-no">028</span><span id="line-28">    private final Map&lt;AstClafer, IrIntVar[]&gt; refVars;</span>
-<span class="source-line-no">029</span><span id="line-29">    private final Map&lt;AstClafer, IrStringVar[]&gt; refStrings;</span>
-<span class="source-line-no">030</span><span id="line-30">    private final Map&lt;AstConstraint, IrBoolVar&gt; softVars;</span>
-<span class="source-line-no">031</span><span id="line-31">    private final IrIntVar sumSoftVar;</span>
-<span class="source-line-no">032</span><span id="line-32">    private final Map&lt;Objective, IrIntVar&gt; objectiveVars;</span>
-<span class="source-line-no">033</span><span id="line-33">    private final Map&lt;Assertion, IrBoolVar&gt; assertionVars;</span>
-<span class="source-line-no">034</span><span id="line-34">    private final Analysis analysis;</span>
-<span class="source-line-no">035</span><span id="line-35"></span>
-<span class="source-line-no">036</span><span id="line-36">    AstSolutionMap(AstModel model,</span>
-<span class="source-line-no">037</span><span id="line-37">            Map&lt;AstClafer, IrBoolVar[]&gt; memberVars,</span>
-<span class="source-line-no">038</span><span id="line-38">            Map&lt;AstClafer, IrSetVar[]&gt; siblingVars,</span>
-<span class="source-line-no">039</span><span id="line-39">            Map&lt;AstClafer, IrIntVar[]&gt; siblingBounds,</span>
-<span class="source-line-no">040</span><span id="line-40">            Map&lt;AstClafer, IrIntVar[]&gt; refVars,</span>
-<span class="source-line-no">041</span><span id="line-41">            Map&lt;AstClafer, IrStringVar[]&gt; refStrings,</span>
-<span class="source-line-no">042</span><span id="line-42">            Map&lt;AstConstraint, IrBoolVar&gt; softVars,</span>
-<span class="source-line-no">043</span><span id="line-43">            IrIntVar sumSoftVar,</span>
-<span class="source-line-no">044</span><span id="line-44">            Map&lt;Objective, IrIntVar&gt; objectiveVars,</span>
-<span class="source-line-no">045</span><span id="line-45">            Map&lt;Assertion, IrBoolVar&gt; assertionVars,</span>
-<span class="source-line-no">046</span><span id="line-46">            Analysis analysis) {</span>
-<span class="source-line-no">047</span><span id="line-47">        this.model = Check.notNull(model);</span>
-<span class="source-line-no">048</span><span id="line-48">        this.memberVars = memberVars;</span>
-<span class="source-line-no">049</span><span id="line-49">        this.siblingVars = Check.notNull(siblingVars);</span>
-<span class="source-line-no">050</span><span id="line-50">        this.siblingBounds = Check.notNull(siblingBounds);</span>
-<span class="source-line-no">051</span><span id="line-51">        this.refVars = Check.notNull(refVars);</span>
-<span class="source-line-no">052</span><span id="line-52">        this.refStrings = Check.notNull(refStrings);</span>
-<span class="source-line-no">053</span><span id="line-53">        this.softVars = Check.notNull(softVars);</span>
-<span class="source-line-no">054</span><span id="line-54">        this.sumSoftVar = Check.notNull(sumSoftVar);</span>
-<span class="source-line-no">055</span><span id="line-55">        this.objectiveVars = Check.notNull(objectiveVars);</span>
-<span class="source-line-no">056</span><span id="line-56">        this.assertionVars = Check.notNull(assertionVars);</span>
-<span class="source-line-no">057</span><span id="line-57">        this.analysis = Check.notNull(analysis);</span>
-<span class="source-line-no">058</span><span id="line-58">    }</span>
-<span class="source-line-no">059</span><span id="line-59"></span>
-<span class="source-line-no">060</span><span id="line-60">    public AstModel getModel() {</span>
-<span class="source-line-no">061</span><span id="line-61">        return model;</span>
-<span class="source-line-no">062</span><span id="line-62">    }</span>
-<span class="source-line-no">063</span><span id="line-63"></span>
-<span class="source-line-no">064</span><span id="line-64">    public Analysis getAnalysis() {</span>
-<span class="source-line-no">065</span><span id="line-65">        return analysis;</span>
-<span class="source-line-no">066</span><span id="line-66">    }</span>
-<span class="source-line-no">067</span><span id="line-67"></span>
-<span class="source-line-no">068</span><span id="line-68">    public IrBoolVar[] getMemberVars(AstClafer clafer) {</span>
-<span class="source-line-no">069</span><span id="line-69">        return notNull(clafer + " not part of the AST solution", memberVars.get(clafer));</span>
-<span class="source-line-no">070</span><span id="line-70">    }</span>
-<span class="source-line-no">071</span><span id="line-71"></span>
-<span class="source-line-no">072</span><span id="line-72">    /**</span>
-<span class="source-line-no">073</span><span id="line-73">     * Returns the sibling variables associated with the Clafer.</span>
-<span class="source-line-no">074</span><span id="line-74">     *</span>
-<span class="source-line-no">075</span><span id="line-75">     * @param clafer the Clafer</span>
-<span class="source-line-no">076</span><span id="line-76">     * @return the sibling variables associated with the Clafer</span>
-<span class="source-line-no">077</span><span id="line-77">     */</span>
-<span class="source-line-no">078</span><span id="line-78">    public IrSetVar[] getSiblingVars(AstClafer clafer) {</span>
-<span class="source-line-no">079</span><span id="line-79">        return notNull(clafer + " not part of the AST solution", siblingVars.get(clafer));</span>
-<span class="source-line-no">080</span><span id="line-80">    }</span>
-<span class="source-line-no">081</span><span id="line-81"></span>
-<span class="source-line-no">082</span><span id="line-82">    public IrIntVar[] getSiblingBounds(AstClafer clafer) {</span>
-<span class="source-line-no">083</span><span id="line-83">        return siblingBounds.get(clafer);</span>
-<span class="source-line-no">084</span><span id="line-84">    }</span>
-<span class="source-line-no">085</span><span id="line-85"></span>
-<span class="source-line-no">086</span><span id="line-86">    /**</span>
-<span class="source-line-no">087</span><span id="line-87">     * Returns the reference variables associated to the reference.</span>
-<span class="source-line-no">088</span><span id="line-88">     *</span>
-<span class="source-line-no">089</span><span id="line-89">     * @param clafer the Clafer</span>
-<span class="source-line-no">090</span><span id="line-90">     * @return the reference variables associated to the reference</span>
-<span class="source-line-no">091</span><span id="line-91">     */</span>
-<span class="source-line-no">092</span><span id="line-92">    public IrIntVar[] getRefVars(AstClafer clafer) {</span>
-<span class="source-line-no">093</span><span id="line-93">        return notNull(clafer + "'s reference not part of the AST solution", refVars.get(clafer));</span>
-<span class="source-line-no">094</span><span id="line-94">    }</span>
-<span class="source-line-no">095</span><span id="line-95"></span>
-<span class="source-line-no">096</span><span id="line-96">    public IrStringVar[] getRefStrings(AstClafer clafer) {</span>
-<span class="source-line-no">097</span><span id="line-97">        return notNull(clafer + "'s reference not part of the AST solution", refStrings.get(clafer));</span>
-<span class="source-line-no">098</span><span id="line-98">    }</span>
-<span class="source-line-no">099</span><span id="line-99"></span>
-<span class="source-line-no">100</span><span id="line-100">    /**</span>
-<span class="source-line-no">101</span><span id="line-101">     * Returns the soft variable associated to the constraint.</span>
-<span class="source-line-no">102</span><span id="line-102">     *</span>
-<span class="source-line-no">103</span><span id="line-103">     * @param constraint the constraint</span>
-<span class="source-line-no">104</span><span id="line-104">     * @return the soft variable associated to the constraint</span>
-<span class="source-line-no">105</span><span id="line-105">     */</span>
-<span class="source-line-no">106</span><span id="line-106">    public IrBoolVar getSoftVar(AstConstraint constraint) {</span>
-<span class="source-line-no">107</span><span id="line-107">        return notNull(constraint + " not a compiled soft constraint", softVars.get(constraint));</span>
-<span class="source-line-no">108</span><span id="line-108">    }</span>
-<span class="source-line-no">109</span><span id="line-109"></span>
-<span class="source-line-no">110</span><span id="line-110">    public IrBoolVar[] getSoftVars() {</span>
-<span class="source-line-no">111</span><span id="line-111">        return softVars.values().toArray(new IrBoolVar[softVars.size()]);</span>
-<span class="source-line-no">112</span><span id="line-112">    }</span>
-<span class="source-line-no">113</span><span id="line-113"></span>
-<span class="source-line-no">114</span><span id="line-114">    public Map&lt;AstConstraint, IrBoolVar&gt; getSoftVarsMap() {</span>
-<span class="source-line-no">115</span><span id="line-115">        return Collections.unmodifiableMap(softVars);</span>
-<span class="source-line-no">116</span><span id="line-116">    }</span>
-<span class="source-line-no">117</span><span id="line-117"></span>
-<span class="source-line-no">118</span><span id="line-118">    /**</span>
-<span class="source-line-no">119</span><span id="line-119">     * Returns the variable equal to the sum of the soft variables.</span>
-<span class="source-line-no">120</span><span id="line-120">     *</span>
-<span class="source-line-no">121</span><span id="line-121">     * @return the variable equal to the sum of the soft variables</span>
-<span class="source-line-no">122</span><span id="line-122">     */</span>
-<span class="source-line-no">123</span><span id="line-123">    public IrIntVar getSumSoftVar() {</span>
-<span class="source-line-no">124</span><span id="line-124">        return sumSoftVar;</span>
-<span class="source-line-no">125</span><span id="line-125">    }</span>
-<span class="source-line-no">126</span><span id="line-126"></span>
-<span class="source-line-no">127</span><span id="line-127">    /**</span>
-<span class="source-line-no">128</span><span id="line-128">     * Returns the variable associated to the objective.</span>
-<span class="source-line-no">129</span><span id="line-129">     *</span>
-<span class="source-line-no">130</span><span id="line-130">     * @param objective the objective</span>
-<span class="source-line-no">131</span><span id="line-131">     * @return the variable associated to the objective</span>
-<span class="source-line-no">132</span><span id="line-132">     */</span>
-<span class="source-line-no">133</span><span id="line-133">    public IrIntVar getObjectiveVar(Objective objective) {</span>
-<span class="source-line-no">134</span><span id="line-134">        return notNull(objective + " not a compiled objective", objectiveVars.get(objective));</span>
-<span class="source-line-no">135</span><span id="line-135">    }</span>
-<span class="source-line-no">136</span><span id="line-136"></span>
-<span class="source-line-no">137</span><span id="line-137">    /**</span>
-<span class="source-line-no">138</span><span id="line-138">     * Returns the variable associated to the assertion.</span>
-<span class="source-line-no">139</span><span id="line-139">     *</span>
-<span class="source-line-no">140</span><span id="line-140">     * @param assertion the assertion</span>
-<span class="source-line-no">141</span><span id="line-141">     * @return the variable associated to the assertion</span>
-<span class="source-line-no">142</span><span id="line-142">     */</span>
-<span class="source-line-no">143</span><span id="line-143">    public IrBoolVar getAssertionVar(Assertion assertion) {</span>
-<span class="source-line-no">144</span><span id="line-144">        return notNull(assertion + " not a compiled assertion", assertionVars.get(assertion));</span>
-<span class="source-line-no">145</span><span id="line-145">    }</span>
-<span class="source-line-no">146</span><span id="line-146"></span>
-<span class="source-line-no">147</span><span id="line-147">    private static &lt;T&gt; T notNull(String message, T t) {</span>
-<span class="source-line-no">148</span><span id="line-148">        if (t == null) {</span>
-<span class="source-line-no">149</span><span id="line-149">            throw new AstException(message);</span>
-<span class="source-line-no">150</span><span id="line-150">        }</span>
-<span class="source-line-no">151</span><span id="line-151">        return t;</span>
+<span class="source-line-no">028</span><span id="line-28">    private final Map&lt;AstClafer, IrIntVar[]&gt; parentVars;</span>
+<span class="source-line-no">029</span><span id="line-29">    private final Map&lt;AstClafer, IrIntVar[]&gt; refVars;</span>
+<span class="source-line-no">030</span><span id="line-30">    private final Map&lt;AstClafer, IrStringVar[]&gt; refStrings;</span>
+<span class="source-line-no">031</span><span id="line-31">    private final Map&lt;AstConstraint, IrBoolVar&gt; softVars;</span>
+<span class="source-line-no">032</span><span id="line-32">    private final IrIntVar sumSoftVar;</span>
+<span class="source-line-no">033</span><span id="line-33">    private final Map&lt;Objective, IrIntVar&gt; objectiveVars;</span>
+<span class="source-line-no">034</span><span id="line-34">    private final Map&lt;Assertion, IrBoolVar&gt; assertionVars;</span>
+<span class="source-line-no">035</span><span id="line-35">    private final Analysis analysis;</span>
+<span class="source-line-no">036</span><span id="line-36"></span>
+<span class="source-line-no">037</span><span id="line-37">    AstSolutionMap(AstModel model,</span>
+<span class="source-line-no">038</span><span id="line-38">            Map&lt;AstClafer, IrBoolVar[]&gt; memberVars,</span>
+<span class="source-line-no">039</span><span id="line-39">            Map&lt;AstClafer, IrSetVar[]&gt; siblingVars,</span>
+<span class="source-line-no">040</span><span id="line-40">            Map&lt;AstClafer, IrIntVar[]&gt; siblingBounds,</span>
+<span class="source-line-no">041</span><span id="line-41">            Map&lt;AstClafer, IrIntVar[]&gt; parentVars,</span>
+<span class="source-line-no">042</span><span id="line-42">            Map&lt;AstClafer, IrIntVar[]&gt; refVars,</span>
+<span class="source-line-no">043</span><span id="line-43">            Map&lt;AstClafer, IrStringVar[]&gt; refStrings,</span>
+<span class="source-line-no">044</span><span id="line-44">            Map&lt;AstConstraint, IrBoolVar&gt; softVars,</span>
+<span class="source-line-no">045</span><span id="line-45">            IrIntVar sumSoftVar,</span>
+<span class="source-line-no">046</span><span id="line-46">            Map&lt;Objective, IrIntVar&gt; objectiveVars,</span>
+<span class="source-line-no">047</span><span id="line-47">            Map&lt;Assertion, IrBoolVar&gt; assertionVars,</span>
+<span class="source-line-no">048</span><span id="line-48">            Analysis analysis) {</span>
+<span class="source-line-no">049</span><span id="line-49">        this.model = Check.notNull(model);</span>
+<span class="source-line-no">050</span><span id="line-50">        this.memberVars = memberVars;</span>
+<span class="source-line-no">051</span><span id="line-51">        this.siblingVars = Check.notNull(siblingVars);</span>
+<span class="source-line-no">052</span><span id="line-52">        this.siblingBounds = Check.notNull(siblingBounds);</span>
+<span class="source-line-no">053</span><span id="line-53">        this.parentVars = Check.notNull(parentVars);</span>
+<span class="source-line-no">054</span><span id="line-54">        this.refVars = Check.notNull(refVars);</span>
+<span class="source-line-no">055</span><span id="line-55">        this.refStrings = Check.notNull(refStrings);</span>
+<span class="source-line-no">056</span><span id="line-56">        this.softVars = Check.notNull(softVars);</span>
+<span class="source-line-no">057</span><span id="line-57">        this.sumSoftVar = Check.notNull(sumSoftVar);</span>
+<span class="source-line-no">058</span><span id="line-58">        this.objectiveVars = Check.notNull(objectiveVars);</span>
+<span class="source-line-no">059</span><span id="line-59">        this.assertionVars = Check.notNull(assertionVars);</span>
+<span class="source-line-no">060</span><span id="line-60">        this.analysis = Check.notNull(analysis);</span>
+<span class="source-line-no">061</span><span id="line-61">    }</span>
+<span class="source-line-no">062</span><span id="line-62"></span>
+<span class="source-line-no">063</span><span id="line-63">    public AstModel getModel() {</span>
+<span class="source-line-no">064</span><span id="line-64">        return model;</span>
+<span class="source-line-no">065</span><span id="line-65">    }</span>
+<span class="source-line-no">066</span><span id="line-66"></span>
+<span class="source-line-no">067</span><span id="line-67">    public Analysis getAnalysis() {</span>
+<span class="source-line-no">068</span><span id="line-68">        return analysis;</span>
+<span class="source-line-no">069</span><span id="line-69">    }</span>
+<span class="source-line-no">070</span><span id="line-70"></span>
+<span class="source-line-no">071</span><span id="line-71">    public IrBoolVar[] getMemberVars(AstClafer clafer) {</span>
+<span class="source-line-no">072</span><span id="line-72">        return notNull(clafer + " not part of the AST solution", memberVars.get(clafer));</span>
+<span class="source-line-no">073</span><span id="line-73">    }</span>
+<span class="source-line-no">074</span><span id="line-74"></span>
+<span class="source-line-no">075</span><span id="line-75">    /**</span>
+<span class="source-line-no">076</span><span id="line-76">     * Returns the sibling variables associated with the Clafer.</span>
+<span class="source-line-no">077</span><span id="line-77">     *</span>
+<span class="source-line-no">078</span><span id="line-78">     * @param clafer the Clafer</span>
+<span class="source-line-no">079</span><span id="line-79">     * @return the sibling variables associated with the Clafer</span>
+<span class="source-line-no">080</span><span id="line-80">     */</span>
+<span class="source-line-no">081</span><span id="line-81">    public IrSetVar[] getSiblingVars(AstClafer clafer) {</span>
+<span class="source-line-no">082</span><span id="line-82">        return notNull(clafer + " not part of the AST solution", siblingVars.get(clafer));</span>
+<span class="source-line-no">083</span><span id="line-83">    }</span>
+<span class="source-line-no">084</span><span id="line-84"></span>
+<span class="source-line-no">085</span><span id="line-85">    public IrIntVar[] getSiblingBounds(AstClafer clafer) {</span>
+<span class="source-line-no">086</span><span id="line-86">        return siblingBounds.get(clafer);</span>
+<span class="source-line-no">087</span><span id="line-87">    }</span>
+<span class="source-line-no">088</span><span id="line-88"></span>
+<span class="source-line-no">089</span><span id="line-89">    public IrIntVar[] getParentVars(AstClafer clafer) {</span>
+<span class="source-line-no">090</span><span id="line-90">        return notNull(clafer + "'s parent not part of the AST solution", parentVars.get(clafer));</span>
+<span class="source-line-no">091</span><span id="line-91">    }</span>
+<span class="source-line-no">092</span><span id="line-92"></span>
+<span class="source-line-no">093</span><span id="line-93">    /**</span>
+<span class="source-line-no">094</span><span id="line-94">     * Returns the reference variables associated to the reference.</span>
+<span class="source-line-no">095</span><span id="line-95">     *</span>
+<span class="source-line-no">096</span><span id="line-96">     * @param clafer the Clafer</span>
+<span class="source-line-no">097</span><span id="line-97">     * @return the reference variables associated to the reference</span>
+<span class="source-line-no">098</span><span id="line-98">     */</span>
+<span class="source-line-no">099</span><span id="line-99">    public IrIntVar[] getRefVars(AstClafer clafer) {</span>
+<span class="source-line-no">100</span><span id="line-100">        return notNull(clafer + "'s reference not part of the AST solution", refVars.get(clafer));</span>
+<span class="source-line-no">101</span><span id="line-101">    }</span>
+<span class="source-line-no">102</span><span id="line-102"></span>
+<span class="source-line-no">103</span><span id="line-103">    public IrStringVar[] getRefStrings(AstClafer clafer) {</span>
+<span class="source-line-no">104</span><span id="line-104">        return notNull(clafer + "'s reference not part of the AST solution", refStrings.get(clafer));</span>
+<span class="source-line-no">105</span><span id="line-105">    }</span>
+<span class="source-line-no">106</span><span id="line-106"></span>
+<span class="source-line-no">107</span><span id="line-107">    /**</span>
+<span class="source-line-no">108</span><span id="line-108">     * Returns the soft variable associated to the constraint.</span>
+<span class="source-line-no">109</span><span id="line-109">     *</span>
+<span class="source-line-no">110</span><span id="line-110">     * @param constraint the constraint</span>
+<span class="source-line-no">111</span><span id="line-111">     * @return the soft variable associated to the constraint</span>
+<span class="source-line-no">112</span><span id="line-112">     */</span>
+<span class="source-line-no">113</span><span id="line-113">    public IrBoolVar getSoftVar(AstConstraint constraint) {</span>
+<span class="source-line-no">114</span><span id="line-114">        return notNull(constraint + " not a compiled soft constraint", softVars.get(constraint));</span>
+<span class="source-line-no">115</span><span id="line-115">    }</span>
+<span class="source-line-no">116</span><span id="line-116"></span>
+<span class="source-line-no">117</span><span id="line-117">    public IrBoolVar[] getSoftVars() {</span>
+<span class="source-line-no">118</span><span id="line-118">        return softVars.values().toArray(new IrBoolVar[softVars.size()]);</span>
+<span class="source-line-no">119</span><span id="line-119">    }</span>
+<span class="source-line-no">120</span><span id="line-120"></span>
+<span class="source-line-no">121</span><span id="line-121">    public Map&lt;AstConstraint, IrBoolVar&gt; getSoftVarsMap() {</span>
+<span class="source-line-no">122</span><span id="line-122">        return Collections.unmodifiableMap(softVars);</span>
+<span class="source-line-no">123</span><span id="line-123">    }</span>
+<span class="source-line-no">124</span><span id="line-124"></span>
+<span class="source-line-no">125</span><span id="line-125">    /**</span>
+<span class="source-line-no">126</span><span id="line-126">     * Returns the variable equal to the sum of the soft variables.</span>
+<span class="source-line-no">127</span><span id="line-127">     *</span>
+<span class="source-line-no">128</span><span id="line-128">     * @return the variable equal to the sum of the soft variables</span>
+<span class="source-line-no">129</span><span id="line-129">     */</span>
+<span class="source-line-no">130</span><span id="line-130">    public IrIntVar getSumSoftVar() {</span>
+<span class="source-line-no">131</span><span id="line-131">        return sumSoftVar;</span>
+<span class="source-line-no">132</span><span id="line-132">    }</span>
+<span class="source-line-no">133</span><span id="line-133"></span>
+<span class="source-line-no">134</span><span id="line-134">    /**</span>
+<span class="source-line-no">135</span><span id="line-135">     * Returns the variable associated to the objective.</span>
+<span class="source-line-no">136</span><span id="line-136">     *</span>
+<span class="source-line-no">137</span><span id="line-137">     * @param objective the objective</span>
+<span class="source-line-no">138</span><span id="line-138">     * @return the variable associated to the objective</span>
+<span class="source-line-no">139</span><span id="line-139">     */</span>
+<span class="source-line-no">140</span><span id="line-140">    public IrIntVar getObjectiveVar(Objective objective) {</span>
+<span class="source-line-no">141</span><span id="line-141">        return notNull(objective + " not a compiled objective", objectiveVars.get(objective));</span>
+<span class="source-line-no">142</span><span id="line-142">    }</span>
+<span class="source-line-no">143</span><span id="line-143"></span>
+<span class="source-line-no">144</span><span id="line-144">    /**</span>
+<span class="source-line-no">145</span><span id="line-145">     * Returns the variable associated to the assertion.</span>
+<span class="source-line-no">146</span><span id="line-146">     *</span>
+<span class="source-line-no">147</span><span id="line-147">     * @param assertion the assertion</span>
+<span class="source-line-no">148</span><span id="line-148">     * @return the variable associated to the assertion</span>
+<span class="source-line-no">149</span><span id="line-149">     */</span>
+<span class="source-line-no">150</span><span id="line-150">    public IrBoolVar getAssertionVar(Assertion assertion) {</span>
+<span class="source-line-no">151</span><span id="line-151">        return notNull(assertion + " not a compiled assertion", assertionVars.get(assertion));</span>
 <span class="source-line-no">152</span><span id="line-152">    }</span>
-<span class="source-line-no">153</span><span id="line-153">}</span>
+<span class="source-line-no">153</span><span id="line-153"></span>
+<span class="source-line-no">154</span><span id="line-154">    private static &lt;T&gt; T notNull(String message, T t) {</span>
+<span class="source-line-no">155</span><span id="line-155">        if (t == null) {</span>
+<span class="source-line-no">156</span><span id="line-156">            throw new AstException(message);</span>
+<span class="source-line-no">157</span><span id="line-157">        }</span>
+<span class="source-line-no">158</span><span id="line-158">        return t;</span>
+<span class="source-line-no">159</span><span id="line-159">    }</span>
+<span class="source-line-no">160</span><span id="line-160">}</span>
 
 
 

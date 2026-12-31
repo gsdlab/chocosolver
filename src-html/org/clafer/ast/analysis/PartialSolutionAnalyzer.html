@@ -21,118 +21,144 @@
 <span class="source-line-no">008</span><span id="line-8">import org.clafer.ast.AstClafer;</span>
 <span class="source-line-no">009</span><span id="line-9">import org.clafer.ast.AstConcreteClafer;</span>
 <span class="source-line-no">010</span><span id="line-10">import org.clafer.ast.Card;</span>
-<span class="source-line-no">011</span><span id="line-11"></span>
-<span class="source-line-no">012</span><span id="line-12">/**</span>
-<span class="source-line-no">013</span><span id="line-13"> *</span>
-<span class="source-line-no">014</span><span id="line-14"> * @author jimmy</span>
-<span class="source-line-no">015</span><span id="line-15"> */</span>
-<span class="source-line-no">016</span><span id="line-16">public class PartialSolutionAnalyzer implements Analyzer {</span>
-<span class="source-line-no">017</span><span id="line-17"></span>
-<span class="source-line-no">018</span><span id="line-18">    @Override</span>
-<span class="source-line-no">019</span><span id="line-19">    public Analysis analyze(Analysis analysis) {</span>
-<span class="source-line-no">020</span><span id="line-20">        Map&lt;AstClafer, PartialSolution&gt; partialSolutionMap = new HashMap&lt;&gt;();</span>
-<span class="source-line-no">021</span><span id="line-21"></span>
-<span class="source-line-no">022</span><span id="line-22">        analyze(analysis.getModel().getRoot(), analysis, partialSolutionMap);</span>
-<span class="source-line-no">023</span><span id="line-23">        analyze(analysis.getModel().getAbstractRoot(), analysis, partialSolutionMap);</span>
-<span class="source-line-no">024</span><span id="line-24"></span>
-<span class="source-line-no">025</span><span id="line-25">        return analysis.setPartialSolutionMap(partialSolutionMap);</span>
-<span class="source-line-no">026</span><span id="line-26">    }</span>
-<span class="source-line-no">027</span><span id="line-27"></span>
-<span class="source-line-no">028</span><span id="line-28">    private static void analyze(</span>
-<span class="source-line-no">029</span><span id="line-29">            AstAbstractClafer clafer,</span>
-<span class="source-line-no">030</span><span id="line-30">            Analysis analysis,</span>
-<span class="source-line-no">031</span><span id="line-31">            Map&lt;AstClafer, PartialSolution&gt; partialSolutionMap) {</span>
-<span class="source-line-no">032</span><span id="line-32">        Card globalCard = analysis.getGlobalCard(clafer);</span>
-<span class="source-line-no">033</span><span id="line-33">        boolean[] solution = new boolean[analysis.getScope(clafer)];</span>
-<span class="source-line-no">034</span><span id="line-34">        int[][] parents = new int[globalCard.getHigh()][];</span>
-<span class="source-line-no">035</span><span id="line-35">        for (AstClafer sub : clafer.getSubs()) {</span>
-<span class="source-line-no">036</span><span id="line-36">            int offset = analysis.getOffsets(clafer).getOffset(sub);</span>
-<span class="source-line-no">037</span><span id="line-37"></span>
-<span class="source-line-no">038</span><span id="line-38">            PartialSolution partialSubSolution = partialSolutionMap.get(sub);</span>
-<span class="source-line-no">039</span><span id="line-39">            // This is possible for partialSubSolution to be null if a child of an abstract</span>
-<span class="source-line-no">040</span><span id="line-40">            // extends the abstract. Assume the worst possible case by assuming it is empty.</span>
-<span class="source-line-no">041</span><span id="line-41">            if (partialSubSolution != null) {</span>
-<span class="source-line-no">042</span><span id="line-42">                System.arraycopy(partialSubSolution.getSolution(), 0, solution, offset, partialSubSolution.size());</span>
-<span class="source-line-no">043</span><span id="line-43">            }</span>
-<span class="source-line-no">044</span><span id="line-44">        }</span>
-<span class="source-line-no">045</span><span id="line-45">        partialSolutionMap.put(clafer, new PartialSolution(solution, parents));</span>
-<span class="source-line-no">046</span><span id="line-46"></span>
-<span class="source-line-no">047</span><span id="line-47">        for (AstConcreteClafer child : clafer.getChildren()) {</span>
-<span class="source-line-no">048</span><span id="line-48">            analyze(child, analysis, partialSolutionMap);</span>
-<span class="source-line-no">049</span><span id="line-49">        }</span>
-<span class="source-line-no">050</span><span id="line-50">        for (AstAbstractClafer child : clafer.getAbstractChildren()) {</span>
-<span class="source-line-no">051</span><span id="line-51">            analyze(child, analysis, partialSolutionMap);</span>
-<span class="source-line-no">052</span><span id="line-52">        }</span>
-<span class="source-line-no">053</span><span id="line-53">    }</span>
-<span class="source-line-no">054</span><span id="line-54"></span>
-<span class="source-line-no">055</span><span id="line-55">    private static void analyze(</span>
-<span class="source-line-no">056</span><span id="line-56">            AstConcreteClafer clafer,</span>
-<span class="source-line-no">057</span><span id="line-57">            Analysis analysis,</span>
-<span class="source-line-no">058</span><span id="line-58">            Map&lt;AstClafer, PartialSolution&gt; partialSolutionMap) {</span>
-<span class="source-line-no">059</span><span id="line-59">        Card globalCard = analysis.getGlobalCard(clafer);</span>
-<span class="source-line-no">060</span><span id="line-60">        Format format = analysis.getFormat(clafer);</span>
-<span class="source-line-no">061</span><span id="line-61"></span>
-<span class="source-line-no">062</span><span id="line-62">        boolean[] solution = new boolean[analysis.getScope(clafer)];</span>
-<span class="source-line-no">063</span><span id="line-63">        TIntArrayList[] parents = new TIntArrayList[globalCard.getHigh()];</span>
-<span class="source-line-no">064</span><span id="line-64">        for (int i = 0; i &lt; parents.length; i++) {</span>
-<span class="source-line-no">065</span><span id="line-65">            parents[i] = new TIntArrayList();</span>
-<span class="source-line-no">066</span><span id="line-66">        }</span>
-<span class="source-line-no">067</span><span id="line-67"></span>
-<span class="source-line-no">068</span><span id="line-68">        Card card = analysis.getCard(clafer);</span>
-<span class="source-line-no">069</span><span id="line-69">        int lowCard = card.getLow();</span>
-<span class="source-line-no">070</span><span id="line-70">        int highCard = card.getHigh();</span>
-<span class="source-line-no">071</span><span id="line-71">        if (clafer.hasParent()) {</span>
-<span class="source-line-no">072</span><span id="line-72">            PartialSolution partialParentSolution = partialSolutionMap.get(clafer.getParent());</span>
-<span class="source-line-no">073</span><span id="line-73">            switch (format) {</span>
-<span class="source-line-no">074</span><span id="line-74">                case LowGroup:</span>
-<span class="source-line-no">075</span><span id="line-75">                    Arrays.fill(solution, 0, globalCard.getLow(), true);</span>
-<span class="source-line-no">076</span><span id="line-76">                    int low = 0;</span>
-<span class="source-line-no">077</span><span id="line-77">                    int high = highCard;</span>
-<span class="source-line-no">078</span><span id="line-78">                    for (int i = 0; i &lt; partialParentSolution.size(); i++) {</span>
-<span class="source-line-no">079</span><span id="line-79">                        for (int j = low; j &lt; high &amp;&amp; j &lt; parents.length; j++) {</span>
-<span class="source-line-no">080</span><span id="line-80">                            parents[j].add(i);</span>
-<span class="source-line-no">081</span><span id="line-81">                        }</span>
-<span class="source-line-no">082</span><span id="line-82">                        if (partialParentSolution.hasClafer(i)) {</span>
-<span class="source-line-no">083</span><span id="line-83">                            low += lowCard;</span>
-<span class="source-line-no">084</span><span id="line-84">                        }</span>
-<span class="source-line-no">085</span><span id="line-85">                        high += highCard;</span>
-<span class="source-line-no">086</span><span id="line-86">                    }</span>
-<span class="source-line-no">087</span><span id="line-87">                    break;</span>
-<span class="source-line-no">088</span><span id="line-88">                case ParentGroup:</span>
-<span class="source-line-no">089</span><span id="line-89">                    assert lowCard == highCard;</span>
-<span class="source-line-no">090</span><span id="line-90">                    for (int i = 0; i &lt; partialParentSolution.size(); i++) {</span>
-<span class="source-line-no">091</span><span id="line-91">                        for (int j = 0; j &lt; lowCard; j++) {</span>
-<span class="source-line-no">092</span><span id="line-92">                            solution[i * lowCard + j] = partialParentSolution.hasClafer(i);</span>
-<span class="source-line-no">093</span><span id="line-93">                            parents[i * lowCard + j].add(i);</span>
-<span class="source-line-no">094</span><span id="line-94">                        }</span>
-<span class="source-line-no">095</span><span id="line-95">                    }</span>
-<span class="source-line-no">096</span><span id="line-96">                    break;</span>
-<span class="source-line-no">097</span><span id="line-97">                default:</span>
-<span class="source-line-no">098</span><span id="line-98">                    throw new AnalysisException();</span>
-<span class="source-line-no">099</span><span id="line-99">            }</span>
-<span class="source-line-no">100</span><span id="line-100">        } else {</span>
-<span class="source-line-no">101</span><span id="line-101">            Arrays.fill(solution, 0, lowCard, true);</span>
-<span class="source-line-no">102</span><span id="line-102">            Arrays.fill(parents, new TIntArrayList(new int[]{0}));</span>
-<span class="source-line-no">103</span><span id="line-103">        }</span>
-<span class="source-line-no">104</span><span id="line-104">        partialSolutionMap.put(clafer, new PartialSolution(solution, toArray(parents)));</span>
-<span class="source-line-no">105</span><span id="line-105"></span>
-<span class="source-line-no">106</span><span id="line-106">        for (AstConcreteClafer child : clafer.getChildren()) {</span>
-<span class="source-line-no">107</span><span id="line-107">            analyze(child, analysis, partialSolutionMap);</span>
-<span class="source-line-no">108</span><span id="line-108">        }</span>
-<span class="source-line-no">109</span><span id="line-109">        // after the concrete children, which include their subs</span>
-<span class="source-line-no">110</span><span id="line-110">        for (AstAbstractClafer child : clafer.getAbstractChildren()) {</span>
-<span class="source-line-no">111</span><span id="line-111">            analyze(child, analysis, partialSolutionMap);</span>
-<span class="source-line-no">112</span><span id="line-112">        }</span>
-<span class="source-line-no">113</span><span id="line-113">    }</span>
-<span class="source-line-no">114</span><span id="line-114"></span>
-<span class="source-line-no">115</span><span id="line-115">    private static int[][] toArray(TIntArrayList[] list) {</span>
-<span class="source-line-no">116</span><span id="line-116">        int[][] array = new int[list.length][];</span>
-<span class="source-line-no">117</span><span id="line-117">        for (int i = 0; i &lt; array.length; i++) {</span>
-<span class="source-line-no">118</span><span id="line-118">            array[i] = list[i].toArray();</span>
-<span class="source-line-no">119</span><span id="line-119">        }</span>
-<span class="source-line-no">120</span><span id="line-120">        return array;</span>
-<span class="source-line-no">121</span><span id="line-121">    }</span>
-<span class="source-line-no">122</span><span id="line-122">}</span>
+<span class="source-line-no">011</span><span id="line-11">import org.clafer.common.Util;</span>
+<span class="source-line-no">012</span><span id="line-12"></span>
+<span class="source-line-no">013</span><span id="line-13">/**</span>
+<span class="source-line-no">014</span><span id="line-14"> *</span>
+<span class="source-line-no">015</span><span id="line-15"> * @author jimmy</span>
+<span class="source-line-no">016</span><span id="line-16"> */</span>
+<span class="source-line-no">017</span><span id="line-17">public class PartialSolutionAnalyzer implements Analyzer {</span>
+<span class="source-line-no">018</span><span id="line-18"></span>
+<span class="source-line-no">019</span><span id="line-19">    @Override</span>
+<span class="source-line-no">020</span><span id="line-20">    public Analysis analyze(Analysis analysis) {</span>
+<span class="source-line-no">021</span><span id="line-21">        Map&lt;AstClafer, PartialSolution&gt; partialSolutionMap = new HashMap&lt;&gt;();</span>
+<span class="source-line-no">022</span><span id="line-22"></span>
+<span class="source-line-no">023</span><span id="line-23">        analyze(analysis.getModel().getRoot(), analysis, partialSolutionMap);</span>
+<span class="source-line-no">024</span><span id="line-24">        analyze(analysis.getModel().getAbstractRoot(), analysis, partialSolutionMap);</span>
+<span class="source-line-no">025</span><span id="line-25"></span>
+<span class="source-line-no">026</span><span id="line-26">        for (AstConcreteClafer clafer : analysis.getConcreteClafers()) {</span>
+<span class="source-line-no">027</span><span id="line-27">            if (Format.TargetGroup.equals(analysis.getFormat(clafer))) {</span>
+<span class="source-line-no">028</span><span id="line-28">                FunctionalPartition partition = analysis.getPartition(clafer);</span>
+<span class="source-line-no">029</span><span id="line-29">                PartialSolution targetSolution = partialSolutionMap.get(partition.target());</span>
+<span class="source-line-no">030</span><span id="line-30">                int targetScope = analysis.getScope(partition.target());</span>
+<span class="source-line-no">031</span><span id="line-31">                int parentScope = analysis.getScope(partition.parent());</span>
+<span class="source-line-no">032</span><span id="line-32">                boolean[] solution = new boolean[targetScope];</span>
+<span class="source-line-no">033</span><span id="line-33">                if (partition.total() &amp;&amp; targetSolution != null) {</span>
+<span class="source-line-no">034</span><span id="line-34">                    System.arraycopy(targetSolution.getSolution(), 0, solution, 0, targetScope);</span>
+<span class="source-line-no">035</span><span id="line-35">                }</span>
+<span class="source-line-no">036</span><span id="line-36">                int[] allParents = Util.fromTo(0, parentScope);</span>
+<span class="source-line-no">037</span><span id="line-37">                int[][] parents = new int[targetScope][];</span>
+<span class="source-line-no">038</span><span id="line-38">                Arrays.fill(parents, allParents);</span>
+<span class="source-line-no">039</span><span id="line-39">                partialSolutionMap.put(clafer, new PartialSolution(solution, parents));</span>
+<span class="source-line-no">040</span><span id="line-40">            }</span>
+<span class="source-line-no">041</span><span id="line-41">        }</span>
+<span class="source-line-no">042</span><span id="line-42"></span>
+<span class="source-line-no">043</span><span id="line-43">        return analysis.setPartialSolutionMap(partialSolutionMap);</span>
+<span class="source-line-no">044</span><span id="line-44">    }</span>
+<span class="source-line-no">045</span><span id="line-45"></span>
+<span class="source-line-no">046</span><span id="line-46">    private static void analyze(</span>
+<span class="source-line-no">047</span><span id="line-47">            AstAbstractClafer clafer,</span>
+<span class="source-line-no">048</span><span id="line-48">            Analysis analysis,</span>
+<span class="source-line-no">049</span><span id="line-49">            Map&lt;AstClafer, PartialSolution&gt; partialSolutionMap) {</span>
+<span class="source-line-no">050</span><span id="line-50">        Card globalCard = analysis.getGlobalCard(clafer);</span>
+<span class="source-line-no">051</span><span id="line-51">        boolean[] solution = new boolean[analysis.getScope(clafer)];</span>
+<span class="source-line-no">052</span><span id="line-52">        int[][] parents = new int[globalCard.getHigh()][];</span>
+<span class="source-line-no">053</span><span id="line-53">        for (AstClafer sub : clafer.getSubs()) {</span>
+<span class="source-line-no">054</span><span id="line-54">            int offset = analysis.getOffsets(clafer).getOffset(sub);</span>
+<span class="source-line-no">055</span><span id="line-55"></span>
+<span class="source-line-no">056</span><span id="line-56">            PartialSolution partialSubSolution = partialSolutionMap.get(sub);</span>
+<span class="source-line-no">057</span><span id="line-57">            // This is possible for partialSubSolution to be null if a child of an abstract</span>
+<span class="source-line-no">058</span><span id="line-58">            // extends the abstract. Assume the worst possible case by assuming it is empty.</span>
+<span class="source-line-no">059</span><span id="line-59">            if (partialSubSolution != null) {</span>
+<span class="source-line-no">060</span><span id="line-60">                System.arraycopy(partialSubSolution.getSolution(), 0, solution, offset, partialSubSolution.size());</span>
+<span class="source-line-no">061</span><span id="line-61">            }</span>
+<span class="source-line-no">062</span><span id="line-62">        }</span>
+<span class="source-line-no">063</span><span id="line-63">        partialSolutionMap.put(clafer, new PartialSolution(solution, parents));</span>
+<span class="source-line-no">064</span><span id="line-64"></span>
+<span class="source-line-no">065</span><span id="line-65">        for (AstConcreteClafer child : clafer.getChildren()) {</span>
+<span class="source-line-no">066</span><span id="line-66">            analyze(child, analysis, partialSolutionMap);</span>
+<span class="source-line-no">067</span><span id="line-67">        }</span>
+<span class="source-line-no">068</span><span id="line-68">        for (AstAbstractClafer child : clafer.getAbstractChildren()) {</span>
+<span class="source-line-no">069</span><span id="line-69">            analyze(child, analysis, partialSolutionMap);</span>
+<span class="source-line-no">070</span><span id="line-70">        }</span>
+<span class="source-line-no">071</span><span id="line-71">    }</span>
+<span class="source-line-no">072</span><span id="line-72"></span>
+<span class="source-line-no">073</span><span id="line-73">    private static void analyze(</span>
+<span class="source-line-no">074</span><span id="line-74">            AstConcreteClafer clafer,</span>
+<span class="source-line-no">075</span><span id="line-75">            Analysis analysis,</span>
+<span class="source-line-no">076</span><span id="line-76">            Map&lt;AstClafer, PartialSolution&gt; partialSolutionMap) {</span>
+<span class="source-line-no">077</span><span id="line-77">        Card globalCard = analysis.getGlobalCard(clafer);</span>
+<span class="source-line-no">078</span><span id="line-78">        Format format = analysis.getFormat(clafer);</span>
+<span class="source-line-no">079</span><span id="line-79"></span>
+<span class="source-line-no">080</span><span id="line-80">        boolean[] solution = new boolean[analysis.getScope(clafer)];</span>
+<span class="source-line-no">081</span><span id="line-81">        TIntArrayList[] parents = new TIntArrayList[globalCard.getHigh()];</span>
+<span class="source-line-no">082</span><span id="line-82">        for (int i = 0; i &lt; parents.length; i++) {</span>
+<span class="source-line-no">083</span><span id="line-83">            parents[i] = new TIntArrayList();</span>
+<span class="source-line-no">084</span><span id="line-84">        }</span>
+<span class="source-line-no">085</span><span id="line-85"></span>
+<span class="source-line-no">086</span><span id="line-86">        Card card = analysis.getCard(clafer);</span>
+<span class="source-line-no">087</span><span id="line-87">        int lowCard = card.getLow();</span>
+<span class="source-line-no">088</span><span id="line-88">        int highCard = card.getHigh();</span>
+<span class="source-line-no">089</span><span id="line-89">        if (clafer.hasParent()) {</span>
+<span class="source-line-no">090</span><span id="line-90">            PartialSolution partialParentSolution = partialSolutionMap.get(clafer.getParent());</span>
+<span class="source-line-no">091</span><span id="line-91">            switch (format) {</span>
+<span class="source-line-no">092</span><span id="line-92">                case LowGroup:</span>
+<span class="source-line-no">093</span><span id="line-93">                    Arrays.fill(solution, 0, globalCard.getLow(), true);</span>
+<span class="source-line-no">094</span><span id="line-94">                    int low = 0;</span>
+<span class="source-line-no">095</span><span id="line-95">                    int high = highCard;</span>
+<span class="source-line-no">096</span><span id="line-96">                    for (int i = 0; i &lt; partialParentSolution.size(); i++) {</span>
+<span class="source-line-no">097</span><span id="line-97">                        for (int j = low; j &lt; high &amp;&amp; j &lt; parents.length; j++) {</span>
+<span class="source-line-no">098</span><span id="line-98">                            parents[j].add(i);</span>
+<span class="source-line-no">099</span><span id="line-99">                        }</span>
+<span class="source-line-no">100</span><span id="line-100">                        if (partialParentSolution.hasClafer(i)) {</span>
+<span class="source-line-no">101</span><span id="line-101">                            low += lowCard;</span>
+<span class="source-line-no">102</span><span id="line-102">                        }</span>
+<span class="source-line-no">103</span><span id="line-103">                        high += highCard;</span>
+<span class="source-line-no">104</span><span id="line-104">                    }</span>
+<span class="source-line-no">105</span><span id="line-105">                    break;</span>
+<span class="source-line-no">106</span><span id="line-106">                case ParentGroup:</span>
+<span class="source-line-no">107</span><span id="line-107">                    assert lowCard == highCard;</span>
+<span class="source-line-no">108</span><span id="line-108">                    for (int i = 0; i &lt; partialParentSolution.size(); i++) {</span>
+<span class="source-line-no">109</span><span id="line-109">                        for (int j = 0; j &lt; lowCard; j++) {</span>
+<span class="source-line-no">110</span><span id="line-110">                            solution[i * lowCard + j] = partialParentSolution.hasClafer(i);</span>
+<span class="source-line-no">111</span><span id="line-111">                            parents[i * lowCard + j].add(i);</span>
+<span class="source-line-no">112</span><span id="line-112">                        }</span>
+<span class="source-line-no">113</span><span id="line-113">                    }</span>
+<span class="source-line-no">114</span><span id="line-114">                    break;</span>
+<span class="source-line-no">115</span><span id="line-115">                case SingletonGroup:</span>
+<span class="source-line-no">116</span><span id="line-116">                    for (int i = 0; i &lt; partialParentSolution.size(); i++) {</span>
+<span class="source-line-no">117</span><span id="line-117">                        parents[i].add(i);</span>
+<span class="source-line-no">118</span><span id="line-118">                    }</span>
+<span class="source-line-no">119</span><span id="line-119">                    break;</span>
+<span class="source-line-no">120</span><span id="line-120">                case TargetGroup:</span>
+<span class="source-line-no">121</span><span id="line-121">                    // Finalized after all target Clafers have been analyzed.</span>
+<span class="source-line-no">122</span><span id="line-122">                    return;</span>
+<span class="source-line-no">123</span><span id="line-123">                default:</span>
+<span class="source-line-no">124</span><span id="line-124">                    throw new AnalysisException();</span>
+<span class="source-line-no">125</span><span id="line-125">            }</span>
+<span class="source-line-no">126</span><span id="line-126">        } else {</span>
+<span class="source-line-no">127</span><span id="line-127">            Arrays.fill(solution, 0, lowCard, true);</span>
+<span class="source-line-no">128</span><span id="line-128">            Arrays.fill(parents, new TIntArrayList(new int[]{0}));</span>
+<span class="source-line-no">129</span><span id="line-129">        }</span>
+<span class="source-line-no">130</span><span id="line-130">        partialSolutionMap.put(clafer, new PartialSolution(solution, toArray(parents)));</span>
+<span class="source-line-no">131</span><span id="line-131"></span>
+<span class="source-line-no">132</span><span id="line-132">        for (AstConcreteClafer child : clafer.getChildren()) {</span>
+<span class="source-line-no">133</span><span id="line-133">            analyze(child, analysis, partialSolutionMap);</span>
+<span class="source-line-no">134</span><span id="line-134">        }</span>
+<span class="source-line-no">135</span><span id="line-135">        // after the concrete children, which include their subs</span>
+<span class="source-line-no">136</span><span id="line-136">        for (AstAbstractClafer child : clafer.getAbstractChildren()) {</span>
+<span class="source-line-no">137</span><span id="line-137">            analyze(child, analysis, partialSolutionMap);</span>
+<span class="source-line-no">138</span><span id="line-138">        }</span>
+<span class="source-line-no">139</span><span id="line-139">    }</span>
+<span class="source-line-no">140</span><span id="line-140"></span>
+<span class="source-line-no">141</span><span id="line-141">    private static int[][] toArray(TIntArrayList[] list) {</span>
+<span class="source-line-no">142</span><span id="line-142">        int[][] array = new int[list.length][];</span>
+<span class="source-line-no">143</span><span id="line-143">        for (int i = 0; i &lt; array.length; i++) {</span>
+<span class="source-line-no">144</span><span id="line-144">            array[i] = list[i].toArray();</span>
+<span class="source-line-no">145</span><span id="line-145">        }</span>
+<span class="source-line-no">146</span><span id="line-146">        return array;</span>
+<span class="source-line-no">147</span><span id="line-147">    }</span>
+<span class="source-line-no">148</span><span id="line-148">}</span>
 
 
 

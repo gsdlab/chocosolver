@@ -69,57 +69,59 @@
 <span class="source-line-no">056</span><span id="line-56">                    case Equal:</span>
 <span class="source-line-no">057</span><span id="line-57">                        lessThanEqual.remove(pair);</span>
 <span class="source-line-no">058</span><span id="line-58">                        lessThanEqual.remove(converse);</span>
-<span class="source-line-no">059</span><span id="line-59">                        equal.add(pair);</span>
-<span class="source-line-no">060</span><span id="line-60">                        equal.remove(converse);</span>
-<span class="source-line-no">061</span><span id="line-61">                        break;</span>
-<span class="source-line-no">062</span><span id="line-62">                    case NotEqual:</span>
-<span class="source-line-no">063</span><span id="line-63">                        if (lessThanEqual.remove(pair)) {</span>
-<span class="source-line-no">064</span><span id="line-64">                            lessThan.add(pair);</span>
-<span class="source-line-no">065</span><span id="line-65">                        } else if (lessThanEqual.remove(converse)) {</span>
-<span class="source-line-no">066</span><span id="line-66">                            lessThan.add(converse);</span>
-<span class="source-line-no">067</span><span id="line-67">                        } else if (!lessThan.contains(pair)</span>
-<span class="source-line-no">068</span><span id="line-68">                                &amp;&amp; !lessThan.contains(converse)) {</span>
-<span class="source-line-no">069</span><span id="line-69">                            notEqual.add(pair);</span>
-<span class="source-line-no">070</span><span id="line-70">                            notEqual.remove(converse);</span>
-<span class="source-line-no">071</span><span id="line-71">                        }</span>
-<span class="source-line-no">072</span><span id="line-72">                        break;</span>
-<span class="source-line-no">073</span><span id="line-73">                    case LessThanEqual:</span>
-<span class="source-line-no">074</span><span id="line-74">                        if (notEqual.remove(pair)) {</span>
-<span class="source-line-no">075</span><span id="line-75">                            lessThan.add(pair);</span>
-<span class="source-line-no">076</span><span id="line-76">                        } else if (notEqual.remove(converse)) {</span>
-<span class="source-line-no">077</span><span id="line-77">                            lessThan.add(converse);</span>
-<span class="source-line-no">078</span><span id="line-78">                        } else if (lessThanEqual.remove(converse)) {</span>
-<span class="source-line-no">079</span><span id="line-79">                            equal.add(pair);</span>
-<span class="source-line-no">080</span><span id="line-80">                        } else if (!equal.contains(pair)</span>
-<span class="source-line-no">081</span><span id="line-81">                                &amp;&amp; !equal.contains(converse)</span>
-<span class="source-line-no">082</span><span id="line-82">                                &amp;&amp; !lessThan.contains(pair)) {</span>
-<span class="source-line-no">083</span><span id="line-83">                            lessThanEqual.add(pair);</span>
-<span class="source-line-no">084</span><span id="line-84">                        }</span>
-<span class="source-line-no">085</span><span id="line-85">                        break;</span>
-<span class="source-line-no">086</span><span id="line-86">                    default:</span>
-<span class="source-line-no">087</span><span id="line-87">                        throw new IllegalStateException();</span>
-<span class="source-line-no">088</span><span id="line-88">                }</span>
-<span class="source-line-no">089</span><span id="line-89">            } else {</span>
-<span class="source-line-no">090</span><span id="line-90">                constraints.add(constraint);</span>
-<span class="source-line-no">091</span><span id="line-91">            }</span>
-<span class="source-line-no">092</span><span id="line-92">        }</span>
-<span class="source-line-no">093</span><span id="line-93"></span>
-<span class="source-line-no">094</span><span id="line-94">        for (Pair&lt;IrIntExpr, IrIntExpr&gt; p : equal) {</span>
-<span class="source-line-no">095</span><span id="line-95">            constraints.add(Irs.equal(p.getFst(), p.getSnd()));</span>
-<span class="source-line-no">096</span><span id="line-96">        }</span>
-<span class="source-line-no">097</span><span id="line-97">        for (Pair&lt;IrIntExpr, IrIntExpr&gt; p : notEqual) {</span>
-<span class="source-line-no">098</span><span id="line-98">            constraints.add(Irs.notEqual(p.getFst(), p.getSnd()));</span>
-<span class="source-line-no">099</span><span id="line-99">        }</span>
-<span class="source-line-no">100</span><span id="line-100">        for (Pair&lt;IrIntExpr, IrIntExpr&gt; p : lessThan) {</span>
-<span class="source-line-no">101</span><span id="line-101">            constraints.add(Irs.lessThan(p.getFst(), p.getSnd()));</span>
-<span class="source-line-no">102</span><span id="line-102">        }</span>
-<span class="source-line-no">103</span><span id="line-103">        for (Pair&lt;IrIntExpr, IrIntExpr&gt; p : lessThanEqual) {</span>
-<span class="source-line-no">104</span><span id="line-104">            constraints.add(Irs.lessThanEqual(p.getFst(), p.getSnd()));</span>
-<span class="source-line-no">105</span><span id="line-105">        }</span>
-<span class="source-line-no">106</span><span id="line-106"></span>
-<span class="source-line-no">107</span><span id="line-107">        return new IrModule().addConstraints(constraints);</span>
-<span class="source-line-no">108</span><span id="line-108">    }</span>
-<span class="source-line-no">109</span><span id="line-109">}</span>
+<span class="source-line-no">059</span><span id="line-59">                        if (!pair.equals(converse)) {</span>
+<span class="source-line-no">060</span><span id="line-60">                            equal.remove(converse);</span>
+<span class="source-line-no">061</span><span id="line-61">                        }</span>
+<span class="source-line-no">062</span><span id="line-62">                        equal.add(pair);</span>
+<span class="source-line-no">063</span><span id="line-63">                        break;</span>
+<span class="source-line-no">064</span><span id="line-64">                    case NotEqual:</span>
+<span class="source-line-no">065</span><span id="line-65">                        if (lessThanEqual.remove(pair)) {</span>
+<span class="source-line-no">066</span><span id="line-66">                            lessThan.add(pair);</span>
+<span class="source-line-no">067</span><span id="line-67">                        } else if (lessThanEqual.remove(converse)) {</span>
+<span class="source-line-no">068</span><span id="line-68">                            lessThan.add(converse);</span>
+<span class="source-line-no">069</span><span id="line-69">                        } else if (!lessThan.contains(pair)</span>
+<span class="source-line-no">070</span><span id="line-70">                                &amp;&amp; !lessThan.contains(converse)) {</span>
+<span class="source-line-no">071</span><span id="line-71">                            if (!pair.equals(converse)) {</span>
+<span class="source-line-no">072</span><span id="line-72">                                notEqual.remove(converse);</span>
+<span class="source-line-no">073</span><span id="line-73">                            }</span>
+<span class="source-line-no">074</span><span id="line-74">                            notEqual.add(pair);</span>
+<span class="source-line-no">075</span><span id="line-75">                        }</span>
+<span class="source-line-no">076</span><span id="line-76">                        break;</span>
+<span class="source-line-no">077</span><span id="line-77">                    case LessThanEqual:</span>
+<span class="source-line-no">078</span><span id="line-78">                        if (notEqual.remove(pair) || notEqual.remove(converse)) {</span>
+<span class="source-line-no">079</span><span id="line-79">                            lessThan.add(pair);</span>
+<span class="source-line-no">080</span><span id="line-80">                        } else if (lessThanEqual.remove(converse)) {</span>
+<span class="source-line-no">081</span><span id="line-81">                            equal.add(pair);</span>
+<span class="source-line-no">082</span><span id="line-82">                        } else if (!equal.contains(pair)</span>
+<span class="source-line-no">083</span><span id="line-83">                                &amp;&amp; !equal.contains(converse)</span>
+<span class="source-line-no">084</span><span id="line-84">                                &amp;&amp; !lessThan.contains(pair)) {</span>
+<span class="source-line-no">085</span><span id="line-85">                            lessThanEqual.add(pair);</span>
+<span class="source-line-no">086</span><span id="line-86">                        }</span>
+<span class="source-line-no">087</span><span id="line-87">                        break;</span>
+<span class="source-line-no">088</span><span id="line-88">                    default:</span>
+<span class="source-line-no">089</span><span id="line-89">                        throw new IllegalStateException();</span>
+<span class="source-line-no">090</span><span id="line-90">                }</span>
+<span class="source-line-no">091</span><span id="line-91">            } else {</span>
+<span class="source-line-no">092</span><span id="line-92">                constraints.add(constraint);</span>
+<span class="source-line-no">093</span><span id="line-93">            }</span>
+<span class="source-line-no">094</span><span id="line-94">        }</span>
+<span class="source-line-no">095</span><span id="line-95"></span>
+<span class="source-line-no">096</span><span id="line-96">        for (Pair&lt;IrIntExpr, IrIntExpr&gt; p : equal) {</span>
+<span class="source-line-no">097</span><span id="line-97">            constraints.add(Irs.equal(p.getFst(), p.getSnd()));</span>
+<span class="source-line-no">098</span><span id="line-98">        }</span>
+<span class="source-line-no">099</span><span id="line-99">        for (Pair&lt;IrIntExpr, IrIntExpr&gt; p : notEqual) {</span>
+<span class="source-line-no">100</span><span id="line-100">            constraints.add(Irs.notEqual(p.getFst(), p.getSnd()));</span>
+<span class="source-line-no">101</span><span id="line-101">        }</span>
+<span class="source-line-no">102</span><span id="line-102">        for (Pair&lt;IrIntExpr, IrIntExpr&gt; p : lessThan) {</span>
+<span class="source-line-no">103</span><span id="line-103">            constraints.add(Irs.lessThan(p.getFst(), p.getSnd()));</span>
+<span class="source-line-no">104</span><span id="line-104">        }</span>
+<span class="source-line-no">105</span><span id="line-105">        for (Pair&lt;IrIntExpr, IrIntExpr&gt; p : lessThanEqual) {</span>
+<span class="source-line-no">106</span><span id="line-106">            constraints.add(Irs.lessThanEqual(p.getFst(), p.getSnd()));</span>
+<span class="source-line-no">107</span><span id="line-107">        }</span>
+<span class="source-line-no">108</span><span id="line-108"></span>
+<span class="source-line-no">109</span><span id="line-109">        return new IrModule().addConstraints(constraints);</span>
+<span class="source-line-no">110</span><span id="line-110">    }</span>
+<span class="source-line-no">111</span><span id="line-111">}</span>
 
 
 
