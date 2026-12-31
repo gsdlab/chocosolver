@@ -9,4 +9,8 @@ public class IntegerRangeException extends IllegalArgumentException {
                 + ", " + (Integer.MAX_VALUE - 1)
                 + "]. Use smaller integer bounds/constants or --backend z3.");
     }
+
+    public IntegerRangeException(String message) {
+        super(message);
+    }
 }

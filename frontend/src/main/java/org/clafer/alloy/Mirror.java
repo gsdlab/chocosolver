@@ -20,7 +20,7 @@ final class Mirror {
     // ------------------------------------------------------------------
     // Types
     // ------------------------------------------------------------------
-    sealed interface IType permits TClafer, TMap, TPrim {
+    sealed interface IType permits TClafer, TUnion, TMap, TPrim {
     }
 
     /**
@@ -30,6 +30,13 @@ final class Mirror {
 
         TClafer {
             hi = List.copyOf(hi);
+        }
+    }
+
+    /** Alternative object types of a set expression, distinct from a clafer's inheritance chain. */
+    record TUnion(List<IType> alternatives) implements IType {
+        TUnion {
+            alternatives = List.copyOf(alternatives);
         }
     }
 

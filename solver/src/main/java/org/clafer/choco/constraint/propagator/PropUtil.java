@@ -1,10 +1,13 @@
 package org.clafer.choco.constraint.propagator;
 
+import gnu.trove.iterator.TIntIterator;
 import gnu.trove.set.TIntSet;
 import org.chocosolver.solver.ICause;
 import org.chocosolver.solver.exception.ContradictionException;
 import org.chocosolver.solver.variables.IntVar;
 import org.chocosolver.solver.variables.SetVar;
+import org.chocosolver.solver.variables.Variable;
+import org.chocosolver.solver.variables.view.IView;
 import org.chocosolver.solver.variables.delta.IDeltaMonitor;
 import org.chocosolver.solver.variables.delta.IIntDeltaMonitor;
 import org.chocosolver.solver.variables.delta.ISetDeltaMonitor;
@@ -224,15 +227,40 @@ public class PropUtil {
         return Integer.MAX_VALUE;
     }
 
+    public static int getMaxDomIntersectDom(IntVar i1, IntVar i2) {
+        int v1 = i1.getUB();
+        int v2 = i2.getUB();
+        boolean larger = v1 > v2;
+        do {
+            if (v1 == v2) {
+                return v1;
+            }
+            if (larger) {
+                v1 = i1.previousValue(v2 + 1);
+                larger = false;
+            } else {
+                v2 = i2.previousValue(v1 + 1);
+                larger = true;
+            }
+        } while (v1 != Integer.MIN_VALUE && v2 != Integer.MIN_VALUE);
+        return Integer.MIN_VALUE;
+    }
+
     public static int intersectionSize(ISet s1, ISet s2) {
-        ISetIterator iter = s1.iterator();
+        ISet small = s1.size() <= s2.size() ? s1 : s2;
+        ISet large = small == s1 ? s2 : s1;
+        ISetIterator iter = small.iterator();
         int count = 0;
         while (iter.hasNext()) {
-            if (s2.contains(iter.nextInt())) {
+            if (large.contains(iter.nextInt())) {
                 count++;
             }
         }
         return count;
+    }
+
+    public static int unionSize(ISet s1, ISet s2) {
+        return s1.size() + (s2.size() - intersectionSize(s1, s2));
     }
 
     /**
@@ -597,6 +625,23 @@ public class PropUtil {
     }
 
     /**
+     * Checks whether {@code var} (unwrapping single-variable views such as
+     * {@code IntAffineView}) is backed by a bounded (interval-only) domain that
+     * ignores interior value removals.
+     */
+    public static boolean isBoundedDomain(IntVar var) {
+        while (var instanceof IView<?> view) {
+            Variable[] inner = view.getVariables();
+            if (inner.length == 1 && inner[0] instanceof IntVar innerInt) {
+                var = innerInt;
+            } else {
+                break;
+            }
+        }
+        return !var.hasEnumeratedDomain();
+    }
+
+    /**
      * Removes every element in an integer's domain that is not in the set.
      *
      * @param sub the subset
@@ -607,22 +652,55 @@ public class PropUtil {
      * otherwise
      */
     public static boolean domSubsetSet(IntVar sub, TIntSet sup, ICause propagator) throws ContradictionException {
+        if (sup.isEmpty()) {
+            return sub.removeInterval(sub.getLB(), sub.getUB(), propagator);
+        }
         boolean changed = false;
-        int left = Integer.MIN_VALUE;
-        int right = left;
+        if (isBoundedDomain(sub)) {
+            int min = Integer.MAX_VALUE;
+            int max = Integer.MIN_VALUE;
+            boolean found = false;
+            TIntIterator iter = sup.iterator();
+            while (iter.hasNext()) {
+                int v = iter.next();
+                if (sub.contains(v)) {
+                    if (v < min) {
+                        min = v;
+                    }
+                    if (v > max) {
+                        max = v;
+                    }
+                    found = true;
+                }
+            }
+            if (!found) {
+                return sub.removeInterval(sub.getLB(), sub.getUB(), propagator);
+            }
+            changed |= sub.updateLowerBound(min, propagator);
+            changed |= sub.updateUpperBound(max, propagator);
+            return changed;
+        }
+        boolean inExcludedRun = false;
+        int left = 0;
+        int right = 0;
         int ub = sub.getUB();
         for (int val = sub.getLB(); val <= ub; val = sub.nextValue(val)) {
             if (!sup.contains(val)) {
-                if (val == right + 1) {
+                if (inExcludedRun) {
                     right = val;
                 } else {
-                    changed |= sub.removeInterval(left, right, propagator);
                     left = val;
                     right = val;
+                    inExcludedRun = true;
                 }
+            } else if (inExcludedRun) {
+                changed |= sub.removeInterval(left, right, propagator);
+                inExcludedRun = false;
             }
         }
-        changed |= sub.removeInterval(left, right, propagator);
+        if (inExcludedRun) {
+            changed |= sub.removeInterval(left, right, propagator);
+        }
         return changed;
     }
 
@@ -641,21 +719,126 @@ public class PropUtil {
         boolean changed = false;
         changed |= sub.updateLowerBound(sup.getLB(), propagator);
         changed |= sub.updateUpperBound(sup.getUB(), propagator);
-        int left = Integer.MIN_VALUE;
-        int right = left;
+        if (isBoundedDomain(sub)) {
+            int lb = sub.getLB();
+            int ub = sub.getUB();
+            while (!sup.contains(lb)) {
+                if (lb == ub) {
+                    return sub.removeInterval(sub.getLB(), sub.getUB(), propagator);
+                }
+                int supNext = sup.nextValue(lb);
+                if (supNext > ub || supNext == Integer.MAX_VALUE) {
+                    return sub.removeInterval(sub.getLB(), sub.getUB(), propagator);
+                }
+                lb = sub.nextValue(supNext - 1);
+                if (lb > ub || lb == Integer.MAX_VALUE) {
+                    return sub.removeInterval(sub.getLB(), sub.getUB(), propagator);
+                }
+            }
+            changed |= sub.updateLowerBound(lb, propagator);
+            while (ub > lb && !sup.contains(ub)) {
+                int supPrev = sup.previousValue(ub);
+                if (supPrev < lb || supPrev == Integer.MIN_VALUE) {
+                    ub = lb;
+                    break;
+                }
+                ub = sub.previousValue(supPrev + 1);
+            }
+            changed |= sub.updateUpperBound(ub, propagator);
+            return changed;
+        }
+        boolean inExcludedRun = false;
+        int left = 0;
+        int right = 0;
         int ub = sub.getUB();
         for (int val = sub.getLB(); val <= ub; val = sub.nextValue(val)) {
             if (!sup.contains(val)) {
-                if (val == right + 1) {
+                if (inExcludedRun) {
                     right = val;
                 } else {
-                    changed |= sub.removeInterval(left, right, propagator);
                     left = val;
                     right = val;
+                    inExcludedRun = true;
                 }
+            } else if (inExcludedRun) {
+                changed |= sub.removeInterval(left, right, propagator);
+                inExcludedRun = false;
             }
         }
-        changed |= sub.removeInterval(left, right, propagator);
+        if (inExcludedRun) {
+            changed |= sub.removeInterval(left, right, propagator);
+        }
+        return changed;
+    }
+
+    private static boolean domSubsetISet(IntVar sub, ISet sup, ICause propagator) throws ContradictionException {
+        if (sup.isEmpty()) {
+            return sub.removeInterval(sub.getLB(), sub.getUB(), propagator);
+        }
+        boolean changed = false;
+        changed |= sub.updateLowerBound(sup.min(), propagator);
+        changed |= sub.updateUpperBound(sup.max(), propagator);
+        if (isBoundedDomain(sub)) {
+            if (sup.size() < sub.getDomainSize()) {
+                int min = Integer.MAX_VALUE;
+                int max = Integer.MIN_VALUE;
+                boolean found = false;
+                ISetIterator iter = sup.iterator();
+                while (iter.hasNext()) {
+                    int v = iter.nextInt();
+                    if (sub.contains(v)) {
+                        if (v < min) {
+                            min = v;
+                        }
+                        if (v > max) {
+                            max = v;
+                        }
+                        found = true;
+                    }
+                }
+                if (!found) {
+                    return sub.removeInterval(sub.getLB(), sub.getUB(), propagator);
+                }
+                changed |= sub.updateLowerBound(min, propagator);
+                changed |= sub.updateUpperBound(max, propagator);
+                return changed;
+            }
+            int lb = sub.getLB();
+            int ub = sub.getUB();
+            while (!sup.contains(lb)) {
+                if (lb == ub) {
+                    return sub.removeInterval(sub.getLB(), sub.getUB(), propagator);
+                }
+                lb = sub.nextValue(lb);
+            }
+            changed |= sub.updateLowerBound(lb, propagator);
+            while (ub > lb && !sup.contains(ub)) {
+                ub = sub.previousValue(ub);
+            }
+            changed |= sub.updateUpperBound(ub, propagator);
+            return changed;
+        }
+        boolean inExcludedRun = false;
+        int left = 0;
+        int right = 0;
+        int ub = sub.getUB();
+        for (int val = sub.getLB(); val <= ub; val = sub.nextValue(val)) {
+            if (!sup.contains(val)) {
+                if (inExcludedRun) {
+                    right = val;
+                } else {
+                    left = val;
+                    right = val;
+                    inExcludedRun = true;
+                }
+            } else if (inExcludedRun) {
+                changed |= sub.removeInterval(left, right, propagator);
+                inExcludedRun = false;
+            }
+        }
+        if (inExcludedRun) {
+            changed |= sub.removeInterval(left, right, propagator);
+        }
         return changed;
     }
 
@@ -671,23 +854,7 @@ public class PropUtil {
      * otherwise
      */
     public static boolean domSubsetEnv(IntVar sub, SetVar sup, ICause propagator) throws ContradictionException {
-        boolean changed = false;
-        int left = Integer.MIN_VALUE;
-        int right = left;
-        int ub = sub.getUB();
-        for (int val = sub.getLB(); val <= ub; val = sub.nextValue(val)) {
-            if (!sup.getUB().contains(val)) {
-                if (val == right + 1) {
-                    right = val;
-                } else {
-                    changed |= sub.removeInterval(left, right, propagator);
-                    left = val;
-                    right = val;
-                }
-            }
-        }
-        changed |= sub.removeInterval(left, right, propagator);
-        return changed;
+        return domSubsetISet(sub, sup.getUB(), propagator);
     }
 
     /**
@@ -702,23 +869,7 @@ public class PropUtil {
      * otherwise
      */
     public static boolean domSubsetKer(IntVar sub, SetVar sup, ICause propagator) throws ContradictionException {
-        boolean changed = false;
-        int left = Integer.MIN_VALUE;
-        int right = left;
-        int ub = sub.getUB();
-        for (int val = sub.getLB(); val <= ub; val = sub.nextValue(val)) {
-            if (!sup.getLB().contains(val)) {
-                if (val == right + 1) {
-                    right = val;
-                } else {
-                    changed |= sub.removeInterval(left, right, propagator);
-                    left = val;
-                    right = val;
-                }
-            }
-        }
-        changed |= sub.removeInterval(left, right, propagator);
-        return changed;
+        return domSubsetISet(sub, sup.getLB(), propagator);
     }
 
     /**

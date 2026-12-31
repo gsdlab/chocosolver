@@ -9,9 +9,9 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.ListIterator;
@@ -30,6 +30,12 @@ import static org.clafer.math.LinearEquation.Op.LessThanEqual;
  */
 public class LinearSystem {
 
+    private static final int MAX_FOURIER_MOTZKIN_STEPS = 10_000;
+
+    private static final LinearEquation Contradiction
+            = new LinearEquation(new LinearFunction(Rational.Zero), Equal, Rational.One, false);
+    private static final LinearSystem Unsatisfiable = new LinearSystem(Contradiction);
+
     private final LinearEquation[] equations;
 
     public LinearSystem(Collection<LinearEquation> equations) {
@@ -44,7 +50,19 @@ public class LinearSystem {
         return equations;
     }
 
+    public boolean isUnsatisfiable() {
+        for (LinearEquation equation : equations) {
+            if (equation.isEntailed().isFalse()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public LinearSystem addEquations(LinearEquation[] equations) {
+        if (isUnsatisfiable()) {
+            return Unsatisfiable;
+        }
         if (equations.length == 0) {
             return this;
         }
@@ -55,6 +73,9 @@ public class LinearSystem {
     }
 
     public LinearSystem addEquations(Collection<LinearEquation> equations) {
+        if (isUnsatisfiable()) {
+            return Unsatisfiable;
+        }
         if (equations.isEmpty()) {
             return this;
         }
@@ -75,9 +96,22 @@ public class LinearSystem {
         if (equations.length == 0) {
             return this;
         }
+        List<LinearEquation> unknownEquations = new ArrayList<>(equations.length);
+        for (LinearEquation equation : equations) {
+            BoolDomain entailed = equation.isEntailed();
+            if (entailed.isFalse()) {
+                return Unsatisfiable;
+            }
+            if (entailed.isUnknown()) {
+                unknownEquations.add(equation);
+            }
+        }
+        if (unknownEquations.isEmpty()) {
+            return new LinearSystem();
+        }
         Set<Variable> variables = new HashSet<>();
         int numSlack = 0;
-        for (LinearEquation equation : equations) {
+        for (LinearEquation equation : unknownEquations) {
             if (equation.getOp().equals(Op.LessThanEqual)) {
                 numSlack++;
             }
@@ -92,11 +126,11 @@ public class LinearSystem {
             variableIds.put(variable, id++);
         }
         int slack = 0;
-        MatrixBuilder matrix = new MatrixBuilder(equations.length, id);
-        Rational[] column = new Rational[equations.length];
+        MatrixBuilder matrix = new MatrixBuilder(unknownEquations.size(), id);
+        Rational[] column = new Rational[unknownEquations.size()];
 
         for (int i = 0; i < matrix.numberOfRows(); i++) {
-            LinearEquation equation = equations[i];
+            LinearEquation equation = unknownEquations.get(i);
             if (equation.getOp().equals(Op.LessThanEqual)) {
                 matrix.set(i, slack++, Rational.One);
             }
@@ -115,15 +149,17 @@ public class LinearSystem {
         Matrix p = a.addColumns(Matrix.identity(a.numberOfRows())).gaussJordanElimination()
                 .subColumns(a.numberOfColumns());
 
-        Set<LinearEquation> optimize = new LinkedHashSet<>(equations.length);
+        Set<LinearEquation> optimize = new LinkedHashSet<>(unknownEquations.size());
         for (TIntObjectMap<Rational> row : p.multiply(a.addColumns(b)).getRows()) {
             LinearEquation equation = toEquation(row, id + 1, variableOrder);
             if (equation != null) {
                 BoolDomain entailed = equation.isEntailed();
+                if (entailed.isFalse()) {
+                    return Unsatisfiable;
+                }
                 if (entailed.isUnknown()) {
                     optimize.add(equation);
                 }
-                // TODO: if entailed.isFalse
             }
         }
         return new LinearSystem(optimize);
@@ -181,7 +217,19 @@ public class LinearSystem {
         if (equations.length == 0) {
             return this;
         }
-        List<LinearEquation> pool = new ArrayList<>(Arrays.asList(equations));
+        List<LinearEquation> pool = new ArrayList<>(equations.length);
+        for (LinearEquation equation : equations) {
+            BoolDomain entailed = equation.isEntailed();
+            if (entailed.isFalse()) {
+                return Unsatisfiable;
+            }
+            if (entailed.isUnknown()) {
+                pool.add(equation);
+            }
+        }
+        if (pool.isEmpty()) {
+            return new LinearSystem();
+        }
 
         HashSet<Variable> touched = new HashSet<>();
         do {
@@ -195,7 +243,9 @@ public class LinearSystem {
                 if (containsAny(touched, equation.getVariables())) {
                     continue;
                 }
-                if (Equal.equals(equation.getOp()) && equation.getVariables().length <= 2) {
+                if (Equal.equals(equation.getOp())
+                        && equation.getVariables().length >= 1
+                        && equation.getVariables().length <= 2) {
                     LinearFunction function = equation.getLeft();
                     // Find the variable with the coefficient closest to zero.
                     // Tie break 1: The variable with less occurrences.
@@ -231,7 +281,11 @@ public class LinearSystem {
                     for (int j = 0; j < assignmentKeys.size(); j++) {
                         equation = equation.replace(assignmentKeys.get(j), assignmentValues.get(j));
                     }
-                    if (equation.isEntailed().isTrue()) {
+                    BoolDomain entailed = equation.isEntailed();
+                    if (entailed.isFalse()) {
+                        return Unsatisfiable;
+                    }
+                    if (entailed.isTrue()) {
                         listIter.remove();
                     } else {
                         listIter.set(equation);
@@ -273,7 +327,7 @@ public class LinearSystem {
                 TObjectIntMap<LinearEquation> references = map.get(variables[i]);
                 assert references != null;
                 if (references.adjustOrPutValue(equation, -1, 0) == 0) {
-                    references.remove(variables[i]);
+                    references.remove(equation);
                 }
             }
         }
@@ -299,8 +353,8 @@ public class LinearSystem {
         }
     }
 
-    private static <T> HashSet<T> singletonHashSet(T t) {
-        HashSet<T> set = new HashSet<>();
+    private static <T> Set<T> singletonSet(T t) {
+        Set<T> set = new LinkedHashSet<>();
         set.add(t);
         return set;
     }
@@ -310,8 +364,8 @@ public class LinearSystem {
     }
 
     private boolean cost(LinearEquation equation,
-            Map<Variable, Pair<Set<LinearEquation>, Rational>> bestLowBound,
-            Map<Variable, Pair<Set<LinearEquation>, Rational>> bestHighBound,
+            Map<Variable, Pair<Set<LinearEquation>, Long>> bestLowBound,
+            Map<Variable, Pair<Set<LinearEquation>, Long>> bestHighBound,
             Map<Variable, TObjectIntMap<LinearEquation>> positiveOccurrences,
             Map<Variable, TObjectIntMap<LinearEquation>> negativeOccurrences) {
         LinearFunction left = equation.getLeft();
@@ -322,38 +376,48 @@ public class LinearSystem {
 
         Rational low = left.getLowBound();
         assert LessThanEqual.equals(equation.getOp());
-        boolean changed = false;
+        // Compute all implied integer bounds before mutating maps so an
+        // ArithmeticException on overflow leaves occurrence maps consistent.
+        long[] impliedBounds = new long[coefficients.length];
         for (int i = 0; i < coefficients.length; i++) {
             Rational ai = coefficients[i];
             Variable vi = variables[i];
             assert !ai.isZero();
+            impliedBounds[i] = ai.isPositive()
+                    ? right.sub(low.sub(ai.mul(vi.getLowBound()))).div(ai).floor()
+                    : right.sub(low.sub(ai.mul(vi.getHighBound()))).div(ai).ceil();
+        }
+        boolean changed = false;
+        for (int i = 0; i < coefficients.length; i++) {
+            Rational ai = coefficients[i];
+            Variable vi = variables[i];
             if (ai.isPositive()) {
-                Rational hb = right.sub(low.sub(ai.mul(vi.getLowBound()))).div(ai);
-                Pair<Set<LinearEquation>, Rational> best = bestHighBound.get(vi);
-                if (best == null || best.getSnd().compareTo(hb) > 0) {
-                    bestHighBound.put(vi, new Pair<>(singletonHashSet(equation), hb));
+                long hb = impliedBounds[i];
+                Pair<Set<LinearEquation>, Long> best = bestHighBound.get(vi);
+                if (best == null || best.getSnd() > hb) {
+                    bestHighBound.put(vi, new Pair<>(singletonSet(equation), hb));
                     if (best != null) {
                         removeEquation(best.getFst(), positiveOccurrences, negativeOccurrences);
                     }
                     addEquation(equation, positiveOccurrences, negativeOccurrences);
                     changed = true;
-                } else if (best.getSnd().compareTo(hb) == 0 && best.getFst().size() < 10) {
+                } else if (best.getSnd() == hb && best.getFst().size() < 10) {
                     if (best.getFst().add(equation)) {
                         addEquation(equation, positiveOccurrences, negativeOccurrences);
                         changed = true;
                     }
                 }
             } else {
-                Rational lb = right.sub(low.sub(ai.mul(vi.getHighBound()))).div(ai);
-                Pair<Set<LinearEquation>, Rational> best = bestLowBound.get(vi);
-                if (best == null || best.getSnd().compareTo(lb) < 0) {
-                    bestLowBound.put(vi, new Pair<>(singletonHashSet(equation), lb));
+                long lb = impliedBounds[i];
+                Pair<Set<LinearEquation>, Long> best = bestLowBound.get(vi);
+                if (best == null || best.getSnd() < lb) {
+                    bestLowBound.put(vi, new Pair<>(singletonSet(equation), lb));
                     if (best != null) {
                         removeEquation(best.getFst(), positiveOccurrences, negativeOccurrences);
                     }
                     addEquation(equation, positiveOccurrences, negativeOccurrences);
                     changed = true;
-                } else if (best.getSnd().compareTo(lb) == 0 && best.getFst().size() < 10) {
+                } else if (best.getSnd() == lb && best.getFst().size() < 10) {
                     if (best.getFst().add(equation)) {
                         addEquation(equation, positiveOccurrences, negativeOccurrences);
                         changed = true;
@@ -372,21 +436,32 @@ public class LinearSystem {
      * @return a linear system with redundant constraints
      */
     public LinearSystem fourierMotzkinElimination() {
+        return fourierMotzkinElimination(MAX_FOURIER_MOTZKIN_STEPS);
+    }
+
+    LinearSystem fourierMotzkinElimination(int maxSteps) {
         if (equations.length == 0) {
             return this;
         }
         // bestLowBound[v] returns the constraint that gives the highest low bound for v
-        Map<Variable, Pair<Set<LinearEquation>, Rational>> bestLowBound = new HashMap<>();
-        // bestLowBound[v] returns the constraint that gives the lowest high bound for v
-        Map<Variable, Pair<Set<LinearEquation>, Rational>> bestHighBound = new HashMap<>();
+        Map<Variable, Pair<Set<LinearEquation>, Long>> bestLowBound = new LinkedHashMap<>();
+        // bestHighBound[v] returns the constraint that gives the lowest high bound for v
+        Map<Variable, Pair<Set<LinearEquation>, Long>> bestHighBound = new LinkedHashMap<>();
         // positiveOccurrences[v] returns the equations where v has a positive coefficient.
         // Each equation may occur multiple times, treated like a reference count.
-        Map<Variable, TObjectIntMap<LinearEquation>> positiveOccurrences = new HashMap<>();
-        // positiveOccurrences[v] returns the equations where v has a negative coefficient.
+        Map<Variable, TObjectIntMap<LinearEquation>> positiveOccurrences = new LinkedHashMap<>();
+        // negativeOccurrences[v] returns the equations where v has a negative coefficient.
         // Each equation may occur multiple times, treated like a reference count.
-        Map<Variable, TObjectIntMap<LinearEquation>> negativeOccurrences = new HashMap<>();
+        Map<Variable, TObjectIntMap<LinearEquation>> negativeOccurrences = new LinkedHashMap<>();
 
         for (LinearEquation equation : equations) {
+            BoolDomain entailed = equation.isEntailed();
+            if (entailed.isFalse()) {
+                return Unsatisfiable;
+            }
+            if (entailed.isTrue()) {
+                continue;
+            }
             switch (equation.getOp()) {
                 case Equal:
                     LinearFunction left = equation.getLeft();
@@ -404,7 +479,9 @@ public class LinearSystem {
             }
         }
 
+        int steps = 0;
         boolean changed;
+        outer:
         do {
             changed = false;
             // Because we are iterating over the map and modifying it at the same time, we
@@ -428,43 +505,52 @@ public class LinearSystem {
                             Rational ak = pLeft.getCoefficient(variable);
                             // Need to copy the set to avoid concurrent modification exception.
                             for (LinearEquation n : negatives.keySet().toArray(new LinearEquation[negatives.size()])) {
+                                if (++steps > maxSteps) {
+                                    break outer;
+                                }
                                 LinearFunction nLeft = n.getLeft();
                                 Rational[] nCoefficients = nLeft.getCoefficients();
                                 Variable[] nVariables = nLeft.getVariables();
                                 Rational b0 = n.getRight();
                                 Rational bk = nLeft.getCoefficient(variable);
 
-                                Rational[] newCoefficients = new Rational[pCoefficients.length + nCoefficients.length - 2];
-                                Variable[] newVariables = new Variable[newCoefficients.length];
+                                try {
+                                    Rational[] newCoefficients = new Rational[pCoefficients.length + nCoefficients.length - 2];
+                                    Variable[] newVariables = new Variable[newCoefficients.length];
 
-                                int z = 0;
-                                for (int i = 0; i < pCoefficients.length; i++) {
-                                    if (!variable.equals(pVariables[i])) {
-                                        newCoefficients[z] = pCoefficients[i].mul(bk.minus());
-                                        newVariables[z] = pVariables[i];
-                                        z++;
+                                    int z = 0;
+                                    for (int i = 0; i < pCoefficients.length; i++) {
+                                        if (!variable.equals(pVariables[i])) {
+                                            newCoefficients[z] = pCoefficients[i].mul(bk.minus());
+                                            newVariables[z] = pVariables[i];
+                                            z++;
+                                        }
                                     }
-                                }
-                                for (int i = 0; i < nCoefficients.length; i++) {
-                                    if (!variable.equals(nVariables[i])) {
-                                        newCoefficients[z] = nCoefficients[i].mul(ak);
-                                        newVariables[z] = nVariables[i];
-                                        z++;
+                                    for (int i = 0; i < nCoefficients.length; i++) {
+                                        if (!variable.equals(nVariables[i])) {
+                                            newCoefficients[z] = nCoefficients[i].mul(ak);
+                                            newVariables[z] = nVariables[i];
+                                            z++;
+                                        }
                                     }
-                                }
-                                assert z == newCoefficients.length;
-                                assert z == newVariables.length;
+                                    assert z == newCoefficients.length;
+                                    assert z == newVariables.length;
 
-                                LinearEquation newEquation = new LinearEquation(
-                                        new LinearFunction(newCoefficients, newVariables, Rational.Zero),
-                                        LessThanEqual,
-                                        a0.mul(bk.minus()).add(b0.mul(ak)));
-                                assert !newEquation.getVariableSet().contains(variable);
-                                BoolDomain entailed = newEquation.isEntailed();
-                                if (entailed.isUnknown()) {
-                                    changed |= cost(newEquation, bestLowBound, bestHighBound, positiveOccurrences, negativeOccurrences);
+                                    LinearEquation newEquation = new LinearEquation(
+                                            new LinearFunction(newCoefficients, newVariables, Rational.Zero),
+                                            LessThanEqual,
+                                            a0.mul(bk.minus()).add(b0.mul(ak)));
+                                    assert !newEquation.getVariableSet().contains(variable);
+                                    BoolDomain entailed = newEquation.isEntailed();
+                                    if (entailed.isFalse()) {
+                                        return Unsatisfiable;
+                                    }
+                                    if (entailed.isUnknown()) {
+                                        changed |= cost(newEquation, bestLowBound, bestHighBound, positiveOccurrences, negativeOccurrences);
+                                    }
+                                } catch (ArithmeticException e) {
+                                    // Derived coefficients exceeded long precision; skip this redundant combination.
                                 }
-                                // TODO: if entailed.isFalse
                             }
                         }
                     }
@@ -494,6 +580,13 @@ public class LinearSystem {
         }
         Set<LinearEquation> newEquations = new LinkedHashSet<>(equations.length);
         for (LinearEquation equation : equations) {
+            BoolDomain entailed = equation.isEntailed();
+            if (entailed.isFalse()) {
+                return Unsatisfiable;
+            }
+            if (entailed.isTrue()) {
+                continue;
+            }
             switch (equation.getOp()) {
                 case LessThanEqual:
                     LinearFunction left = equation.getLeft();
@@ -521,6 +614,9 @@ public class LinearSystem {
     public LinearSystem dominantElimination() {
         if (equations.length == 0) {
             return this;
+        }
+        if (isUnsatisfiable()) {
+            return Unsatisfiable;
         }
         Set<LinearEquation> optimize = new LinkedHashSet<>(Arrays.asList(equations));
         for (LinearEquation equation : equations) {

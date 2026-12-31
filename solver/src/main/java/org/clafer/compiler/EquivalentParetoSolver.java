@@ -20,6 +20,7 @@ import org.clafer.instance.InstanceModel;
 public class EquivalentParetoSolver implements ClaferOptimizer {
 
     private final AbstractImprovementOptimizer optimizer;
+    private final ReferenceInstanceFilter instances;
     private int count = 0;
     private boolean more = true;
     private Solution paretoSolution = null;
@@ -27,7 +28,12 @@ public class EquivalentParetoSolver implements ClaferOptimizer {
     private Constraint[] equivalentConstraint;
 
     public EquivalentParetoSolver(AbstractImprovementOptimizer optimizer) {
+        this(optimizer, null);
+    }
+
+    EquivalentParetoSolver(AbstractImprovementOptimizer optimizer, ReferenceInstanceFilter instances) {
         this.optimizer = Check.notNull(optimizer);
+        this.instances = instances;
     }
 
     @Override
@@ -35,15 +41,42 @@ public class EquivalentParetoSolver implements ClaferOptimizer {
         if (!more) {
             return false;
         }
-        Solver solver = getInternalSolver();
-        if (paretoSolution == null) {
-            more &= optimizer.find();
-            if (!more) {
-                return false;
+        try {
+            while (advance()) {
+                InstanceModel instance = instances == null ? null
+                        : paretoCount == 1 ? optimizer.instance() : optimizer.getSolutionMap().getInstance();
+                boolean fresh;
+                try {
+                    fresh = instances == null || instances.add(instance);
+                } catch (ReachedLimitException e) {
+                    // Optimization has already established this feasible Pareto
+                    // candidate; a limit during graph comparison must retain it.
+                    throw new ReachedLimitBestKnownException(instance, optimizer.optimalValues());
+                }
+                if (fresh) {
+                    count++;
+                    return true;
+                }
             }
-            paretoCount = 1;
-            paretoSolution = optimizer.solution();
-        } else {
+            more = false;
+            if (instances != null) instances.clear();
+            return false;
+        } catch (ReachedLimitException e) {
+            more = false;
+            if (instances != null) instances.clear();
+            throw e;
+        }
+    }
+
+    private boolean advance() {
+        Solver solver = getInternalSolver();
+        while (true) {
+            if (paretoSolution == null) {
+                if (!optimizer.find()) return false;
+                paretoCount = 1;
+                paretoSolution = optimizer.solution();
+                return true;
+            }
             if (paretoCount == 1) {
                 ResetKeepsLimits.reset(solver);
                 solver.getModel().clearObjective();
@@ -56,29 +89,17 @@ public class EquivalentParetoSolver implements ClaferOptimizer {
                 }
             }
             boolean next = solver.solve();
-            if (solver.isStopCriterionMet()) {
-                more = false;
-                throw new ReachedLimitException();
-            }
+            if (solver.isStopCriterionMet()) throw new ReachedLimitException();
             if (next) {
                 paretoCount++;
+                if (!duplicateSolution()) return true;
             } else {
                 for (Constraint c : equivalentConstraint) {
-                    if (c != null) {
-                        solver.getModel().unpost(c);
-                    }
+                    if (c != null) solver.getModel().unpost(c);
                 }
                 paretoSolution = null;
-                return find();
-            }
-            if (duplicateSolution()) {
-                return find();
             }
         }
-        if (more) {
-            count++;
-        }
-        return more;
     }
 
     @Override

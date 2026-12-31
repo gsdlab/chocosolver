@@ -385,6 +385,16 @@ public class AstPrinter {
                         + " else " + operand(e.alternative());
                 case AstIfThenElse e -> "if " + operand(e.antecedent()) + " then " + operand(e.consequent())
                         + " else " + operand(e.alternative());
+                case AstFilteredAggregate e -> {
+                    Map<AstLocal, String> outer = new HashMap<>(names);
+                    try {
+                        String domain = operand(e.domain());
+                        boundLocals.add(e.local());
+                        String name = bind(e.local());
+                        yield (e.product() ? "product " : "sum ") + name + " : " + domain
+                                + " where " + operand(e.filter()) + " | " + operand(e.body());
+                    } finally { names.clear(); names.putAll(outer); }
+                }
                 case AstQuantify e -> quantified(e);
             };
         }

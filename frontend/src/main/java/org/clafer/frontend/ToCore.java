@@ -82,9 +82,13 @@ public final class ToCore {
      * compiler writes it
      * @return its explicit core model
      */
+    private enum AnchorMode {
+        LOWER_ALL, RETAIN_ALL, ALLOY
+    }
+
     public static Model toCore(Model model, Function<SourceSpan, Position> position,
             Set<SourceSpan> clocklessValues) {
-        return lower(model, position, clocklessValues, false);
+        return lower(model, position, clocklessValues, AnchorMode.LOWER_ALL);
     }
 
     /**
@@ -94,11 +98,22 @@ public final class ToCore {
      */
     public static Model temporalCore(Model model, Function<SourceSpan, Position> position,
             Set<SourceSpan> clocklessValues) {
-        return lower(model, position, clocklessValues, true);
+        return lower(model, position, clocklessValues, AnchorMode.RETAIN_ALL);
+    }
+
+    /**
+     * Lower rich constructs for Alloy, retaining {@code finally} anchors everywhere
+     * (so lifetime-end detection is not cancelled by parent death via {@code X}) and
+     * retaining both anchors inside nested assertions (so they bind to the nested
+     * context clafer rather than {@code root}).
+     */
+    public static Model alloyCore(Model model, Function<SourceSpan, Position> position,
+            Set<SourceSpan> clocklessValues) {
+        return lower(model, position, clocklessValues, AnchorMode.ALLOY);
     }
 
     private static Model lower(Model model, Function<SourceSpan, Position> position,
-            Set<SourceSpan> clocklessValues, boolean retainAnchors) {
+            Set<SourceSpan> clocklessValues, AnchorMode anchorMode) {
         ToCore lowering = new ToCore(model.options().traceLength().isPresent(), position, clocklessValues);
         Model m = model;
         Set<String> taken = taken(m);
@@ -108,10 +123,12 @@ public final class ToCore {
         m = lowering.lowerEnums(m);
         m = lowering.lowerFinality(m);
         m = lowering.lowerInitial(m);
-        if (!retainAnchors) m = lowering.lowerAnchors(m);
+        if (anchorMode != AnchorMode.RETAIN_ALL) {
+            m = lowering.lowerAnchors(m, anchorMode == AnchorMode.ALLOY);
+        }
         m = lowering.lowerTopLevelBounds(m);
-        return new Model(m.span(), new Options(!retainAnchors, m.options().traceLength()), m.elements(), m.objectives(),
-                m.assertions());
+        return new Model(m.span(), new Options(anchorMode == AnchorMode.LOWER_ALL, m.options().traceLength()),
+                m.elements(), m.objectives(), m.assertions());
     }
 
     /**
@@ -189,6 +206,8 @@ public final class ToCore {
             case Unary x -> new Unary(x.span(), x.op(), t.apply(x.arg()));
             case Binary x -> new Binary(x.span(), x.op(), x.operands().stream().map(t).toList());
             case IfThenElse x -> new IfThenElse(x.span(), t.apply(x.condition()), t.apply(x.then()), t.apply(x.otherwise()));
+            case FilteredAggregate a -> new FilteredAggregate(a.span(), a.product(), a.local(),
+                    t.apply(a.domain()), t.apply(a.filter()), t.apply(a.body()));
             case Quantified x -> new Quantified(x.span(), x.quantifier(), x.decls().stream()
                     .map(d -> new Decl(d.span(), d.disjoint(), d.locals(), t.apply(d.set()))).toList(), t.apply(x.body()));
             case QuantifiedSet x -> new QuantifiedSet(x.span(), x.quantifier(), t.apply(x.set()));
@@ -496,6 +515,8 @@ public final class ToCore {
             case Unary x -> new Unary(x.span(), x.op(), t.apply(x.arg()));
             case Binary x -> new Binary(x.span(), x.op(), x.operands().stream().map(t).toList());
             case IfThenElse x -> new IfThenElse(x.span(), t.apply(x.condition()), t.apply(x.then()), t.apply(x.otherwise()));
+            case FilteredAggregate a -> new FilteredAggregate(a.span(), a.product(), a.local(),
+                    t.apply(a.domain()), t.apply(a.filter()), t.apply(a.body()));
             case Quantified x -> new Quantified(x.span(), x.quantifier(), x.decls().stream()
                     .map(d -> new Decl(d.span(), d.disjoint(), d.locals(), t.apply(d.set()))).toList(), t.apply(x.body()));
             case QuantifiedSet x -> new QuantifiedSet(x.span(), x.quantifier(), t.apply(x.set()));
@@ -842,20 +863,45 @@ public final class ToCore {
     // ------------------------------------------------------------------
     // 7. Anchors
     // ------------------------------------------------------------------
-    private Model lowerAnchors(Model m) {
-        return new Model(m.span(), m.options(), lowerAnchors(m.elements(), true),
-                m.objectives().stream().map(o -> new Objective(o.span(), o.maximize(), anchors(o.exp(), true))).toList(),
-                m.assertions().stream().map(a -> new Assertion(a.span(), anchors(a.exp(), true), a.origin())).toList());
+    private Model lowerAnchors(Model m, boolean retainFinally) {
+        return new Model(m.span(), m.options(), lowerAnchors(m.elements(), true, retainFinally),
+                m.objectives().stream().map(o -> new Objective(o.span(), o.maximize(),
+                        anchors(o.exp(), true, false, retainFinally))).toList(),
+                m.assertions().stream().map(a -> {
+                    boolean nested = retainFinally && isNestedAssertion(a);
+                    return new Assertion(a.span(),
+                            anchors(a.exp(), !nested, nested, retainFinally), a.origin());
+                }).toList());
     }
 
-    private List<Element> lowerAnchors(List<Element> elements, boolean topLevel) {
+    private static boolean isNestedAssertion(Assertion a) {
+        if (a.exp() instanceof Quantified q && q.quantifier() == Quantifier.ALL && q.decls().size() == 1
+                && q.span().equals(a.span())) {
+            Decl d = q.decls().getFirst();
+            return !d.disjoint() && d.locals().size() == 1 && d.locals().getFirst().text().matches("this_+")
+                    && d.span().equals(a.span()) && hasPathName(d.set());
+        }
+        return false;
+    }
+
+    private static boolean hasPathName(Exp e) {
+        return switch (e) {
+            case NameExp ignored -> true;
+            case Join j when j.right() instanceof NameExp -> hasPathName(j.left());
+            default -> false;
+        };
+    }
+
+    private List<Element> lowerAnchors(List<Element> elements, boolean topLevel, boolean retainFinally) {
         List<Element> out = new ArrayList<>();
         for (Element e : elements) {
             out.add(switch (e) {
-                case Constraint c -> new Constraint(c.span(), anchors(c.exp(), topLevel), c.origin());
-                case ClaferDecl c -> withElements(c, lowerAnchors(c.elements(), false));
+                case Constraint c -> new Constraint(c.span(),
+                        anchors(c.exp(), topLevel, false, retainFinally), c.origin());
+                case ClaferDecl c -> withElements(c, lowerAnchors(c.elements(), false, retainFinally));
                 case RootBlock r -> new RootBlock(r.span(), r.constraints().stream()
-                        .map(c -> new Constraint(c.span(), anchors(c.exp(), true), c.origin())).toList());
+                        .map(c -> new Constraint(c.span(),
+                                anchors(c.exp(), true, false, retainFinally), c.origin())).toList());
                 default -> e;
             });
         }
@@ -865,10 +911,10 @@ public final class ToCore {
     /**
      * The anchors of a constraint as guards on the birth or the death of the
      * context instance, as the source semantics reads them
-     * (kbak/clafer-semantics#200, {@code Formula.denote}).
+     * (gsdlab/clafer-semantics#200, {@code Formula.denote}).
      */
-    private static Exp anchors(Exp exp, boolean topLevel) {
-        return signed(exp, true, topLevel);
+    private static Exp anchors(Exp exp, boolean topLevel, boolean retainInitial, boolean retainFinally) {
+        return signed(exp, true, topLevel, retainInitial, retainFinally);
     }
 
     /**
@@ -886,54 +932,71 @@ public final class ToCore {
      * formula, is a term: their anchors are positive guards, under classical
      * negation.
      */
-    private static Exp signed(Exp e, boolean positive, boolean topLevel) {
+    private static Exp signed(Exp e, boolean positive, boolean topLevel,
+            boolean retainInitial, boolean retainFinally) {
         switch (e) {
             case Call c when c.isLet() -> {
                 return new Call(c.span(), c.function(), List.of(c.args().getFirst(),
-                        signed(c.args().get(1), true, topLevel), signed(c.args().get(2), positive, topLevel)));
+                        signed(c.args().get(1), true, topLevel, retainInitial, retainFinally),
+                        signed(c.args().get(2), positive, topLevel, retainInitial, retainFinally)));
             }
             case Anchor a -> {
+                Exp body = signed(a.body(), positive, topLevel, retainInitial, retainFinally);
+                if (retainAnchor(a, retainInitial, retainFinally)) {
+                    return new Anchor(a.span(), a.initially(), body);
+                }
                 Exp guard = a.initially() ? birth(a.span(), topLevel) : death(a.span(), topLevel);
-                return bin(a.span(), positive ? BinaryOp.IMPLIES : BinaryOp.AND, guard, signed(a.body(), positive, topLevel));
+                return bin(a.span(), positive ? BinaryOp.IMPLIES : BinaryOp.AND, guard, body);
             }
             case Unary u when u.op() == UnaryOp.NOT ->
-                    { return new Unary(u.span(), u.op(), signed(u.arg(), !positive, topLevel)); }
+                    { return new Unary(u.span(), u.op(),
+                            signed(u.arg(), !positive, topLevel, retainInitial, retainFinally)); }
             case Binary b when b.op() == BinaryOp.IMPLIES && b.operands().size() == 2 ->
-                    { return bin(b.span(), b.op(), signed(b.operands().get(0), !positive, topLevel),
-                            signed(b.operands().get(1), positive, topLevel)); }
-            case Binary b when (b.op() == BinaryOp.IFF || b.op() == BinaryOp.XOR) && b.operands().size() == 2 && anchored(b) -> {
+                    { return bin(b.span(), b.op(),
+                            signed(b.operands().get(0), !positive, topLevel, retainInitial, retainFinally),
+                            signed(b.operands().get(1), positive, topLevel, retainInitial, retainFinally)); }
+            case Binary b when (b.op() == BinaryOp.IFF || b.op() == BinaryOp.XOR) && b.operands().size() == 2
+                    && anchored(b, retainInitial, retainFinally) -> {
                 SourceSpan span = b.span();
                 Exp x = b.operands().get(0);
                 Exp y = b.operands().get(1);
                 return signed(b.op() == BinaryOp.IFF
                         ? bin(span, BinaryOp.AND, bin(span, BinaryOp.IMPLIES, x, y), bin(span, BinaryOp.IMPLIES, y, x))
                         : bin(span, BinaryOp.OR, bin(span, BinaryOp.AND, x, neg(span, y)), bin(span, BinaryOp.AND, neg(span, x), y)),
-                        positive, topLevel);
+                        positive, topLevel, retainInitial, retainFinally);
             }
+            case FilteredAggregate a -> { return classical(a, topLevel, retainInitial, retainFinally); }
             case IfThenElse i when !formula(i) -> {
-                return classical(i, topLevel);
+                return classical(i, topLevel, retainInitial, retainFinally);
             }
-            case IfThenElse i when anchored(i) -> {
+            case IfThenElse i when anchored(i, retainInitial, retainFinally) -> {
                 SourceSpan span = i.span();
                 return signed(bin(span, BinaryOp.AND, bin(span, BinaryOp.IMPLIES, i.condition(), i.then()),
-                        bin(span, BinaryOp.IMPLIES, neg(span, i.condition()), i.otherwise())), positive, topLevel);
+                        bin(span, BinaryOp.IMPLIES, neg(span, i.condition()), i.otherwise())),
+                        positive, topLevel, retainInitial, retainFinally);
             }
             case Quantified q when q.quantifier() == Quantifier.NO ->
-                    { return new Quantified(q.span(), q.quantifier(), q.decls(), signed(q.body(), !positive, topLevel)); }
+                    { return new Quantified(q.span(), q.quantifier(), q.decls(),
+                            signed(q.body(), !positive, topLevel, retainInitial, retainFinally)); }
             case Quantified q when q.quantifier() == Quantifier.ONE || q.quantifier() == Quantifier.LONE ->
-                    { return new Quantified(q.span(), q.quantifier(), q.decls(), classical(q.body(), topLevel)); }
+                    { return new Quantified(q.span(), q.quantifier(), q.decls(),
+                            classical(q.body(), topLevel, retainInitial, retainFinally)); }
             default -> {
-                return mapChildren(e, x -> signed(x, positive, topLevel));
+                return mapChildren(e, x -> signed(x, positive, topLevel, retainInitial, retainFinally));
             }
         }
+    }
+
+    private static boolean retainAnchor(Anchor a, boolean retainInitial, boolean retainFinally) {
+        return a.initially() ? retainInitial : retainFinally;
     }
 
     /**
      * The anchors as positive guards, under classical negation: in the body
      * of {@code one} and {@code lone}.
      */
-    private static Exp classical(Exp exp, boolean topLevel) {
-        return transform(exp, e -> e instanceof Anchor a
+    private static Exp classical(Exp exp, boolean topLevel, boolean retainInitial, boolean retainFinally) {
+        return transform(exp, e -> e instanceof Anchor a && !retainAnchor(a, retainInitial, retainFinally)
                 ? bin(a.span(), BinaryOp.IMPLIES, a.initially() ? birth(a.span(), topLevel) : death(a.span(), topLevel), a.body())
                 : e);
     }
@@ -980,6 +1043,9 @@ public final class ToCore {
             case Quantified q -> true;
             case QuantifiedSet q -> true;
             case Connected c -> true;
+            case Call c -> c.isLet() ? formula(c.args().get(2))
+                    : c.function().equals("prefix") || c.function().equals("suffix")
+                            || BitVec.isComparisonCall(c.function());
             case Unary u -> u.op() == UnaryOp.NOT;
             case Binary b -> switch (b.op()) {
                 case AND, OR, IMPLIES, IFF, XOR, LT, LE, GT, GE, EQ, NE, IN, NOT_IN -> true;
@@ -990,16 +1056,16 @@ public final class ToCore {
         };
     }
 
-    private static boolean anchored(Exp e) {
-        return containsAnchor(e);
+    private static boolean anchored(Exp e, boolean retainInitial, boolean retainFinally) {
+        return containsLoweredAnchor(e, retainInitial, retainFinally);
     }
 
-    private static boolean containsAnchor(Node node) {
-        if (node instanceof Anchor) {
+    private static boolean containsLoweredAnchor(Node node, boolean retainInitial, boolean retainFinally) {
+        if (node instanceof Anchor a && !retainAnchor(a, retainInitial, retainFinally)) {
             return true;
         }
         for (Node child : Core.children(node)) {
-            if (containsAnchor(child)) {
+            if (containsLoweredAnchor(child, retainInitial, retainFinally)) {
                 return true;
             }
         }

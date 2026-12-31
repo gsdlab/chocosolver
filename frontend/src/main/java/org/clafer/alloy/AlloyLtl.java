@@ -9,9 +9,14 @@ import static org.clafer.alloy.Concat.filterNull;
 import static org.clafer.alloy.Concat.flatten;
 import static org.clafer.alloy.Concat.plus;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -59,10 +64,10 @@ final class AlloyLtl {
     static final String parentIdent = "parent";
 
     /**
-     * The generated code, and the map from its positions to the parts of the
-     * model.
+     * The generated code, the map from its positions to the parts of the
+     * model, and the distinct Alloy assertion names assigned to each assertion.
      */
-    record Result(String code, List<Mapping> mapping) {
+    record Result(String code, List<Mapping> mapping, Map<PExp, String> assertionNames) {
     }
 
     /**
@@ -85,9 +90,11 @@ final class AlloyLtl {
     private final Set<String> statics;
     private final Set<String> staticRefs;
     private final Set<String> enumLiterals;
+    private final Map<PExp, String> assertionNames;
 
     private AlloyLtl(boolean validate, Map<String, IClafer> uidIClaferMap, List<IClafer> allClafers,
-            String forScopes, Set<String> statics, Set<String> staticRefs, Set<String> enumLiterals, boolean staticModel) {
+            String forScopes, Set<String> statics, Set<String> staticRefs, Set<String> enumLiterals,
+            boolean staticModel, Map<PExp, String> assertionNames) {
         this.validate = validate;
         this.uidIClaferMap = uidIClaferMap;
         this.allClafers = allClafers;
@@ -96,6 +103,7 @@ final class AlloyLtl {
         this.statics = statics;
         this.staticRefs = staticRefs;
         this.enumLiterals = enumLiterals;
+        this.assertionNames = assertionNames;
     }
 
     /**
@@ -138,16 +146,19 @@ final class AlloyLtl {
         if (!staticModel) parts.add(tl + " steps");
         String forScopes = "for 1" + (parts.isEmpty() ? "" : " but " + String.join(", ", parts));
         new AlloyLet(map, scopes).lower(root);
-        AlloyLtl genEnv = new AlloyLtl(validate, map, clafers, forScopes, statics, staticRefs, literals, staticModel);
+        Map<PExp, String> assertionNames = assertionNames(root);
+        AlloyLtl genEnv = new AlloyLtl(validate, map, clafers, forScopes, statics, staticRefs, literals,
+                staticModel, assertionNames);
         List<Concat> cs = new ArrayList<>();
         for (IClafer c : nested) {
             cs.add(genEnv.genClafer(c));
         }
+        cs.addAll(genEnv.genRecursiveContainmentAcyclicity());
         Concat output = plus(genEnv.header(escapes), cconcat(cs));
         String code = flatten(output);
         List<Mapping> mapping = mapLineCol(output, code).stream()
                 .filter(e -> e.trace() != NoTrace.NoTrace).toList();
-        return new Result(code, mapping);
+        return new Result(code, mapping, assertionNames);
     }
 
     static List<IClafer> nestedClafers(IClafer c) {
@@ -262,6 +273,97 @@ final class AlloyLtl {
             }
         }
         return out;
+    }
+
+    /**
+     * Enforces acyclic (and therefore rooted, in a finite model where every live
+     * non-root instance has a live containment parent) containment for every
+     * strongly connected component of containment and inheritance edges.
+     * Non-recursive models have no cyclic containment SCCs and emit nothing.
+     */
+    private List<Concat> genRecursiveContainmentAcyclicity() {
+        Map<String, List<String>> graph = new LinkedHashMap<>();
+        for (IClafer c : allClafers) {
+            graph.put(c.uid, new ArrayList<>());
+        }
+        List<IClafer> concreteContained = new ArrayList<>();
+        for (IClafer c : allClafers) {
+            if (c.superUid != null && graph.containsKey(c.superUid)) {
+                graph.get(c.uid).add(c.superUid);
+            }
+            if (hasContainment(c) && !c.isAbstract && !isEnumLiteral(c)) {
+                IClafer parent = parentOf(c).orElse(null);
+                if (parent != null && !isRoot(parent) && graph.containsKey(parent.uid)) {
+                    graph.get(parent.uid).add(c.uid);
+                    concreteContained.add(c);
+                }
+            }
+        }
+        if (concreteContained.isEmpty()) {
+            return List.of();
+        }
+        // Tarjan's SCC algorithm in deterministic model order.
+        Map<String, Integer> index = new HashMap<>();
+        Map<String, Integer> lowlink = new HashMap<>();
+        Set<String> onStack = new HashSet<>();
+        Deque<String> stack = new ArrayDeque<>();
+        int[] nextIndex = {0};
+        Map<String, Integer> sccOf = new HashMap<>();
+        int[] sccCount = {0};
+        for (String start : graph.keySet()) {
+            if (!index.containsKey(start)) {
+                tarjanScc(start, graph, index, lowlink, onStack, stack, nextIndex, sccOf, sccCount);
+            }
+        }
+        Map<Integer, List<String>> relsByScc = new LinkedHashMap<>();
+        for (IClafer c : concreteContained) {
+            IClafer parent = parentOf(c).orElseThrow();
+            Integer pScc = sccOf.get(parent.uid);
+            Integer cScc = sccOf.get(c.uid);
+            if (pScc != null && pScc.equals(cScc)) {
+                relsByScc.computeIfAbsent(pScc, k -> new ArrayList<>()).add("@" + genRelName(c.uid));
+            }
+        }
+        if (relsByScc.isEmpty()) {
+            return List.of();
+        }
+        List<Concat> facts = new ArrayList<>(relsByScc.size());
+        for (List<String> rels : relsByScc.values()) {
+            String union = rels.size() == 1 ? rels.getFirst() : "(" + String.join(" + ", rels) + ")";
+            String body = "no (iden & ^" + union + ")";
+            facts.add(mkFact(cs(staticModel ? body : "always (" + body + ")")));
+        }
+        return facts;
+    }
+
+    private static void tarjanScc(String v, Map<String, List<String>> graph,
+            Map<String, Integer> index, Map<String, Integer> lowlink,
+            Set<String> onStack, Deque<String> stack, int[] nextIndex,
+            Map<String, Integer> sccOf, int[] sccCount) {
+        index.put(v, nextIndex[0]);
+        lowlink.put(v, nextIndex[0]);
+        nextIndex[0]++;
+        stack.push(v);
+        onStack.add(v);
+        for (String w : graph.getOrDefault(v, List.of())) {
+            if (!index.containsKey(w)) {
+                tarjanScc(w, graph, index, lowlink, onStack, stack, nextIndex, sccOf, sccCount);
+                lowlink.put(v, Math.min(lowlink.get(v), lowlink.get(w)));
+            } else if (onStack.contains(w)) {
+                lowlink.put(v, Math.min(lowlink.get(v), index.get(w)));
+            }
+        }
+        if (lowlink.get(v).equals(index.get(v))) {
+            int id = sccCount[0]++;
+            while (true) {
+                String w = stack.pop();
+                onStack.remove(w);
+                sccOf.put(w, id);
+                if (w.equals(v)) {
+                    break;
+                }
+            }
+        }
     }
 
     private List<IClafer> concreteSubs(IClafer c) {
@@ -409,7 +511,7 @@ final class AlloyLtl {
     static boolean isPrimitive(String name) {
         return switch (name) {
             case "string", "int", "integer", "decimal", "double", "real" -> true;
-            default -> false;
+            default -> org.clafer.frontend.BitVec.isTypeName(name);
         };
     }
 
@@ -426,13 +528,27 @@ final class AlloyLtl {
 
     /**
      * The type of a field for the target of a reference: a union of targets
-     * is the union of their signatures, since a field declaration cannot name
-     * another signature's field.
+     * is the union of their signatures. Difference and intersection are bounded
+     * by their left operand; the generated membership constraint enforces the
+     * exact target in each state. Field declarations cannot use alive_ functions.
      */
     private String targetType(IClafer c, PExp pexp) {
         PExp target = getTarget(pexp);
         if (target.exp() instanceof IClaferId id) {
             return isPrimitive(id.sident()) ? "Int" : id.sident();
+        }
+        if (target.exp() instanceof IFunExp f && f.exps().size() == 2
+                && (f.op().equals("--") || f.op().equals("**"))) {
+            return targetType(c, f.exps().getFirst());
+        }
+        // Field bounds cannot use the arithmetic function calls used in formulas.
+        // In particular, genPExp rewrites a negative literal to -1.mul[abs(value)].
+        if (target.exp() instanceof IInt i) {
+            return Long.toString(i.value());
+        }
+        if (target.exp() instanceof IFunExp f && f.op().equals(iMin)
+                && f.exps().size() == 1 && f.exps().getFirst().exp() instanceof IInt i) {
+            return Long.toString(-i.value());
         }
         if (target.exp() instanceof IFunExp f && f.op().equals("++")) {
             return f.exps().stream().map(p -> targetType(c, p)).collect(Collectors.joining(" + "));
@@ -445,6 +561,12 @@ final class AlloyLtl {
             return f.exps().get(1);
         }
         return x;
+    }
+
+    private static boolean hasSetRestriction(PExp target) {
+        return target != null && target.exp() instanceof IFunExp f
+                && (f.op().equals("--") || f.op().equals("**")
+                || f.exps().stream().anyMatch(AlloyLtl::hasSetRestriction));
     }
 
     /**
@@ -482,7 +604,13 @@ final class AlloyLtl {
         if (c.reference != null) {
             refConsts.add(cs("one this.@" + genRefName(uid)));
             String target = refType(c);
-            if (!target.equals("Int") && findIClafer(target) != null) {
+            // AlloyInput consumes the frontend's target constraint to recover
+            // reference.ref(). The field bound is only an upper bound for --/**,
+            // so enforce the exact expression here, including temporal membership.
+            if (hasSetRestriction(c.reference.ref())) {
+                refConsts.add(cconcat(cs("this.@" + genRefName(uid) + " in ("),
+                        genPExp(List.of(c.uid), c.reference.ref()), cs(")")));
+            } else if (!target.equals("Int") && findIClafer(target) != null) {
                 refConsts.add(cs("this.@" + genRefName(uid) + " in " + aliveName(target)));
             }
             inheritedReference(c).ifPresent(s -> refConsts.add(
@@ -516,7 +644,7 @@ final class AlloyLtl {
             facts.addAll(childCards(c2));
         }
         for (IElement e : c.elements) {
-            if (e instanceof IConstraint k && k.isHard() && !finalityOfLiteral(c, k.origin())) {
+            if (e instanceof IConstraint k && k.isHard() && !redundantFinality(c, k)) {
                 facts.add(new Fact(new IrPExp(k.pexp().pid()), genPExp(List.of(c.uid), k.pexp())));
             }
         }
@@ -524,9 +652,24 @@ final class AlloyLtl {
                 cs(" }"))).toList();
     }
 
-    private boolean finalityOfLiteral(IClafer c, Optional<Ir.Origin> o) {
-        return isEnumLiteral(c) && o.map(x -> List.of("final", "finalref", "finaltarget").contains(x.construct()))
-                .orElse(false);
+    private boolean redundantFinality(IClafer c, IConstraint constraint) {
+        String origin = constraint.origin().map(Ir.Origin::construct).orElse("");
+        if (!origin.equals("final") && !origin.equals("finalref")) return false;
+        // Static containment fixes presence, but an inherited reference can still be mutable.
+        // finaltarget constrains target lifetime and must survive even for a static reference.
+        return isStatic(c) && (!containsDref(constraint.pexp())
+                || c.reference != null && staticRefs.contains(c.uid));
+    }
+
+    private static boolean containsDref(PExp p) {
+        return switch (p.exp()) {
+            case IClaferId id -> !id.local() && id.sident().equals("dref");
+            case IFunExp f -> f.exps().stream().anyMatch(AlloyLtl::containsDref);
+            case IDeclPExp q -> containsDref(q.bpexp())
+                    || q.oDecls().stream().anyMatch(d -> containsDref(d.body()));
+            case ILet l -> containsDref(l.value()) || containsDref(l.body());
+            case IInt i -> false;
+        };
     }
 
     private static List<Fact> childCards(IClafer c) {
@@ -621,13 +764,39 @@ final class AlloyLtl {
     }
 
     private Concat mkAssert(IClafer c, PExp pexp) {
-        Concat name = cs(assertionName(pexp));
+        Concat name = cs(assertionNames.getOrDefault(pexp, assertionName(pexp)));
         return cconcat(cs("assert "), name, cs(" { "), forEveryInstance(c, genPExp(List.of(c.uid), pexp)),
                 cs(" }\n"), cs("check "), name, cs(" "), cs(forScopes), cs("\n\n"));
     }
 
     static String assertionName(PExp pexp) {
         return "assertAt_" + pexp.inPos().line() + "_" + pexp.inPos().column();
+    }
+
+    /**
+     * Assigns a distinct Alloy assertion name to every assertion in {@code root}.
+     * The first assertion at a source position keeps {@code assertAt_<line>_<col>};
+     * additional assertions sharing that position (e.g. expanded from a static loop
+     * or template) get {@code assertAt_<line>_<col>_2}, {@code _3}, etc.
+     */
+    static Map<PExp, String> assertionNames(IClafer root) {
+        Map<PExp, String> names = new IdentityHashMap<>();
+        Map<String, Integer> counts = new HashMap<>();
+        collectAssertionNames(root, names, counts);
+        return names;
+    }
+
+    private static void collectAssertionNames(IClafer c, Map<PExp, String> names, Map<String, Integer> counts) {
+        for (IElement e : c.elements) {
+            if (e instanceof IConstraint k && !k.isHard()) {
+                PExp p = k.pexp();
+                String base = assertionName(p);
+                int count = counts.merge(base, 1, Integer::sum);
+                names.put(p, count == 1 ? base : base + "_" + count);
+            } else if (e instanceof IClafer sub) {
+                collectAssertionNames(sub, names, counts);
+            }
+        }
     }
 
     /**
@@ -778,7 +947,11 @@ final class AlloyLtl {
     // expressions; the head of the path is the UID of the context clafer
     // ----------------------------------------------------------------------
     private Concat genPExp(List<String> resPath, PExp x) {
-        return genPExp2(resPath, adjustPExp(resPath, pushNegations(true, x)));
+        return genPExp2(resPath, adjustPExp(resPath, pushNegations(true, x)), false);
+    }
+
+    private Concat genPExpRaw(List<String> resPath, PExp x) {
+        return genPExp2(resPath, adjustPExp(resPath, x), true);
     }
 
     private static final String iNot = "!";
@@ -809,7 +982,7 @@ final class AlloyLtl {
 
     private static final List<String> ltlOps = List.of(iW, iU, iX, iG, iF, iInitially, iFinally, iPrevious, iOnce,
             iHistorically, iSince, iTriggered);
-    private static final List<String> unOps = List.of(iNot, "#", iMin, "max", "min", "maximize", "minimize",
+    private static final List<String> unOps = List.of(iNot, "#", iMin, "~", "^", "max", "min", "maximize", "minimize",
             iSumSet, iProdSet, iX, iF, iG, iInitially, iFinally, iPrevious, iOnce, iHistorically, iWeakPrevious);
     private static final List<String> logBinOps = List.of(iIff, iImpl, iOr, iXor, iAnd, iU, iW, iSince, iTriggered);
     private static final List<String> relBinOps = List.of("<", ">", "=", "<=", ">=", "!=", "in", "not in");
@@ -828,6 +1001,7 @@ final class AlloyLtl {
         if (x.exp() instanceof IFunExp f) {
             String op = f.op();
             List<PExp> es = f.exps();
+            if (op.equals("$let")) return mk(x, op, es.get(0), es.get(1), push.apply(es.get(2)));
             if (es.size() == 1) {
                 PExp a = es.get(0);
                 if (op.equals(iNot)) {
@@ -931,20 +1105,22 @@ final class AlloyLtl {
 
     static boolean hasTemporal(PExp p) {
         return switch (p.exp()) {
-            case IFunExp f -> !f.op().equals("$value") && (f.op().equals(iFinally) || f.op().equals(iWeakPrevious) || ltlOps.contains(f.op())
-                    || f.exps().stream().anyMatch(AlloyLtl::hasTemporal));
+            case IFunExp f -> !f.op().equals("$value") && !f.op().equals("$raw")
+                    && (f.op().equals(iFinally) || f.op().equals(iWeakPrevious) || ltlOps.contains(f.op())
+                            || f.exps().stream().anyMatch(AlloyLtl::hasTemporal));
             case IDeclPExp d -> hasTemporal(d.bpexp());
             default -> false;
         };
     }
 
-    private Concat genPExp2(List<String> resPath, PExp p) {
+    private Concat genPExp2(List<String> resPath, PExp p, boolean raw) {
         IType iType = p.type();
         IExp exp = p.exp();
         switch (exp) {
             case IDeclPExp d -> {
-                List<Concat> decls = d.oDecls().stream().map(x -> genDecl(resPath, x)).toList();
-                Concat body = genPExp2(resPath, d.bpexp());
+                List<Concat> decls = d.oDecls().stream().map(x -> genDecl(resPath, x, raw)).toList();
+                boolean bodyRaw = raw || d.quant() == Ir.Quantifier.ONE || d.quant() == Ir.Quantifier.LONE;
+                Concat body = genPExp2(resPath, d.bpexp(), bodyRaw);
                 // some (c => a else b) must quantify the conditional's value.
                 if (d.bpexp().exp() instanceof IFunExp f && f.op().equals(iIfThenElse)) body = brArg(body);
                 return cat(new IrPExp(p.pid()), List.of(cs(genQuant(d.quant())), cs(" "),
@@ -953,12 +1129,18 @@ final class AlloyLtl {
             }
             case IClaferId id -> {
                 String sid = id.sident();
+                if (id.local()) {
+                    return cs(sid);
+                }
                 switch (sid) {
                     case "integer", "int", "string" -> {
                         return cs("Int");
                     }
                     case "noclafer" -> {
                         return cs("none");
+                    }
+                    case "iden" -> {
+                        return cs("iden");
                     }
                     case "dref" -> {
                         if (iType instanceof TMap m && m.so() instanceof TClafer c && !c.hi().isEmpty()) {
@@ -968,9 +1150,6 @@ final class AlloyLtl {
                     }
                     default -> {
                     }
-                }
-                if (id.local()) {
-                    return cs(sid);
                 }
                 if (!sid.isEmpty() && "~@(".indexOf(sid.charAt(0)) >= 0) {
                     return cs(sid);
@@ -991,7 +1170,8 @@ final class AlloyLtl {
                 return cs(sid2);
             }
             case IFunExp f -> {
-                return genIFunExp(p.pid(), resPath, transformExp(f));
+                boolean childRaw = raw || (f.op().equals(iIfThenElse) && iType != TPrim.TBoolean);
+                return genIFunExp(p.pid(), resPath, transformExp(f), childRaw);
             }
             case ILet ignored -> throw new IllegalStateException("Unlowered let capture");
             case IInt i -> {
@@ -1023,7 +1203,7 @@ final class AlloyLtl {
 
     private static String appearsNow(List<String> resPath) {
         if (!resPath.isEmpty() && !resPath.get(0).equals(rootIdent)) {
-            return "not before this in " + aliveName(resPath.get(0));
+            return "some " + thisAlive(resPath) + " and not before some " + thisAlive(resPath);
         }
         return "not before some " + rootIdent;
     }
@@ -1045,7 +1225,7 @@ final class AlloyLtl {
                 return new IFunExp(iOr, List.of(new PExp(TPrim.TBoolean, "", null, new IFunExp(iG, List.of(e1))),
                         new PExp(TPrim.TBoolean, "", null, new IFunExp(iU, exps))));
             }
-            if (op.equals(iJoin) && e1.exp() instanceof IClaferId a && e2.exp() instanceof IClaferId b
+            if (op.equals(iJoin) && e1.exp() instanceof IClaferId a && !a.local() && e2.exp() instanceof IClaferId b
                     && a.sident().equals(thisIdent) && b.sident().startsWith("~")) {
                 return new IFunExp(op, List.of(e1.withType(new TClafer(List.of())), e2));
             }
@@ -1053,41 +1233,52 @@ final class AlloyLtl {
         return x;
     }
 
-    private Concat genIFunExp(Object pid, List<String> resPath, IFunExp f) {
+    private Concat genIFunExp(Object pid, List<String> resPath, IFunExp f, boolean raw) {
         String op = f.op();
         List<PExp> exps = f.exps();
         IrTrace trace = new IrPExp(pid);
-        if (op.equals("$value")) return brArg(genPExp(resPath, exps.getFirst()));
-        if (op.equals("$comprehension")) return cconcat(cs("{"), genPExp2(resPath, exps.get(0)),
-                cs(" : "), genPExp2(resPath, exps.get(1)), cs(" | "), genPExp(resPath, exps.get(2)), cs("}"));
-        if (op.equals("$guard")) return genIFunExp(pid, resPath, new IFunExp(iImpl, exps));
+        if (op.equals("$raw")) return genPExp2(resPath, exps.getFirst(), true);
+        if (op.equals("$let")) return cat(trace, List.of(cs("(let "), genPExp2(resPath, exps.get(0), raw),
+                cs(" = "), genPExp2(resPath, exps.get(1), raw), cs(" | "), genPExp2(resPath, exps.get(2), raw), cs(")")));
+        if (op.equals("$value")) return brArg(raw ? genPExpRaw(resPath, exps.getFirst()) : genPExp(resPath, exps.getFirst()));
+        if (op.equals("$sum")) return cconcat(cs("(sum "), genPExp2(resPath, exps.get(0), true),
+                cs(" : "), genPExp2(resPath, exps.get(1), true), cs(" | "),
+                genPExpRaw(resPath, exps.get(2)), cs(")"));
+        if (op.equals("$comprehension")) return cconcat(cs("{"), genPExp2(resPath, exps.get(0), raw),
+                cs(" : "), genPExp2(resPath, exps.get(1), raw), cs(" | "),
+                raw ? genPExpRaw(resPath, exps.get(2)) : genPExp(resPath, exps.get(2)), cs("}"));
+        if (op.equals("$guard")) return genIFunExp(pid, resPath, new IFunExp(iImpl, exps), raw);
+        if (op.equals("$parentRel") && exps.size() == 1 && exps.get(0).exp() instanceof IClaferId cid) {
+            String u = cid.sident();
+            return cat(trace, List.of(cs("(" + aliveName(u) + " <: " + parentRel(u) + ")")));
+        }
         if (op.equals("min") && exps.size() == 1) {
-            return cat(trace, List.of(cs("min["), genPExp2(resPath, exps.get(0)), cs("]")));
+            return cat(trace, List.of(cs("min["), genPExp2(resPath, exps.get(0), raw), cs("]")));
         }
         if (op.equals("max") && exps.size() == 1) {
-            return cat(trace, List.of(cs("max["), genPExp2(resPath, exps.get(0)), cs("]")));
+            return cat(trace, List.of(cs("max["), genPExp2(resPath, exps.get(0), raw), cs("]")));
         }
-        if (exps.size() == 2 && exps.get(0).exp() instanceof IClaferId id) {
+        if (exps.size() == 2 && exps.get(0).exp() instanceof IClaferId id && !id.local()) {
             if (op.equals(iJoin) && id.sident().equals(thisIdent)) {
-                return cat(trace, List.of(cs("this."), optBrArg(resPath, exps.get(1))));
+                return cat(trace, List.of(cs("this."), optBrArg(resPath, exps.get(1), raw)));
             }
             if (op.equals(iJoin) && id.sident().equals(rootIdent)) {
-                return genPExp2(resPath, exps.get(1));
+                return genPExp2(resPath, exps.get(1), raw);
             }
         }
         if (exps.size() == 1) {
             PExp e1 = exps.get(0);
             Optional<String> pe = parentExists(resPath);
             if (op.equals(iInitially)) {
-                return cat(trace, List.of(cs("(" + appearsNow(resPath) + ") implies "), brArg(genPExp2(resPath, e1))));
+                return cat(trace, List.of(cs("(" + appearsNow(resPath) + ") implies "), brArg(genPExp2(resPath, e1, raw))));
             }
             if (op.equals(iFinally)) {
                 return cat(trace, List.of(cs("(some " + thisAlive(resPath) + " and after no " + thisAlive(resPath)
-                        + ") implies "), brArg(genPExp2(resPath, e1))));
+                        + ") implies "), brArg(genPExp2(resPath, e1, raw))));
             }
             if (pe.isPresent()) {
                 String p = pe.get();
-                Concat e = brArg(genPExp2(resPath, e1));
+                Concat e = brArg(genPExp2(resPath, e1, raw));
                 switch (op) {
                     case iX:
                         return cat(trace, List.of(cs("after (not " + p + " or "), e, cs(")")));
@@ -1107,7 +1298,7 @@ final class AlloyLtl {
                         break;
                 }
             } else if (op.equals(iWeakPrevious)) {
-                return cat(trace, List.of(cs("not before not "), brArg(genPExp2(resPath, e1))));
+                return cat(trace, List.of(cs("not before not "), brArg(genPExp2(resPath, e1, raw))));
             }
         }
         if (exps.size() == 2) {
@@ -1116,24 +1307,24 @@ final class AlloyLtl {
                 String p = pe.get();
                 switch (op) {
                     case iU:
-                        return cat(trace, List.of(cs("(" + p + " and "), brArg(genPExp2(resPath, exps.get(0))),
-                                cs(") until (not " + p + " or "), brArg(genPExp2(resPath, exps.get(1))), cs(")")));
+                        return cat(trace, List.of(cs("(" + p + " and "), brArg(genPExp2(resPath, exps.get(0), raw)),
+                                cs(") until (not " + p + " or "), brArg(genPExp2(resPath, exps.get(1), raw)), cs(")")));
                     case iSince:
-                        return cat(trace, List.of(cs("(" + p + " and "), brArg(genPExp2(resPath, exps.get(0))),
-                                cs(") since (" + p + " and "), brArg(genPExp2(resPath, exps.get(1))), cs(")")));
+                        return cat(trace, List.of(cs("(" + p + " and "), brArg(genPExp2(resPath, exps.get(0), raw)),
+                                cs(") since (" + p + " and "), brArg(genPExp2(resPath, exps.get(1), raw)), cs(")")));
                     case iTriggered:
                         return cat(trace, List.of(cs("not ((" + p + " and not "),
-                                brArg(genPExp2(resPath, exps.get(0))), cs(") since (" + p + " and not "),
-                                brArg(genPExp2(resPath, exps.get(1))), cs("))")));
+                                brArg(genPExp2(resPath, exps.get(0), raw)), cs(") since (" + p + " and not "),
+                                brArg(genPExp2(resPath, exps.get(1), raw)), cs("))")));
                     default:
                         break;
                 }
             }
         }
         if (op.equals(iSumSet)) {
-            return genIFunExp(pid, resPath, new IFunExp("sum'", List.of(removeright(exps.get(0)), getRight(exps.get(0)))));
+            return genIFunExp(pid, resPath, new IFunExp("sum'", List.of(removeright(exps.get(0)), getRight(exps.get(0)))), raw);
         }
-        List<Concat> exps2 = exps.stream().map(e -> optBrArg(resPath, e)).toList();
+        List<Concat> exps2 = exps.stream().map(e -> optBrArg(resPath, e, raw)).toList();
         List<Concat> ops;
         List<Concat> parts;
         if (op.equals("sum'")) {
@@ -1155,11 +1346,11 @@ final class AlloyLtl {
         return cat(trace, parts);
     }
 
-    private Concat optBrArg(List<String> resPath, PExp x) {
+    private Concat optBrArg(List<String> resPath, PExp x, boolean raw) {
         if (x.exp() instanceof IClaferId || x.exp() instanceof IInt) {
-            return genPExp2(resPath, x);
+            return genPExp2(resPath, x, raw);
         }
-        return brArg(genPExp2(resPath, x));
+        return brArg(genPExp2(resPath, x, raw));
     }
 
     private static List<Concat> interleave(List<Concat> xs, List<Concat> ys) {
@@ -1269,7 +1460,7 @@ final class AlloyLtl {
     private Nav adjustNav(List<String> resPath, IExp x) {
         if (x instanceof IFunExp f && f.exps().size() >= 2) {
             if (!f.op().equals(iJoin)) {
-                return new Nav(x, resPath);
+                return new Nav(adjustIExp(resPath, x), resPath);
             }
             PExp pexp0 = f.exps().get(0);
             PExp pexp = f.exps().get(1);
@@ -1285,10 +1476,10 @@ final class AlloyLtl {
             return new Nav(new IFunExp(iJoin, List.of(pexp0.withExp(n0.exp()), pexp.withExp(n.exp()))), n.path());
         }
         if (x instanceof IFunExp) {
-            return new Nav(x, resPath);
+            return new Nav(adjustIExp(resPath, x), resPath);
         }
         if (x instanceof IClaferId id) {
-            if (id.sident().equals(parentIdent)) {
+            if (!id.local() && id.sident().equals(parentIdent)) {
                 List<String> parentPath;
                 IClafer c = findIClafer(resPath.get(0));
                 Optional<IClafer> p = c == null ? Optional.empty() : parentOf(c);
@@ -1316,9 +1507,9 @@ final class AlloyLtl {
         };
     }
 
-    private Concat genDecl(List<String> resPath, IDecl x) {
+    private Concat genDecl(List<String> resPath, IDecl x, boolean raw) {
         return cconcat(cs(x.isDisj() ? "disj" : ""), cs(" "), cs(String.join(", ", x.decls())), cs(" : "),
-                genPExp(resPath, x.body()));
+                raw ? genPExpRaw(resPath, x.body()) : genPExp(resPath, x.body()));
     }
 
     private static PExp removeright(PExp p) {

@@ -3,6 +3,7 @@ package org.clafer.frontend;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -68,6 +69,10 @@ public final class ExplicitParser {
             "lonce", PatternKind.LONCE, "always", PatternKind.ALWAYS);
     private static final Set<String> Calls = Set.of(
             "concat", "prefix", "suffix", "let", "upcast", "downcast", "connected", "dref", "parent");
+    private static final Set<String> BuiltinTypeNames = Set.of(
+            "int", "integer", "string", "decimal", "real", "double");
+    private static final Set<String> ReservedDeclarationNames = Set.of(
+            "root", "this", "noclafer");
 
     static {
         for (BinaryOp op : BinaryOp.values()) {
@@ -107,11 +112,63 @@ public final class ExplicitParser {
         Model model = parser.readModel(options);
         // a model that declares itself the core (--core) has no rich construct, as in the compiler
         parser.diagnostics.addAll(Core.richInCore(model));
+        // every declared name in an explicit model is a global UID: unique, valid, and not a built-in/reserved name
+        parser.diagnostics.addAll(validateDeclarationNames(model));
         List<Diagnostic> diagnostics = new ArrayList<>(parser.diagnostics);
         diagnostics.sort((a, b) -> a.span().line() != b.span().line()
                 ? Integer.compare(a.span().line(), b.span().line())
                 : Integer.compare(a.span().column(), b.span().column()));
         return new Result(model, Collections.unmodifiableList(diagnostics));
+    }
+
+    /**
+     * Checks that every declared clafer, enumeration, and enumeration literal in
+     * {@code model} has a unique, valid UID that does not collide with built-in
+     * primitive types or reserved explicit-IR identifiers.
+     *
+     * @param model the explicit IR model to validate
+     * @return the diagnostics for any invalid or duplicate declaration names
+     */
+    public static List<Diagnostic> validateDeclarationNames(Model model) {
+        List<Diagnostic> diagnostics = new ArrayList<>();
+        checkDeclarationNames(model.elements(), new HashSet<>(), diagnostics);
+        return diagnostics;
+    }
+
+    private static void checkDeclarationNames(List<Element> elements, Set<String> seen, List<Diagnostic> diagnostics) {
+        for (Element element : elements) {
+            if (element instanceof ClaferDecl decl) {
+                checkDeclarationName(decl.name(), seen, diagnostics);
+                checkDeclarationNames(decl.elements(), seen, diagnostics);
+            } else if (element instanceof EnumDecl en) {
+                checkDeclarationName(en.name(), seen, diagnostics);
+                for (Name lit : en.literals()) {
+                    checkDeclarationName(lit, seen, diagnostics);
+                }
+            }
+        }
+    }
+
+    private static void checkDeclarationName(Name name, Set<String> seen, List<Diagnostic> diagnostics) {
+        String text = name.text();
+        if (BuiltinTypeNames.contains(text) || BitVec.isTypeName(text)) {
+            diagnostics.add(new Diagnostic(name.span(),
+                    "A clafer named " + text + " is already declared"));
+            return;
+        }
+        if (ReservedDeclarationNames.contains(text)) {
+            diagnostics.add(new Diagnostic(name.span(),
+                    "Reserved clafer name '" + text + "'; choose another name"));
+            return;
+        }
+        if (text.contains("'")) {
+            diagnostics.add(new Diagnostic(name.span(),
+                    "Explicit clafer UID '" + text + "' cannot contain an apostrophe"));
+        }
+        if (!seen.add(text)) {
+            diagnostics.add(new Diagnostic(name.span(),
+                    "A clafer named " + text + " is already declared"));
+        }
     }
 
     // ------------------------------------------------------------------
@@ -643,7 +700,7 @@ public final class ExplicitParser {
             case WORD -> !BinaryOps.containsKey(t.text()) && !BinaryTemporal.containsKey(t.text())
                     && !Set.of("not", "must", "then", "else", "before", "after", "between", "and", "until").contains(t.text());
             case INT, DECIMAL, DOUBLE, STRING -> true;
-            case SYMBOL -> Set.of("(", "!", "#", "~", "^", "{").contains(t.text())
+            case SYMBOL -> Set.of("(", "!", "#", "~", "^", "*", "{").contains(t.text())
                     || (t.text().equals("-") && pos + 2 < end);
             default -> false;
         };
@@ -660,6 +717,7 @@ public final class ExplicitParser {
                     && tokens.get(pos + 2).isSymbol("=")) {
                 pos++;
                 Name local = typeName(take(end));
+                checkReservedBinder(local);
                 expect(end, "=");
                 Exp value = parseOperand(end);
                 expectWord(end, "in");
@@ -814,6 +872,23 @@ public final class ExplicitParser {
             return null;
         }
         pos++;
+        if ((op == UnaryOp.SUM || op == UnaryOp.PRODUCT) && pos + 1 < end
+                && tokens.get(pos + 1).text().equals(":")) {
+            Token local = tokens.get(pos++);
+            if (ModelChecks.isReservedComprehensionIdent(local.text())) {
+                throw error(local, "Reserved comprehension variable name '" + local.text() + "'");
+            }
+            pos++;
+            Exp domain = parseOperand(end);
+            if (pos >= end || !tokens.get(pos).text().equals("where")) throw error(at(end), "Expected 'where'");
+            pos++;
+            Exp filter = parseOperand(end);
+            if (pos >= end || !tokens.get(pos).text().equals("|")) throw error(at(end), "Expected '|'");
+            pos++;
+            Exp body = parseOperand(end);
+            return new FilteredAggregate(from(t), op == UnaryOp.PRODUCT, new Name(local.span(), local.text()),
+                    domain, filter, body);
+        }
         Exp arg = parseOperand(end);
         if (op == UnaryOp.SUM || op == UnaryOp.PRODUCT) {
             // The dref that sum and product take from each instance is
@@ -910,7 +985,7 @@ public final class ExplicitParser {
     private boolean isCall(int end) {
         Token t = at(end);
         return t.kind() == TokenKind.WORD && pos + 1 < end && tokens.get(pos + 1).isSymbol("(")
-                && Calls.contains(t.text());
+                && (Calls.contains(t.text()) || BitVec.isIrCall(t.text()));
     }
 
     private Exp parsePrimary(int end) {
@@ -972,9 +1047,12 @@ public final class ExplicitParser {
             case DOUBLE -> new DoubleLit(span, (negative ? "-" : "") + t.text());
             case INT -> {
                 try {
-                    long value = Long.parseLong(t.text());
-                    yield new IntLit(span, negative ? -value : value);
-                } catch (NumberFormatException e) {
+                    java.math.BigInteger value = BitVec.parseIntegerLiteral(t.text());
+                    if (negative) {
+                        value = value.negate();
+                    }
+                    yield new IntLit(span, value.longValueExact());
+                } catch (ArithmeticException | NumberFormatException e) {
                     throw error(t, "The number " + t.text() + " is too large");
                 }
             }
@@ -1035,6 +1113,16 @@ public final class ExplicitParser {
         return new Name(t.span(), t.text());
     }
 
+    private void checkReservedBinder(Name local) {
+        // Explicit IR resolves `root` through lexical locals before the root clafer
+        // (unlike full-syntax Resolver), while `this` and `noclafer` are parsed directly
+        // as Ir.This / Ir.NoClafer and other reserved keywords/type names must stay rejected.
+        if (ModelChecks.isKeywordIdent(local.text()) && !"root".equals(local.text())) {
+            throw new ParseError(local.span(),
+                    "Reserved local variable name '" + local.text() + "'; choose another name");
+        }
+    }
+
     private Exp parseCall(int end) {
         Token name = take(end);
         expect(end, "(");
@@ -1042,6 +1130,7 @@ public final class ExplicitParser {
         switch (name.text()) {
             case "let" -> {
                 Name local = typeName(take(end));
+                checkReservedBinder(local);
                 expect(end, ",");
                 Exp value = parseExpr(end);
                 expect(end, ",");
@@ -1074,11 +1163,41 @@ public final class ExplicitParser {
                 return new Connected(from(name), nodes, relation, directed.isWord("directed"));
             }
             default -> {
-                Exp first = parseExpr(end);
-                expect(end, ",");
-                Exp second = parseExpr(end);
+                OptionalInt bvWidth = BitVec.parseWidth(name.text());
+                if (bvWidth.isPresent()) {
+                    // Constant bitvector literal bv<N>(0x...) or bv<N>(-1), supporting widths > 63 bits.
+                    int saved = pos;
+                    boolean neg = false;
+                    if (at(end).isSymbol("-")) {
+                        pos++;
+                        neg = true;
+                    }
+                    if (at(end).kind() == TokenKind.INT && pos + 1 < end && tokens.get(pos + 1).isSymbol(")")) {
+                        Token lit = take(end);
+                        expect(end, ")");
+                        java.math.BigInteger value = BitVec.parseIntegerLiteral(lit.text());
+                        if (neg) {
+                            value = value.negate();
+                        }
+                        int w = bvWidth.getAsInt();
+                        if (!BitVec.fits(value, w)) {
+                            throw error(lit, "The bitvector literal " + (neg ? "-" : "") + lit.text()
+                                    + " does not fit in " + BitVec.typeName(w));
+                        }
+                        return new BitVecLit(from(name), w, value);
+                    }
+                    pos = saved;
+                }
+                List<Exp> args = new ArrayList<>();
+                if (!at(end).isSymbol(")")) {
+                    args.add(parseExpr(end));
+                    while (at(end).isSymbol(",")) {
+                        pos++;
+                        args.add(parseExpr(end));
+                    }
+                }
                 expect(end, ")");
-                result = new Call(from(name), name.text(), List.of(first, second));
+                result = new Call(from(name), name.text(), args);
             }
         }
         return result;
@@ -1111,7 +1230,9 @@ public final class ExplicitParser {
                 if (name.kind() != TokenKind.WORD) {
                     throw error(name, "Expected the name of a variable but found " + show(name));
                 }
-                names.add(new Name(name.span(), name.text()));
+                Name local = new Name(name.span(), name.text());
+                checkReservedBinder(local);
+                names.add(local);
             } while (at(end).isSymbol(";") && take(end) != null);
             expect(end, ":");
             Exp set = parseExpr(end);

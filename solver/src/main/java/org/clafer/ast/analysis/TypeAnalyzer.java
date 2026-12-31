@@ -51,6 +51,7 @@ import org.clafer.ast.AstParentRelation;
 import org.clafer.ast.AstPrefix;
 import org.clafer.ast.AstProduct;
 import org.clafer.ast.AstQuantify;
+import org.clafer.ast.AstFilteredAggregate;
 import org.clafer.ast.AstRangeRestriction;
 import org.clafer.ast.AstRef;
 import org.clafer.ast.AstRefRelation;
@@ -352,6 +353,7 @@ public class TypeAnalyzer implements Analyzer {
                 case AstParentRelation e -> visit(e);
                 case AstPrefix e -> visit(e);
                 case AstProduct e -> visit(e);
+                case AstFilteredAggregate e -> visit(e);
                 case AstQuantify e -> visit(e);
                 case AstRangeRestriction e -> visit(e);
                 case AstRefRelation e -> visit(e);
@@ -415,7 +417,9 @@ public class TypeAnalyzer implements Analyzer {
             if (expr.getType().getCommonSupertype().equals(target)) {
                 return expr.getExpr();
             }
-            if (isAnyAssignable(target, expr.getUnionType())) {
+            if (isAnyAssignable(target, expr.getUnionType())
+                    || (isAssignable(target, expr.getCommonSupertype())
+                            && !isDisjoint(expr.getType(), new Type(target)))) {
                 AstSetExpr subExpr = downcast(expr.getExpr(), target);
                 put(new Type(target), subExpr);
                 return subExpr;
@@ -499,12 +503,31 @@ public class TypeAnalyzer implements Analyzer {
                         if (isAnyAssignable(left.getType().getUnionType(), rightParamType)) {
                             return put(rightReturnType, join(castTo(left, rightParamType), right.getExpr()));
                         }
+                        if (!(right.getExpr() instanceof AstChildRelation)
+                                && isAnyAssignable(new ProductType(rightParamType), left.getType().getUnionType())) {
+                            // The set is wider than the relation's domain: S.R = (S & dom(R)).R.
+                            return put(rightReturnType, join(downcastTo(left, new ProductType(rightParamType)), right.getExpr()));
+                        }
                         break;
                     case 2:
                         AstClafer leftParamType = left.getCommonSupertype().get(0);
                         AstClafer leftReturnType = left.getCommonSupertype().get(1);
                         if (leftReturnType.equals(rightParamType)) {
                             return put(leftParamType, rightReturnType, join(left.getExpr(), right.getExpr()));
+                        }
+                        if (AstUtil.isAssignable(leftReturnType, rightParamType)) {
+                            return put(leftParamType, rightReturnType, join(
+                                    upcastTo(left, new ProductType(leftParamType, rightParamType)), right.getExpr()));
+                        }
+                        if (AstUtil.isAssignable(rightParamType, leftReturnType)) {
+                            return put(leftParamType, rightReturnType, join(
+                                    left.getExpr(), upcastTo(right, new ProductType(leftReturnType, rightReturnType))));
+                        }
+                        if (!isDisjoint(Type.basicType(leftReturnType), Type.basicType(rightParamType))) {
+                            AstClafer common = AstUtil.getLowestCommonSupertype(leftReturnType, rightParamType);
+                            return put(leftParamType, rightReturnType, join(
+                                    upcastTo(left, new ProductType(leftParamType, common)),
+                                    upcastTo(right, new ProductType(common, rightReturnType))));
                         }
                         break;
                 }
@@ -562,7 +585,32 @@ public class TypeAnalyzer implements Analyzer {
                     AstRef ref = refs.iterator().next();
                     return put(ref.getTargetType(), joinRef(castTo(deref, ref.getSourceType())));
                 default:
-                    throw new TypeException("Ambiguous join " + deref.getType() + " . ref");
+                    // Disjoint owners partition the receiver. Keep the existing rejection
+                    // for overlapping refined references: those need a separate ownership rule.
+                    for (AstRef left : refs) {
+                        for (AstRef right : refs) {
+                            // Integer-to-decimal promotion currently uses scalar arithmetic;
+                            // applying it to possibly empty image branches would lose models.
+                            if (left.getTargetType() != right.getTargetType()
+                                    && (left.getTargetType().isPrimitive() || right.getTargetType().isPrimitive())) {
+                                throw new TypeException("Cannot join references with mixed primitive target types: "
+                                        + deref.getType() + " . ref");
+                            }
+                            if (left != right && AstUtil.isAssignable(left.getSourceType(), right.getSourceType())) {
+                                throw new TypeException("Ambiguous join " + deref.getType() + " . ref");
+                            }
+                        }
+                    }
+                    AstSetExpr image = null;
+                    for (ProductType type : deref.getUnionType()) {
+                        if (AstUtil.getInheritedRef(type.getClaferType()) != null) {
+                            // Restrict to the original alternative before upcasting to its
+                            // inherited owner; an owner may be wider than the receiver.
+                            AstSetExpr part = joinRef(castTo(deref, type));
+                            image = image == null ? part : union(image, part);
+                        }
+                    }
+                    return typeCheck(image);
             }
         }
 
@@ -784,6 +832,26 @@ public class TypeAnalyzer implements Analyzer {
                 right = toDecimal(right);
             }
 
+            if (left.getCommonSupertype().arity() == 2 && right.getCommonSupertype().arity() == 2) {
+                ProductType lt = left.getCommonSupertype();
+                ProductType rt = right.getCommonSupertype();
+                if (isAssignable(rt, lt)) {
+                    return put(left.getType(), diff(left.getExpr(), upcastTo(right, lt)));
+                }
+                if (isAssignable(lt, rt)) {
+                    return put(left.getType(), diff(left.getExpr(), downcastTo(right, lt)));
+                }
+                AstClafer dom = AstUtil.getLowestCommonSupertype(lt.get(0), rt.get(0));
+                AstClafer rng = AstUtil.getLowestCommonSupertype(lt.get(1), rt.get(1));
+                if (dom != null && rng != null
+                        && !isDisjoint(Type.basicType(lt.get(0)), Type.basicType(rt.get(0)))
+                        && !isDisjoint(Type.basicType(lt.get(1)), Type.basicType(rt.get(1)))) {
+                    ProductType common = new ProductType(dom, rng);
+                    return put(dom, rng, diff(upcastTo(left, common), upcastTo(right, common)));
+                }
+                throw new TypeException("Cannot " + left.getType() + " -- " + right.getType());
+            }
+
             if (!isAssignable(right.getType(), left.getType())) {
                 throw new TypeException("Cannot " + left.getType() + " -- " + right.getType());
             }
@@ -800,6 +868,20 @@ public class TypeAnalyzer implements Analyzer {
             if (isMixedNumber(left, right)) {
                 left = toDecimal(left);
                 right = toDecimal(right);
+            }
+
+            if (left.getCommonSupertype().arity() == 2 && right.getCommonSupertype().arity() == 2) {
+                ProductType lt = left.getCommonSupertype();
+                ProductType rt = right.getCommonSupertype();
+                AstClafer dom = AstUtil.isAssignable(lt.get(0), rt.get(0)) ? lt.get(0)
+                        : AstUtil.isAssignable(rt.get(0), lt.get(0)) ? rt.get(0) : null;
+                AstClafer rng = AstUtil.isAssignable(lt.get(1), rt.get(1)) ? lt.get(1)
+                        : AstUtil.isAssignable(rt.get(1), lt.get(1)) ? rt.get(1) : null;
+                if (dom != null && rng != null) {
+                    ProductType target = new ProductType(dom, rng);
+                    return put(dom, rng, inter(downcastTo(left, target), downcastTo(right, target)));
+                }
+                throw new TypeException("Cannot " + left.getType() + " ** " + right.getType());
             }
 
             Type intersectionType = intersectionType(left.getType(), right.getType());
@@ -868,7 +950,9 @@ public class TypeAnalyzer implements Analyzer {
         private TypedExpr<?> visit(AstDowncast ast) {
             TypedExpr<AstSetExpr> base = typeCheck(ast.base());
             ProductType to = ast.target();
-            if (isAnyAssignable(to, base.getUnionType())) {
+            if (isAnyAssignable(to, base.getUnionType())
+                    || (isAssignable(to, base.getCommonSupertype())
+                            && !isDisjoint(base.getType(), new Type(to)))) {
                 return put(new Type(to), downcast(base.getExpr(), to));
             }
             throw new TypeException("Cannot downcast from " + base.getType() + " to " + to);
@@ -889,6 +973,16 @@ public class TypeAnalyzer implements Analyzer {
                 throw new AnalysisException(ast + " type not analyzed yet.");
             }
             return put(localType, ast);
+        }
+
+        private TypedExpr<AstSetExpr> visit(AstFilteredAggregate ast) {
+            TypedExpr<AstSetExpr> domain = typeCheck(ast.domain());
+            put(domain.getType(), ast.local());
+            TypedExpr<AstBoolExpr> filter = typeCheck(ast.filter());
+            TypedExpr<AstSetExpr> body = typeCheck(ast.body());
+            if (!body.getType().isInt()) throw new TypeException("A filtered aggregate requires an integer body");
+            return put(IntType, new AstFilteredAggregate(ast.product(), ast.local(), domain.getExpr(),
+                    filter.getExpr(), body.getExpr()));
         }
 
         private TypedExpr<AstBoolExpr> visit(AstQuantify ast) {
@@ -961,12 +1055,27 @@ public class TypeAnalyzer implements Analyzer {
             return put(ref.getSourceType(), ref.getTargetType(), ast);
         }
 
+        private AstSetExpr alignToColumn(TypedExpr<AstSetExpr> set, AstClafer col) {
+            ProductType target = new ProductType(col);
+            if (set.getCommonSupertype().equals(target)) {
+                return set.getExpr();
+            }
+            if (isAssignable(set.getCommonSupertype(), target)) {
+                return upcastTo(set, target);
+            }
+            if (isAnyAssignable(target, set.getUnionType())) {
+                return downcastTo(set, target);
+            }
+            return castTo(set, target);
+        }
+
         private TypedExpr<?> visit(AstDomainRestriction ast) {
             TypedExpr<AstSetExpr> domain = typeCheck(ast.domain());
             TypedExpr<AstSetExpr> relation = typeCheck(ast.relation());
             if (relation.getCommonSupertype().arity() == 2
                     && !isDisjoint(Type.basicType(relation.getCommonSupertype().get(0)), domain.getType())) {
-                return put(relation.getType(), domainRestriction(domain.getExpr(), relation.getExpr()));
+                AstSetExpr domExpr = alignToColumn(domain, relation.getCommonSupertype().get(0));
+                return put(relation.getType(), domainRestriction(domExpr, relation.getExpr()));
             }
             throw new TypeException(relation + " cannot " + domain.getType() + " <: " + relation.getType());
         }
@@ -976,7 +1085,8 @@ public class TypeAnalyzer implements Analyzer {
             TypedExpr<AstSetExpr> range = typeCheck(ast.range());
             if (relation.getCommonSupertype().arity() == 2
                     && !isDisjoint(Type.basicType(relation.getCommonSupertype().get(1)), range.getType())) {
-                return put(relation.getType(), rangeRestriction(relation.getExpr(), range.getExpr()));
+                AstSetExpr rngExpr = alignToColumn(range, relation.getCommonSupertype().get(1));
+                return put(relation.getType(), rangeRestriction(relation.getExpr(), rngExpr));
             }
             throw new TypeException(relation + " cannot " + relation.getType() + " :> " + range.getType());
         }
@@ -994,8 +1104,15 @@ public class TypeAnalyzer implements Analyzer {
         private TypedExpr<?> visit(AstTransitiveClosure ast) {
             TypedExpr<AstSetExpr> relation = typeCheck(ast.relation());
             if (relation.getCommonSupertype().arity() == 2) {
-                if (relation.getCommonSupertype().get(0).equals(relation.getCommonSupertype().get(1))) {
+                AstClafer dom = relation.getCommonSupertype().get(0);
+                AstClafer rng = relation.getCommonSupertype().get(1);
+                if (dom.equals(rng)) {
                     return put(relation.getType(), transitiveClosure(relation.getExpr(), ast.reflexive()));
+                }
+                AstClafer common = AstUtil.getLowestCommonSupertype(dom, rng);
+                if (common != null && !common.isPrimitive()) {
+                    ProductType pt = new ProductType(common, common);
+                    return put(common, common, transitiveClosure(upcastTo(relation, pt), ast.reflexive()));
                 }
             }
             throw new TypeException(relation + " cannot be transitively closed");

@@ -1,5 +1,6 @@
 package org.clafer.ir.analysis.deduction;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -19,6 +20,7 @@ import org.clafer.ir.IrBoolExpr;
 import org.clafer.ir.IrBoolVar;
 import org.clafer.ir.IrIntExpr;
 import org.clafer.ir.IrIntVar;
+import org.clafer.ir.IrMul;
 import org.clafer.ir.IrNot;
 import org.clafer.ir.IrSetExpr;
 import org.clafer.ir.IrSetVar;
@@ -47,6 +49,7 @@ class Deduction {
     private DisjointSets<IrIntVar> intEquals;
     private DisjointSets<IrIntVar> intNotEquals;
     public final Map<IrIntVar, Domain> intRetains;
+    private Map<IrMul, BigInteger[]> mulRanges;
 
     private DisjointSets<IrSetVar> setEquals;
     private final Map<IrSetVar, Domain> setContains;
@@ -62,6 +65,7 @@ class Deduction {
         this.intEquals = null;
         this.intNotEquals = null;
         this.intRetains = new HashMap<>();
+        this.mulRanges = null;
         this.setEquals = null;
         this.setContains = new HashMap<>();
         this.setSubsetOf = new HashMap<>();
@@ -75,6 +79,7 @@ class Deduction {
         this.intEquals = deduction.intEquals == null ? null : new DisjointSets<>(deduction.intEquals);
         this.intNotEquals = deduction.intNotEquals == null ? null : new DisjointSets<>(deduction.intNotEquals);
         this.intRetains = new HashMap<>(deduction.intRetains);
+        this.mulRanges = deduction.mulRanges == null ? null : new HashMap<>(deduction.mulRanges);
         this.setEquals = deduction.setEquals == null ? null : new DisjointSets<>(deduction.setEquals);
         this.setContains = new HashMap<>(deduction.setContains);
         this.setSubsetOf = new HashMap<>(deduction.setSubsetOf);
@@ -140,6 +145,10 @@ class Deduction {
     }
 
     public void equal(IrIntExpr left, IrIntExpr right) {
+        if (left.getLowBoundBig().compareTo(right.getHighBoundBig()) > 0
+                || left.getHighBoundBig().compareTo(right.getLowBoundBig()) < 0) {
+            fail();
+        }
         if (left.isConstant()) {
             within(right, left.getDomain());
         } else if (right.isConstant()) {
@@ -153,8 +162,64 @@ class Deduction {
                     intEquals.union((IrIntVar) left, (IrIntVar) right);
                 }
             }
-            within(left, right.getDomain());
-            within(right, left.getDomain());
+            if (right.hasExactIntDomain()) {
+                within(left, right.getDomain());
+            } else {
+                withinBigRange(left, right.getLowBoundBig(), right.getHighBoundBig());
+            }
+            if (left.hasExactIntDomain()) {
+                within(right, left.getDomain());
+            } else {
+                withinBigRange(right, left.getLowBoundBig(), left.getHighBoundBig());
+            }
+        }
+    }
+
+    BigInteger[] recordMulRange(IrMul mul, BigInteger low, BigInteger high) {
+        BigInteger lo = low.max(mul.getLowBoundBig());
+        BigInteger hi = high.min(mul.getHighBoundBig());
+        if (lo.compareTo(hi) > 0) {
+            fail();
+        }
+        BigInteger[] prev = mulRanges == null ? null : mulRanges.get(mul);
+        if (prev != null) {
+            lo = lo.max(prev[0]);
+            hi = hi.min(prev[1]);
+            if (lo.compareTo(hi) > 0) {
+                fail();
+            }
+            if (lo.equals(prev[0]) && hi.equals(prev[1])) {
+                return null;
+            }
+        }
+        if (mulRanges == null) {
+            mulRanges = new HashMap<>();
+        }
+        BigInteger[] updated = new BigInteger[]{lo, hi};
+        mulRanges.put(mul, updated);
+        return updated;
+    }
+
+    public void withinBigRange(IrIntExpr expr, BigInteger low, BigInteger high) {
+        BigInteger lo = low.max(expr.getLowBoundBig());
+        BigInteger hi = high.min(expr.getHighBoundBig());
+        if (lo.compareTo(hi) > 0) {
+            fail();
+        }
+        if (expr instanceof IrMul mul) {
+            BigInteger[] updated = recordMulRange(mul, lo, hi);
+            if (updated != null) {
+                MulDeducer.deduceRange(mul, updated[0], updated[1], this);
+            }
+            return;
+        }
+        if (expr.hasExactIntDomain()) {
+            Domain domain = expr.getDomain();
+            int loInt = lo.intValueExact();
+            int hiInt = hi.intValueExact();
+            if (loInt > domain.getLowBound() || hiInt < domain.getHighBound()) {
+                within(expr, domain.boundBetween(loInt, hiInt));
+            }
         }
     }
 
@@ -164,9 +229,19 @@ class Deduction {
 
     public void notEqual(IrIntExpr left, IrIntExpr right) {
         if (left.isConstant()) {
-            within(right, right.getDomain().remove(left.getDomain().getLowBound()));
+            int val = left.getDomain().getLowBound();
+            if (right instanceof IrMul mul && val == 0) {
+                MulDeducer.deduceNonZero(mul, this);
+            } else if (right.hasExactIntDomain()) {
+                within(right, right.getDomain().remove(val));
+            }
         } else if (right.isConstant()) {
-            within(left, left.getDomain().remove(right.getDomain().getLowBound()));
+            int val = right.getDomain().getLowBound();
+            if (left instanceof IrMul mul && val == 0) {
+                MulDeducer.deduceNonZero(mul, this);
+            } else if (left.hasExactIntDomain()) {
+                within(left, left.getDomain().remove(val));
+            }
         } else if (left instanceof IrIntVar && right instanceof IrIntVar) {
             if (intNotEquals == null) {
                 intNotEquals = new DisjointSets<>();
@@ -176,6 +251,10 @@ class Deduction {
     }
 
     public void notEqual(IrIntExpr expr, int value) {
+        if (expr instanceof IrMul mul && value == 0) {
+            MulDeducer.deduceNonZero(mul, this);
+            return;
+        }
         notWithin(expr, Domains.constantDomain(value));
     }
 
@@ -188,39 +267,31 @@ class Deduction {
     }
 
     public void greaterThanEqual(IrIntExpr expr, int lb) {
-        Domain domain = expr.getDomain();
-        if (domain.getLowBound() < lb) {
-            within(expr, domain.boundLow(lb));
-        }
+        withinBigRange(expr, BigInteger.valueOf(lb), expr.getHighBoundBig());
     }
 
     public void lessThan(IrIntExpr left, IrIntExpr right) {
-        Domain leftDomain = left.getDomain();
-        Domain rightDomain = right.getDomain();
-        if (leftDomain.getHighBound() >= rightDomain.getHighBound()) {
-            within(left, leftDomain.boundHigh(rightDomain.getHighBound() - 1));
+        BigInteger leftLow = left.getLowBoundBig();
+        BigInteger rightHigh = right.getHighBoundBig();
+        if (leftLow.compareTo(rightHigh) >= 0) {
+            fail();
         }
-        if (rightDomain.getLowBound() <= leftDomain.getLowBound()) {
-            within(right, rightDomain.boundLow(leftDomain.getLowBound() + 1));
-        }
+        withinBigRange(left, leftLow, rightHigh.subtract(BigInteger.ONE));
+        withinBigRange(right, leftLow.add(BigInteger.ONE), rightHigh);
     }
 
     public void lessThanEqual(IrIntExpr left, IrIntExpr right) {
-        Domain leftDomain = left.getDomain();
-        Domain rightDomain = right.getDomain();
-        if (leftDomain.getHighBound() > rightDomain.getHighBound()) {
-            within(left, leftDomain.boundHigh(rightDomain.getHighBound()));
+        BigInteger leftLow = left.getLowBoundBig();
+        BigInteger rightHigh = right.getHighBoundBig();
+        if (leftLow.compareTo(rightHigh) > 0) {
+            fail();
         }
-        if (rightDomain.getLowBound() < leftDomain.getLowBound()) {
-            within(right, rightDomain.boundLow(leftDomain.getLowBound()));
-        }
+        withinBigRange(left, leftLow, rightHigh);
+        withinBigRange(right, leftLow, rightHigh);
     }
 
     public void lessThanEqual(IrIntExpr expr, int ub) {
-        Domain domain = expr.getDomain();
-        if (domain.getHighBound() > ub) {
-            within(expr, domain.boundHigh(ub));
-        }
+        withinBigRange(expr, expr.getLowBoundBig(), BigInteger.valueOf(ub));
     }
 
     public void allDifferent(IrIntExpr[] exprs) {
@@ -249,11 +320,24 @@ class Deduction {
     }
 
     public void within(IrIntExpr expr, Domain domain) {
+        if (!expr.hasExactIntDomain()) {
+            if (domain.isEmpty()
+                    || BigInteger.valueOf(domain.getHighBound()).compareTo(expr.getLowBoundBig()) < 0
+                    || BigInteger.valueOf(domain.getLowBound()).compareTo(expr.getHighBoundBig()) > 0) {
+                fail();
+            }
+            IntDeducer intDeducer = intDeducers.get(expr.getClass());
+            if (intDeducer != null) {
+                intDeducer.deduce(expr, domain, this);
+            }
+            return;
+        }
         if (!domain.isSupersetOf(expr.getDomain())) {
             if (expr instanceof IrIntVar) {
                 IrIntVar var = (IrIntVar) expr;
                 if (intRetains.containsKey(var)) {
-                    intRetains.merge(var, domain, Domain::intersection);
+                    Domain merged = intRetains.merge(var, domain, Domain::intersection);
+                    failIf(merged.isEmpty());
                 } else {
                     domain = expr.getDomain().intersection(domain);
                     failIf(domain.isEmpty());
@@ -262,6 +346,7 @@ class Deduction {
                     }
                 }
             } else {
+                failIf(!domain.intersects(expr.getDomain()));
                 IntDeducer intDeducer = intDeducers.get(expr.getClass());
                 if (intDeducer != null) {
                     intDeducer.deduce(expr, domain, this);
@@ -278,6 +363,9 @@ class Deduction {
     }
 
     public void notWithin(IrIntExpr expr, Domain domain) {
+        if (!expr.hasExactIntDomain()) {
+            return;
+        }
         within(expr, expr.getDomain().difference(domain));
     }
 
@@ -483,6 +571,29 @@ class Deduction {
         }
     }
 
+    private void tightenSetEqualCards() {
+        if (setEquals != null) {
+            for (Set<IrSetVar> component : setEquals.connectedComponents()) {
+                if (component.size() > 1) {
+                    Iterator<IrSetVar> iter = component.iterator();
+                    IrSetVar first = iter.next();
+                    Domain ker = setContains.getOrDefault(first, first.getKer());
+                    Domain env = setSubsetOf.getOrDefault(first, first.getEnv());
+                    while (iter.hasNext()) {
+                        IrSetVar var = iter.next();
+                        ker = ker.union(setContains.getOrDefault(var, var.getKer()));
+                        env = env.intersection(setSubsetOf.getOrDefault(var, var.getEnv()));
+                    }
+                    failIf(!ker.isSubsetOf(env));
+                    Domain cardBound = Domains.boundDomain(ker.size(), env.size());
+                    for (IrSetVar var : component) {
+                        within(var.getCardVar(), cardBound);
+                    }
+                }
+            }
+        }
+    }
+
     public Coalesce apply(Set<IrSetVar> setVariables, Set<IrStringVar> stringVariables) {
         if (isEmpty()) {
             return new Coalesce();
@@ -503,6 +614,8 @@ class Deduction {
                 }
             }
         }
+
+        tightenSetEqualCards();
 
         if (intEquals != null) {
             for (Set<IrIntVar> component : intEquals.connectedComponents()) {
@@ -593,6 +706,8 @@ class Deduction {
         }
 
         Map<IrIntVar, IrIntVar> coalescedInts = new HashMap<>();
+        tightenSetEqualCards();
+
         if (intEquals != null) {
             for (Set<IrIntVar> component : intEquals.connectedComponents()) {
                 if (component.size() > 1) {

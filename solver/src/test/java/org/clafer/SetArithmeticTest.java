@@ -28,6 +28,7 @@ import static org.clafer.ast.Asts.sum;
 import static org.clafer.ast.Asts.union;
 import org.clafer.compiler.ClaferCompiler;
 import org.clafer.compiler.ClaferSolver;
+import org.clafer.instance.InstanceClafer;
 import org.clafer.instance.InstanceModel;
 import org.clafer.scope.Scope;
 import static org.junit.Assert.assertEquals;
@@ -514,8 +515,7 @@ public class SetArithmeticTest {
         model.addConstraint(in(joinRef(payment), global(debt)));
 
         ClaferSolver solver = ClaferCompiler.compile(model, Scope.defaultScope(4).intLow(-1).intHigh(1));
-        // Should be 1 with stronger symmetry breaking.
-        assertEquals(3, solver.allInstances().length);
+        assertEquals(1, solver.allInstances().length);
     }
 
     /**
@@ -548,7 +548,7 @@ public class SetArithmeticTest {
      *     C -> A *
      * D : A
      * E : B
-     *     [this.c = F]
+     *     [this.C.ref in F]
      *     F : A
      * </pre>
      */
@@ -565,7 +565,23 @@ public class SetArithmeticTest {
         e.addConstraint(in(joinRef(join($this(), c)), global(f)));
 
         ClaferSolver solver = ClaferCompiler.compile(model, Scope.defaultScope(2));
-        assertEquals(1, solver.allInstances().length);
+        InstanceModel[] instances = solver.allInstances();
+        assertEquals(2, instances.length);
+        int emptyCount = 0;
+        int matchedCount = 0;
+        for (InstanceModel instance : instances) {
+            InstanceClafer eInst = instance.getTopClafer(e);
+            InstanceClafer[] cs = eInst.getChildren(c);
+            if (cs.length == 0) {
+                emptyCount++;
+            } else {
+                assertEquals(1, cs.length);
+                assertEquals(eInst.getChild(f), cs[0].getRef());
+                matchedCount++;
+            }
+        }
+        assertEquals(1, emptyCount);
+        assertEquals(1, matchedCount);
     }
 
     /**

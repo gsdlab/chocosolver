@@ -75,6 +75,12 @@ final class ValueAggregates {
             case Unary u when u.op() == UnaryOp.SUM_VALUES -> aggregate(UnaryOp.SUM, u.arg(), env);
             case Unary u when u.op() == UnaryOp.PRODUCT_VALUES -> aggregate(UnaryOp.PRODUCT, u.arg(), env);
             case Call c when c.isLet() -> let(c, env, inner -> rewrite(c.args().get(2), inner));
+            case FilteredAggregate a -> {
+                Map<String, Binding> inner = new HashMap<>(env);
+                inner.put(a.local().text(), null);
+                yield new FilteredAggregate(a.span(), a.product(), a.local(), rewrite(a.domain(), env),
+                        rewrite(a.filter(), inner), rewrite(a.body(), inner));
+            }
             case Quantified q -> {
                 Map<String, Binding> inner = new HashMap<>(env);
                 List<Decl> decls = new ArrayList<>();
@@ -128,8 +134,18 @@ final class ValueAggregates {
             // one value: a variable of a quantifier, a number, or the result of an operator
             case NameExp n when env.containsKey(n.name()) -> n;
             case IntLit n -> n;
+            case BitVecLit n -> n;
             case DecimalLit n -> n;
             case DoubleLit n -> n;
+            case FilteredAggregate a -> rewrite(a, env);
+            // min/max select zero or one value; an empty selection sums to 0 and multiplies to 1
+            case Unary u when u.op() == UnaryOp.MIN || u.op() == UnaryOp.MAX -> {
+                Exp extreme = rewrite(u, env);
+                yield op == UnaryOp.SUM
+                        ? new Binary(u.span(), BinaryOp.ADD, List.of(extreme, new IntLit(u.span(), 0)))
+                        : new IfThenElse(u.span(), new QuantifiedSet(u.span(), Quantifier.SOME, extreme),
+                                extreme, new IntLit(u.span(), 1));
+            }
             case Unary u -> rewrite(u, env);
             case Binary b when !SetOps.contains(b.op()) -> rewrite(b, env);
             // a difference or an intersection has equal values once; arithmetic adds its values

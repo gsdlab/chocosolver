@@ -30,7 +30,7 @@ mandatory `A` could be accepted. Multiple disjoint locals now have no bindings
 on this path too. Ordinary quantification without `disj` still permits repeated
 bindings.
 
-This follows the [formal constraint semantics](https://github.com/kbak/clafer-semantics/blob/main/docs/constraint-denotation.md):
+This follows the [formal constraint semantics](https://github.com/gsdlab/clafer-semantics/blob/main/docs/constraint-denotation.md):
 a universal over an empty domain is true, and the body has definedness obligations
 only for actual domain members. It does not relax definedness for any admitted
 binding.

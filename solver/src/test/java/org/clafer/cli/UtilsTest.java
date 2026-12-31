@@ -137,7 +137,7 @@ public class UtilsTest {
             scope = Utils.resolveScopes(model, javascriptFile, Main.optionParser().parse("--minint=-2"));
             assertEquals(List.of(-2, 7), List.of(scope.getIntLow(), scope.getIntHigh()));
             scope = Utils.resolveScopes(model, javascriptFile, Main.optionParser().parse("--maxint=3"));
-            assertEquals(List.of(-4, 3), List.of(scope.getIntLow(), scope.getIntHigh()));
+            assertEquals(List.of(-8, 3), List.of(scope.getIntLow(), scope.getIntHigh()));
         } finally {
             for (File file : dir.toFile().listFiles())
                 file.delete();

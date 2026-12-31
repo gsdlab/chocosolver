@@ -8,7 +8,6 @@ import joptsimple.OptionSet;
 import org.clafer.ast.ToAst;
 import org.clafer.frontend.*;
 import org.clafer.ig.*;
-import org.clafer.scope.Scope;
 import org.clafer.scope.ScopeFile;
 import org.clafer.z3.*;
 
@@ -110,11 +109,13 @@ final class Z3Cli {
         if (chocoRange) {
             // Keep Choco's effective reference domain, including its inferred lower
             // endpoint for --maxint. Recompute on reload instead of freezing old scopes.
-            Scope original = Scope.builder().intLow(Math.toIntExact(range == null ? initial.intLow() : range[0]))
-                    .intHigh(Math.toIntExact(range == null ? initial.intHigh() : range[1])).toScope();
-            Scope effective = Utils.resolveScopes(original, !Utils.isExplicitModel(file, options) || range != null, options);
-            min = OptionalLong.of(effective.getIntLow());
-            max = OptionalLong.of(effective.getIntHigh());
+            boolean hasRange = !Utils.isExplicitModel(file, options) || range != null;
+            var effective = Utils.resolveIntegerBounds(hasRange ? range == null ? initial.intLow() : range[0] : -128,
+                    hasRange ? range == null ? initial.intHigh() : range[1] : 127,
+                    hasRange && (range != null || source.minInt().isPresent()),
+                    hasRange && (range != null || source.maxInt().isPresent()), options);
+            min = OptionalLong.of(effective.low());
+            max = OptionalLong.of(effective.high());
         }
         if (overrides.maxInt != null) {
             // as the Choco REPL's maxint: the integers from -(maxint + 1) to maxint
@@ -161,15 +162,33 @@ final class Z3Cli {
         } catch (Exception ignored) { return false; }
     }
 
-    static void run(File file, OptionSet options, PrintStream out) throws Exception {
-        run(file, options, out, false);
+    static boolean bitVecHint(File file, OptionSet options) {
+        try {
+            ModelFiles files = files(file, options);
+            if (ChocoEscapes.hasEscapes(files)) return false;
+            if (!java.util.regex.Pattern.compile("\\bbv[1-9][0-9]*\\b").matcher(files.text()).find()) return false;
+            ToIr.Result input = read(file, options, files);
+            return containsBitVec(input.model());
+        } catch (Exception ignored) { return false; }
     }
 
-    static void runFallback(File file, OptionSet options, PrintStream out) throws Exception {
-        run(file, options, out, true);
+    private static boolean containsBitVec(Ir.Node node) {
+        if (node instanceof Ir.RefDecl r && BitVec.isTypeName(r.target().text())) return true;
+        if (node instanceof Ir.BitVecLit) return true;
+        if (node instanceof Ir.Call c && BitVec.isIrCall(c.function())) return true;
+        for (Ir.Node child : Core.children(node)) if (containsBitVec(child)) return true;
+        return false;
     }
 
-    private static void run(File file, OptionSet options, PrintStream out, boolean chocoRange) throws Exception {
+    static int run(File file, OptionSet options, PrintStream out) throws Exception {
+        return run(file, options, out, false);
+    }
+
+    static int runFallback(File file, OptionSet options, PrintStream out) throws Exception {
+        return run(file, options, out, true);
+    }
+
+    private static int run(File file, OptionSet options, PrintStream out, boolean chocoRange) throws Exception {
         if (options.has("search")) throw new IllegalArgumentException("--search configures Choco; it is not supported by Z3");
         if (options.has("tl") && (Integer) options.valueOf("tl") < 1)
             throw new IllegalArgumentException("Trace length must be positive");
@@ -185,24 +204,49 @@ final class Z3Cli {
             case "worst" -> Z3Options.TemporalObjectivePolicy.WORST;
             default -> throw new IllegalArgumentException("Temporal objective policy must be initial or worst");
         } : Z3Options.TemporalObjectivePolicy.REJECT;
+        int feasibilityDepth = options.has("z3-check-feasibility") ? (Integer) options.valueOf("z3-check-feasibility") : 0;
+        if (options.has("z3-check-feasibility")) {
+            if (options.has("v") || options.has("all") || options.has("repl") || options.has("moo")
+                    || options.has("z3-k-induction"))
+                throw new IllegalArgumentException(
+                        "--z3-check-feasibility cannot be combined with -v, --all, --repl, --moo, or --z3-k-induction");
+            if (feasibilityDepth < 1)
+                throw new IllegalArgumentException("--z3-check-feasibility depth must be positive");
+        }
+        int kInductionDepth = options.has("z3-k-induction") ? (Integer) options.valueOf("z3-k-induction") : 0;
+        if (options.has("z3-k-induction") && !options.has("v"))
+            throw new IllegalArgumentException("--z3-k-induction requires -v (assertion validation)");
+        if (options.has("z3-k-induction") && kInductionDepth < 1)
+            throw new IllegalArgumentException("--z3-k-induction depth must be positive");
         var limits = new Z3Options(Map.of(), null, null, timeout, 0, maxSlots,
-                options.has("json") || options.has("useuids"), options.has("addtypes"), improvements,
+                options.has("json") || options.has("useuids"), options.has("addtypes") && !options.has("json"), improvements,
                 options.has("tl") ? (Integer) options.valueOf("tl") : 0, policy,
                 options.has("z3-encoding-timeout") ? (Integer) options.valueOf("z3-encoding-timeout") : 0,
                 // Choco's text for --moo, which the web tools (ClaferMooVisualizer) parse; --useuids,
                 // --addtypes and --json keep claferIG's names
-                options.has("moo") && !options.has("useuids") && !options.has("addtypes") && !options.has("json"));
+                options.has("moo") && !options.has("useuids") && !options.has("addtypes") && !options.has("json"))
+                .withKInductionDepth(kInductionDepth);
         ReplScopes overrides = new ReplScopes();
         try (var backend = new Z3Backend(() -> {
             ToIr.Result input = read(file, options, files(file, options), chocoRange, overrides);
             Frontend.reportWarnings(input, System.err);
+            if (options.has("z3-check-feasibility") && !input.model().objectives().isEmpty()) {
+                // Model feasibility ignores objectives, so temporal objectives need not require a policy.
+                Ir.Model m = input.model();
+                input = new ToIr.Result(new Ir.Model(m.span(), m.options(), m.elements(), List.of(), m.assertions()),
+                        input.diagnostics(), input.errors(), input.scopes(), input.files(), input.names(), input.warnings());
+            }
             return input;
         }, file.getName(), limits)) {
             Integer limit = enumerationLimit(backend, options);
             Repl.Io io = new Repl.Io(new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)), out, System.err);
-            if (options.has("v")) {
-                backend.check(io, null, shown -> display(backend, shown.solution(), options, out, 1));
+            if (options.has("z3-check-feasibility")) {
+                return backend.checkModelFeasibilityStatus(io, feasibilityDepth,
+                        options.has("noprint") ? null : shown -> display(backend, shown.solution(), options, out, 1));
+            } else if (options.has("v")) {
+                return backend.checkStatus(io, null, shown -> display(backend, shown.solution(), options, out, 1));
             } else if (options.has("all")) {
+                reportDefaultOptimizationTimeout(backend, limits);
                 // An absolute input path must still save under --savedir.
                 File saveName = options.has("savedir") ? new File(file.getName()) : file;
                 All.Saver saver = new All.Saver(saveName, options, backend::jsonInfo, limit);
@@ -215,23 +259,40 @@ final class Z3Cli {
                 }
                 if (!found && (limit == null || limit != 0)) backend.definednessDiagnostics().forEach(System.err::println);
             } else if (options.has("repl")) {
+                reportDefaultOptimizationTimeout(backend, limits);
                 new Repl(new ScopedRepl(backend, overrides, file,
                         options.has("scope") ? (Integer) options.valueOf("scope") : 1), io, options.has("diff"),
                         REPL.view(options)).run();
-            } else normal(backend, options, out, limit);
+            } else normal(backend, options, limits, out, limit);
+            return 0;
         }
     }
 
     private static Integer enumerationLimit(Z3Backend backend, OptionSet options) {
         if (options.has("n")) return (Integer) options.valueOf("n");
-        if (options.has("v") || options.has("repl") || options.has("z3-enumerate-all") || !backend.needsEnumerationLimit()) return null;
+        if (options.has("v") || options.has("z3-check-feasibility") || options.has("repl")
+                || options.has("z3-enumerate-all") || !backend.needsEnumerationLimit()) return null;
         System.err.println("Z3 enumeration may be very large or infinite; limiting output to 100 instances. Use -n N to choose a limit"
                 + " or --z3-enumerate-all to explicitly request exhaustive enumeration. Arithmetic domains are unchanged.");
         return 100;
     }
 
-    private static void normal(Z3Backend backend, OptionSet options, PrintStream out, Integer limit) throws Exception {
-        System.out.println(backend.hasObjectives() ? "Optimizing with Z3..." : "Instantiating with Z3...");
+    private static void reportDefaultOptimizationTimeout(Z3Backend backend, Z3Options limits) {
+        if (backend.hasObjectives() && limits.timeoutMillis() == 0) {
+            System.err.println("Z3 optimization defaults to a " + limits.effectiveOptimizationTimeoutMillis()
+                    + " ms timeout per solver check. Pass --timeout <ms> to change it.");
+        }
+    }
+
+    private static void normal(Z3Backend backend, OptionSet options, Z3Options limits, PrintStream out, Integer limit) throws Exception {
+        if (backend.hasObjectives()) {
+            int effective = limits.effectiveOptimizationTimeoutMillis();
+            System.out.println(limits.timeoutMillis() == 0
+                    ? "Optimizing with Z3 (default solver-check timeout: " + effective + " ms; pass --timeout <ms> to change)..."
+                    : "Optimizing with Z3 (solver-check timeout: " + effective + " ms)...");
+        } else {
+            System.out.println("Instantiating with Z3...");
+        }
         int n = limit == null ? -1 : limit;
         int count = 0;
         long start = System.nanoTime();

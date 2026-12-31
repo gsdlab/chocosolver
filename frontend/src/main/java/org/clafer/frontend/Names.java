@@ -44,7 +44,7 @@ public record Names(List<ClaferSymbol> clafers, Map<SourceSpan, ClaferSymbol> us
         ClaferLexer.Result lexed = ClaferLexer.lex(name);
         return lexed.diagnostics().isEmpty() && lexed.others().isEmpty() && lexed.tokens().size() == 2
                 && lexed.tokens().get(0).kind() == TokenKind.WORD && lexed.tokens().get(0).text().equals(name)
-                && !ModelChecks.KeywordIdents.contains(name);
+                && !ModelChecks.isKeywordIdent(name);
     }
 
     /**

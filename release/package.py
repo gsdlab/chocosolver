@@ -22,9 +22,26 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 
+from doc_links import rewrite_markdown_links, validate_doc_ref, verify_bundle_docs
+
 ROOT = Path(__file__).resolve().parents[1]
+REPO_URL = 'https://github.com/gsdlab/chocosolver'
 TOOLS = {'claferc': ('frontend', 'clafer-frontend'), 'clafersg': ('solver', 'clafersg'),
          'clafer-ls': ('lsp', 'clafer-language-server')}
+STATIC_DOCS = (
+    ('LICENSE', 'LICENSE'),
+    ('CHANGES.md', 'CHANGES.md'),
+    ('README.md', 'clafersg-README.md'),
+    ('release/README.md', 'README.md'),
+    ('release/THIRD_PARTY.md', 'THIRD_PARTY.md'),
+    ('release/ECORE-LICENSE', 'ECORE-LICENSE'),
+    ('MIGRATING_TO_JAVA.md', 'MIGRATING_TO_JAVA.md'),
+    ('z3/README.md', 'z3/README.md'),
+    ('lsp/README.md', 'lsp/README.md'),
+    ('frontend/CLI_COMPATIBILITY.md', 'frontend/CLI_COMPATIBILITY.md'),
+    ('frontend/INDEXED_SEQUENCES.md', 'frontend/INDEXED_SEQUENCES.md'),
+    ('frontend/TEMPORAL_SEMANTICS.md', 'frontend/TEMPORAL_SEMANTICS.md'),
+)
 DOWNLOAD_ATTEMPTS = 5
 MAX_RETRY_DELAY = 60
 
@@ -59,10 +76,10 @@ def download_dependency(name, url):
                 return response.read()
         except urllib.error.HTTPError as error:
             error.close()
-            if error.code != 429 or attempt == DOWNLOAD_ATTEMPTS - 1:
+            if error.code not in (429, 502, 503, 504) or attempt == DOWNLOAD_ATTEMPTS - 1:
                 raise
             delay = retry_delay(error.headers.get('Retry-After') if error.headers else None, attempt)
-            print(f'Rate limited downloading {name}; retrying in {delay:g}s '
+            print(f'HTTP {error.code} downloading {name}; retrying in {delay:g}s '
                   f'(attempt {attempt + 2}/{DOWNLOAD_ATTEMPTS}).', file=sys.stderr)
             time.sleep(delay)
 
@@ -142,7 +159,40 @@ def add(staging, destination, source):
         shutil.copyfile(origin, path)
 
 
-def assemble(root, cache, additions=()):
+def packaged_docs(root):
+    """Return ordered (source_rel, dest_rel) pairs for documentation packaged into the bundle."""
+    docs = sorted((root / 'docs').glob('*.md'))
+    if not docs:
+        raise ValueError('Missing documentation guides under docs/')
+    return [*STATIC_DOCS, *(('docs/' + doc.name, 'docs/' + doc.name) for doc in docs)]
+
+
+def stage_docs(root, staging, version, doc_ref=None, repo_url=REPO_URL):
+    """Copy documentation into staging, rewriting Markdown links and verifying the result."""
+    effective_ref = validate_doc_ref(doc_ref if doc_ref is not None else version)
+    entries = packaged_docs(root)
+    packaged_sources = dict(entries)
+    for source, destination in entries:
+        src_path = root.joinpath(*source.split('/'))
+        target = staging.joinpath(*destination.split('/'))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if source.endswith('.md'):
+            rewritten = rewrite_markdown_links(
+                src_path.read_text(encoding='utf-8'),
+                source,
+                destination,
+                packaged_sources,
+                root,
+                repo_url,
+                effective_ref,
+            )
+            target.write_text(rewritten, encoding='utf-8', newline='\n')
+        else:
+            shutil.copyfile(src_path, target)
+    verify_bundle_docs(staging, version=version)
+
+
+def assemble(root, cache, additions=(), doc_ref=None):
     version = ET.parse(root / 'pom.xml').getroot().findtext('{http://maven.apache.org/POM/4.0.0}version')
     if not version or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.\-]*', version):
         raise ValueError('Missing or unsafe Maven project version')
@@ -166,13 +216,10 @@ def assemble(root, cache, additions=()):
             (staging / (tool + '.cmd')).write_bytes(script.replace('\r\n', '\n').replace('\n', '\r\n').encode('utf-8'))
         for name, pin in pins.items():
             shutil.copyfile(dependency(name, pin, cache), staging / name)
-        for source, destination in (
-            ('LICENSE', 'LICENSE'), ('CHANGES.md', 'CHANGES.md'), ('README.md', 'clafersg-README.md'),
-            ('release/README.md', 'README.md'), ('release/THIRD_PARTY.md', 'THIRD_PARTY.md'),
-            ('release/ECORE-LICENSE', 'ECORE-LICENSE')):
-            shutil.copyfile(root / source, staging / destination)
+        stage_docs(root, staging, version, doc_ref=doc_ref)
         for destination, source in additions:
             add(staging, destination, source)
+        verify_bundle_docs(staging, version=version)
         files = {relative: digest(path) for relative, path in bundle_files(staging)}
         manifest = {'version': version, 'java': 21, 'files': files, 'external_tools': pins}
         (staging / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8', newline='\n')
@@ -191,8 +238,11 @@ def main():
     parser.add_argument('--add', type=addition, action='append', default=[], metavar='DEST=SOURCE',
                         help='Also bundle the file or folder SOURCE as DEST, a relative path in the bundle '
                              '(e.g., lib=libraries/ for native libraries); it may not replace a bundled file')
+    parser.add_argument('--doc-ref', default=None,
+                        help='Git revision (tag, branch, or commit) for rewritten online documentation links '
+                             '(defaults to the Maven version in pom.xml)')
     args = parser.parse_args()
-    assemble(ROOT, args.dependencies_dir.resolve(), args.add)
+    assemble(ROOT, args.dependencies_dir.resolve(), args.add, doc_ref=args.doc_ref)
 
 
 if __name__ == '__main__':

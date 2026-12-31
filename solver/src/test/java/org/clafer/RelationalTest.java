@@ -103,7 +103,13 @@ public class RelationalTest {
                 join(relation(c), relation(c.getRef()))));
 
         ClaferSolver solver = ClaferCompiler.compile(model, Scope.defaultScope(3).intLow(-3).intHigh(3));
-        assertEquals(362, solver.allInstances().length);
+        // B and C are directed multigraphs (at most three edges each) with
+        // equal supports; parallel reference children remain observable.
+        Set<String> expected = CyclicRelationOracle.equalRelations();
+        assertEquals(152, expected.size());
+        Set<String> actual = new HashSet<>();
+        while (solver.find()) assertTrue(actual.add(CyclicRelationOracle.equalRelationsKey(solver.instance(), a, b, c)));
+        assertEquals(expected, actual);
     }
 
     /**
@@ -563,7 +569,14 @@ public class RelationalTest {
         book.addConstraint(in(joinParent($this()), joinRef(join(joinRef($this()), author))));
 
         ClaferSolver solver = ClaferCompiler.compile(model, Scope.setScope(Book, 5).setScope(author, 30).setScope(Author, 6).setScope(book, 30).setScope(B, 5).setScope(A, 6));
-        assertEquals(3284, solver.allInstances().length);
+        // Exhaust all 4-by-3 Boolean incidence matrices with no empty row
+        // or column, modulo independent permutations of Books and Authors.
+        Set<String> expected = CyclicRelationOracle.inverseBipartite();
+        assertEquals(42, expected.size());
+        Set<String> actual = new HashSet<>();
+        while (solver.find()) assertTrue(actual.add(CyclicRelationOracle.inverseBipartiteKey(
+                solver.instance(), B, A, author, book)));
+        assertEquals(expected, actual);
     }
 
     /**
@@ -602,8 +615,13 @@ public class RelationalTest {
         a.addConstraint(equal(card(join($this(), transitiveClosure(ref(a)))), 2));
 
         ClaferSolver solver = ClaferCompiler.compile(model, Scope.defaultScope(4).intLow(-2).intHigh(2));
-        // Can be reduced to 2 with better symmetry breaking.
-        assertEquals(5, solver.allInstances().length);
+        // A finite injective endofunction is a permutation. Reachability
+        // cardinality two permits only 2-cycles: zero, one, or two cycles.
+        Set<String> expected = CyclicRelationOracle.closureFunctions(false);
+        assertEquals(3, expected.size());
+        Set<String> actual = new HashSet<>();
+        while (solver.find()) assertTrue(actual.add(CyclicRelationOracle.closureInstanceKey(solver.instance(), a, null)));
+        assertEquals(expected, actual);
     }
 
     /**
@@ -623,8 +641,14 @@ public class RelationalTest {
         model.addConstraint(equal(card(join(relation(b), transitiveClosure(ref(b)))), 2));
 
         ClaferSolver solver = ClaferCompiler.compile(model, Scope.defaultScope(4));
-        // Can be reduced to 2 with better symmetry breaking.
-        assertEquals(3, solver.allInstances().length);
+        // Each parent's children reach one fixed point: both parents
+        // share a fixed point, or each has its own. Preserve containment
+        // when quotienting all functions on the four child instances.
+        Set<String> expected = CyclicRelationOracle.closureFunctions(true);
+        assertEquals(2, expected.size());
+        Set<String> actual = new HashSet<>();
+        while (solver.find()) assertTrue(actual.add(CyclicRelationOracle.closureInstanceKey(solver.instance(), a, b)));
+        assertEquals(expected, actual);
     }
 
     /**
@@ -644,8 +668,14 @@ public class RelationalTest {
         model.addConstraint(equal(card(join(relation(b), transitiveClosure(ref(b)))), 2));
 
         ClaferSolver solver = ClaferCompiler.compile(model, Scope.defaultScope(4));
-        // Can be reduced to 2 with better symmetry breaking.
-        assertEquals(3, solver.allInstances().length);
+        // Each parent's children reach one fixed point: both parents
+        // share a fixed point, or each has its own. Preserve containment
+        // when quotienting all functions on the four child instances.
+        Set<String> expected = CyclicRelationOracle.closureFunctions(true);
+        assertEquals(2, expected.size());
+        Set<String> actual = new HashSet<>();
+        while (solver.find()) assertTrue(actual.add(CyclicRelationOracle.closureInstanceKey(solver.instance(), a, b)));
+        assertEquals(expected, actual);
     }
 
     @Test(timeout = 60000)

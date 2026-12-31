@@ -1,7 +1,7 @@
 # Independent temporal-semantics checks
 
 The `Temporal semantics` workflow checks the packaged Java compiler with Haskell
-fallback blocked. It uses nuXmv's complete finite-state LTL model checker over
+fallback blocked. It uses NuSMV's complete finite-state LTL model checker over
 unconstrained Boolean propositions; these are equivalence checks over infinite
 traces, without a user-selected trace-length bound.
 
@@ -32,7 +32,7 @@ copy a legacy compiler bug into Java to make a test pass.
 * Positive and negative controls exercise both solver verdicts. In particular,
   unbounded `once` must have a counterexample against the lifetime-reset monitor.
 
-For these propositional abstractions, nuXmv proves LTL equivalence. This suite does
+For these propositional abstractions, NuSMV proves LTL equivalence. This suite does
 not establish correctness of all Clafer semantics, relational encoding, quantifiers,
 future-operator lifetime cancellation, or any backend's instance enumeration. The
 existing frontend and backend tests remain necessary. The generated SMV model has
@@ -41,14 +41,14 @@ tool results, unsupported output syntax and timeouts fail the suite.
 
 ## Running locally
 
-Build the frontend and obtain [nuXmv](https://nuxmv.fbk.eu/download.html), then run
+Build the frontend and obtain [NuSMV](https://nusmv.fbk.eu/), then run
 from the repository root:
 
 ```sh
 mvn -pl frontend -am -DskipTests package
 python3 ci/temporal_semantics.py \
-  --jar frontend/target/clafer-frontend-0.6.1-jar-with-dependencies.jar \
-  --nuxmv /path/to/nuXmv --keep target/temporal-semantics
+  --jar frontend/target/clafer-frontend-0.7.0-jar-with-dependencies.jar \
+  --nusmv /path/to/NuSMV --keep target/temporal-semantics
 ```
 
 Java 21 or newer is required. `--java` selects its executable; `--timeout` bounds
@@ -58,6 +58,8 @@ solver logs (including counterexamples), and the result summary. The workflow
 uploads that evidence even on failure. Neither a Haskell compiler nor its source
 checkout is needed.
 
-CI pins nuXmv 2.2.0 and verifies its download checksum. nuXmv is a separate test
-dependency, available for [non-commercial or academic use](https://nuxmv.fbk.eu/license.html);
+CI pins NuSMV 2.7.0 and verifies its download checksum. It downloads FBK's Linux
+binary from the [CoLoMoTo conda channel](https://anaconda.org/colomoto/nusmv), because
+FBK's own site rejects automated downloads. nuXmv, which the suite used before, gives
+the same verdicts and also works with `--nusmv`. NuSMV is a separate test dependency;
 it is not bundled with Clafer's releases. Ordinary Maven builds do not require it.

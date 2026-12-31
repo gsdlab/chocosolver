@@ -64,7 +64,7 @@ constraint. Dereference is guarded by head presence, so a Clafer expression
 cannot observe the chosen value of an absent reference. The change adds no
 ordering requirement to live references and remains linear in group size.
 
-This preserves the [declaration-local set-key requirement](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-structure.md).
+This preserves the [declaration-local set-key requirement](https://github.com/gsdlab/clafer-semantics/blob/main/docs/behavioral-structure.md).
 Assertions and source-mapped unsat cores retain the original formula with
 unconstrained absent-reference values. Temporal frames retain their existing
 encoding because a reference variable can be shared across frames. The static

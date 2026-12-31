@@ -7,9 +7,34 @@ TurnKey supplies the native libraries; no system Z3 installation is required.
 Select it with `clafersg --backend z3 --file model.cfr`. Static instances, temporal
 traces, Pareto optimization, `--all`, `--repl`, and assertion validation
 (`-v`) use Z3. The default, `--backend auto`, selects Z3 for static models with `real`
-or `double`, Choco for other static models and Alloy for temporal models. Temporal objectives require an explicit policy:
+or `double`, for static or temporal models with fixed-width bitvectors (`bv<N>`),
+Choco for other static models and Alloy for other temporal models. Temporal objectives require an explicit policy:
 `--z3-temporal-objectives initial` or `--z3-temporal-objectives worst`.
 Existing calls without a policy continue rejecting temporal objectives.
+
+Equality-guarded integer quantifiers such as
+`all v : integer | x = v => X (x = v + 1)` capture the value at the binding
+state. Z3 accepts one integer variable, equality in either direction, and
+additional conjunction guards, provided the capture, guard and body use operations
+whose definedness it can establish: integer literals and references, navigation,
+integer addition/subtraction/multiplication, comparisons, set operations,
+cardinality, Boolean connectives, conditionals and temporal formulas.
+Division, casts, aggregates and nested bindings in the guard/body currently need
+an explicit model rewrite; unsupported primitive quantifiers report a source
+position and `let` guidance.
+
+The automatic rewrite is `let v = e in (one v => body(v))`, retaining any
+additional guard inside the implication. Here `e` is the resolved integer
+expression: `x = v` captures the set `x.dref`, while `(x + 0) = v` captures its
+arithmetic value (zero for an empty integer set). The singleton guard preserves
+vacuity for empty and multi-valued set equality. A manual bare `let` rewrite is
+equivalent only for a defined singleton and a guard/body defined for **every**
+integer, including values that fail the equality guard. Implication does not
+suppress undefined operands. These conditions follow the equality modes and
+strict D3 results in
+[clafer-semantics' LetCapture](https://github.com/gsdlab/clafer-semantics/blob/817ffe9/Clafer/Behavioral/LetCapture.lean)
+and the captured-collection/definedness contract in
+[clafer-compiler-lean](https://github.com/gsdlab/clafer-compiler-lean/blob/b15dfa007e6a0387e9fad136c1060f8cfbd5500d/ClaferCompiler/SemanticsBridge/Behavioral/Formula.lean).
 
 ```java
 try (var backend = new Z3Backend(ToIr.toIr("x -> real\n[ x * x = 2 ]\n", ToIr.LetMode.CAPTURE))) {
@@ -29,8 +54,8 @@ only `--maxint` does not invent a lower bound, and vice versa.
 Use the same explicit lower and upper integer bounds when comparing Choco and
 Z3 results, including Pareto fronts. A value outside Choco's default range can
 be feasible with Z3's unbounded defaults; that difference alone does not indicate
-a missing solution. See the [integer-bound comparison](../README.md#getting-started-with-the-cli) in
-the CLI guide.
+a missing solution. See the [integer-bound comparison](../docs/language-and-backends.md#integer-bounds-and-overflow) in
+the language and backend semantics guide.
 
 Automatic retry after a Choco addition-range error deliberately preserves the
 integer reference domain of the original Choco request. In that case, both
@@ -78,8 +103,29 @@ Static allocation uses inherited global scopes and the target scope of injective
 object references to avoid candidates that cannot be alive. A reference to an
 empty target allocates no candidates, including for bag references. Bag references
 to nonempty targets retain their multiplicity domain. These reductions do not
-lower the requested global scopes. Temporal identities and explicit object-table
-positions retain their original allocation layout.
+lower the requested global scopes. Explicit object-table positions retain their
+original allocation layout, including in temporal models.
+
+Temporal allocation caps a `final` child's candidates at its upper multiplicity
+when its parent has static presence. It also reserves identities for other
+initially live parents: with at least `M` such parents and at least `l` children
+per parent at time zero, a child scope `S >= M*l` permits at most
+`S - (M-1)*l` identities under any one parent. Mandatory multiplicities and
+generated `initial` constraints supply these lower bounds; disjoint direct
+subtypes contribute to abstract parent counts. A bounded iteration propagates
+the counts through nesting without assuming cyclic obligations are live.
+Parents may disappear or appear later, but T1 fixes each identity's parent and
+the global trace-wide scope remains enforced. Optional children outside a static
+final chain and without an initial-presence obligation retain their full temporal
+capacity.
+
+These reductions follow the static-final and pigeonhole capacity theorems and
+pool-restriction results in
+[clafer-semantics](https://github.com/gsdlab/clafer-semantics/tree/4ea46577405174d39d3f20e39b4500c78484cd2c/Clafer/Behavioral)
+and the initial-population analysis in
+[clafer-compiler-lean](https://github.com/gsdlab/clafer-compiler-lean/blob/d014885624f894a665d799970e7e0d6d5a229550/ClaferCompiler/Backend/Alloy/Behavioral/Full/StaticFinality.lean).
+They apply to bounded traces and k-induction; they do not identify distinct
+optional leaf identities or infer additional static declarations.
 
 When acyclic containment exceeds `--z3-max-slots`, the error reports the exact
 candidate total and its largest declaration contributors before allocating native
@@ -106,7 +152,7 @@ ranges do not bound Z3 arithmetic or strings. Integer endpoints retain the
 existing CLI's signed 32-bit argument syntax; the Java API accepts arbitrary
 `BigInteger` bounds and unbounded references can exceed 32 bits in either API.
 
-In the REPL, `next`, `check`, `scope [UID N]`, `r`/`reload` and `unsatCore` use the
+In the REPL, `next`, `check`, `ki [MAX_K]`, `feasible [MAX_K]`, `scope [UID N]`, `r`/`reload` and `unsatCore` use the
 Z3 backend, alongside the shared JSON, graph, diff and save views. A scope change
 or reload restarts optimization and enumeration. Reload rereads model imports
 and scope files; explicit REPL scope overrides remain in force. `fork` and `config`
@@ -114,13 +160,13 @@ work on temporal models. `tl N` changes their maximum trace length.
 
 ## Pareto optimization
 
-Integer, decimal and real objectives are evaluated in source order, preserving
+Integer, decimal, real and fixed-width bitvector (`bv<N>`, compared unsigned) objectives are evaluated in source order, preserving
 each minimize/maximize direction. All objectives must be defined. These domain
 conditions constrain optimization only: `check` and `-v` still inspect the entire
 admissible model, including nonoptimal instances and instances with undefined
 objectives. Unsat cores likewise refer to the base model.
 
-For linear integer/real arithmetic, `ParetoSearch` uses Z3 `Optimize` with
+For linear integer/real arithmetic and pure bitvector models, `ParetoSearch` uses Z3 `Optimize` with
 `priority=pareto`. Nonlinear arithmetic and mixed string/FP theories use an
 incremental `Solver` search. A native optimization `UNKNOWN` or error also switches
 to that search. Each candidate is improved under exact no-worse bounds until a
@@ -145,27 +191,28 @@ for the subsequent reference encoding and solver reuse.
 `nextInstance()` streams all ties before advancing to the next vector; the CLI's
 normal and `--all` modes use this interface. Objectives activate optimization
 without needing `--moo`. With `--moo`, and without `--useuids`, `--addtypes` or
-`--json`, the CLI prints each instance as Choco does, for ClaferMooVisualizer,
-which parses Choco's text (`Z3Options.chocoText`, `ChocoText`):
+`--json`, the CLI prints typed text with local labels, for example:
 
 ```
-aBike : Bike 
-  Frame : Feature 
-    cost -> real = 250.0 
-    Feature__weight -> real = 9.8 
-  total -> real = 282.5 
-  Bike__weight -> real = 9.8 
+aBike : Bike
+  Frame : Feature
+    cost -> real = 250.0
+    weight -> real = 9.8
+  total -> real = 282.5
+  weight -> real = 9.8
 ```
 
-An instance has the UID of its clafer, followed by `$n` for the n-th instance of
-that clafer counted from 0 (none for the first), `: Super` and `-> type = value`,
-where the type is `int`, `decimal`, `real`, `double`, `string` or the UID of the
-referenced clafer. Numbers are never in scientific notation, and decimals have
-at least one fractional digit. A real with a finite decimal expansion prints as
+All views use the [shared instance naming contract](../docs/cli.md#instance-names-and-json-compatibility).
+Repeated siblings are numbered from `$1` under each parent; references use the
+same qualified IDs as JSON, with primitive types `int`, `decimal`, `real`,
+`double`, `string`, `bv<N>` or the UID of the referenced clafer. Numbers are
+never in scientific notation, and decimals have at least one fractional digit.
+A real with a finite decimal expansion prints as
 that decimal; any other real stays exact, as a fraction `n/d` (e.g. `1/3`) or an
-SMT-LIB `(root-obj ...)`. Without `--moo`, instances have claferIG's names, as
-the Alloy backend's do, and their reals too are decimals when they can be (e.g.
-`weight$2 -> 9.8`, `third -> 1/3`); JSON keeps every real exact (`"exact":"49/5"`).
+SMT-LIB `(root-obj ...)`. JSON keeps every real exact (`"exact":"49/5"`).
+Use `--moo --json` for ClaferMooVisualizer and new variant uploads: format 2
+separates instance IDs from `declarationUid`, which consumers use for objectives.
+Legacy text uploads remain supported by the updated web tools.
 The REPL's last messages are the Alloy REPL's: `No more instances found. Try
 increasing the scopes ...` and `No more traces found. ...`.
 
@@ -191,10 +238,16 @@ Real optima need not be attained, and a front or a set of ties can be infinite.
 Native bounds alone are insufficient to certify an optimum: see Z3's
 [arithmetic optimization](https://microsoft.github.io/z3guide/docs/optimization/arithmeticaloptimization/)
 and [Pareto priority](https://microsoft.github.io/z3guide/docs/optimization/combiningobjectives/).
-Optimization checks default to a 10-second timeout each, with at most 256 guided
+Optimization, k-induction, and unbounded feasibility (`--z3-check-feasibility`)
+solver checks default to a 10-second timeout each (Spacer CHC defaults to 5
+seconds), and optimization allows at most 256 guided
 improvements per vector. Use `--timeout` (milliseconds per solver check) and `--z3-improvement-limit`, or
-`Z3Options`, to adjust those limits. A zero timeout uses this optimization default
-and leaves ordinary feasibility checks without a timeout. Exhausting either limit
+`Z3Options`, to adjust those limits. A zero timeout uses these defaults
+and leaves ordinary bounded solving checks without a timeout. On the CLI, Z3
+optimization announces the active per-check timeout on startup (including a
+`--timeout <ms>` hint when the 10-second default is active), and timeout
+cancellations (`UNKNOWN: timeout` or `UNKNOWN: canceled`) report the active
+per-check limit and how to raise it via `--timeout`. Exhausting either limit
 raises `Inconclusive`; it does not claim infeasibility, optimality, or completion.
 An open or unbounded objective may therefore report inconclusive rather than a
 separate proof of nonattainment. The CLI exits unsuccessfully and keeps any
@@ -230,8 +283,8 @@ final target images, and resets at lifetime gaps. Enums and their literals remai
 static. Decoding uses a shared identity census across all states.
 
 The evaluator follows the [temporal errata](https://github.com/gsdlab/clafer/blob/master/doc/temporal-semantics-errata.md)
-and the formalization's [formula contract](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-formulas.md)
-and [past contract](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-past.md):
+and the formalization's [formula contract](https://github.com/gsdlab/clafer-semantics/blob/main/docs/behavioral-formulas.md)
+and [past contract](https://github.com/gsdlab/clafer-semantics/blob/main/docs/behavioral-past.md):
 
 - Source negations are normalized before applying lifetime guards. Future
   obligations lapse at the first absence of the original attachment's fixed
@@ -279,6 +332,210 @@ pools, long traces and quantified formulas can be expensive. The implementation
 rejects trace bounds above 1000 and history expansions above 10000 positions per
 loop, in addition to `maxSlots`; it never silently reduces a requested bound.
 Solver timeouts apply to checks, not Java encoding construction.
+
+## Unbounded safety verification (k-induction)
+
+```sh
+clafersg --backend z3 --z3-k-induction 20 --file counter.cfr -v
+clafersg --backend z3 --z3-check-feasibility 20 --file scenario.cfr --exit-code
+clafersg --backend z3 --file counter.cfr --repl   # then type: ki 20  or  feasible 20
+```
+
+Bounded lasso checking (`--tl N`) proves assertions only up to trace length `N`
+and misses diverging infinite-state traces (such as an unbounded counter
+`x := 0`, `x' = x + 1`). `--z3-k-induction [MAX_K]` (default `MAX_K = 20`;
+requires `--backend z3` and `-v`), `--z3-check-feasibility [MAX_K]` (default
+`MAX_K = 20`; requires `--backend z3`), the REPL `ki [MAX_K]` and
+`feasible [MAX_K]` commands, and the Java API methods
+`Z3Backend.checkAssertionsByKInduction(...)`,
+`Z3Backend.checkModelFeasibility(...)`, and
+`Z3Backend.proveNoInfiniteTrace(maxDepth)` run SMV-style k-induction over all
+infinite traces (`t : Nat`) within the non-primitive identity scopes while
+keeping primitive domains (`integer`, `decimal`, `real`, `double`, `string`)
+unbounded unless explicitly bounded.
+
+`MAX_K` limits proof induction. Counterexample certification can search farther:
+its default horizon is `max(10, MAX_K, --tl)` (with `--tl` omitted when unset),
+for both safety lasso suffixes and fair `l2s` lassos. For example,
+`--z3-k-induction 3 --tl 14` permits certification through depth 14 without
+running induction steps beyond 3; finite-state `l2s` still tries Spacer at
+`min(MAX_K, 6)`. The Java overload taking `(maxDepth, maxSuffixLength)` uses
+the explicit suffix bound, with fair-lasso search through at least `maxDepth`.
+Exhausting certification depth without a witness does not prove the assertion.
+
+The verifier follows the soundness contract formalized in
+[`clafer-semantics`](https://github.com/gsdlab/clafer-semantics/blob/main/docs/behavioral-k-induction.md):
+
+- **T1 trace-wide scopes:** non-primitive declaration scopes are tracked across
+  unbounded time with a monotone `everAlive` history latch; primitive domains
+  are not finitely scoped by identity bounds.
+- **Compositional temporal testers:** model constraints compile into 1-step
+  Pnueli–Zaks temporal testers. Dropping Büchi fairness while keeping all 1-step
+  tester equations is sound for safety proofs (including under `not`, `no`,
+  `one`, and `lone`) and exact without fairness on the `IsPositiveSafety`
+  fragment. Finite object captures cross arbitrary temporal operators;
+  frame-dependent primitive/set captures (such as
+  `let old = x.dref in X (x = old + 1)`) are supported at 1-step depth, while
+  general unbounded freeze-LTL reports `INCONCLUSIVE`.
+- **Deterministic safety monitors & split checks:** past-only and safety future
+  assertions (`G`, `!F`, `X`, `W`, `!U`, `finally`, guarded implications,
+  conjunctions, Boolean combinations of `X`-headed formulas such as
+  `X p => X q` or `X p || X q`, and 1-step relational `let`/`all` + `X`) dualize
+  deterministically to past invariants preserving T2 parent-lifetime
+  cancellation. Strict `Defined` is checked separately before signed `Truth`.
+- **Invariant strengthening & CHC/IC3 escalation:**
+  - *Simultaneous k-induction:* all checked assertions in a model are solved
+    together using Houdini subset shrinking, so mutually inductive assertions
+    strengthen one another while false assertions are cleanly peeled off and
+    reported individually.
+  - *Lightweight candidate invariant synthesis:* when plain `k = 1` does not
+    immediately close, a 1-inductive template Houdini pass synthesizes sound
+    state-local bounds, pairwise numeric relations, and mode-presence invariants
+    (e.g., discovering `x >= 0` to prove `y >= 0` under `y' = y + x`).
+  - *Z3 Spacer CHC (IC3/PDR) fallback:* pre-Spacer safety `Step(k)` unrolling is
+    capped (`k <= 4`) to avoid quadratic `SimplePath` growth at large `MAX_K`,
+    while bounded `Base` checks still certify counterexamples up to `MAX_K`.
+    Assertions over `Bool`/`Int`/`Decimal`/`Real`/`BitVec` that pass `Base` without a
+    k-inductive proof escalate to Z3's built-in `Fixedpoint` (`engine=spacer`,
+    `spacer.global=true`) over the same 1-step temporal-tester transition system,
+    synthesizing linear invariants (such as `y >= 2 * x` across mode switches);
+    only Spacer-ineligible constructs (such as `double`/`string` or nonlinear
+    theories) and assertions with multi-step dead-end lookahead fall back to
+    deeper `Step(k)`.
+- **Full LTL & liveness-to-safety (`l2s`):**
+  - Every future fixpoint temporal tester (`G`, `W`, `F`, `U`, plus strict
+    `Defined` latches) emits its T2 parent-lifetime Büchi fairness signal.
+  - For liveness assertions (`F`, `U`, `G F`, `F G`, `-->>`, arbitrary PLTL
+    combinations) and fairness-dependent safety assertions on models with
+    dropped fairness, `L2SChecker` applies Biere's liveness-to-safety
+    transformation (`saved` loop snapshot + generalized Büchi `seenFair` +
+    `seenViol`), strengthens both `cur` and `saved` snapshots with
+    observable-state-invariant (`FairObsCongruence`-preserving) 1-inductive
+    slot bounds, Houdini `LemmaTemplate`s (synthesized lazily for pure-liveness
+    models too), and already-proved state-local safety assertions, runs bounded
+    `Base(0..MAX_K)` fair-lasso search ahead of capped `l2s` `Step(1..2)` and
+    Z3 Spacer CHC (falling back to deeper `Step(k)` only when Spacer reports an
+    unsupported theory), and deduplicates always-violated initial assertions
+    (such as `assert [ 1 = 0 ]`) against cached model emptiness.
+  - **Feasibility-first ordering & finite-state proof boundary (`finite_buchi_l2s_sound`):**
+    bounded `NoInitPath` and lasso `Base` feasibility run upfront so satisfiable
+    models cache `HAS_RUN` cheaply and `NoInitPath` models short-circuit
+    immediately; when bounded search finds no fair lasso on a provably
+    finite-state model, model emptiness is proved once via `l2s` Spacer before
+    per-assertion `l2s` escalation. `l2s` proofs (`PROVED` and `NO_RUN`) are
+    gated to provably finite-state models (pure object/boolean models,
+    fixed-width `bv<N>` models, explicitly `--minint`/`--maxint`-bounded integers, or discrete
+    `integer`/`decimal` slots proved bounded by 1-induction from model
+    declarations and constraints alone, independent of assertions; dense `real`,
+    `double`, `string`, and unbounded integers are not treated as finite). On
+    infinite-state models, `l2s` is used only to find and certify fair lasso
+    counterexamples and otherwise reports `INCONCLUSIVE`.
+- **Outcomes (`Z3Backend.InductionStatus`):**
+  - `PROVED`: holds for all infinite traces within the identity scopes (by
+    observational-congruence simple-path k-induction at depth `k`, strengthened
+    with simultaneous/Houdini lemmas, by Z3 Spacer CHC/IC3, or by finite-state
+    `l2s` for full LTL/liveness). Whenever no assertion already established
+    emptiness or a certified trace, k-induction checks whether the model itself
+    admits an infinite trace (a certified lasso, or a certified fair lasso when
+    the model has fairness constraints) or is empty (`VACUOUS`, applied
+    uniformly to every non-certified assertion in the run, even when no
+    assertion was proved). When neither a certified model trace nor emptiness
+    can be established (for example, on an infinite-state model with no lasso,
+    or when the check runs out of depth or time),
+    `InductionResult.traceEstablished()` is `false` and the CLI/REPL appends
+    `; it was not established that the model has an infinite trace.`
+  - `VACUOUS`: holds vacuously because the model has no infinite trace
+    (`NoInitPath`) or no fair infinite trace (proved by finite-state `l2s`).
+  - `COUNTEREXAMPLE` / `UNDEFINED`: certified infinite-trace `Solution.Trace`
+    witness backed either by an `IsPositiveSafety` lasso suffix or a fair `l2s`
+    Büchi lasso satisfying every model fairness constraint.
+  - `UNCONFIRMED_COUNTEREXAMPLE` / `UNCONFIRMED_UNDEFINED`: finite BMC prefix
+    violating the property when no infinite lasso suffix could be certified
+    (e.g., diverging non-lasso infinite-state counter); kept distinct from
+    certified traces.
+  - `INCONCLUSIVE`: depth budget reached, Z3 `UNKNOWN`/timeout, infinite-state
+    liveness assertion without a lasso counterexample, or construct outside the
+    supported fragment. Earlier decided assertions are preserved when an
+    encoding timeout occurs later in a multi-assertion run.
+- **Streaming results:** the CLI and REPL print and flush each proved or certified
+  assertion as it is decided, so later slow assertions do not hide earlier results.
+  Result lines are printed in **decision order** (not source order). A quick
+  bounded trace-existence probe (up to depth 4, `NoInitPath` and short lassos
+  only) runs up front under a short time cap (at most 1,000 ms, and at most a
+  quarter of any remaining `--z3-encoding-timeout` budget; skipped when that
+  share is below 50 ms) so ordinary satisfiable models print each proof once
+  without the trace-existence qualifier while leaving budget for assertion
+  checking. The upfront probe counts toward `--z3-encoding-timeout`. When the
+  upfront probe is inconclusive, early proofs carry the qualifier above, and
+  later evidence of a trace or model emptiness produces an `Updated result:`
+  diagnostic at the same source location (final feasibility resumes from the
+  first unchecked depth rather than repeating completed probe steps).
+  Unconfirmed failures and inconclusive outcomes are printed when checking
+  finishes. The API overload `checkAssertionsByKInduction(maxDepth, maxSuffixLength, listener)`
+  sends the same updates synchronously; the latest notification for an assertion
+  is authoritative. Its returned list retains final results in source order,
+  regardless of notification order. Validation exit codes use these final results.
+- **Direct unbounded model feasibility (`--z3-check-feasibility [MAX_K]` / `feasible [MAX_K]` / `Z3Backend.checkModelFeasibility(...)`):**
+  - Checks whether a temporal model admits any infinite trace (or fair infinite
+    trace when the model contains liveness/fairness constraints) without
+    compiling or checking any `assert` blocks in the model, and without
+    building bounded `--tl` trace frames.
+  - Unlike `--z3-k-induction`, direct feasibility does **not** run the short
+    capped upfront probe (there are no assertions to reserve budget for, and
+    every `HAS_RUN` witness is decoded): every solver query uses the full
+    per-query `--timeout` (default 10,000 ms; Spacer CHC 5,000 ms) under the
+    shared `--z3-encoding-timeout` budget.
+  - Returns `Z3Backend.FeasibilityResult` with three-valued
+    `Z3Backend.FeasibilityStatus`:
+    - `HAS_RUN`: a certified infinite trace (lasso on pure-safety models, or
+      fair Büchi lasso via `l2s` on fair models) was found, with its decoded
+      `Solution.Trace` witness. Sound on both finite-state and infinite-state
+      models (`l2sSystem_emptiness_certifies_hasFairRun`). The CLI prints a
+      `HAS_RUN:` verdict and shows the witness trace unless `--noprint` is set
+      (honoring `--json`, `--dot`, and `--output`).
+    - `NO_RUN`: proved that no infinite trace satisfies the model, either via
+      `NoInitPath(0..MAX_K)` (sound on arbitrary state spaces) or via
+      finite-state `l2s` emptiness (strictly gated to provably finite-state
+      models; `counter_l2s_emptiness_unsound_infinite`). The CLI prints a
+      `NO_RUN:` verdict with the proof detail.
+    - `UNKNOWN`: neither a certified infinite trace nor emptiness could be
+      established within `MAX_K` and the active time/encoding budgets. The CLI
+      prints an `UNKNOWN:` verdict with the reason.
+  - `Z3Backend.proveNoInfiniteTrace(maxDepth)` remains available for bounded
+    prefix-impossibility checking (`NoInitPath(0..maxDepth)`) alone without
+    lasso certification or finite-state `l2s` emptiness.
+  - `--z3-check-feasibility` cannot be combined with `-v`, `--all`, `--repl`,
+    `--moo`, or `--z3-k-induction`.
+- **Timeouts and CI exit codes:**
+  - `--timeout MS` limits each Z3 solver query separately, not the whole run.
+    K-induction and unbounded feasibility solver checks default to 10,000 ms per
+    query (Spacer CHC to 5,000 ms).
+  - `--z3-encoding-timeout MS` sets a cooperative Z3 encoding timeout normally,
+    and under `--z3-k-induction` or `--z3-check-feasibility` acts as a
+    cooperative total elapsed-time budget for the call — shared across the
+    upfront feasibility probe, assertions, phases, and the final feasibility
+    check under k-induction, or across `NoInitPath`, lasso search, and
+    finite-state `l2s` emptiness under direct feasibility (default: unlimited).
+    Elapsed solver time counts toward this budget, but expiration is checked
+    between queries and during encoding: it does not interrupt an active Z3
+    query. Pair it with `--timeout` to bound query overruns. Completed results
+    are preserved; unfinished assertions become `INCONCLUSIVE` unless model
+    emptiness was proved. For example:
+    `clafersg --backend z3 --file model.cfr -v --z3-k-induction 20 --timeout 5000 --z3-encoding-timeout 60000`.
+    An external process kill cannot produce those remaining diagnostics, although
+    already-flushed results remain available.
+  - By default, `clafersg -v` and `clafersg --z3-check-feasibility` exit with
+    `0` regardless of the verification verdict (and `1` on CLI, compilation, or
+    solver errors). Pass `--exit-code` for script/CI status codes:
+    - With `-v` (supported on Choco, Alloy, and Z3): `0` when all assertions
+      hold or are proved (including `VACUOUS` proofs and `PROVED` assertions
+      where model trace existence was not established, or when no assertions
+      exist), `2` when any assertion fails or is undefined (including
+      unconfirmed failure prefixes), `3` when no assertion failed but at least
+      one is inconclusive, and `1` for errors.
+    - With `--z3-check-feasibility` (Z3): `0` for `HAS_RUN` (certified infinite
+      trace found), `2` for `NO_RUN` (proved no infinite trace), `3` for
+      `UNKNOWN` (inconclusive), and `1` for errors.
 
 ## Encoding and supported static fragment
 
@@ -360,10 +617,10 @@ instances remain usable.
 ## Arithmetic and definedness
 
 The accepted semantics follows the formalization's
-[strict partial domain](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-structure.md)
-and [finite integer-set conversion](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-structure.md#integer-set-conversion).
+[strict partial domain](https://github.com/gsdlab/clafer-semantics/blob/main/docs/behavioral-structure.md)
+and [finite integer-set conversion](https://github.com/gsdlab/clafer-semantics/blob/main/docs/behavioral-structure.md#integer-set-conversion).
 The latter extends the historical
-[singleton extraction contract](https://github.com/kbak/clafer-semantics/blob/main/docs/integer-extraction.md)
+[singleton extraction contract](https://github.com/gsdlab/clafer-semantics/blob/main/docs/integer-extraction.md)
 with a distinct operation for finite arithmetic operands.
 An ordinary implication or conditional does not suppress undefined operands.
 For example, `false => (1 / 0 = 0)` is undefined. Constraints require both
@@ -399,6 +656,42 @@ from false counterexamples; neither is reported as an assertion holding.
   splitting it into separately rounded subfolds would change the result.
   A name bound by `let` is captured with the occurrences of its values, so its
   aggregate is that of the bound expression, sorted and rounded as a whole.
+- Fixed-width bitvectors (`bv<N>` for `1 <= N <= 65536`, e.g. `bv8`, `bv16`, `bv32`,
+  `bv64`, `bv65`, `bv128`) lower directly to Z3's native `BitVecSort(N)` (`QF_BV`).
+  Hex (`0x...`) and binary (`0b...`) integer literals with optional `_` digit separators
+  are supported and contextually coerced to the expected `bv<N>` width when in
+  `[-2^(N-1), 2^N - 1]`. Closed constant integer expressions using `+`, `-`, `*`, `/`,
+  `%`, and unary `-` are folded with exact integer arithmetic before range-checking (so
+  `255 + 1` is rejected for `bv8`), whereas expressions containing bitvector or
+  conditional subexpressions (such as `(255 ^ 0) + 1` or
+  `(if f then 255 else 255) + 1`) wrap modulo $2^N$. Widths never coerce implicitly and cannot mix with symbolic
+  `integer` without explicit `bv<N>(expr)`, `toUInt(x)`, `toSInt(x)`, `zext(x, W)`,
+  `sext(x, W)`, `extract(x, hi, lo)`, or `bvconcat(a, b, ...)`.
+  The indices of `extract` and target widths of `zext`/`sext` accept constant integer
+  expressions using `+`, `-`, `*`, `/`, `%`, and unary `-`, including expanded loop
+  variables (e.g. `extract(w, i * 8 + 7, i * 8)`). These arguments are evaluated
+  with exact integer arithmetic before bounds checking; division truncates toward
+  zero, and zero divisors and symbolic arguments are rejected.
+  `+`, `-`, `*`, and unary `-` wrap modulo $2^N$; `/`, `%`, `<`, `<=`, `>`, and `>=` are
+  unsigned (`udiv`, `urem`, `ult`, `ule`, `ugt`, `uge`), while `sdiv`, `srem`, `slt`,
+  `sle`, `sgt`, and `sge` provide signed two's-complement semantics. Bitwise `~`, `&`,
+  `|`, `^`, shifts `<<`, `>>` (arithmetic), `>>>` (logical), and rotations `rotl`/`rotr`
+  (static or symbolic unsigned `bv<N>` amounts, with negative literal shift/rotate counts
+  rejected at compile time) lower directly to Z3 bitvector operations. Built-in calls
+  require an immediately adjacent `(` (`extract(x, 7, 0)`) so whitespace-separated
+  constraints such as `[ extract (a = b) ]` remain unambiguous. `&` has bitwise precedence
+  (below `+`, `-`, shifts, `.`, and `++`) while retaining deprecated set intersection on
+  non-bitvectors outside a bitvector context (including `some A & B`); inside an expected
+  `bv<N>` context or `bv<N>(...)` call, `&` is always bitwise `bvand` (so `bv8(6 & 3)` is
+  `0x02`, and `bv8(n & 5)` with an `integer` `n` is rejected rather than interpreted as
+  set intersection). Use `**` when mixing set intersection with `#`, `++`, or `.`.
+  Division and remainder by zero are strictly undefined,
+  as is scalar extraction of an empty or multi-valued bitvector collection. `sum` and
+  `product` fold modulo $2^N$ with identities `0` and `1`; `min`, `max`, and Pareto
+  objectives compare unsigned. Bitvector values print in zero-padded hex (`0x...`) and
+  serialize in JSON as `{"type":"bv","width":N,"hex":"0x...","unsigned":"..."}`.
+  Models with `bv<N>` where `N > 8` default to the 100-instance batch enumeration limit
+  unless `-n` or `--z3-enumerate-all` is given.
 - Conversion from double to real is defined only for finite values. This is an
   explicit qualification of the existing frontend's `double`-below-`real`
   hierarchy. Z3's otherwise unspecified conversion of NaN/infinity is never
@@ -408,13 +701,15 @@ from false counterexamples; neither is reported as an assertion holding.
 
 JSON retains existing values unchanged. Big integers and decimals are JSON
 numbers, so consumers must use arbitrary-precision parsing to retain them.
-Reals use `{"type":"real","exact":"..."}`. Nonfinite doubles use
+Reals use `{"type":"real","exact":"..."}`. Fixed-width bitvectors use
+`{"type":"bv","width":N,"hex":"0x...","unsigned":"..."}` (with `unsigned` as a decimal
+string so 64-bit and wider values retain full precision). Nonfinite doubles use
 `{"type":"double","value":"NaN"}`, `"Infinity"` or `"-Infinity"`;
 finite doubles are JSON numbers, including `-0.0`.
 
 ## Comparison with Alloy
 
-The existing [Clafer Alloy translation](https://github.com/gsdlab/chocosolver/blob/master/frontend/src/main/java/org/clafer/alloy/AlloyInput.java)
+The existing [Clafer Alloy translation](../frontend/src/main/java/org/clafer/alloy/AlloyInput.java)
 rejects decimal, real and double references. These Z3 features have no Alloy
 counterpart to compare. Alloy integers are bounded by bitwidth, with overflow
 behavior controlled by its solver options. Z3 integers have no implicit bitwidth.
@@ -430,7 +725,7 @@ and sufficient ranges for every intermediate arithmetic result. Agreement on
 that fragment does not establish agreement outside it.
 
 The Z3 CLI retains source `let` bindings using Lean's
-[evaluated-set capture contract](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-formulas.md#let-capture-and-substitution).
+[evaluated-set capture contract](https://github.com/gsdlab/clafer-semantics/blob/main/docs/behavioral-formulas.md#let-capture-and-substitution).
 `let old = v.dref in X (old = 1)` captures the current target value before moving
 to the next state. `let head = v in X (head.dref = 2)` instead captures the head
 identities and reads their references at the later state. Bindings capture whole
@@ -473,7 +768,7 @@ Only implications introduced outside those wrappers are declaration guards;
 source implications inside the RHS remain strict. This supports nonliteral
 initializers without interpreting provenance comments as semantics. Inherited obligations remain attached to their original declaration.
 See the formalization's
-[initializer contract](https://github.com/kbak/clafer-semantics/blob/main/docs/behavioral-initializers.md).
+[initializer contract](https://github.com/gsdlab/clafer-semantics/blob/main/docs/behavioral-initializers.md).
 
 Object constants in explicit tables use zero-based candidate indices within the
 named type's pool; object identities survive casts. Numeric downcasts filter out
@@ -558,8 +853,9 @@ comparison still handles remaining duplicates. This is a search optimization, no
 finite string domain or a guarantee of efficient enumeration for every string model.
 
 
-The CLI automatically selects Z3 for static real/double models that Choco cannot encode.
-Explicit Choco selection still reports the capability error. Z3 integer, real, decimal
+The CLI automatically selects Z3 for static real/double models and for static or
+temporal bitvector (`bv<N>`) models that Choco and Alloy cannot encode.
+Explicit Choco and Alloy selection still reports the capability error. Z3 integer, real, decimal
 and string semantics do not acquire implicit finite bounds. Potentially very large or
 infinite primitive enumeration defaults to 100 outputs unless `-n N` or
 `--z3-enumerate-all` is supplied. The check is conservative: constraints can make such a

@@ -43,9 +43,9 @@ final class ModelChecks {
     /**
      * The words that no clafer can be named ({@code Common.keywordIdents}).
      */
-    static final Set<String> KeywordIdents = Set.of(
+    private static final Set<String> KeywordIdents = Set.of(
             "clafer",
-            "this", "parent", "dref", "root", "children", "noclafer",
+            "this", "parent", "dref", "ref", "root", "children", "noclafer",
             "string", "int", "integer", "decimal", "double", "real",
             "max", "min", "maximize", "minimize", "sum", "product",
             "xor", "in",
@@ -111,17 +111,176 @@ final class ModelChecks {
         return sb.toString();
     }
 
+    private static final Set<String> ComprehensionReserved = Set.of("Sing", "bool", "boolean");
+
+    static boolean isKeywordIdent(String name) {
+        return KeywordIdents.contains(name) || BitVec.isTypeName(name);
+    }
+
+    static boolean isReservedComprehensionIdent(String name) {
+        return isKeywordIdent(name) || ComprehensionReserved.contains(name);
+    }
+
     /**
      * @return the error of the clafers named after keywords, e.g.,
      * {@code integer}, which has no position: the positions are in the
      * message
      */
     static Optional<String> keywordNames(Syntax.Model model) {
-        List<SourceSpan> spans = clafers(model).stream().filter(c -> KeywordIdents.contains(c.name()))
+        List<SourceSpan> spans = clafers(model).stream().filter(c -> isKeywordIdent(c.name()))
                 .map(Named::span).toList();
         return spans.isEmpty() ? Optional.empty()
                 : Optional.of("The model contains clafers with keywords as names in the following places:\n"
                         + places(spans));
+    }
+
+    /**
+     * Source-positioned diagnostics for any local binder ({@code let}, quantifier,
+     * filtered aggregate, index fold, or {@code for} loop) declared with a reserved name.
+     */
+    static List<Diagnostic> reservedLocalBinders(Syntax.Model model) {
+        List<Diagnostic> out = new ArrayList<>();
+        for (Syntax.Declaration d : model.declarations()) {
+            if (d instanceof Syntax.Element e) {
+                checkElementBinders(e, out);
+            }
+        }
+        return out;
+    }
+
+    private static void checkElementBinders(Syntax.Element e, List<Diagnostic> out) {
+        switch (e) {
+            case Syntax.Clafer c -> {
+                c.groupCard().ifPresent(gc -> {
+                    if (gc instanceof Syntax.NCardExp nce) {
+                        checkCardBinders(nce, out);
+                    }
+                });
+                for (Syntax.Ident tp : c.typeParams()) {
+                    if (isKeywordIdent(tp.text())) {
+                        out.add(new Diagnostic(tp.span(),
+                                "Template parameter '" + tp.text() + "' cannot be a reserved keyword"));
+                    }
+                }
+                c.dimensions().forEach(d -> checkExpBinders(d, out));
+                c.superClafer().ifPresent(s -> checkExpBinders(s.exp(), out));
+                c.reference().ifPresent(r -> checkExpBinders(r.exp(), out));
+                c.init().ifPresent(i -> checkExpBinders(i.exp(), out));
+                c.card().ifPresent(card -> checkCardBinders(card, out));
+                c.transition().ifPresent(tr -> {
+                    tr.arrow().guard().ifPresent(g -> checkExpBinders(g, out));
+                    checkExpBinders(tr.exp(), out);
+                });
+                c.elements().ifPresent(es -> es.elements().forEach(x -> checkElementBinders(x, out)));
+            }
+            case Syntax.ClaferUse u -> {
+                u.card().ifPresent(card -> checkCardBinders(card, out));
+                u.elements().ifPresent(es -> es.elements().forEach(x -> checkElementBinders(x, out)));
+            }
+            case Syntax.ForLoop fl -> {
+                if (isKeywordIdent(fl.var().text())) {
+                    out.add(new Diagnostic(fl.var().span(),
+                            "Loop variable '" + fl.var().text() + "' cannot be a reserved keyword"));
+                }
+                checkExpBinders(fl.low(), out);
+                checkExpBinders(fl.high(), out);
+                fl.elements().elements().forEach(x -> checkElementBinders(x, out));
+            }
+            case Syntax.StaticIf si -> {
+                checkExpBinders(si.condition(), out);
+                si.thenElements().elements().forEach(x -> checkElementBinders(x, out));
+                si.elseElements().ifPresent(es -> es.elements().forEach(x -> checkElementBinders(x, out)));
+            }
+            case Syntax.Constraint k -> k.exps().forEach(x -> checkExpBinders(x, out));
+            case Syntax.Assertion a -> a.exps().forEach(x -> checkExpBinders(x, out));
+            case Syntax.Goal g -> g.exps().forEach(x -> checkExpBinders(x, out));
+            default -> {
+            }
+        }
+    }
+
+    private static void checkCardBinders(Syntax.Card card, List<Diagnostic> out) {
+        if (card instanceof Syntax.CardExp ce) {
+            checkExpBinders(ce.exp(), out);
+        } else if (card instanceof Syntax.NCardExp nce) {
+            checkExpBinders(nce.low(), out);
+            nce.high().ifPresent(h -> checkExpBinders(h, out));
+        }
+    }
+
+    private static void checkExpBinders(Syntax.Exp exp, List<Diagnostic> out) {
+        switch (exp) {
+            case Syntax.Let l -> {
+                if (isKeywordIdent(l.local().text())) {
+                    out.add(new Diagnostic(l.local().span(),
+                            "Reserved local variable name '" + l.local().text() + "'; choose another name"));
+                }
+                checkExpBinders(l.value(), out);
+                checkExpBinders(l.body(), out);
+            }
+            case Syntax.Quantified q -> {
+                for (Syntax.Ident local : q.decl().locals()) {
+                    if (isKeywordIdent(local.text())) {
+                        out.add(new Diagnostic(local.span(),
+                                "Reserved local variable name '" + local.text() + "'; choose another name"));
+                    }
+                }
+                checkExpBinders(q.decl().exp(), out);
+                checkExpBinders(q.body(), out);
+            }
+            case Syntax.FilteredAggregate a -> {
+                if (isReservedComprehensionIdent(a.local().text())) {
+                    out.add(new Diagnostic(a.local().span(),
+                            "Reserved comprehension variable name '" + a.local().text() + "'"));
+                }
+                checkExpBinders(a.domain(), out);
+                checkExpBinders(a.filter(), out);
+                checkExpBinders(a.body(), out);
+            }
+            case Syntax.IndexFold f -> {
+                if (isKeywordIdent(f.local().text())) {
+                    out.add(new Diagnostic(f.local().span(),
+                            "Reserved index variable name '" + f.local().text() + "'"));
+                }
+                checkExpBinders(f.low(), out);
+                checkExpBinders(f.high(), out);
+                checkExpBinders(f.body(), out);
+            }
+            case Syntax.TransitionExp t -> {
+                checkExpBinders(t.from(), out);
+                t.arrow().guard().ifPresent(g -> checkExpBinders(g, out));
+                checkExpBinders(t.to(), out);
+            }
+            case Syntax.IfThenElse i -> {
+                checkExpBinders(i.condition(), out);
+                checkExpBinders(i.then(), out);
+                checkExpBinders(i.otherwise(), out);
+            }
+            case Syntax.Pattern p -> {
+                p.exps().forEach(x -> checkExpBinders(x, out));
+                p.scope().ifPresent(sc -> sc.exps().forEach(x -> checkExpBinders(x, out)));
+            }
+            case Syntax.Anchor a -> checkExpBinders(a.exp(), out);
+            case Syntax.Binary b -> {
+                checkExpBinders(b.left(), out);
+                checkExpBinders(b.right(), out);
+            }
+            case Syntax.Unary u -> checkExpBinders(u.exp(), out);
+            case Syntax.QuantExp qe -> checkExpBinders(qe.exp(), out);
+            case Syntax.IndexExp ie -> {
+                checkExpBinders(ie.target(), out);
+                if (ie.arg() instanceof Syntax.IndexSingle s) {
+                    checkExpBinders(s.index(), out);
+                } else if (ie.arg() instanceof Syntax.IndexRange r) {
+                    checkExpBinders(r.low(), out);
+                    checkExpBinders(r.high(), out);
+                }
+            }
+            case Syntax.TemplateApp ta -> ta.args().forEach(x -> checkExpBinders(x, out));
+            case Syntax.Call c -> c.args().forEach(x -> checkExpBinders(x, out));
+            default -> {
+            }
+        }
     }
 
     /**
@@ -187,6 +346,8 @@ final class ModelChecks {
             case Syntax.CardSymbol s -> s.symbol().equals("*");
             case Syntax.NCard n -> n.high().isEmpty() && Long.parseLong(n.low()) == 0;
             case Syntax.CardNum n -> false;
+            case Syntax.CardExp e -> false;
+            case Syntax.NCardExp n -> false;
         };
     }
 
@@ -197,7 +358,10 @@ final class ModelChecks {
         return switch (card) {
             case Syntax.CardSymbol s -> s.symbol();
             case Syntax.CardNum n -> n.number();
+            case Syntax.CardExp e -> SyntaxPrinter.print(e.exp()).trim();
             case Syntax.NCard n -> n.low() + ".." + n.high().orElse("*");
+            case Syntax.NCardExp n -> SyntaxPrinter.print(n.low()).trim() + ".."
+                    + n.high().map(h -> SyntaxPrinter.print(h).trim()).orElse("*");
         };
     }
 

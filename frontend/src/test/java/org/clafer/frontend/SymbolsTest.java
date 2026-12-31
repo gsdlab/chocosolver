@@ -3,6 +3,7 @@ package org.clafer.frontend;
 import java.util.List;
 import java.util.stream.Collectors;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 /**
@@ -189,6 +190,46 @@ public class SymbolsTest {
         assertEquals(true, symbols.of(c).isEmpty());
     }
 
+    @Test
+    public void testTransitiveTemporalModifiersInEitherDeclarationOrder() {
+        for (String source : List.of("""
+                abstract final Grand
+                abstract initial Mid : Grand
+                abstract Sub : Mid
+                C : Sub ?
+                  child ?
+                """, """
+                C : Sub ?
+                  child ?
+                abstract Sub : Mid
+                abstract initial Mid : Grand
+                abstract final Grand
+                """)) {
+            Symbols.Result symbols = analyze(source);
+            assertEquals(List.of(), symbols.diagnostics());
+            for (Symbols.ClaferSymbol symbol : symbols.all()) {
+                assertEquals(symbol.name(), !symbol.name().equals("child"), symbol.isFinal());
+                assertEquals(symbol.name(), List.of("Mid", "Sub", "C").contains(symbol.name()), symbol.isInitial());
+            }
+        }
+    }
+
+    @Test
+    public void testTransitiveTemporalModifiersThroughPathSuper() {
+        Symbols.Result symbols = analyze("""
+                B : Box
+                  C : Box.Sub ?
+                abstract Box
+                  abstract Sub : Mid
+                  abstract Mid : Grand
+                  abstract initial final Grand
+                """);
+        assertEquals(List.of(), symbols.diagnostics());
+        Symbols.ClaferSymbol c = symbols.topLevel().getFirst().children().getFirst();
+        assertTrue(c.isInitial());
+        assertTrue(c.isFinal());
+    }
+
     /**
      * The errors of the supers, at the compiler's positions.
      */
@@ -198,6 +239,9 @@ public class SymbolsTest {
         assertEquals(List.of("1:1: clafer A inherits from itself", "2:1: clafer B inherits from itself"),
                 errors("abstract A : B\nabstract B : A\n"));
         assertEquals(List.of("1:1: clafer A inherits from itself"), errors("abstract A : A\n"));
+        assertEquals(List.of("1:1: clafer A inherits from itself", "2:1: clafer B inherits from itself",
+                "3:1: clafer C inherits from itself"),
+                errors("abstract final A : B\nabstract initial B : C\nabstract C : A\n"));
         assertEquals(List.of("5:5: clafer \"T\" is not unique. Available paths: A.T, B.T"),
                 errors("abstract A\n  abstract T\nabstract B\n  abstract T\nC : T\n"));
         assertEquals(List.of("3:5: No superclafer found: A.b is not abstract, and only abstract clafers can be supers"),
@@ -225,5 +269,34 @@ public class SymbolsTest {
                 errors("A\n  2..3 c\n    d\n"));
         assertEquals(List.of("2:3: Duplicate name: b"), errors("a\n  b\n  b\n"));
         assertEquals(List.of("1:6: Name resolver: 'B' not found"), errors("a -> B\n"));
+    }
+
+    @Test
+    public void testDecimalDoubleLiteralTargetSubtypingHint() {
+        List<String> dblWithDec = errors("abstract A -> double\na : A -> 10.0\n");
+        assertEquals(1, dblWithDec.size());
+        assertTrue(dblWithDec.getFirst(), dblWithDec.getFirst().contains("Improper target subtyping for clafer 'a'"));
+        assertTrue(dblWithDec.getFirst(), dblWithDec.getFirst().contains("'10.0e0'"));
+
+        List<String> decWithDbl = errors("abstract A -> decimal\na : A -> 1.0e1\n");
+        assertEquals(1, decWithDbl.size());
+        assertTrue(decWithDbl.getFirst(), decWithDbl.getFirst().contains("Improper target subtyping for clafer 'a'"));
+        assertTrue(decWithDbl.getFirst(), decWithDbl.getFirst().contains("'10.0'"));
+
+        List<String> negDblWithDec = errors("abstract A -> double\na : A -> (-10.0)\n");
+        assertEquals(1, negDblWithDec.size());
+        assertTrue(negDblWithDec.getFirst(), negDblWithDec.getFirst().contains("Improper target subtyping for clafer 'a'"));
+        assertTrue(negDblWithDec.getFirst(), negDblWithDec.getFirst().contains("'-10.0e0'"));
+
+        List<String> negDecWithDbl = errors("abstract A -> decimal\na : A -> (-1.0e1)\n");
+        assertEquals(1, negDecWithDbl.size());
+        assertTrue(negDecWithDbl.getFirst(), negDecWithDbl.getFirst().contains("Improper target subtyping for clafer 'a'"));
+        assertTrue(negDecWithDbl.getFirst(), negDecWithDbl.getFirst().contains("'-10.0'"));
+
+        assertEquals(List.of(), errors("abstract A -> double\na : A -> (-10.0e0)\n"));
+        assertEquals(List.of(), errors("abstract A -> decimal\na : A -> (-10.0)\n"));
+
+        assertEquals(List.of("2:1: Improper target subtyping for clafer 'a'"),
+                errors("abstract A -> double\na : A -> decimal\n"));
     }
 }

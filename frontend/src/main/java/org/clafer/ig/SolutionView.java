@@ -52,8 +52,7 @@ public final class SolutionView {
      * clafers all appear (+), is shown in full, and each next state as its
      * changes: the clafers that appear (+), with their children, and that
      * disappear (-), and the values that change (~), each at its depth in the
-     * tree and with its least-partially-qualified name, given by the UID of its
-     * clafer. The states are compared by instance, which has the same name in
+     * tree and with its qualified instance name. The states are compared by instance, which has the same name in
      * every state. An instance is compared with the previous instance, if any,
      * by its structure, since the names of the instances of separate solutions
      * are unrelated.
@@ -208,7 +207,7 @@ public final class SolutionView {
      * A clafer of an instance: the names on the path from a top-level clafer
      * to it, which identify it, its name to show and its value.
      */
-    record Entry(List<String> path, String name, String value) {
+    record Entry(List<String> path, String name, ClaferModel.Value value) {
     }
 
     private static final Comparator<Entry> EntryOrder = (a, b) -> {
@@ -223,7 +222,7 @@ public final class SolutionView {
             return c;
         }
         c = a.name().compareTo(b.name());
-        return c != 0 ? c : a.value().compareTo(b.value());
+        return c != 0 ? c : String.valueOf(a.value()).compareTo(String.valueOf(b.value()));
     };
 
     private static List<Entry> entries(UnaryOperator<String> names, ClaferModel model) {
@@ -236,13 +235,14 @@ public final class SolutionView {
         List<String> path2 = new ArrayList<>(path);
         path2.add(c.id().name());
         out.add(new Entry(List.copyOf(path2), displayName(names, c),
-                c.value() == null ? "" : ClaferModel.showValue(c.value())));
+                c.value()));
         c.children().forEach(x -> entries(names, path2, x, out));
     }
 
     // the instance's name with the least-partially-qualified name of its clafer: green$2 : Light
     // -> normal.green$2 : Light
     private static String displayName(UnaryOperator<String> names, Clafer c) {
+        if (c.localName() != null) return c.id().name() + c.annotation();
         String lpq = names.apply(c.uid());
         String last = lpq.substring(lpq.lastIndexOf('.') + 1);
         return c.id().name().startsWith(last) ? lpq + c.id().name().substring(last.length()) : c.id().name();
@@ -278,7 +278,7 @@ public final class SolutionView {
             };
             Entry e = ch.entry();
             sb.append(marker).append(' ').append(" ".repeat(2 * (e.path().size() - 1))).append(e.name())
-                    .append(e.value()).append('\n');
+                    .append(e.value() == null ? "" : ClaferModel.showValue(e.value())).append('\n');
         }
         return sb.toString();
     }
@@ -304,7 +304,7 @@ public final class SolutionView {
         for (Entry e : after) {
             for (Entry p : before) {
                 if (p.path().equals(e.path())) {
-                    if (!p.value().equals(e.value())) {
+                    if (!java.util.Objects.equals(p.value(), e.value())) {
                         out.add(new Changed(e));
                     }
                     break;
@@ -321,44 +321,34 @@ public final class SolutionView {
 
     /**
      * The changes from one instance to another of a static model, by their
-     * structure: the clafers without the numbers of their instances, with their
-     * values, as multisets.
+     * unambiguous model paths. Anonymous entries only cancel when their full
+     * paths and typed values agree; otherwise they appear as removals/additions.
      */
     private static List<Change> structureDiff(UnaryOperator<String> names, ClaferModel previous,
             ClaferModel current) {
-        List<Entry> before = entries(names, previous).stream().map(SolutionView::anonymous).toList();
-        List<Entry> after = entries(names, current).stream().map(SolutionView::anonymous).toList();
+        List<Entry> before = new ArrayList<>(entries(names, previous));
+        List<Entry> after = new ArrayList<>(entries(names, current));
         List<Change> out = new ArrayList<>();
-        minus(before, after).stream().sorted(EntryOrder).forEach(e -> out.add(new Removed(e)));
-        minus(after, before).stream().sorted(EntryOrder).forEach(e -> out.add(new Added(e)));
+        // Correspondence is unambiguous only if no path component has an anonymous ordinal.
+        for (var it = before.iterator(); it.hasNext();) {
+            Entry old = it.next();
+            if (old.path().stream().anyMatch(p -> p.contains("$"))) continue;
+            Entry now = after.stream().filter(e -> e.path().equals(old.path())).findFirst().orElse(null);
+            if (now != null) {
+                if (!java.util.Objects.equals(old.value(), now.value())) out.add(new Changed(now));
+                it.remove(); after.remove(now);
+            }
+        }
+        // Keep anonymous paths intact: flattened value multisets lose containment/reference correlations.
+        // Harmless renumbering can produce extra changes; it must never hide a different object graph.
+        for (var it = before.iterator(); it.hasNext();) {
+            Entry old = it.next();
+            Entry match = after.stream().filter(e -> e.equals(old)).findFirst().orElse(null);
+            if (match != null) { it.remove(); after.remove(match); }
+        }
+        before.stream().sorted(EntryOrder).forEach(e -> out.add(new Removed(e)));
+        after.stream().sorted(EntryOrder).forEach(e -> out.add(new Added(e)));
         return out;
-    }
-
-    // Haskell's \\: the first occurrence of each element of ys is removed from xs
-    private static List<Entry> minus(List<Entry> xs, List<Entry> ys) {
-        List<Entry> out = new ArrayList<>(xs);
-        for (Entry y : ys) {
-            out.remove(y);
-        }
-        return out;
-    }
-
-    private static Entry anonymous(Entry e) {
-        return new Entry(e.path().stream().map(SolutionView::dropOrdinal).toList(), dropOrdinal(e.name()),
-                dropOrdinal(e.value()));
-    }
-
-    // name$2 : Super -> name : Super
-    private static String dropOrdinal(String name) {
-        int i = name.indexOf('$');
-        if (i < 0) {
-            return name;
-        }
-        int j = i + 1;
-        while (j < name.length() && Character.isDigit(name.charAt(j))) {
-            j++;
-        }
-        return name.substring(0, i) + name.substring(j);
     }
 
     /**

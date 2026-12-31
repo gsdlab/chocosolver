@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tarfile
 import tempfile
 import zipfile
@@ -14,6 +15,9 @@ from retirement import Suite, require
 from installation.verify import isolated_environment, language_server
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / 'release') not in sys.path:
+    sys.path.insert(0, str(ROOT / 'release'))
+from doc_links import verify_bundle_docs
 ECORE = '''<?xml version="1.0" encoding="UTF-8"?>
 <ecore:EPackage xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI"
  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore"
@@ -87,6 +91,10 @@ def extract(archive, destination):
                  for suffix in ('', '.exe', '.cmd', '.bat')}
     require(not ({p.name.lower() for p in bundle.rglob('*')} & forbidden),
             'Bundle contains a Haskell executable or toolchain that must not appear in the Java archive')
+    try:
+        verify_bundle_docs(bundle, version=manifest.get('version'))
+    except ValueError as error:
+        require(False, str(error))
     return bundle, manifest
 
 

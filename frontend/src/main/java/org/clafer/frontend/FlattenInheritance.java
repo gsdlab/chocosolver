@@ -337,6 +337,8 @@ final class FlattenInheritance {
             case Constraint c -> new Constraint(c.span(), c.exps().stream().map(FlattenInheritance::expression).toList());
             case Assertion a -> new Assertion(a.span(), a.exps().stream().map(FlattenInheritance::expression).toList());
             case Goal g -> new Goal(g.span(), g.kind(), g.exps().stream().map(FlattenInheritance::expression).toList());
+            case ForLoop fl -> throw new IllegalStateException("Unexpanded for loop");
+            case StaticIf si -> throw new IllegalStateException("Unexpanded static if");
         };
     }
 

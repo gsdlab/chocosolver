@@ -25,6 +25,7 @@ public class AstSolutionMap {
     private final Map<AstClafer, IrBoolVar[]> memberVars;
     private final Map<AstClafer, IrSetVar[]> siblingVars;
     private final Map<AstClafer, IrIntVar[]> siblingBounds;
+    private final Map<AstClafer, IrIntVar[]> parentVars;
     private final Map<AstClafer, IrIntVar[]> refVars;
     private final Map<AstClafer, IrStringVar[]> refStrings;
     private final Map<AstConstraint, IrBoolVar> softVars;
@@ -37,6 +38,7 @@ public class AstSolutionMap {
             Map<AstClafer, IrBoolVar[]> memberVars,
             Map<AstClafer, IrSetVar[]> siblingVars,
             Map<AstClafer, IrIntVar[]> siblingBounds,
+            Map<AstClafer, IrIntVar[]> parentVars,
             Map<AstClafer, IrIntVar[]> refVars,
             Map<AstClafer, IrStringVar[]> refStrings,
             Map<AstConstraint, IrBoolVar> softVars,
@@ -48,6 +50,7 @@ public class AstSolutionMap {
         this.memberVars = memberVars;
         this.siblingVars = Check.notNull(siblingVars);
         this.siblingBounds = Check.notNull(siblingBounds);
+        this.parentVars = Check.notNull(parentVars);
         this.refVars = Check.notNull(refVars);
         this.refStrings = Check.notNull(refStrings);
         this.softVars = Check.notNull(softVars);
@@ -81,6 +84,10 @@ public class AstSolutionMap {
 
     public IrIntVar[] getSiblingBounds(AstClafer clafer) {
         return siblingBounds.get(clafer);
+    }
+
+    public IrIntVar[] getParentVars(AstClafer clafer) {
+        return notNull(clafer + "'s parent not part of the AST solution", parentVars.get(clafer));
     }
 
     /**

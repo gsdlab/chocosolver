@@ -40,12 +40,18 @@ public class SetEquality extends Constraint {
     public ESat isSatisfied() {
         ESat satisfied = super.isSatisfied();
         if (ESat.UNDEFINED.equals(satisfied)) {
+            int unionSize = PropUtil.unionSize(left.getLB(), right.getLB());
             int intersectionSize = PropUtil.intersectionSize(left.getUB(), right.getUB());
-            int possibleCard = leftCard.previousValue(intersectionSize + 1);
-            while (possibleCard >= leftCard.getLB() && !rightCard.contains(possibleCard)) {
-                possibleCard = leftCard.previousValue(possibleCard);
+            int minCard = Math.max(unionSize, Math.max(leftCard.getLB(), rightCard.getLB()));
+            int maxCard = Math.min(intersectionSize, Math.min(leftCard.getUB(), rightCard.getUB()));
+            if (minCard > maxCard) {
+                return ESat.eval(!equal);
             }
-            if (possibleCard < leftCard.getLB() || possibleCard < rightCard.getLB()) {
+            int possibleCard = leftCard.nextValue(minCard - 1);
+            while (possibleCard <= maxCard && !rightCard.contains(possibleCard)) {
+                possibleCard = leftCard.nextValue(possibleCard);
+            }
+            if (possibleCard > maxCard) {
                 return ESat.eval(!equal);
             }
         }

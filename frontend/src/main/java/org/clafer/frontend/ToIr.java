@@ -147,10 +147,22 @@ public final class ToIr {
         }
         // the compiler's checks before the names are resolved, in its order
         ModelOptions o = files.options();
-        Syntax.Model model = parsed.model();
+        List<Diagnostic> rawReservedBinders = ModelChecks.reservedLocalBinders(parsed.model());
+        if (!rawReservedBinders.isEmpty()) {
+            return failed(rawReservedBinders, files);
+        }
+        StaticExpansion.Result expanded = StaticExpansion.expand(parsed.model());
+        if (!expanded.diagnostics().isEmpty()) {
+            return failed(expanded.diagnostics(), files);
+        }
+        Syntax.Model model = expanded.model();
         Optional<String> keywords = ModelChecks.keywordNames(model);
         if (keywords.isPresent()) {
             return failed(keywords.get(), files);
+        }
+        List<Diagnostic> reservedBinders = ModelChecks.reservedLocalBinders(model);
+        if (!reservedBinders.isEmpty()) {
+            return failed(reservedBinders, files);
         }
         List<Diagnostic> clockless = o.explicit() ? ModelChecks.clocklessInitializers(model) : List.of();
         if (!clockless.isEmpty()) {
@@ -359,6 +371,8 @@ public final class ToIr {
                     boolean maximize = g.kind() == Syntax.GoalKind.Maximize || g.kind() == Syntax.GoalKind.MaxDeprecated;
                     resolver.goal(g, parent).ifPresent(x -> objectives.add(new Ir.Objective(g.span(), maximize, x)));
                 }
+                case Syntax.ForLoop fl -> throw new IllegalStateException("Unexpanded for loop");
+                case Syntax.StaticIf si -> throw new IllegalStateException("Unexpanded static if");
             }
         }
 
@@ -368,16 +382,13 @@ public final class ToIr {
          */
         private Ir.Exp quantified(ClaferSymbol clafer, Ir.Exp body, SourceSpan span) {
             String name = "this_";
-            if (containsLet(body)) while (containsName(body, name)) name += "_";
+            // Quantifiers can capture the context even when there is no let binding.
+            while (containsName(body, name)) name += "_";
             Ir.Name local = new Ir.Name(span, name);
             Ir.Decl decl = new Ir.Decl(span, false, List.of(local), instancesOf(clafer, span));
             Ir.Exp rewritten = name.equals("this_") ? thisToLocal(body)
                     : thisToLocal(body, local.text());
             return new Ir.Quantified(span, Ir.Quantifier.ALL, List.of(decl), rewritten);
-        }
-
-        private static boolean containsLet(Ir.Node node) {
-            return node instanceof Ir.Call c && c.isLet() || Core.children(node).stream().anyMatch(Builder::containsLet);
         }
 
         private static boolean containsName(Ir.Node node, String name) {
@@ -410,6 +421,8 @@ public final class ToIr {
                 case Ir.Binary b -> new Ir.Binary(b.span(), b.op(), b.operands().stream().map(Builder::thisToLocal).toList());
                 case Ir.IfThenElse i -> new Ir.IfThenElse(i.span(), thisToLocal(i.condition()), thisToLocal(i.then()),
                         thisToLocal(i.otherwise()));
+                case Ir.FilteredAggregate a -> new Ir.FilteredAggregate(a.span(), a.product(), a.local(),
+                        thisToLocal(a.domain()), thisToLocal(a.filter()), thisToLocal(a.body()));
                 case Ir.Quantified q -> new Ir.Quantified(q.span(), q.quantifier(), q.decls().stream()
                         .map(d -> new Ir.Decl(d.span(), d.disjoint(), d.locals(), thisToLocal(d.set()))).toList(),
                         thisToLocal(q.body()));

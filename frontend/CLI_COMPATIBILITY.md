@@ -39,8 +39,27 @@ it does not depend on the Haskell compiler, and graph validation need not save S
 `claferc v`. Mode names are case-insensitive, including `-m HTML`, combined
 modes and file `//# OPTIONS` lines. Repeated aliases select each mode once.
 Ecore conversion (`-e`/`--ecore2clafer`), formatted help (`--help=FORMAT` /
-`-?=FORMAT`), and experimental layout (`-n`/`--nl`/`--new-layout`) now run natively
-without delegating to Haskell.
+`-?=FORMAT`), and experimental layout (`-n`/`--nl`/`--new-layout`) run natively
+without delegating to Haskell:
+
+* `claferc -e --tooldir=DIR model.ecore` invokes `DIR/ecore2clafer.jar` with Java
+  and preserves nonzero exit statuses (a reported Java stack trace or empty model
+  output also fails even if the converter exits zero). Its bundled EMF libraries
+  are loaded directly for Java 21 compatibility, paths containing spaces are
+  passed as single arguments, and missing input or converter files report native
+  errors.
+* Formatted help accepts `--help=html`, `--help=text`, `--help=all`,
+  `--help=one`, `--help=def`, or a wrap width such as `--help=80` (combinable
+  with commas). HTML output is an escaped preformatted block, and wrapping keeps
+  whole words.
+* `--nl` / `--new-layout` follows the
+  [experimental Haskell resolver](https://github.com/gsdlab/clafer/blob/160d8512936e6fa20afc4f85b53a4f17b891f344/src/Language/Clafer/Front/LayoutResolver.hs):
+  only spaces count for indentation, empty lines are removed and exact
+  `//# FRAGMENT` lines become a space before layout, and brackets inside
+  comments, strings, and escape bodies still affect its bracket counter.
+  `--no-layout` takes precedence. Native diagnostics preserve original source
+  positions (including blank lines and imports), and malformed trailing
+  indentation reports an error where the legacy resolver could crash.
 
 `-m choco` and historical `-m AlloyLtl` return migration errors; they never
 invoke Haskell. Use direct `.cfr` solving and native `-m alloy`, respectively.

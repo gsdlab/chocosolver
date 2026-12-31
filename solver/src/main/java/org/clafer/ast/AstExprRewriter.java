@@ -79,6 +79,7 @@ public abstract class AstExprRewriter<T> {
             case AstParentRelation e -> visit(e, t);
             case AstPrefix e -> visit(e, t);
             case AstProduct e -> visit(e, t);
+            case AstFilteredAggregate e -> visit(e, t);
             case AstQuantify e -> visit(e, t);
             case AstRangeRestriction e -> visit(e, t);
             case AstRefRelation e -> visit(e, t);
@@ -232,6 +233,11 @@ public abstract class AstExprRewriter<T> {
 
     public AstExpr visit(AstLocal ast, T a) {
         return ast;
+    }
+
+    public AstExpr visit(AstFilteredAggregate ast, T a) {
+        return new AstFilteredAggregate(ast.product(), (AstLocal) rewrite(ast.local(), a),
+                rewrite(ast.domain(), a), rewrite(ast.filter(), a), rewrite(ast.body(), a));
     }
 
     public AstExpr visit(AstQuantify ast, T a) {

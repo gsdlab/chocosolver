@@ -37,14 +37,20 @@ import org.clafer.frontend.Syntax.*;
  * Based on Language.Clafer.Generator.Graph (Christopher Walker, 2012), MIT license.
  */
 public final class ModelGraph {
+    private record SymbolKey(ClaferSymbol parent, SourceSpan span, String name) { }
+
     private final ToIr.Result model;
     private final StringBuilder dot = new StringBuilder();
     private final Map<SourceSpan, ClaferSymbol> symbols = new HashMap<>();
+    private final Map<SymbolKey, ClaferSymbol> symbolsByName = new HashMap<>();
 
     private ModelGraph(ToIr.Result model, String name, boolean cvl) {
         if (!model.messages().isEmpty()) throw new IllegalArgumentException("Cannot diagram an invalid model");
         this.model = model;
-        for (ClaferSymbol c : model.names().clafers()) symbols.putIfAbsent(c.declaration().span(), c);
+        for (ClaferSymbol c : model.names().clafers()) {
+            symbols.putIfAbsent(c.declaration().span(), c);
+            symbolsByName.putIfAbsent(new SymbolKey(c.lexicalParent().orElse(null), c.declaration().span(), c.name()), c);
+        }
         dot.append("digraph ").append(quote(name)).append(" {\nrankdir=BT;\n")
                 .append("node [shape=box fontname=Sans fontsize=11];\nedge [fontname=Sans fontsize=11");
         if (cvl) dot.append(" arrowhead=none");
@@ -59,7 +65,9 @@ public final class ModelGraph {
 
     public static String cvl(ToIr.Result model, String name) {
         ModelGraph graph = new ModelGraph(model, name, true);
-        for (Declaration d : ClaferParser.parse(model.files().text(), model.files().options()).model().declarations()) graph.cvl(d, null);
+        Model parsed = ClaferParser.parse(model.files().text(), model.files().options()).model();
+        Model expanded = StaticExpansion.expand(parsed).model();
+        for (Declaration d : expanded.declarations()) graph.cvl(d, null, null);
         return graph.dot.append("}\n").toString();
     }
 
@@ -126,8 +134,14 @@ public final class ModelGraph {
         dot.append(";\n");
     }
 
-    private void cvl(Declaration declaration, String parent) {
-        ClaferSymbol symbol = symbols.get(declaration.span());
+    private void cvl(Declaration declaration, ClaferSymbol parentSymbol, String parent) {
+        ClaferSymbol symbol = switch (declaration) {
+            case Clafer c -> symbolsByName.getOrDefault(
+                    new SymbolKey(parentSymbol, c.span(), c.name().text()), symbols.get(c.span()));
+            case ClaferUse u -> symbolsByName.getOrDefault(
+                    new SymbolKey(parentSymbol, u.span(), u.name().path().getLast().text()), symbols.get(u.span()));
+            default -> symbols.get(declaration.span());
+        };
         if (declaration instanceof EnumDecl e) {
             for (ClaferSymbol c : model.names().clafers()) {
                 if (c.declaration().span().equals(e.span())) {
@@ -160,6 +174,7 @@ public final class ModelGraph {
                 GCard g = c.groupCard().get();
                 String group = switch (g) {
                     case NCard n -> HtmlGenerator.interval(n);
+                    case NCardExp n -> "";
                     case GroupKeyword k -> switch (k.keyword()) {
                         case "xor" -> "1..1"; case "or" -> "1..*"; case "mux" -> "0..1"; default -> "";
                     };
@@ -171,7 +186,7 @@ public final class ModelGraph {
                 }
             }
             String target = childParent;
-            children.ifPresent(es -> es.elements().forEach(e -> cvl(e, target)));
+            children.ifPresent(es -> es.elements().forEach(e -> cvl(e, symbol, target)));
         } else {
             String uid = "expression:" + declaration.span();
             dot.append(quote(uid)).append(" [label=").append(quote(source(declaration)))

@@ -1,6 +1,10 @@
 package org.clafer.ir;
 
+import org.clafer.common.UnsatisfiableException;
 import org.clafer.common.Util;
+import static org.clafer.ir.Irs.EmptySet;
+import static org.clafer.ir.Irs.False;
+import static org.clafer.ir.Irs.True;
 import static org.clafer.ir.Irs.acyclic;
 import static org.clafer.ir.Irs.add;
 import static org.clafer.ir.Irs.allDifferent;
@@ -8,6 +12,7 @@ import static org.clafer.ir.Irs.decimalArithm;
 import static org.clafer.ir.Irs.and;
 import static org.clafer.ir.Irs.array;
 import static org.clafer.ir.Irs.arrayToSet;
+import static org.clafer.ir.Irs.binPacking;
 import static org.clafer.ir.Irs.boolChannel;
 import static org.clafer.ir.Irs.card;
 import static org.clafer.ir.Irs.compare;
@@ -247,10 +252,35 @@ public abstract class IrRewriter<T>
 
     @Override
     public IrBoolExpr visit(IrAnd ir, T a) {
-        IrBoolExpr[] operands = rewrite(ir.getOperands(), a);
-        return changed(ir.getOperands(), operands)
-                ? and(operands)
-                : ir;
+        IrBoolExpr[] operands = ir.getOperands();
+        IrBoolExpr[] rewritten = null;
+        UnsatisfiableException deferred = null;
+        for (int i = 0; i < operands.length; i++) {
+            IrBoolExpr r;
+            try {
+                r = rewrite(operands[i], a);
+            } catch (UnsatisfiableException e) {
+                if (deferred == null) {
+                    deferred = e;
+                }
+                continue;
+            }
+            if (r.getDomain().isFalse()) {
+                return False;
+            }
+            if (deferred == null) {
+                if (rewritten != null) {
+                    rewritten[i] = r;
+                } else if (changed(operands[i], r)) {
+                    rewritten = operands.clone();
+                    rewritten[i] = r;
+                }
+            }
+        }
+        if (deferred != null) {
+            throw deferred;
+        }
+        return rewritten == null ? ir : and(rewritten);
     }
 
     @Override
@@ -271,15 +301,46 @@ public abstract class IrRewriter<T>
 
     @Override
     public IrBoolExpr visit(IrOr ir, T a) {
-        IrBoolExpr[] operands = rewrite(ir.getOperands(), a);
-        return changed(ir.getOperands(), operands)
-                ? or(operands)
-                : ir;
+        IrBoolExpr[] operands = ir.getOperands();
+        IrBoolExpr[] rewritten = null;
+        UnsatisfiableException deferred = null;
+        for (int i = 0; i < operands.length; i++) {
+            IrBoolExpr r;
+            try {
+                r = rewrite(operands[i], a);
+            } catch (UnsatisfiableException e) {
+                if (deferred == null) {
+                    deferred = e;
+                }
+                continue;
+            }
+            if (r.getDomain().isTrue()) {
+                return True;
+            }
+            if (deferred == null) {
+                if (rewritten != null) {
+                    rewritten[i] = r;
+                } else if (changed(operands[i], r)) {
+                    rewritten = operands.clone();
+                    rewritten[i] = r;
+                }
+            }
+        }
+        if (deferred != null) {
+            throw deferred;
+        }
+        return rewritten == null ? ir : or(rewritten);
     }
 
     @Override
     public IrBoolExpr visit(IrIfThenElse ir, T a) {
         IrBoolExpr antecedent = rewrite(ir.getAntecedent(), a);
+        if (antecedent.getDomain().isTrue()) {
+            return rewrite(ir.getConsequent(), a);
+        }
+        if (antecedent.getDomain().isFalse()) {
+            return rewrite(ir.getAlternative(), a);
+        }
         IrBoolExpr consequent = rewrite(ir.getConsequent(), a);
         IrBoolExpr alternative = rewrite(ir.getAlternative(), a);
         return changed(ir.getAntecedent(), antecedent)
@@ -380,6 +441,15 @@ public abstract class IrRewriter<T>
     }
 
     @Override
+    public IrBoolExpr visit(IrBinPacking ir, T a) {
+        IrIntExpr[] itemBins = rewrite(ir.getItemBins(), a);
+        IrIntExpr[] binLoads = rewrite(ir.getBinLoads(), a);
+        return changed(ir.getItemBins(), itemBins) || changed(ir.getBinLoads(), binLoads)
+                ? binPacking(itemBins, ir.getItemSizes(), binLoads)
+                : ir;
+    }
+
+    @Override
     public IrBoolExpr visit(IrSortStrings ir, T a) {
         IrIntExpr[][] strings = rewrite(ir.getStrings(), a);
         return changed(ir.getStrings(), strings)
@@ -426,7 +496,7 @@ public abstract class IrRewriter<T>
     public IrIntExpr visit(IrAcyclic ir, T a) {
         IrIntExpr[] edges = rewrite(ir.getEdges(), a);
         return changed(ir.getEdges(), edges)
-                ? acyclic(edges)
+                ? acyclic(edges, ir.isAllowAbsent())
                 : ir;
     }
 
@@ -567,6 +637,12 @@ public abstract class IrRewriter<T>
     @Override
     public IrIntExpr visit(IrTernary ir, T a) {
         IrBoolExpr antecedent = rewrite(ir.getAntecedent(), a);
+        if (antecedent.getDomain().isTrue()) {
+            return rewrite(ir.getConsequent(), a);
+        }
+        if (antecedent.getDomain().isFalse()) {
+            return rewrite(ir.getAlternative(), a);
+        }
         IrIntExpr consequent = rewrite(ir.getConsequent(), a);
         IrIntExpr alternative = rewrite(ir.getAlternative(), a);
         return changed(ir.getAntecedent(), antecedent)
@@ -687,6 +763,12 @@ public abstract class IrRewriter<T>
     @Override
     public IrSetExpr visit(IrSetTernary ir, T a) {
         IrBoolExpr antecedent = rewrite(ir.getAntecedent(), a);
+        if (antecedent.getDomain().isTrue()) {
+            return rewrite(ir.getConsequent(), a);
+        }
+        if (antecedent.getDomain().isFalse()) {
+            return rewrite(ir.getAlternative(), a);
+        }
         IrSetExpr consequent = rewrite(ir.getConsequent(), a);
         IrSetExpr alternative = rewrite(ir.getAlternative(), a);
         return changed(ir.getAntecedent(), antecedent)
@@ -699,6 +781,14 @@ public abstract class IrRewriter<T>
     @Override
     public IrSetExpr visit(IrContainsSetTernary ir, T a) {
         IrSetExpr antecedent = rewrite(ir.getAntecedent(), a);
+        if (IrUtil.isAlwaysDefined(antecedent)) {
+            if (!antecedent.getEnv().contains(ir.getX())) {
+                return EmptySet;
+            }
+            if (antecedent.getKer().contains(ir.getX())) {
+                return rewrite(ir.getConsequent(), a);
+            }
+        }
         IrSetExpr consequent = rewrite(ir.getConsequent(), a);
         return changed(ir.getAntecedent(), antecedent)
                 || changed(ir.getConsequent(), consequent)

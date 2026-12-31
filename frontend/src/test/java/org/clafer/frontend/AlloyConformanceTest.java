@@ -94,7 +94,8 @@ public class AlloyConformanceTest {
                 || r.files().options().others().contains("--keep-unused");
         String code = AlloyGenerator.generate(r.model(), r.scopes().orElseThrow().clafers(),
                 r.model().options().traceLength().getAsInt(), keep, true);
-        assertEquals(Files.readString(reg.toPath(), StandardCharsets.UTF_8), code);
+        assertEquals(StaticFinalityReference.corrected(name,
+                Files.readString(reg.toPath(), StandardCharsets.UTF_8)), code);
     }
 
     private static Boolean clafer;
@@ -147,6 +148,7 @@ public class AlloyConformanceTest {
         String hsOut = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assumeTrue("clafer finishes", p.waitFor(300, TimeUnit.SECONDS));
         Outcome expected = outcome(hs, p.exitValue(), hsOut);
+        expected = new Outcome(expected.code(), expected.out(), StaticFinalityReference.corrected(name, expected.als()));
 
         File java = copy("java");
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();

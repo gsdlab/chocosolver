@@ -11,6 +11,6 @@ public sealed interface AstSetExpr extends AstExpr permits
         AstGlobal, AstIntersection, AstInverse, AstJoin, AstJoinParent,
         AstJoinRef, AstLength, AstLocal, AstMax, AstMin, AstMinus, AstMod,
         AstParentRelation, AstProduct, AstRangeRestriction, AstRefRelation,
-        AstStringConstant, AstSum, AstTernary, AstThis, AstTransitiveClosure,
+        AstStringConstant, AstFilteredAggregate, AstSum, AstTernary, AstThis, AstTransitiveClosure,
         AstUnion, AstUpcast {
 }

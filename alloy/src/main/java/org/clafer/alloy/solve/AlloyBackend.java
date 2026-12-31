@@ -1,6 +1,7 @@
 package org.clafer.alloy.solve;
 
 import edu.mit.csail.sdg.alloy4.Err;
+import edu.mit.csail.sdg.translator.AlloySymmetryBridge;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -104,6 +105,7 @@ public final class AlloyBackend implements Backend {
     private Integer initialMaxTraceLength;
     private boolean capturedLets;
     private Map<String, Long> captureScopes;
+    private AlloySymmetryBridge.SymmetryMetadata symmetryMetadata;
 
     /**
      * Loads the model, as claferIG's {@code load} does.
@@ -148,9 +150,10 @@ public final class AlloyBackend implements Backend {
             }
             nextMaxTraceLength = initialMaxTraceLength;
         }
+        List<AlloyGenerator.Escape> escapes = AlloyGenerator.escapes(nextIr.files().text());
         AlloyGenerator.Translation nextTranslation = AlloyGenerator.translate(
                 nextIr.model(), nextIr.scopes().orElseThrow().clafers(), nextMaxTraceLength,
-                AlloyGenerator.escapes(nextIr.files().text()));
+                escapes);
         // the integer range of the options (--maxint, --minint) raises the bitwidth
         int bw = bitwidth;
         var o = nextIr.files().options();
@@ -188,10 +191,12 @@ public final class AlloyBackend implements Backend {
                 nextEmptySigs.add("this/" + nextAlloyNames.getOrDefault(u, u));
             }
         });
-        AlloySession.Loaded loaded = session.load(nextTranslation.code());
+        AlloySymmetryBridge.SymmetryMetadata nextSymmetry = buildSymmetryMetadata(nextIr, nextAlloyNames, escapes);
+        AlloySession.Loaded loaded = session.load(nextTranslation.code(), nextSymmetry);
         ir = nextIr;
         maxTraceLength = nextMaxTraceLength;
         capturedLets = nextCapturedLets;
+        symmetryMetadata = nextSymmetry;
         translation = nextTranslation;
         alloyNames = nextAlloyNames;
         uids = nextUids;
@@ -199,7 +204,7 @@ public final class AlloyBackend implements Backend {
         paths = nextPaths;
         jsonInfos = nextJsonInfos;
         naming = new Sugarer.Naming(namingInfos, this::toUid, options.useUids(), options.addTypes(),
-                translation.strings());
+                translation.strings(), org.clafer.ig.InstanceNames.Schema.of(ir.names().clafers()));
         constraints = nextConstraints;
         emptySigs = nextEmptySigs;
         dynamic = session.isDynamic();
@@ -212,6 +217,25 @@ public final class AlloyBackend implements Backend {
         }
         setBitwidth(bw);
         captureScopes = new HashMap<>(ir.scopes().orElseThrow().clafers());
+    }
+
+    private static AlloySymmetryBridge.SymmetryMetadata buildSymmetryMetadata(
+            ToIr.Result ir, Map<String, String> alloyNames, List<AlloyGenerator.Escape> escapes) {
+        if (!escapes.isEmpty()) {
+            return null;
+        }
+        Map<String, AlloySymmetryBridge.ChildCard> children = new LinkedHashMap<>();
+        for (ClaferSymbol c : ir.names().clafers()) {
+            if (c.isAbstract()) {
+                continue;
+            }
+            String sigLabel = "this/" + alloyNames.getOrDefault(c.uid(), c.uid());
+            String parentLabel = c.parent()
+                    .map(p -> "this/" + alloyNames.getOrDefault(p.uid(), p.uid()))
+                    .orElse("this/root");
+            children.put(sigLabel, new AlloySymmetryBridge.ChildCard(parentLabel, c.card().high()));
+        }
+        return new AlloySymmetryBridge.SymmetryMetadata(children);
     }
 
     private static boolean containsLet(Ir.Node node) {
@@ -485,10 +509,6 @@ public final class AlloyBackend implements Backend {
         return out;
     }
 
-    private static Optional<Constraint> first(List<Optional<Constraint>> cs) {
-        return cs.stream().filter(Optional::isPresent).map(Optional::get).findFirst();
-    }
-
     private static List<Constraint> present(List<Optional<Constraint>> cs) {
         return cs.stream().filter(Optional::isPresent).map(Optional::get).toList();
     }
@@ -520,15 +540,21 @@ public final class AlloyBackend implements Backend {
         try {
             List<int[]> core = session.unsatCore();
             while (true) {
-                Optional<Constraint> remove = first(findRemovable(core));
-                if (remove.isEmpty()) {
+                Constraint removedNow = null;
+                for (Constraint candidate : present(findRemovable(core))) {
+                    Range r = candidate.range();
+                    if (session.tryRemoveConstraint(
+                            (int) r.line(), (int) r.column(), (int) r.endLine(), (int) r.endColumn())) {
+                        removedNow = candidate;
+                        break;
+                    }
+                }
+                if (removedNow == null) {
                     break;
                 }
-                Range r = remove.get().range();
-                session.removeConstraint((int) r.line(), (int) r.column(), (int) r.endLine(), (int) r.endColumn());
                 session.resolve();
                 Optional<String> near = session.next();
-                removed.add(remove.get());
+                removed.add(removedNow);
                 if (near.isPresent()) {
                     unsatCore = present(findRemovable(core));
                     nearMiss = shown(near);
@@ -654,24 +680,50 @@ public final class AlloyBackend implements Backend {
 
     @Override
     public void check(Repl.Io io, Integer line, Repl.Displayer display) throws Exception {
-        List<String[]> assertions = new ArrayList<>();
+        checkStatus(io, line, display);
+    }
+
+    /**
+     * Checks assertions and returns a validation exit code: {@code 0} when no counterexample is
+     * found (or there are no assertions), or {@code 2} when any assertion has a counterexample.
+     */
+    public int checkStatus(Repl.Io io, Integer line, Repl.Displayer display) throws Exception {
+        ensureGroupCardinalityBitwidth();
+        List<String> assertions = new ArrayList<>();
         List<ConstraintInfo> infos = new ArrayList<>();
         List<String> text = Constraints.text(ir.files());
         for (AlloyGenerator.Assertion a : translation.assertions()) {
             ConstraintInfo info = Constraints.constraintInfoOf(ir.files(), text, a.span());
             if (line == null || info.isOnLine(line)) {
-                assertions.add(new String[]{a.name()});
+                assertions.add(a.name());
                 infos.add(info);
             }
         }
         if (assertions.isEmpty()) {
             io.out().println(line == null ? "The model has no assertions."
                     : "The model has no assertion on line " + line + ".");
-            return;
+            return 0;
+        }
+        boolean vacuous = dynamic && !session.hasInstance();
+        if (vacuous) {
+            var length = session.maxTraceLength();
+            String bound = length.isPresent() ? " (tl=" + length.getAsInt() + ")" : "";
+            io.out().println("Warning: Model has no trace within the scopes and maximum trace length"
+                    + bound + "; assertions hold vacuously. Increase --tl or the scopes, or check the model for contradictions.");
+        }
+        boolean allHold = vacuous;
+        if (!vacuous && assertions.size() > 1) {
+            try {
+                allHold = session.checkAllHold(assertions);
+            } catch (Err e) {
+                // Batching is optional: Alloy can reject a combined formula
+                // (including trivially UNSAT temporal formulas) that its single
+                // checks handle. Individual checks still propagate their errors.
+            }
         }
         int failed = 0;
         for (int i = 0; i < assertions.size(); i++) {
-            Optional<String> xml = session.check(assertions.get(i)[0]);
+            Optional<String> xml = allHold ? Optional.empty() : session.check(assertions.get(i));
             if (xml.isEmpty()) {
                 io.out().println("No counterexample: " + infos.get(i));
             } else {
@@ -683,6 +735,7 @@ public final class AlloyBackend implements Backend {
         String bounds = dynamic ? "the scopes and the maximum trace length" : "the scopes";
         io.out().println(assertions.size() + " assertion(s) checked within " + bounds + ": " + failed
                 + " with a counterexample.");
+        return failed > 0 ? 2 : 0;
     }
 
     // ----------------------------------------------------------------------
@@ -726,8 +779,46 @@ public final class AlloyBackend implements Backend {
         return Math.max(newBw, oldBw);
     }
 
+    /** Numeric groups count a union of child relations, not one signature. */
+    private long groupCardinalityBound() {
+        long max = 0;
+        for (ClaferSymbol c : ir.names().clafers()) {
+            if (c.isAbstract()) continue;
+            var group = c.groupCard().interval();
+            // These groups lower to set/some/lone/one without integer counting.
+            if (group.low() <= 1 && (group.high() == -1 || group.high() == 1)) continue;
+            long children = 0;
+            Set<String> counted = new HashSet<>();
+            for (ClaferSymbol parent = c; parent != null; parent = parent.superClafer().orElse(null)) {
+                for (ClaferSymbol child : parent.children()) {
+                    if (counted.add(child.uid())) children += carrierScope(child);
+                }
+            }
+            max = Math.max(max, Math.max(children, Math.max(group.low(), group.high())));
+        }
+        return max;
+    }
+
+    private long carrierScope(ClaferSymbol c) {
+        String sig = sigOfUID(c.uid());
+        if (hasNoInstances(sig)) return 0;
+        AlloySession.SigInfo info = sigMap.get(sig);
+        // A refining subset has no separate Alloy scope. Its super's carrier
+        // bounds the relation, including after an interactive scope change.
+        if (info != null && !info.subset().isEmpty() && c.superClafer().isPresent()) {
+            return carrierScope(c.superClafer().get());
+        }
+        return valueOfScope(sig);
+    }
+
+    private void ensureGroupCardinalityBitwidth() {
+        int required = requiredBitwidth(groupCardinalityBound());
+        if (required > bitwidth) setBitwidth(required);
+    }
+
     private void solve() throws Err {
         if (capturedLets) refreshCaptureScopes();
+        ensureGroupCardinalityBitwidth();
         session.resolve();
     }
 
@@ -744,7 +835,7 @@ public final class AlloyBackend implements Backend {
             throw new edu.mit.csail.sdg.alloy4.ErrorFatal(e.getMessage(), e);
         }
         Map<String, Integer> saved = new TreeMap<>(scopes);
-        AlloySession.Loaded loaded = session.load(translation.code());
+        AlloySession.Loaded loaded = session.load(translation.code(), symmetryMetadata);
         sigMap.clear();
         loaded.sigs().forEach(s -> sigMap.put(s.label(), s));
         session.setGlobalScope(globalScope);
@@ -878,9 +969,10 @@ public final class AlloyBackend implements Backend {
                     return true;
                 }
                 setBitwidth(n);
-                printBitwidthWarning(io, n);
+                ensureGroupCardinalityBitwidth();
+                printBitwidthWarning(io, bitwidth);
                 solve();
-                printBitwidthIntRange(io, n);
+                printBitwidthIntRange(io, bitwidth);
             }
             case "m", "maxInt", "maxint" -> {
                 Integer n = arity == 1 ? natural(words.get(1)) : null;
@@ -895,9 +987,10 @@ public final class AlloyBackend implements Backend {
                         return true;
                     }
                     setBitwidth(bw);
-                    printBitwidthWarning(io, bw);
+                    ensureGroupCardinalityBitwidth();
+                    printBitwidthWarning(io, bitwidth);
                     solve();
-                    printBitwidthIntRange(io, bw);
+                    printBitwidthIntRange(io, bitwidth);
                 }
             }
             case "tl" -> {
@@ -1093,6 +1186,8 @@ public final class AlloyBackend implements Backend {
             }
         }
         raiseAbstractScopes(explicit, false);
+        // Refresh capture scopes and group-count bitwidth, then restart enumeration.
+        solve();
         io.out().println("Scopes loaded from the `.cfr-scope` file.");
         showScopes(io);
     }

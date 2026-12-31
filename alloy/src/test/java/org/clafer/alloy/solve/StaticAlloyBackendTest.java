@@ -72,9 +72,21 @@ public class StaticAlloyBackendTest {
         } finally { backend.quit(); }
     }
 
+    @Test(timeout = 60000) public void negativeReferenceTargetsAreLiteralFieldBounds() throws Exception {
+        for (String target : List.of("(-1) ++ 1", "(-1) ++ (2 * 3)")) {
+            count("x -> " + target + "\n", 2);
+            for (int value : List.of(-1, target.contains("*") ? 6 : 1)) {
+                count("x -> " + target + "\n[ x = " + value + " ]\n", 1);
+            }
+            count("x -> " + target + "\n[ x = 0 ]\n", 0);
+        }
+    }
+
     @Test(timeout = 60000) public void staticEncodingPreservesSymmetryBreaking() throws Exception {
-        for (var model : java.util.Map.of("telematics.cfr", 6, "Telematics_PLA.cfr", 6,
-                "ClaferToolsDemo_Variant_Derivation.cfr", 4).entrySet()) {
+        // Parent-partitioned atom binding eliminates duplicate shared-abstract permutations,
+        // matching Choco and Z3's exact non-isomorphic instance counts (1, 1, 2).
+        for (var model : java.util.Map.of("telematics.cfr", 1, "Telematics_PLA.cfr", 1,
+                "ClaferToolsDemo_Variant_Derivation.cfr", 2).entrySet()) {
             String source = Files.readString(Path.of(System.getProperty("clafer.dir"),
                     "test", "positive", model.getKey()));
             AlloyBackend backend = backend(source);
@@ -133,7 +145,7 @@ public class StaticAlloyBackendTest {
                   child ?
                     [ some parent.flag ]
                 B : Base
-                ref -> Base
+                link -> Base
                 """;
         var ir = ToIr.toIr(model);
         assertTrue(ir.messages().toString(), ir.messages().isEmpty());
@@ -141,7 +153,7 @@ public class StaticAlloyBackendTest {
         assertTrue(als, als.contains("p_A"));
         assertTrue(als, als.contains("fun alive_Base"));
         assertTrue(als, als.contains("Empty = alive_Empty"));
-        // A.flag=0 => child=0 (1); A.flag=1 => child in {0,1} (2); B.flag in {0,1} (2); ref in {A,B} (2) => 3*2*2 = 12
+        // A.flag=0 => child=0 (1); A.flag=1 => child in {0,1} (2); B.flag in {0,1} (2); link in {A,B} (2) => 3*2*2 = 12
         count(model, 12);
 
         // Raw Alloy escapes can still refer to alive_* functions.

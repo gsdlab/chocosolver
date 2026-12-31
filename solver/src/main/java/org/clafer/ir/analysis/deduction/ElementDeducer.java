@@ -13,8 +13,9 @@ class ElementDeducer implements IntDeducer<IrElement> {
     @Override
     public void deduce(IrElement ir, Domain domain, Deduction deduction) {
         IrIntExpr index = ir.getIndex();
-        Domain dom = index.getDomain().retainAll(i
-                -> domain.intersects(ir.getArray().getDomains()[i]));
+        Domain[] domains = ir.getArray().getDomains();
+        Domain dom = index.getDomain().boundBetween(0, domains.length - 1)
+                .retainAll(i -> domain.intersects(domains[i]));
         deduction.within(index, dom);
     }
 }

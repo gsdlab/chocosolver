@@ -1,6 +1,7 @@
 package org.clafer.frontend;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -8,6 +9,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import org.clafer.frontend.Symbols.ClaferSymbol;
@@ -20,7 +22,7 @@ import org.clafer.frontend.Symbols.Interval;
  * a port of its function of the same name:
  * <ol>
  * <li>the desugarer ({@code Desugarer.hs}: {@code desugarExp},
- * {@code desugarPath}, {@code reduceNav}, {@code desugarLet});</li>
+ * {@code desugarPath}, {@code desugarLet});</li>
  * <li>the name resolver ({@code ResolverName.hs});</li>
  * <li>the type checker ({@code ResolverType.hs}, {@code TypeSystem.hs}),
  * which tries the alternatives of each node in the compiler's order and keeps
@@ -39,11 +41,17 @@ final class Resolver {
     // ======================================================================
     // Types (TypeSystem.hs)
     // ======================================================================
-    sealed interface Type permits Prim, TClafer, TMap, TUnion {
+    sealed interface Type permits Prim, TBitVec, TClafer, TMap, TUnion, TRel {
+    }
+
+    record TRel(Type dom, Type rng) implements Type {
     }
 
     enum Prim implements Type {
         TBoolean, TString, TInteger, TReal, TDouble, TDecimal
+    }
+
+    record TBitVec(int width) implements Type {
     }
 
     record TClafer(List<String> hi) implements Type {
@@ -72,11 +80,20 @@ final class Resolver {
 
     private static final Set<String> SpecialNames = Set.of("this", "parent", "dref", "root", "children", "noclafer");
     private static final Set<String> PrimitiveTypes = Set.of("string", "int", "integer", "decimal", "double", "real");
+
+    private static boolean isPrimitiveType(String name) {
+        return PrimitiveTypes.contains(name) || BitVec.isTypeName(name);
+    }
     private static final Set<String> LogBinOps = Set.of("<=>", "=>", "||", "xor", "&&", "U", "W", "since", "triggered");
     private static final Set<String> LtlBinOps = Set.of("W", "U", "since", "triggered");
     private static final Set<String> LtlUnOps = Set.of("X", "G", "F", "initially", "finally", "previous", "once",
             "historically");
     private static final Set<String> SetBinOps = Set.of("++", "--", "**", "<:", ":>", ".");
+    private static final Set<String> RelationalOps = Set.of("inverse", "closure", "rclosure");
+
+    private static boolean isRelationalOp(String op) {
+        return RelationalOps.contains(op);
+    }
     private static final Set<String> TransitionOps = Set.of("-->", "-[]->", "-->>", "-[]->>");
     private static final List<String> PatternKinds = List.of("never", "sometime", "lonce", "always", "precede", "follow");
     private static final List<String> PatternScopes = List.of("", "before", "after", "between", "after until");
@@ -103,10 +120,31 @@ final class Resolver {
     static String show(Type t) {
         return switch (t) {
             case Prim p -> p.name();
+            case TBitVec b -> BitVec.typeName(b.width());
             case TClafer c -> "TClafer {_hi = [" + String.join(",", c.hi().stream().map(s -> "\"" + s + "\"").toList())
                     + "]}";
             case TMap m -> "TMap {_so = " + show(m.so()) + ", _ta = " + show(m.ta()) + "}";
             case TUnion u -> "TUnion {_un = [" + String.join(",", u.un().stream().map(Resolver::show).toList()) + "]}";
+            case TRel r -> show(r.dom()) + " -> " + show(r.rng());
+        };
+    }
+
+    private static TBitVec unwrapBitVec(Type t) {
+        return switch (t) {
+            case TBitVec b -> b;
+            case TMap m -> unwrapBitVec(m.ta());
+            case TUnion u -> {
+                TBitVec common = null;
+                for (Type member : u.un()) {
+                    TBitVec b = unwrapBitVec(member);
+                    if (b == null || (common != null && common.width() != b.width())) {
+                        yield null;
+                    }
+                    common = b;
+                }
+                yield common;
+            }
+            default -> null;
         };
     }
 
@@ -154,16 +192,23 @@ final class Resolver {
                 case TInteger -> "integer";
                 case TBoolean -> "boolean";
             });
+            case TBitVec b -> List.of(BitVec.typeName(b.width()));
             case TClafer c -> c.hi();
             case TUnion u -> u.un().stream().flatMap(x -> unionType(x).stream()).toList();
             case TMap m -> unionType(m.ta());
+            case TRel r -> List.of();
         };
     }
 
     private static Type fromUnionType(List<String> u) {
         List<String> n = nub(u);
         if (n.size() == 1) {
-            switch (n.get(0)) {
+            String single = n.get(0);
+            OptionalInt bvWidth = BitVec.parseWidth(single);
+            if (bvWidth.isPresent()) {
+                return new TBitVec(bvWidth.getAsInt());
+            }
+            switch (single) {
                 case "string":
                     return Prim.TString;
                 case "integer", "int":
@@ -204,6 +249,12 @@ final class Resolver {
                 return primMeet(p1, p2);
             }
         }
+        if (t1 instanceof TBitVec b1 && t2 instanceof TBitVec b2 && b1.width() == b2.width()) {
+            return t1;
+        }
+        if (t1 instanceof TRel r1 && t2 instanceof TRel r2) {
+            return new TRel(union(r1.dom(), r2.dom()), union(r1.rng(), r2.rng()));
+        }
         if (t1 instanceof TClafer c1 && t2 instanceof TClafer c2) {
             if (t1.equals(t2)) {
                 return t1;
@@ -240,6 +291,20 @@ final class Resolver {
         return t1.equals(t2) ? t1 : new TUnion(List.of(t1, t2));
     }
 
+    private static boolean compatibleUnion(Type left, Type right) {
+        if (left instanceof TRel r1 && right instanceof TRel r2) {
+            return compatibleUnion(r1.dom(), r2.dom()) && compatibleUnion(r1.rng(), r2.rng());
+        }
+        if (left instanceof TRel || right instanceof TRel) return false;
+        if (left.equals(NoClaferT) || right.equals(NoClaferT)) return true;
+        if (left instanceof TMap map) return compatibleUnion(map.ta(), right);
+        if (right instanceof TMap map) return compatibleUnion(left, map.ta());
+        if (left instanceof TUnion union) return union.un().stream().allMatch(t -> compatibleUnion(t, right));
+        if (right instanceof TUnion union) return union.un().stream().allMatch(t -> compatibleUnion(left, t));
+        if (left instanceof TClafer && right instanceof TClafer) return true;
+        return left instanceof Prim a && right instanceof Prim b && (a == b || numeric(a) && numeric(b));
+    }
+
     private static Type collapse(TUnion u) {
         return u.un().size() == 1 ? u.un().get(0) : u;
     }
@@ -269,6 +334,17 @@ final class Resolver {
     private Optional<Type> intersection(Type t1, Type t2) {
         if (t1 instanceof Prim a && t2 instanceof Prim b) {
             return Optional.ofNullable(primMeet(a, b));
+        }
+        if (t1 instanceof TBitVec a && t2 instanceof TBitVec b) {
+            return a.width() == b.width() ? Optional.of(a) : Optional.empty();
+        }
+        if (t1 instanceof TRel r1 && t2 instanceof TRel r2) {
+            Optional<Type> d = intersection(r1.dom(), r2.dom());
+            Optional<Type> r = intersection(r1.rng(), r2.rng());
+            return d.isPresent() && r.isPresent() ? Optional.of(new TRel(d.get(), r.get())) : Optional.empty();
+        }
+        if (t1 instanceof TRel || t2 instanceof TRel) {
+            return Optional.empty();
         }
         if (t2.equals(ClaferT)) {
             return Optional.of(t1);
@@ -329,6 +405,17 @@ final class Resolver {
     private Optional<Type> ifThenElseType(Type t1, Type t2) {
         if (t1 instanceof Prim a && t2 instanceof Prim b) {
             return Optional.ofNullable(primMeet(a, b));
+        }
+        if (t1 instanceof TBitVec a && t2 instanceof TBitVec b) {
+            return a.width() == b.width() ? Optional.of(a) : Optional.empty();
+        }
+        if (t1 instanceof TRel r1 && t2 instanceof TRel r2) {
+            Optional<Type> d = ifThenElseType(r1.dom(), r2.dom());
+            Optional<Type> r = ifThenElseType(r1.rng(), r2.rng());
+            return d.isPresent() && r.isPresent() ? Optional.of(new TRel(d.get(), r.get())) : Optional.empty();
+        }
+        if (t1 instanceof TRel || t2 instanceof TRel) {
+            return Optional.empty();
         }
         if (t1.equals(NoClaferT) && (t2 instanceof TClafer || t2 instanceof TUnion)) {
             return Optional.of(t2);
@@ -589,7 +676,11 @@ final class Resolver {
     }
 
     C find(String uid) {
-        return uidMap.get(uid);
+        C c = uidMap.get(uid);
+        if (c == null && BitVec.isTypeName(uid)) {
+            c = prim(uid, null);
+        }
+        return c;
     }
 
     private List<String> getSuper(C c) {
@@ -673,7 +764,10 @@ final class Resolver {
         }
     }
 
-    sealed interface E permits Id, Fun, Q, LetE, IntE, DoubleE, DecimalE, StrE {
+    sealed interface E permits Id, Fun, Q, FoldE, LetE, IntE, BigIntE, BitVecE, DoubleE, DecimalE, StrE, RelOfE {
+    }
+
+    record RelOfE(boolean isDref, String claferUid) implements E {
     }
 
     record Id(String mod, String id, boolean top, Bind bind, String bound) implements E {
@@ -700,11 +794,19 @@ final class Resolver {
         }
     }
 
+    record FoldE(boolean product, String local, P domain, P filter, P body) implements E {}
+
     record LetE(String local, P value, P body, boolean formula) implements E {
         LetE(String local, P value, P body) { this(local, value, body, false); }
     }
 
     record IntE(long value) implements E {
+    }
+
+    record BigIntE(BigInteger value) implements E {
+    }
+
+    record BitVecE(int width, BigInteger value) implements E {
     }
 
     record DoubleE(double value) implements E {
@@ -762,12 +864,16 @@ final class Resolver {
         return switch (e) {
             case Id i -> "IClaferId {_modName = \"" + i.mod() + "\", _sident = \"" + i.id() + "\"}";
             case Fun f -> "IFunExp {_op = \"" + f.op() + "\"}";
+            case FoldE a -> (a.product() ? "product " : "sum ") + a.local();
             case LetE l -> "let " + l.local();
             case Q q -> "IDeclPExp {_quant = " + q.quant() + "}";
             case IntE i -> "IInt " + i.value();
+            case BigIntE i -> "IInt " + i.value();
+            case BitVecE b -> BitVec.typeName(b.width()) + "(" + BitVec.formatHex(b.value(), b.width()) + ")";
             case DoubleE d -> "IDouble " + d.value();
             case DecimalE d -> "IDecimal \"" + d.text() + "\"";
             case StrE s -> "IStr " + s.text();
+            case RelOfE r -> (r.isDref() ? "dref(" : "parent(") + r.claferUid() + ")";
         };
     }
 
@@ -783,6 +889,9 @@ final class Resolver {
 
     private E desugarExpPrime(Syntax.Exp x) {
         return switch (x) {
+            case Syntax.FilteredAggregate a -> new FoldE(a.product(), transIdent(a.local().text()),
+                    desugarExp(a.domain()), desugarPath(desugarExp(a.filter())),
+                    pexp(a.body().span(), new Fun("+", List.of(desugarExp(a.body()), pexp(a.body().span(), new IntE(0))))));
             case Syntax.Quantified q -> {
                 List<String> locals = q.decl().locals().stream().map(l -> transIdent(l.text())).toList();
                 D decl = new D(q.disj(), locals, desugarExp(q.decl().exp()));
@@ -794,13 +903,21 @@ final class Resolver {
             case Syntax.Anchor a -> dop(a.initially() ? "initially" : "finally", List.of(a.exp()));
             case Syntax.QuantExp q -> new Q(quant(q.quant()), List.of(), desugarExp(q.exp()));
             case Syntax.ClaferId c -> desugarName(c.name());
+            case Syntax.Call c -> new Fun(BitVec.canonicalCall(c.function().text()),
+                    c.args().stream().map(this::desugarExp).toList());
             case Syntax.Literal l -> switch (l.kind()) {
                 case Int -> {
+                    BigInteger v;
                     try {
-                        yield new IntE(Long.parseLong(l.text()));
+                        v = BitVec.parseIntegerLiteral(l.text());
                     } catch (NumberFormatException e) {
-                        throw new Abort(l.span(), "The number " + l.text() + " is too large");
+                        throw new Abort(l.span(), "Invalid integer literal: " + l.text());
                     }
+                    if (v.compareTo(BigInteger.valueOf(Long.MIN_VALUE)) >= 0
+                            && v.compareTo(BigInteger.valueOf(Long.MAX_VALUE)) <= 0) {
+                        yield new IntE(v.longValueExact());
+                    }
+                    yield new BigIntE(v);
                 }
                 case Double -> new DoubleE(Double.parseDouble(l.text()));
                 case Real -> new DecimalE(l.text());
@@ -832,6 +949,9 @@ final class Resolver {
                 };
                 yield dop(patternOp(kind, scope), args);
             }
+            case Syntax.IndexExp i -> throw new Abort(i.span(), "Unexpanded index expression");
+            case Syntax.IndexFold f -> throw new Abort(f.span(), "Unexpanded index fold");
+            case Syntax.TemplateApp t -> throw new Abort(t.span(), "Unexpanded template application");
         };
     }
 
@@ -877,7 +997,7 @@ final class Resolver {
     private E dop(String op, List<Syntax.Exp> exps) {
         List<P> mapped = exps.stream().map(this::desugarExp).toList();
         if (op.equals("ifthenelse")) {
-            return new Fun(op, List.of(desugarPath(mapped.get(0)), reducePExp(mapped.get(1)), reducePExp(mapped.get(2))));
+            return new Fun(op, List.of(desugarPath(mapped.get(0)), mapped.get(1), mapped.get(2)));
         }
         boolean trans = op.equals("!") || LogBinOps.contains(op) || LtlUnOps.contains(op) || isRichTemporal(op);
         return new Fun(op, trans ? mapped.stream().map(this::desugarPath).toList() : mapped);
@@ -922,45 +1042,13 @@ final class Resolver {
         } else {
             result = p.exp();
         }
-        return reducePExp(new P(p.type(), p.span(), result));
+        // Keep child.parent navigation: it filters out parents whose child set is empty.
+        // Names and effective cardinalities are not resolved at this stage (#148).
+        return new P(p.type(), p.span(), result);
     }
 
     private static boolean isSetExp(E e) {
-        return e instanceof Id || e instanceof Fun f && SetBinOps.contains(f.op());
-    }
-
-    static P reducePExp(P p) {
-        return p.withExp(reduceIExp(p.exp()));
-    }
-
-    private static E reduceIExp(E e) {
-        return switch (e) {
-            case LetE l -> new LetE(l.local(), reducePExp(l.value()), reducePExp(l.body()), l.formula());
-            case Q q -> new Q(q.quant(), q.decls(), reducePExp(q.body()));
-            case Fun f when f.op().equals(".") -> reduceNav(f);
-            case Fun f -> new Fun(f.op(), f.args().stream().map(Resolver::reducePExp).toList());
-            default -> e;
-        };
-    }
-
-    private static E reduceNav(E x) {
-        if (x instanceof Fun f && f.args().size() >= 2 && f.args().get(0).exp() instanceof Fun inner
-                && inner.args().size() >= 2) {
-            P pexp0 = inner.args().get(0);
-            P pexp = inner.args().get(1);
-            P pPexp = f.args().get(1);
-            if (f.op().equals(".") && isId(pPexp, "parent") && isClaferName(pexp)) {
-                return reduceNav(pexp0.exp());
-            }
-            List<P> args = new ArrayList<>(f.args());
-            args.set(0, args.get(0).withExp(reduceIExp(inner)));
-            return new Fun(f.op(), args);
-        }
-        return x;
-    }
-
-    private static boolean isClaferName(P p) {
-        return p.exp() instanceof Id i && !SpecialNames.contains(i.id()) && !PrimitiveTypes.contains(i.id());
+        return e instanceof Id || e instanceof Fun f && (SetBinOps.contains(f.op()) || isRelationalOp(f.op()));
     }
 
     // ----------------------------------------------------------------------
@@ -972,10 +1060,18 @@ final class Resolver {
             Syntax.Exp go(Syntax.Exp x) {
                 return switch (x) {
                     case Syntax.ClaferId c when c.name().path().size() == 1 && c.name().path().get(0).text().equals(v) -> e;
+                    case Syntax.Binary b when binOp(b.op()).equals(".") && b.right() instanceof Syntax.ClaferId ->
+                        new Syntax.Binary(b.span(), b.op(), go(b.left()), b.right());
                     case Syntax.Quantified q -> {
                         Bound b = bound(q.decl().locals(), q.body());
                         yield new Syntax.Quantified(q.span(), q.quant(), q.disj(),
                                 new Syntax.Decl(q.decl().span(), b.locals, go(q.decl().exp())), b.body);
+                    }
+                    case Syntax.FilteredAggregate a -> {
+                        Bound b = bound(List.of(a.local()), new Syntax.IfThenElse(a.span(), a.filter(), a.body(), a.body()));
+                        Syntax.IfThenElse pair = (Syntax.IfThenElse) b.body;
+                        yield new Syntax.FilteredAggregate(a.span(), a.product(), b.locals.getFirst(), go(a.domain()),
+                                pair.condition(), pair.then());
                     }
                     case Syntax.Let l -> {
                         Bound b = bound(List.of(l.local()), l.body());
@@ -1032,6 +1128,7 @@ final class Resolver {
             case Syntax.ClaferId c -> c.name().path().forEach(i -> names.add(i.text()));
             case Syntax.Quantified q -> q.decl().locals().forEach(i -> names.add(i.text()));
             case Syntax.Let l -> names.add(l.local().text());
+            case Syntax.FilteredAggregate a -> names.add(a.local().text());
             default -> {
             }
         }
@@ -1046,12 +1143,16 @@ final class Resolver {
      */
     static Syntax.Exp mapChildren(Syntax.Exp x, UnaryOperator<Syntax.Exp> f) {
         return switch (x) {
+            case Syntax.IndexFold i -> new Syntax.IndexFold(i.span(), i.kind(), i.local(),
+                    f.apply(i.low()), f.apply(i.high()), f.apply(i.body()));
             case Syntax.TransitionExp t -> new Syntax.TransitionExp(t.span(), f.apply(t.from()),
                     new Syntax.TransArrow(t.arrow().span(), t.arrow().sync(), t.arrow().guard().map(f)), f.apply(t.to()));
             case Syntax.Quantified q -> new Syntax.Quantified(q.span(), q.quant(), q.disj(),
                     new Syntax.Decl(q.decl().span(), q.decl().locals(), f.apply(q.decl().exp())), f.apply(q.body()));
             case Syntax.IfThenElse i -> new Syntax.IfThenElse(i.span(), f.apply(i.condition()), f.apply(i.then()),
                     f.apply(i.otherwise()));
+            case Syntax.FilteredAggregate a -> new Syntax.FilteredAggregate(a.span(), a.product(), a.local(),
+                    f.apply(a.domain()), f.apply(a.filter()), f.apply(a.body()));
             case Syntax.Let l -> new Syntax.Let(l.span(), l.local(), f.apply(l.value()), f.apply(l.body()));
             case Syntax.Pattern p -> new Syntax.Pattern(p.span(), p.kind(), p.exps().stream().map(f).toList(),
                     p.scope().map(s -> new Syntax.PatternScope(s.span(), s.kind(), s.exps().stream().map(f).toList())));
@@ -1059,6 +1160,14 @@ final class Resolver {
             case Syntax.Binary b -> new Syntax.Binary(b.span(), b.op(), f.apply(b.left()), f.apply(b.right()));
             case Syntax.Unary u -> new Syntax.Unary(u.span(), u.op(), f.apply(u.exp()));
             case Syntax.QuantExp q -> new Syntax.QuantExp(q.span(), q.quant(), f.apply(q.exp()));
+            case Syntax.IndexExp ix -> new Syntax.IndexExp(ix.span(), f.apply(ix.target()), switch (ix.arg()) {
+                case Syntax.IndexAll a -> a;
+                case Syntax.IndexSingle s -> new Syntax.IndexSingle(s.span(), f.apply(s.index()));
+                case Syntax.IndexRange r -> new Syntax.IndexRange(r.span(), f.apply(r.low()), f.apply(r.high()));
+            });
+            case Syntax.TemplateApp t -> new Syntax.TemplateApp(t.span(), t.name(),
+                    t.args().stream().map(f).toList());
+            case Syntax.Call c -> new Syntax.Call(c.span(), c.function(), c.args().stream().map(f).toList());
             case Syntax.ClaferId c -> c;
             case Syntax.Literal l -> l;
         };
@@ -1070,7 +1179,7 @@ final class Resolver {
     record Node(C clafer, List<C> path) {
     }
 
-    private record Binding(List<String> names, List<C> path, Type type, Bind kind) {
+    private record Binding(List<String> names, List<C> path, Type type, Bind kind, P value) {
     }
 
     private record AncChain(C clafer, List<C> resPath, AncChain parent) {
@@ -1084,8 +1193,12 @@ final class Resolver {
         }
 
         Env bind(List<String> names, List<C> path, Type type, Bind kind) {
+            return bind(names, path, type, kind, null);
+        }
+
+        Env bind(List<String> names, List<C> path, Type type, Bind kind, P value) {
             List<Binding> b = new ArrayList<>();
-            b.add(new Binding(names, path, type, kind));
+            b.add(new Binding(names, path, type, kind, value));
             b.addAll(bindings);
             return new Env(context, subOwner, anc, b, resPath, parentEnv);
         }
@@ -1231,11 +1344,20 @@ final class Resolver {
      */
     private P resolvePExp(Env env, P pexp) {
         return switch (pexp.exp()) {
+            case FoldE a -> {
+                Nav nav = resolveNav(env, a.domain(), true);
+                P domain = resolveTPExp(typeContext(env), nav.pexp()).getFirst();
+                if (!(domain.type() instanceof TClafer)) throw new Abort(a.domain().span(),
+                        "A filtered aggregate domain must be a set of clafer instances");
+                Env inner = env.bind(List.of(a.local()), nav.path(), domain.type(), Bind.LOCAL);
+                yield pexp.withExp(new FoldE(a.product(), a.local(), domain,
+                        resolvePExp(inner, a.filter()), resolvePExp(inner, a.body())));
+            }
             case LetE l -> {
                 // Resolve the RHS before extending the lexical environment. Retain its
                 // first type (head sets stay heads); uses may still navigate/dereference it.
                 P value = resolveTPExp(typeContext(env), resolvePExp(env, l.value())).getFirst();
-                Env body = env.bind(List.of(l.local()), bindingPath(value.type()), value.type(), Bind.CAPTURED);
+                Env body = env.bind(List.of(l.local()), bindingPath(value.type()), value.type(), Bind.CAPTURED, value);
                 yield pexp.withExp(new LetE(l.local(), value, resolvePExp(body, l.body()), l.formula()));
             }
             case Q q -> {
@@ -1250,8 +1372,10 @@ final class Resolver {
                 yield pexp.withExp(new Q(q.quant(), decls, resolvePExp(env2, q.body())));
             }
             case Fun f when f.op().equals(".") -> resolveNav(env, pexp, true).pexp();
+            case Fun f when isRelationalOp(f.op()) -> resolveRelExp(env, pexp, List.of(), List.of()).pexp();
             case Fun f -> pexp.withExp(new Fun(f.op(), f.args().stream().map(a -> resolvePExp(env, a)).toList()));
             case Id i -> resolveNav(env, pexp, true).pexp();
+            case RelOfE r -> pexp;
             default -> pexp;
         };
     }
@@ -1261,7 +1385,18 @@ final class Resolver {
         for (Binding b : env.bindings()) for (String local : b.names()) locals.add(Map.entry(local,
                 b.type() != null ? b.type() : b.path().isEmpty() ? RootT
                         : fromUnionType(List.of(b.path().getFirst().uid))));
-        return new Ctx(env.context() == null ? root : env.context(), null, locals);
+        Map<String, BoundVal> lets = Map.of();
+        for (int i = env.bindings().size() - 1; i >= 0; i--) {
+            Binding b = env.bindings().get(i);
+            if (b.kind() == Bind.CAPTURED && b.value() != null) {
+                Map<String, BoundVal> next = new HashMap<>(lets);
+                for (String local : b.names()) {
+                    next.put(local, new BoundVal(b.value(), lets));
+                }
+                lets = Map.copyOf(next);
+            }
+        }
+        return new Ctx(env.context() == null ? root : env.context(), null, locals, lets);
     }
 
     private List<C> bindingPath(Type type) {
@@ -1278,7 +1413,8 @@ final class Resolver {
     private Nav resolveNav(Env env, P pexp0, boolean isFirst) {
         SourceSpan pos = pexp0.span();
         E x = pexp0.exp();
-        if (x instanceof LetE) {
+        if (x instanceof LetE || x instanceof Fun f && (f.op().equals("++") || f.op().equals("ifthenelse"))) {
+            // The navigation context of a union or conditional is its common type, not one operand's.
             P resolved = resolvePExp(env, pexp0);
             return new Nav(resolved, bindingPath(resolveTPExp(typeContext(env), resolved).getFirst().type()));
         }
@@ -1291,6 +1427,10 @@ final class Resolver {
             Nav n1 = resolveNav(env, pexp1, true);
             P pexp1r = n1.pexp();
             List<C> path1 = n1.path();
+            if (isRelExpr(pexp2)) {
+                RelNav rn = resolveRelExp(env, pexp2, path1, List.of());
+                return new Nav(pexp0.withExp(join(pexp1r, rn.pexp())), bindingPath(rn.rng()));
+            }
             Nav n2 = resolveNav(env.withPath(path1.isEmpty() ? null : path1.get(0), path1), pexp2, false);
             P pexp2r = n2.pexp();
             if (pexp2r.exp() instanceof Fun g && g.op().equals(".") && g.args().size() == 2) {
@@ -1339,6 +1479,550 @@ final class Resolver {
             return new Nav(pexp0.withExp(n.pexp().exp()), derefPath(id, n.path()));
         }
         throw new Abort(pos, "Cannot resolve nav of " + showExp(x));
+    }
+
+    // ------------------------------------------------------------------
+    // Relational operators: inverse(r), closure(r), rclosure(r)
+    // ------------------------------------------------------------------
+    private record RelNav(P pexp, Type dom, Type rng) {
+    }
+
+    private static boolean isRelExpr(P p) {
+        if (p.exp() instanceof RelOfE) {
+            return true;
+        }
+        if (p.exp() instanceof Fun f) {
+            if (isRelationalOp(f.op())) {
+                return true;
+            }
+            if (f.args().size() == 2 && Set.of("++", "--", "**", "<:", ":>").contains(f.op())) {
+                return isRelExpr(f.args().get(0)) || isRelExpr(f.args().get(1));
+            }
+        }
+        return false;
+    }
+
+    private void recordClaferUse(SourceSpan pos, C c) {
+        if (pos != null && c != null && c.symbol != null) {
+            nameUses.put(pos, c.symbol);
+        }
+    }
+
+    private Type relClaferType(C c) {
+        if (c.uid.equals(RootIdent)) {
+            return RootT;
+        }
+        if (c.uid.equals(BaseClafer)) {
+            return ClaferT;
+        }
+        return new TClafer(List.of(c.uid));
+    }
+
+    private Type effectiveRefType(C c) {
+        for (C h : superHierarchy(c)) {
+            if (refType(h) != null) {
+                P p = referenceExp(h);
+                if (p != null && p.type() != null && !isTBoolean(p.type())) {
+                    return p.type();
+                }
+            }
+        }
+        return null;
+    }
+
+    private C refDeclaringOwner(C c) {
+        for (C h : superHierarchy(c)) {
+            if (h.symbol != null && h.symbol.reference().isPresent()) {
+                return h;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isObjectType(Type t) {
+        return switch (t) {
+            case TClafer c -> !c.hi().isEmpty() && c.hi().stream()
+                    .noneMatch(u -> u.equals(RootIdent) || u.equals(BaseClafer) || u.equals(NoClaferIdent));
+            case TUnion u -> !u.un().isEmpty() && u.un().stream().allMatch(Resolver::isObjectType);
+            default -> false;
+        };
+    }
+
+    private String showUserType(Type t) {
+        return switch (t) {
+            case Prim p -> switch (p) {
+                case TInteger -> "integer";
+                case TString -> "string";
+                case TDecimal -> "decimal";
+                case TDouble -> "double";
+                case TReal -> "real";
+                case TBoolean -> "boolean";
+            };
+            case TBitVec b -> BitVec.typeName(b.width());
+            case TClafer c -> c.hi().stream().map(u -> {
+                C cl = find(u);
+                return cl != null ? cl.ident : u;
+            }).distinct().collect(java.util.stream.Collectors.joining(" ++ "));
+            case TUnion u -> u.un().stream().map(this::showUserType)
+                    .distinct().collect(java.util.stream.Collectors.joining(" ++ "));
+            case TMap m -> showUserType(m.ta());
+            case TRel r -> showUserType(r.dom()) + " -> " + showUserType(r.rng());
+        };
+    }
+
+    private Type commonObjectSuper(Type a, Type b) {
+        if (!isObjectType(a) || !isObjectType(b)) {
+            return null;
+        }
+        List<String> all = new ArrayList<>();
+        all.addAll(unionType(a));
+        all.addAll(unionType(b));
+        if (all.isEmpty()) {
+            return null;
+        }
+        List<List<String>> hierarchies = new ArrayList<>();
+        for (String u : all) {
+            C c = find(u);
+            if (c == null || c == root || c.uid.equals(BaseClafer)) {
+                return null;
+            }
+            List<String> h = superHierarchy(c).stream()
+                    .map(x -> x.uid)
+                    .filter(uid -> !uid.equals(RootIdent) && !uid.equals(BaseClafer))
+                    .toList();
+            if (h.isEmpty()) {
+                return null;
+            }
+            hierarchies.add(h);
+        }
+        for (String candidate : hierarchies.get(0)) {
+            if (hierarchies.stream().allMatch(h -> h.contains(candidate))) {
+                return relClaferType(find(candidate));
+            }
+        }
+        return null;
+    }
+
+    private List<C> findOwnedChildren(C owner, String ident) {
+        List<C> found = new ArrayList<>();
+        for (C h : superHierarchy(owner)) {
+            for (C ch : h.children) {
+                if (ch.ident.equals(ident)) {
+                    found.add(ch);
+                }
+            }
+            if (!found.isEmpty()) {
+                return found;
+            }
+        }
+        return found;
+    }
+
+    private boolean typeMatchesHint(Type t, List<C> hint) {
+        if (hint.isEmpty()) {
+            return true;
+        }
+        C h = hint.get(0);
+        if (intersection(t, relClaferType(h)).isPresent()) {
+            return true;
+        }
+        Type ref = effectiveRefType(h);
+        return ref != null && isObjectType(ref) && intersection(t, ref).isPresent();
+    }
+
+    private RelNav relOfChild(C child, SourceSpan span) {
+        C parent = find(child.parentUid);
+        if (parent == null || child.isTopLevel()) {
+            throw new Abort(span, "'" + child.ident + "' is a top-level clafer, not a binary relation");
+        }
+        Type dom = relClaferType(parent);
+        Type ref = effectiveRefType(child);
+        if (ref != null) {
+            if (!isObjectType(ref)) {
+                throw new Abort(span, "Relational operator cannot be applied to primitive reference '"
+                        + child.ident + " -> " + showUserType(ref) + "'; both domain and range must be clafers");
+            }
+            P childId = pexp(span, id(child.uid, false, Bind.GLOBAL, child.uid));
+            P drefRel = pexp(span, new RelOfE(true, child.uid));
+            return new RelNav(pexp(span, join(childId, drefRel)), dom, ref);
+        }
+        P childId = pexp(span, id(child.uid, false, Bind.GLOBAL, child.uid));
+        return new RelNav(childId, dom, relClaferType(child));
+    }
+
+    private RelNav relOfDref(C c, SourceSpan span) {
+        Type ref = effectiveRefType(c);
+        if (ref == null) {
+            throw new Abort(span, "'" + c.ident + "' is not a reference clafer");
+        }
+        if (!isObjectType(ref)) {
+            throw new Abort(span, "Relational operator cannot be applied to primitive reference '"
+                    + c.ident + " -> " + showUserType(ref) + "'; both domain and range must be clafers");
+        }
+        return new RelNav(pexp(span, new RelOfE(true, c.uid)), relClaferType(c), ref);
+    }
+
+    private List<C> concreteSubclafers(C c) {
+        if (!c.isAbstract) {
+            return List.of(c);
+        }
+        List<C> out = new ArrayList<>();
+        for (C cand : modelClafers.values()) {
+            if (!cand.isAbstract && superHierarchy(cand).contains(c)) {
+                out.add(cand);
+            }
+        }
+        return out;
+    }
+
+    private RelNav relOfParent(C c, SourceSpan span) {
+        if (!c.isAbstract) {
+            if (c.isTopLevel()) {
+                throw new Abort(span, "'" + c.ident + "' is a top-level clafer and has no parent relation");
+            }
+            C parent = find(c.parentUid);
+            return new RelNav(pexp(span, new RelOfE(false, c.uid)), relClaferType(c), relClaferType(parent));
+        }
+        List<C> nestedSubs = concreteSubclafers(c).stream().filter(s -> !s.isTopLevel()).toList();
+        if (nestedSubs.isEmpty()) {
+            throw new Abort(span, "'" + c.ident + "' has no nested concrete subclafers with a parent relation");
+        }
+        P acc = null;
+        Type dom = null;
+        Type rng = null;
+        for (C sub : nestedSubs) {
+            P rel = pexp(span, new RelOfE(false, sub.uid));
+            Type subDom = relClaferType(sub);
+            Type subRng = relClaferType(find(sub.parentUid));
+            acc = acc == null ? rel : pexp(span, new Fun("++", List.of(acc, rel)));
+            dom = dom == null ? subDom : union(dom, subDom);
+            rng = rng == null ? subRng : union(rng, subRng);
+        }
+        return new RelNav(acc, dom, rng);
+    }
+
+    private record ClaferPath(C target, boolean pureContainment, List<Map.Entry<SourceSpan, C>> uses) {
+    }
+
+    private Optional<ClaferPath> tryResolveClaferPath(Env env, P p) {
+        if (p.exp() instanceof Id i) {
+            if (SpecialNames.contains(i.id()) || isPrimitiveType(i.id())
+                    || env.bindings().stream().anyMatch(b -> b.names().contains(i.id()))) {
+                return Optional.empty();
+            }
+            // Prefer top-level or lexically enclosing/child clafer
+            List<C> matches = new ArrayList<>();
+            for (C top : topLevel) {
+                if (top.ident.equals(i.id())) {
+                    matches.add(top);
+                }
+            }
+            if (matches.size() == 1) {
+                C c = matches.get(0);
+                return Optional.of(new ClaferPath(c, true, List.of(Map.entry(p.span(), c))));
+            }
+            if (env.context() != null && env.context() != root) {
+                for (C anc = env.context(); anc != null && anc != root; anc = find(anc.parentUid)) {
+                    List<C> ch = findOwnedChildren(anc, i.id());
+                    if (ch.size() == 1) {
+                        C c = ch.get(0);
+                        return Optional.of(new ClaferPath(c, true, List.of(Map.entry(p.span(), c))));
+                    }
+                    if (anc.ident.equals(i.id())) {
+                        return Optional.of(new ClaferPath(anc, true, List.of(Map.entry(p.span(), anc))));
+                    }
+                }
+            }
+            List<C> all = modelClafers.values().stream().filter(c -> c.ident.equals(i.id())).toList();
+            if (all.size() == 1) {
+                C c = all.get(0);
+                return Optional.of(new ClaferPath(c, true, List.of(Map.entry(p.span(), c))));
+            }
+            return Optional.empty();
+        }
+        if (p.exp() instanceof Fun f && f.op().equals(".") && f.args().size() == 2
+                && f.args().get(1).exp() instanceof Id ri) {
+            Optional<ClaferPath> left = tryResolveClaferPath(env, f.args().get(0));
+            if (left.isEmpty()) {
+                return Optional.empty();
+            }
+            C owner = left.get().target();
+            List<C> ch = findOwnedChildren(owner, ri.id());
+            if (ch.size() != 1) {
+                return Optional.empty();
+            }
+            C child = ch.get(0);
+            List<Map.Entry<SourceSpan, C>> uses = new ArrayList<>(left.get().uses());
+            uses.add(Map.entry(f.args().get(1).span(), child));
+            boolean pure = left.get().pureContainment() && effectiveRefType(owner) == null;
+            return Optional.of(new ClaferPath(child, pure, uses));
+        }
+        return Optional.empty();
+    }
+
+    private RelNav resolveRelExp(Env env, P p, List<C> expectedDom, List<C> expectedRng) {
+        SourceSpan pos = p.span();
+        E x = p.exp();
+        if (x instanceof Fun f && isRelationalOp(f.op())) {
+            String op = f.op();
+            if (f.args().size() != 1) {
+                String hint = f.args().size() > 1 ? "; use '++' for relation union, not ','" : "";
+                throw new Abort(pos, "'" + op + "' requires 1 argument, got " + f.args().size() + hint);
+            }
+            P arg = f.args().get(0);
+            if (op.equals("inverse")) {
+                RelNav inner = resolveRelExp(env, arg, expectedRng, expectedDom);
+                return new RelNav(p.withExp(new Fun("inverse", List.of(inner.pexp()))), inner.rng(), inner.dom());
+            }
+            RelNav inner = resolveRelExp(env, arg, expectedDom, expectedRng);
+            Type common = commonObjectSuper(inner.dom(), inner.rng());
+            if (common == null) {
+                throw new Abort(pos, "'" + op + "' requires compatible domain and range types, got '"
+                        + showUserType(inner.dom()) + " -> " + showUserType(inner.rng()) + "'");
+            }
+            return new RelNav(p.withExp(new Fun(op, List.of(inner.pexp()))), common, common);
+        }
+        if (x instanceof Fun f && f.args().size() == 2 && Set.of("++", "--", "**").contains(f.op())) {
+            RelNav a = resolveRelExp(env, f.args().get(0), expectedDom, expectedRng);
+            RelNav b = resolveRelExp(env, f.args().get(1), expectedDom, expectedRng);
+            if (f.op().equals("++")) {
+                Type dom = commonObjectSuper(a.dom(), b.dom());
+                Type rng = commonObjectSuper(a.rng(), b.rng());
+                if (dom == null || rng == null) {
+                    throw new Abort(pos, "Relation union '++' requires compatible domain and range types, got '"
+                            + showUserType(a.dom()) + " -> " + showUserType(a.rng()) + "' and '"
+                            + showUserType(b.dom()) + " -> " + showUserType(b.rng()) + "'");
+                }
+                return new RelNav(p.withExp(new Fun("++", List.of(a.pexp(), b.pexp()))), dom, rng);
+            }
+            Optional<Type> dom = intersection(a.dom(), b.dom());
+            Optional<Type> rng = intersection(a.rng(), b.rng());
+            if (dom.isEmpty() || rng.isEmpty()) {
+                throw new Abort(pos, "Relation '" + f.op() + "' requires compatible domain and range types, got '"
+                        + showUserType(a.dom()) + " -> " + showUserType(a.rng()) + "' and '"
+                        + showUserType(b.dom()) + " -> " + showUserType(b.rng()) + "'");
+            }
+            Type outDom = f.op().equals("--") ? a.dom() : dom.get();
+            Type outRng = f.op().equals("--") ? a.rng() : rng.get();
+            return new RelNav(p.withExp(new Fun(f.op(), List.of(a.pexp(), b.pexp()))), outDom, outRng);
+        }
+        if (x instanceof Fun f && f.args().size() == 2 && f.op().equals("<:")) {
+            P domArg = f.args().get(0);
+            if (domArg.exp() instanceof Fun inner && (inner.op().equals("<:") || inner.op().equals(":>"))) {
+                throw new Abort(domArg.span(), "Domain restriction '<:' requires a set on the left, not '"
+                        + inner.op() + "'; '++', '--', and '**' bind tighter than '<:' and ':>', "
+                        + "so parenthesize like '(A <: r1) ++ (B <: r2)'");
+            }
+            P domSet = resolvePExp(env, domArg);
+            RelNav r = resolveRelExp(env, f.args().get(1), expectedDom, expectedRng);
+            return new RelNav(p.withExp(new Fun("<:", List.of(domSet, r.pexp()))), r.dom(), r.rng());
+        }
+        if (x instanceof Fun f && f.args().size() == 2 && f.op().equals(":>")) {
+            P rngArg = f.args().get(1);
+            if (rngArg.exp() instanceof Fun inner && (inner.op().equals("<:") || inner.op().equals(":>"))) {
+                throw new Abort(rngArg.span(), "Range restriction ':>' requires a set on the right, not '"
+                        + inner.op() + "'; '++', '--', and '**' bind tighter than '<:' and ':>', "
+                        + "so parenthesize like '(r1 :> A) ++ (r2 :> B)'");
+            }
+            RelNav r = resolveRelExp(env, f.args().get(0), expectedDom, expectedRng);
+            P rngSet = resolvePExp(env, rngArg);
+            return new RelNav(p.withExp(new Fun(":>", List.of(r.pexp(), rngSet))), r.dom(), r.rng());
+        }
+        if (x instanceof Fun f && f.args().size() == 2 && f.op().equals(".")) {
+            P lhs = f.args().get(0);
+            P rhs = f.args().get(1);
+            if (rhs.exp() instanceof Id ri && (ri.id().equals("dref") || ri.id().equals("parent"))) {
+                Optional<ClaferPath> ownerOpt = tryResolveClaferPath(env, lhs);
+                if (ownerOpt.isPresent()) {
+                    ownerOpt.get().uses().forEach(u -> recordClaferUse(u.getKey(), u.getValue()));
+                    C target = ownerOpt.get().target();
+                    return ri.id().equals("dref") ? relOfDref(target, pos) : relOfParent(target, pos);
+                }
+            }
+            if (rhs.exp() instanceof Id ri && !SpecialNames.contains(ri.id())) {
+                Optional<ClaferPath> ownerOpt = tryResolveClaferPath(env, lhs);
+                if (ownerOpt.isPresent()) {
+                    C owner = ownerOpt.get().target();
+                    boolean ownerIsTopSingle = lhs.exp() instanceof Id && owner.isTopLevel();
+                    boolean ownerIsPureNested = !(lhs.exp() instanceof Id) && ownerOpt.get().pureContainment()
+                            && effectiveRefType(owner) == null
+                            && (expectedDom.isEmpty() || !ownerOpt.get().uses().get(0).getValue().equals(expectedDom.get(0)));
+                    if (ownerIsTopSingle || ownerIsPureNested) {
+                        List<C> ch = findOwnedChildren(owner, ri.id());
+                        if (ch.size() == 1) {
+                            ownerOpt.get().uses().forEach(u -> recordClaferUse(u.getKey(), u.getValue()));
+                            C child = ch.get(0);
+                            recordClaferUse(rhs.span(), child);
+                            RelNav base = relOfChild(child, pos);
+                            if (!owner.uid.equals(child.parentUid)) {
+                                P domExpr = instancesOf(lhs.span(), owner);
+                                return new RelNav(p.withExp(new Fun("<:", List.of(domExpr, base.pexp()))),
+                                        relClaferType(owner), base.rng());
+                            }
+                            return base;
+                        }
+                        if (ownerIsTopSingle) {
+                            throw new Abort(rhs.span(), "'" + ri.id() + "' is not a child of '" + owner.ident + "'");
+                        }
+                    }
+                }
+            }
+            RelNav r1 = resolveRelExp(env, lhs, expectedDom, List.of());
+            RelNav r2 = resolveRelExp(env, rhs, bindingPath(r1.rng()), expectedRng);
+            if (intersection(r1.rng(), r2.dom()).isEmpty()) {
+                throw new Abort(pos, "Cannot compose relations '" + showUserType(r1.dom()) + " -> "
+                        + showUserType(r1.rng()) + "' and '" + showUserType(r2.dom()) + " -> "
+                        + showUserType(r2.rng()) + "'");
+            }
+            return new RelNav(p.withExp(join(r1.pexp(), r2.pexp())), r1.dom(), r2.rng());
+        }
+        if (x instanceof Id i) {
+            String name = i.id();
+            if (name.equals("dref")) {
+                C target = null;
+                if (!expectedDom.isEmpty() && effectiveRefType(expectedDom.get(0)) != null) {
+                    target = refDeclaringOwner(expectedDom.get(0));
+                } else if (!expectedRng.isEmpty() && effectiveRefType(expectedRng.get(0)) != null) {
+                    target = refDeclaringOwner(expectedRng.get(0));
+                } else if (env.context() != null && env.context() != root && effectiveRefType(env.context()) != null) {
+                    target = refDeclaringOwner(env.context());
+                }
+                if (target == null) {
+                    throw new Abort(pos, "Cannot determine which reference clafer 'dref' refers to; qualify it as 'Clafer.dref'");
+                }
+                return relOfDref(target, pos);
+            }
+            if (name.equals("parent")) {
+                C target = !expectedDom.isEmpty() ? expectedDom.get(0)
+                        : env.context() != null && env.context() != root ? env.context() : null;
+                if (target == null) {
+                    throw new Abort(pos, "Cannot determine which clafer 'parent' refers to; qualify it as 'Child.parent'");
+                }
+                return relOfParent(target, pos);
+            }
+            if (SpecialNames.contains(name) || isPrimitiveType(name)) {
+                throw new Abort(pos, "'" + name + "' is not a binary relation");
+            }
+            // Priority 1: child of expectedDom (or of its reference target)
+            if (!expectedDom.isEmpty()) {
+                C domC = expectedDom.get(0);
+                List<C> direct = findOwnedChildren(domC, name);
+                if (direct.isEmpty()) {
+                    Type domRef = effectiveRefType(domC);
+                    if (domRef != null && isObjectType(domRef)) {
+                        for (String u : unionType(domRef)) {
+                            C rc = find(u);
+                            if (rc != null) {
+                                direct = findOwnedChildren(rc, name);
+                                if (!direct.isEmpty()) {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (direct.size() == 1) {
+                    C child = direct.get(0);
+                    recordClaferUse(pos, child);
+                    return relOfChild(child, pos);
+                }
+            }
+            // Priority 2: child of lexical enclosing context (or ancestor)
+            if (env.context() != null && env.context() != root) {
+                for (C anc = env.context(); anc != null && anc != root; anc = find(anc.parentUid)) {
+                    List<C> ch = findOwnedChildren(anc, name);
+                    if (ch.size() == 1) {
+                        C child = ch.get(0);
+                        Type ref = effectiveRefType(child);
+                        if (ref != null && !isObjectType(ref)) {
+                            recordClaferUse(pos, child);
+                            return relOfChild(child, pos); // triggers clear primitive-ref error
+                        }
+                        Type d = relClaferType(find(child.parentUid));
+                        Type r = ref != null ? ref : relClaferType(child);
+                        if (typeMatchesHint(d, expectedDom) && typeMatchesHint(r, expectedRng)) {
+                            recordClaferUse(pos, child);
+                            return relOfChild(child, pos);
+                        }
+                    }
+                }
+            }
+            // Priority 3: global search across all non-top-level clafers named `name`
+            List<C> compatible = new ArrayList<>();
+            List<C> primMatches = new ArrayList<>();
+            List<C> otherChildren = new ArrayList<>();
+            for (C cand : modelClafers.values()) {
+                if (!cand.ident.equals(name) || cand.isTopLevel()) {
+                    continue;
+                }
+                C par = find(cand.parentUid);
+                if (par == null) {
+                    continue;
+                }
+                Type d = relClaferType(par);
+                Type ref = effectiveRefType(cand);
+                if (ref != null && !isObjectType(ref)) {
+                    if (typeMatchesHint(d, expectedDom)) {
+                        primMatches.add(cand);
+                    }
+                    continue;
+                }
+                Type r = ref != null ? ref : relClaferType(cand);
+                if (typeMatchesHint(d, expectedDom) && typeMatchesHint(r, expectedRng)) {
+                    compatible.add(cand);
+                } else {
+                    otherChildren.add(cand);
+                }
+            }
+            if (compatible.size() == 1) {
+                C child = compatible.get(0);
+                recordClaferUse(pos, child);
+                return relOfChild(child, pos);
+            }
+            if (compatible.size() > 1) {
+                String examples = compatible.stream()
+                        .map(c -> find(c.parentUid).ident + "." + c.ident)
+                        .distinct().sorted().collect(java.util.stream.Collectors.joining(", "));
+                throw new Abort(pos, "Relation '" + name + "' is ambiguous; qualify it with its owner clafer ("
+                        + examples + ")");
+            }
+            if (!primMatches.isEmpty()) {
+                C child = primMatches.get(0);
+                recordClaferUse(pos, child);
+                return relOfChild(child, pos); // emits clear primitive-ref error
+            }
+            for (C top : topLevel) {
+                if (top.ident.equals(name)) {
+                    Type ref = effectiveRefType(top);
+                    if (ref != null && isObjectType(ref)) {
+                        throw new Abort(pos, "'" + name + "' is a top-level clafer, not a binary relation; use '"
+                                + name + ".dref' for its reference relation");
+                    }
+                    if (ref != null) {
+                        throw new Abort(pos, "Relational operator cannot be applied to primitive reference '"
+                                + name + " -> " + showUserType(ref) + "'; both domain and range must be clafers");
+                    }
+                    throw new Abort(pos, "'" + name + "' is a top-level clafer, not a binary relation");
+                }
+            }
+            if (otherChildren.size() == 1) {
+                C child = otherChildren.get(0);
+                recordClaferUse(pos, child);
+                return relOfChild(child, pos);
+            }
+            if (otherChildren.size() > 1) {
+                String examples = otherChildren.stream()
+                        .map(c -> find(c.parentUid).ident + "." + c.ident)
+                        .distinct().sorted().collect(java.util.stream.Collectors.joining(", "));
+                throw new Abort(pos, "Relation '" + name + "' is ambiguous; qualify it with its owner clafer ("
+                        + examples + ")");
+            }
+            if (env.bindings().stream().anyMatch(b -> b.names().contains(name))) {
+                throw new Abort(pos, "'" + name + "' is not a binary relation");
+            }
+            throw new Abort(pos, "Relation '" + name + "' is not defined");
+        }
+        throw new Abort(pos, "Relational operator requires a binary relation");
     }
 
     /**
@@ -1568,7 +2252,7 @@ final class Resolver {
         if (SpecialNames.contains(id)) {
             return new Resolution(How.Special, id, env.resPath());
         }
-        if (PrimitiveTypes.contains(id)) {
+        if (isPrimitiveType(id)) {
             return new Resolution(How.TypeSpecial, id, List.of());
         }
         return null;
@@ -1674,16 +2358,45 @@ final class Resolver {
     // ======================================================================
     // The type checker (ResolverType.hs)
     // ======================================================================
-    private record Ctx(C curThis, Type curPath, List<Map.Entry<String, Type>> decls) {
+    private record BoundVal(P value, Map<String, BoundVal> env) {
+    }
+
+    private record Ctx(C curThis, Type curPath, List<Map.Entry<String, Type>> decls,
+            Map<String, BoundVal> letValues, boolean refTarget, boolean inRelation) {
+
+        Ctx(C curThis, Type curPath, List<Map.Entry<String, Type>> decls) {
+            this(curThis, curPath, decls, Map.of(), false, false);
+        }
+
+        Ctx(C curThis, Type curPath, List<Map.Entry<String, Type>> decls, Map<String, BoundVal> letValues) {
+            this(curThis, curPath, decls, letValues, false, false);
+        }
+
+        static Ctx referenceTarget(C curThis) {
+            return new Ctx(curThis, null, List.of(), Map.of(), true, false);
+        }
 
         Ctx withPath(Type t) {
-            return new Ctx(curThis, t, decls);
+            return new Ctx(curThis, t, decls, letValues, refTarget, inRelation);
+        }
+
+        Ctx withRelation(boolean rel) {
+            return new Ctx(curThis, curPath, decls, letValues, refTarget, rel);
         }
 
         Ctx withDecls(List<Map.Entry<String, Type>> extra) {
             List<Map.Entry<String, Type>> d = new ArrayList<>(extra);
             d.addAll(decls);
-            return new Ctx(curThis, curPath, d);
+            return new Ctx(curThis, curPath, d, letValues, refTarget, inRelation);
+        }
+
+        Ctx withLet(String local, P value) {
+            List<Map.Entry<String, Type>> d = new ArrayList<>(decls.size() + 1);
+            d.add(Map.entry(local, value.type()));
+            d.addAll(decls);
+            Map<String, BoundVal> lets = new HashMap<>(letValues);
+            lets.put(local, new BoundVal(value, letValues));
+            return new Ctx(curThis, curPath, d, Map.copyOf(lets), refTarget, inRelation);
         }
     }
 
@@ -1767,6 +2480,7 @@ final class Resolver {
             }
             case TMap m -> new TMap(addHierarchy(m.so()), addHierarchy(m.ta()));
             case TUnion u -> new TUnion(u.un().stream().map(this::addHierarchy).toList());
+            case TRel r -> new TRel(addHierarchy(r.dom()), addHierarchy(r.rng()));
             default -> t;
         };
     }
@@ -1794,12 +2508,76 @@ final class Resolver {
     }
 
     /**
+     * Key identifying alternatives that behave identically in enclosing
+     * type-checking and ranking rules.
+     */
+    private record AltKey(Type type, boolean refNav) {
+    }
+
+    /**
+     * Reference targets also filter out dereferenced object endpoints and
+     * choose the fewest inserted dereferences.
+     */
+    private record RefAltKey(Type type, boolean refNav, boolean hasRefDref) {
+    }
+
+    private record TypeResolution(List<P> alternatives, Abort error) {
+    }
+
+    private static final class TypeResolutionSession {
+        final Map<Ctx, Map<P, TypeResolution>> expressions = new IdentityHashMap<>();
+        final Map<Ctx, Map<P, Ctx>> letContexts = new IdentityHashMap<>();
+    }
+
+    private TypeResolutionSession typeResolutionSession;
+
+    private Ctx letContext(Ctx parent, P expression, LetE binding) {
+        // Ordinary and contextual resolution revisit the same captured binding.
+        // Reuse its context only within the same parent environment and raw node.
+        return typeResolutionSession.letContexts
+                .computeIfAbsent(parent, ignored -> new IdentityHashMap<>())
+                .computeIfAbsent(expression, ignored -> parent.withLet(binding.local(), binding.value()));
+    }
+
+    /**
      * {@code resolveTPExp}: the alternatives that type check, or the first
-     * error.
+     * error. Equivalent alternatives (same type and ranking properties) are
+     * collapsed to the first derivation so Cartesian products in enclosing
+     * operators cannot grow exponentially (#313).
      */
     private List<P> resolveTPExp(Ctx cx, P p) {
+        boolean outermost = typeResolutionSession == null;
+        if (outermost) {
+            typeResolutionSession = new TypeResolutionSession();
+        }
+        try {
+            Map<P, TypeResolution> memo = typeResolutionSession.expressions
+                    .computeIfAbsent(cx, ignored -> new IdentityHashMap<>());
+            TypeResolution result = memo.get(p);
+            if (result == null) {
+                try {
+                    result = new TypeResolution(resolveTPExpUncached(cx, p), null);
+                } catch (Abort error) {
+                    result = new TypeResolution(List.of(), error);
+                }
+                memo.put(p, result);
+            }
+            if (result.error() != null) {
+                throw result.error();
+            }
+            return result.alternatives();
+        } finally {
+            // Do not retain trees between expressions or reuse results across
+            // later resolution phases that may have updated declaration types.
+            if (outermost) {
+                typeResolutionSession = null;
+            }
+        }
+    }
+
+    private List<P> resolveTPExpUncached(Ctx cx, P p) {
         List<Alt> alts = resolveTPExpPrime(cx, p);
-        List<P> ok = alts.stream().filter(a -> a.ok() != null).map(Alt::ok).toList();
+        List<P> ok = deduplicateAlternatives(cx, alts);
         if (!ok.isEmpty()) {
             return ok;
         }
@@ -1809,6 +2587,75 @@ final class Resolver {
             }
         }
         throw new Abort(p.span(), "No results but no errors for " + showExp(p.exp()));
+    }
+
+    private List<P> deduplicateAlternatives(Ctx cx, List<Alt> alts) {
+        P first = null;
+        int secondIndex = -1;
+        for (int i = 0; i < alts.size(); i++) {
+            P ok = alts.get(i).ok();
+            if (ok != null) {
+                if (first == null) {
+                    first = ok;
+                } else {
+                    secondIndex = i;
+                    break;
+                }
+            }
+        }
+        if (first == null) {
+            return List.of();
+        }
+        if (secondIndex < 0) {
+            return List.of(first);
+        }
+        List<P> out = new ArrayList<>();
+        out.add(first);
+        if (cx.refTarget()) {
+            Map<RefAltKey, Integer> bestDeref = new HashMap<>();
+            bestDeref.put(refAltKey(first), dereferenceCount(first));
+            for (int i = secondIndex; i < alts.size(); i++) {
+                P ok = alts.get(i).ok();
+                if (ok == null) {
+                    continue;
+                }
+                RefAltKey key = refAltKey(ok);
+                int derefs = dereferenceCount(ok);
+                Integer prev = bestDeref.get(key);
+                if (prev == null || derefs < prev) {
+                    bestDeref.put(key, derefs);
+                    out.add(ok);
+                }
+            }
+        } else {
+            Set<AltKey> seen = new java.util.HashSet<>();
+            seen.add(altKey(first));
+            for (int i = secondIndex; i < alts.size(); i++) {
+                P ok = alts.get(i).ok();
+                if (ok != null && seen.add(altKey(ok))) {
+                    out.add(ok);
+                }
+            }
+        }
+        return out;
+    }
+
+    private AltKey altKey(P p) {
+        return new AltKey(p.type(), p.type() instanceof TClafer && isReferenceNav(p));
+    }
+
+    private RefAltKey refAltKey(P p) {
+        return new RefAltKey(p.type(), p.type() instanceof TClafer && isReferenceNav(p), hasRefDref(p));
+    }
+
+    private static boolean hasRefDref(P p) {
+        return switch (p.exp()) {
+            case Id i -> i.id().equals("dref");
+            case Fun f when f.args().size() == 2 && f.op().equals(".") -> hasRefDref(f.args().get(1));
+            case Fun f when f.args().size() == 2 && Set.of("++", "--", "**").contains(f.op()) ->
+                hasRefDref(f.args().get(0)) || hasRefDref(f.args().get(1));
+            default -> false;
+        };
     }
 
     private List<Alt> liftError(Ctx cx, P p, java.util.function.Function<P, List<Alt>> k) {
@@ -1826,10 +2673,14 @@ final class Resolver {
     }
 
     private List<Alt> resolveTPExpPrime(Ctx cx, P p) {
+        if (cx.inRelation()) {
+            return resolveRelTExp(cx, p);
+        }
         if (p.exp() instanceof Id i) {
             return resolveId(cx, p, i);
         }
         if (p.exp() instanceof Fun f && f.op().equals(".") && f.args().size() == 2) {
+            boolean relRight = isRelExpr(f.args().get(1));
             List<Alt> out = new ArrayList<>();
             for (P arg1 : resolveTPExp(cx, f.args().get(0))) {
                 // Implicit presence is an alternative of a navigable set, but a
@@ -1840,18 +2691,33 @@ final class Resolver {
                     out.add(Alt.err(p.span(), "Cannot navigate from a Boolean expression"));
                     continue;
                 }
-                Ctx inner = cx.withPath(arg1.type());
-                List<Alt> results = liftError(inner, f.args().get(1), arg2 -> {
-                    Type t = switch (arg2.type()) {
-                        case TClafer c -> c;
-                        case TMap m -> m.ta();
-                        default -> null;
-                    };
-                    if (t == null) {
-                        return List.of();
-                    }
-                    return List.of(Alt.ok(new P(t, p.span(), join(arg1, arg2))));
-                });
+                List<Alt> results;
+                if (relRight) {
+                    Ctx relCtx = cx.withPath(null).withRelation(true);
+                    results = liftError(relCtx, f.args().get(1), arg2 -> {
+                        if (!(arg2.type() instanceof TRel rel)) {
+                            return List.of(Alt.err(f.args().get(1).span(), "Expected a binary relation"));
+                        }
+                        if (intersection(arg1.type(), rel.dom()).isEmpty()) {
+                            return List.of(Alt.err(p.span(), "Cannot join '" + showUserType(arg1.type())
+                                    + "' with relation '" + showUserType(rel) + "'"));
+                        }
+                        return List.of(Alt.ok(new P(rel.rng(), p.span(), join(arg1, arg2))));
+                    });
+                } else {
+                    Ctx inner = cx.withPath(arg1.type());
+                    results = liftError(inner, f.args().get(1), arg2 -> {
+                        Type t = switch (arg2.type()) {
+                            case TClafer c -> c;
+                            case TMap m -> m.ta();
+                            default -> null;
+                        };
+                        if (t == null) {
+                            return List.of();
+                        }
+                        return List.of(Alt.ok(new P(t, p.span(), join(arg1, arg2))));
+                    });
+                }
                 for (Alt r : results) {
                     if (r.err() != null) {
                         out.add(r);
@@ -1865,6 +2731,174 @@ final class Resolver {
             return out;
         }
         return resolveTExp(cx, p);
+    }
+
+    private List<Alt> resolveRelTExp(Ctx cx, P p) {
+        SourceSpan pos = p.span();
+        E e = p.exp();
+        if (e instanceof Id i) {
+            C c = find(i.id());
+            if (c == null || c.isTopLevel()) {
+                return List.of(Alt.err(pos, "'" + i.id() + "' is not a binary relation"));
+            }
+            C par = find(c.parentUid);
+            return List.of(typed(p, new TRel(relClaferType(par), relClaferType(c)), i));
+        }
+        if (e instanceof RelOfE r) {
+            C c = find(r.claferUid());
+            if (c == null) {
+                return List.of(Alt.err(pos, "Unknown clafer '" + r.claferUid() + "'"));
+            }
+            Type rng = r.isDref() ? effectiveRefType(c) : relClaferType(find(c.parentUid));
+            if (rng == null) {
+                return List.of(Alt.err(pos, "'" + c.ident + "' has no " + (r.isDref() ? "reference" : "parent") + " relation"));
+            }
+            return List.of(typed(p, new TRel(relClaferType(c), rng), r));
+        }
+        if (e instanceof Fun f && isRelationalOp(f.op())) {
+            return resolveRelUnary(cx, p, f);
+        }
+        if (e instanceof Fun f && f.args().size() == 2 && f.op().equals(".")) {
+            Ctx relCtx = cx.withPath(null).withRelation(true);
+            List<Alt> out = new ArrayList<>();
+            for (P a1 : resolveTPExp(relCtx, f.args().get(0))) {
+                for (P a2 : resolveTPExp(relCtx, f.args().get(1))) {
+                    if (!(a1.type() instanceof TRel r1) || !(a2.type() instanceof TRel r2)) {
+                        out.add(Alt.err(pos, "Relation composition requires binary relations"));
+                        continue;
+                    }
+                    if (intersection(r1.rng(), r2.dom()).isEmpty()) {
+                        out.add(Alt.err(pos, "Cannot compose relations '" + showUserType(r1)
+                                + "' and '" + showUserType(r2) + "'"));
+                        continue;
+                    }
+                    out.add(typed(p, new TRel(r1.dom(), r2.rng()), join(a1, a2)));
+                }
+            }
+            return out;
+        }
+        if (e instanceof Fun f && f.args().size() == 2 && f.op().equals("<:")) {
+            P domArg = f.args().get(0);
+            if (domArg.exp() instanceof Fun inner && (inner.op().equals("<:") || inner.op().equals(":>"))) {
+                return List.of(Alt.err(domArg.span(), "Domain restriction '<:' requires a set on the left, not '"
+                        + inner.op() + "'; '++', '--', and '**' bind tighter than '<:' and ':>', "
+                        + "so parenthesize like '(A <: r1) ++ (B <: r2)'"));
+            }
+            Ctx setCtx = cx.withPath(null).withRelation(false);
+            Ctx relCtx = cx.withPath(null).withRelation(true);
+            List<Alt> out = new ArrayList<>();
+            List<P> doms = resolveTPExp(setCtx, domArg).stream()
+                    .filter(a -> !isTBoolean(a.type())).toList();
+            if (doms.isEmpty()) {
+                return List.of(Alt.err(domArg.span(), "Domain restriction '<:' requires a set on the left"));
+            }
+            for (P dom : doms) {
+                for (P rel : resolveTPExp(relCtx, f.args().get(1))) {
+                    if (!(rel.type() instanceof TRel r)) {
+                        out.add(Alt.err(rel.span(), "Domain restriction '<:' requires a binary relation on the right"));
+                        continue;
+                    }
+                    if (intersection(dom.type(), r.dom()).isEmpty()) {
+                        out.add(Alt.err(pos, "Cannot restrict domain '" + showUserType(r.dom())
+                                + "' by '" + showUserType(dom.type()) + "'"));
+                        continue;
+                    }
+                    out.add(typed(p, r, new Fun("<:", List.of(dom, rel))));
+                }
+            }
+            return out;
+        }
+        if (e instanceof Fun f && f.args().size() == 2 && f.op().equals(":>")) {
+            P rngArg = f.args().get(1);
+            if (rngArg.exp() instanceof Fun inner && (inner.op().equals("<:") || inner.op().equals(":>"))) {
+                return List.of(Alt.err(rngArg.span(), "Range restriction ':>' requires a set on the right, not '"
+                        + inner.op() + "'; '++', '--', and '**' bind tighter than '<:' and ':>', "
+                        + "so parenthesize like '(r1 :> A) ++ (r2 :> B)'"));
+            }
+            Ctx setCtx = cx.withPath(null).withRelation(false);
+            Ctx relCtx = cx.withPath(null).withRelation(true);
+            List<Alt> out = new ArrayList<>();
+            List<P> rngs = resolveTPExp(setCtx, rngArg).stream()
+                    .filter(a -> !isTBoolean(a.type())).toList();
+            if (rngs.isEmpty()) {
+                return List.of(Alt.err(rngArg.span(), "Range restriction ':>' requires a set on the right"));
+            }
+            for (P rel : resolveTPExp(relCtx, f.args().get(0))) {
+                for (P rng : rngs) {
+                    if (!(rel.type() instanceof TRel r)) {
+                        out.add(Alt.err(rel.span(), "Range restriction ':>' requires a binary relation on the left"));
+                        continue;
+                    }
+                    if (intersection(r.rng(), rng.type()).isEmpty()) {
+                        out.add(Alt.err(pos, "Cannot restrict range '" + showUserType(r.rng())
+                                + "' by '" + showUserType(rng.type()) + "'"));
+                        continue;
+                    }
+                    out.add(typed(p, r, new Fun(":>", List.of(rel, rng))));
+                }
+            }
+            return out;
+        }
+        if (e instanceof Fun f && f.args().size() == 2 && Set.of("++", "--", "**").contains(f.op())) {
+            Ctx relCtx = cx.withPath(null).withRelation(true);
+            List<Alt> out = new ArrayList<>();
+            for (P a1 : resolveTPExp(relCtx, f.args().get(0))) {
+                for (P a2 : resolveTPExp(relCtx, f.args().get(1))) {
+                    if (!(a1.type() instanceof TRel r1) || !(a2.type() instanceof TRel r2)) {
+                        out.add(Alt.err(pos, "Relation '" + f.op() + "' requires binary relations"));
+                        continue;
+                    }
+                    if (f.op().equals("++")) {
+                        Type d = commonObjectSuper(r1.dom(), r2.dom());
+                        Type r = commonObjectSuper(r1.rng(), r2.rng());
+                        if (d == null || r == null) {
+                            out.add(Alt.err(pos, "Relation union '++' requires compatible domain and range types"));
+                            continue;
+                        }
+                        out.add(typed(p, new TRel(d, r), new Fun("++", List.of(a1, a2))));
+                    } else {
+                        Optional<Type> d = intersection(r1.dom(), r2.dom());
+                        Optional<Type> r = intersection(r1.rng(), r2.rng());
+                        if (d.isEmpty() || r.isEmpty()) {
+                            out.add(Alt.err(pos, "Relation '" + f.op() + "' requires compatible domain and range types"));
+                            continue;
+                        }
+                        Type outT = f.op().equals("--") ? r1 : new TRel(d.get(), r.get());
+                        out.add(typed(p, outT, new Fun(f.op(), List.of(a1, a2))));
+                    }
+                }
+            }
+            return out;
+        }
+        return List.of(Alt.err(pos, "Expected a binary relation"));
+    }
+
+    private List<Alt> resolveRelUnary(Ctx cx, P p, Fun f) {
+        SourceSpan pos = p.span();
+        String op = f.op();
+        if (f.args().size() != 1) {
+            return List.of(Alt.err(pos, "'" + op + "' requires 1 argument, got " + f.args().size()));
+        }
+        Ctx relCtx = cx.withPath(null).withRelation(true);
+        List<Alt> out = new ArrayList<>();
+        for (P arg : resolveTPExp(relCtx, f.args().get(0))) {
+            if (!(arg.type() instanceof TRel rel)) {
+                out.add(Alt.err(pos, "'" + op + "' requires a binary relation, got '" + showUserType(arg.type()) + "'"));
+                continue;
+            }
+            if (op.equals("inverse")) {
+                out.add(typed(p, new TRel(rel.rng(), rel.dom()), new Fun("inverse", List.of(arg))));
+            } else {
+                Type common = commonObjectSuper(rel.dom(), rel.rng());
+                if (common == null) {
+                    out.add(Alt.err(pos, "'" + op + "' requires compatible domain and range types, got '"
+                            + showUserType(rel) + "'"));
+                    continue;
+                }
+                out.add(typed(p, new TRel(common, common), new Fun(op, List.of(arg))));
+            }
+        }
+        return out;
     }
 
     private List<Alt> resolveId(Ctx cx, P p, Id i) {
@@ -1922,13 +2956,17 @@ final class Resolver {
                 return List.of(Alt.ok(p.withType(ClaferT)));
             }
             case "this" -> {
-                P result = p.withType(typeOfUid(cx, cx.curThis().uid));
+                P result = p.withType(new TClafer(List.of(cx.curThis().uid)));
                 List<Alt> out = new ArrayList<>();
                 out.add(Alt.ok(result));
                 out.addAll(addDref(cx, result));
                 return out;
             }
             default -> {
+                OptionalInt bvWidth = BitVec.parseWidth(i.id());
+                if (bvWidth.isPresent()) {
+                    return List.of(Alt.ok(p.withType(new TBitVec(bvWidth.getAsInt()))));
+                }
                 if (cx.curPath() != null) {
                     boolean child = false;
                     try {
@@ -1943,7 +2981,7 @@ final class Resolver {
                         return List.of(Alt.err(pos, "'" + i.id() + "' is not a child of type '" + parentId + "'"));
                     }
                 }
-                P result = p.withType(typeOfUid(cx, i.id()));
+                P result = p.withType(cx.curPath() != null ? new TClafer(List.of(i.id())) : typeOfUid(cx, i.id()));
                 List<Alt> out = new ArrayList<>();
                 out.add(Alt.ok(result));
                 if (i.top()) {
@@ -1956,6 +2994,12 @@ final class Resolver {
     }
 
     private List<Alt> addDref(Ctx cx, P pexp) {
+        Set<List<String>> seen = new java.util.HashSet<>();
+        seen.add(unionType(pexp.type()));
+        return addDref(cx, pexp, seen);
+    }
+
+    private List<Alt> addDref(Ctx cx, P pexp, Set<List<String>> seen) {
         Ctx inner = cx.withPath(pexp.type());
         List<Alt> derefs = resolveId(inner, pexp(pexp.span(), id("dref", false, Bind.NONE, null)),
                 id("dref", false, Bind.NONE, null));
@@ -1966,7 +3010,9 @@ final class Resolver {
             }
             P result = new P(d.ok().type(), pexp.span(), join(pexp, d.ok()));
             out.add(Alt.ok(result));
-            out.addAll(addDref(cx, result));
+            if (seen.add(unionType(result.type()))) {
+                out.addAll(addDref(cx, result, seen));
+            }
         }
         return out;
     }
@@ -1983,6 +3029,18 @@ final class Resolver {
         SourceSpan pos = p.span();
         E e = p.exp();
         switch (e) {
+            case FoldE a -> {
+                Ctx inner = cx.withDecls(List.of(Map.entry(a.local(), a.domain().type())));
+                List<P> filters = resolveTPExp(inner, a.filter()).stream().filter(x -> isTBoolean(x.type())).toList();
+                List<P> bodies = resolveTPExp(inner, a.body()).stream().filter(x ->
+                        x.type() == Prim.TInteger || x.type() == Prim.TDecimal || x.type() == Prim.TReal
+                                || x.type() instanceof TBitVec).toList();
+                if (filters.isEmpty()) return List.of(Alt.err(a.filter().span(), "A filtered aggregate requires a Boolean filter"));
+                if (bodies.isEmpty()) return List.of(Alt.err(a.body().span(),
+                        "A filtered aggregate requires an integer, decimal, real, or bitvector body"));
+                return bodies.stream().map(body -> typed(p, body.type(), new FoldE(a.product(), a.local(), a.domain(),
+                        filters.getFirst(), body))).toList();
+            }
             case Fun f when f.op().equals("!") && f.args().size() == 1
                     && f.args().getFirst().exp() instanceof Fun a && a.op().equals("$presence") -> {
                 return liftError(cx, f.args().getFirst(), body -> List.of(typed(p, Prim.TBoolean,
@@ -1998,7 +3056,7 @@ final class Resolver {
                         ? Alt.ok(body) : addSome(body))).stream().distinct().toList();
             }
             case LetE l -> {
-                Ctx bodyContext = cx.withDecls(List.of(Map.entry(l.local(), l.value().type())));
+                Ctx bodyContext = letContext(cx, p, l);
                 return liftError(bodyContext, l.body(), body -> {
                     P result = l.formula() && !isTBoolean(body.type()) ? addSome(body).ok() : body;
                     return List.of(typed(p, result.type(), new LetE(l.local(), l.value(), result, l.formula())));
@@ -2006,6 +3064,12 @@ final class Resolver {
             }
             case IntE x -> {
                 return List.of(typed(p, Prim.TInteger, e));
+            }
+            case BigIntE x -> {
+                return List.of(typed(p, Prim.TInteger, e));
+            }
+            case BitVecE x -> {
+                return List.of(typed(p, new TBitVec(x.width()), e));
             }
             case DoubleE x -> {
                 return List.of(typed(p, Prim.TDouble, e));
@@ -2017,26 +3081,134 @@ final class Resolver {
                 return List.of(typed(p, Prim.TString, e));
             }
             case Fun f when isRichTemporal(f.op()) -> {
-                List<Alt> out = new ArrayList<>();
-                for (List<P> args : product(cx, f.args())) {
-                    if (!args.stream().allMatch(a -> isTBoolean(a.type()))) {
-                        out.add(Alt.err(pos, "Function '" + f.op() + "' cannot be performed on "
-                                + String.join(", ", args.stream().map(Resolver::showType).toList())));
-                    } else {
-                        out.add(typed(p, Prim.TBoolean, new Fun(f.op(), args)));
-                    }
+                List<List<P>> resolvedArgs = new ArrayList<>(f.args().size());
+                for (P arg : f.args()) {
+                    resolvedArgs.add(resolveTPExp(cx, arg));
                 }
-                return out;
+                List<P> chosen = new ArrayList<>(resolvedArgs.size());
+                for (List<P> alts : resolvedArgs) {
+                    P boolAlt = null;
+                    for (P a : alts) {
+                        if (isTBoolean(a.type())) {
+                            boolAlt = a;
+                            break;
+                        }
+                    }
+                    if (boolAlt == null) {
+                        List<P> firsts = resolvedArgs.stream().map(List::getFirst).toList();
+                        return List.of(Alt.err(pos, "Function '" + f.op() + "' cannot be performed on "
+                                + String.join(", ", firsts.stream().map(Resolver::showType).toList())));
+                    }
+                    chosen.add(boolAlt);
+                }
+                return List.of(typed(p, Prim.TBoolean, new Fun(f.op(), chosen)));
+            }
+            case Fun f when BitVec.isIrCall(f.op()) -> {
+                return resolveBitVecCall(cx, p, f);
+            }
+            case Fun f when isRelationalOp(f.op()) -> {
+                return resolveRelUnary(cx, p, f);
+            }
+            case RelOfE r -> {
+                return resolveRelTExp(cx.withRelation(true), p);
             }
             case Fun f when f.args().size() == 1 -> {
                 return unary(cx, p, f);
             }
             case Fun f when f.op().equals("++") && f.args().size() == 2 -> {
+                // A plain clafer also resolves to its implicit `some` Boolean.
+                // Union accepts sets, not those presence alternatives. Keeping
+                // them builds 2^n mixed Boolean/set trees for n union operands,
+                // even though the enclosing set operation cannot use them.
+                P rawLeft = f.args().get(0);
+                P rawRight = f.args().get(1);
+                List<P> left = null;
+                List<P> right = null;
+                Abort leftErr = null;
+                Abort rightErr = null;
+                try {
+                    left = resolveTPExp(cx, rawLeft).stream()
+                            .filter(a -> !isTBoolean(a.type())).toList();
+                } catch (Abort ex) {
+                    leftErr = ex;
+                }
+                try {
+                    right = resolveTPExp(cx, rawRight).stream()
+                            .filter(a -> !isTBoolean(a.type())).toList();
+                } catch (Abort ex) {
+                    rightErr = ex;
+                }
+                if (leftErr != null && rightErr != null) {
+                    throw leftErr;
+                }
                 List<Alt> unions = new ArrayList<>();
-                for (P a1 : resolveTPExp(cx, f.args().get(0))) {
-                    for (P a2 : resolveTPExp(cx, f.args().get(1))) {
-                        unions.add(typed(p, union(a1.type(), a2.type()), new Fun("++", List.of(a1, a2))));
+                List<Alt> bvErrors = new ArrayList<>();
+                if (leftErr != null || rightErr != null) {
+                    boolean coerceLeft = leftErr != null;
+                    List<P> known = coerceLeft ? right : left;
+                    P rawUnknown = coerceLeft ? rawLeft : rawRight;
+                    List<Integer> widths = bitVecWidths(known);
+                    if (widths.isEmpty()) {
+                        throw coerceLeft ? leftErr : rightErr;
                     }
+                    for (int w : widths) {
+                        Coerced c = resolveCoercedToBitVec(cx, rawUnknown, w, "++", false);
+                        if (c.error() != null) {
+                            bvErrors.add(Alt.err(c.spanOr(rawUnknown.span()), c.error()));
+                            continue;
+                        }
+                        for (P k : known) {
+                            TBitVec bvk = unwrapBitVec(k.type());
+                            if (bvk != null && bvk.width() == w) {
+                                List<P> pair = coerceLeft ? List.of(c.expr(), k) : List.of(k, c.expr());
+                                unions.add(typed(p, new TBitVec(w), new Fun("++", pair)));
+                            }
+                        }
+                    }
+                    if (unions.isEmpty() && !bvErrors.isEmpty()) {
+                        return prioritizeBvErrors(bvErrors);
+                    }
+                    if (unions.isEmpty()) {
+                        throw coerceLeft ? leftErr : rightErr;
+                    }
+                    return unions;
+                }
+                if (left.isEmpty() || right.isEmpty()) {
+                    return List.of(Alt.err(pos, "Set union requires non-Boolean operands"));
+                }
+                for (P a1 : left) {
+                    for (P a2 : right) {
+                        TBitVec bv1 = unwrapBitVec(a1.type());
+                        TBitVec bv2 = unwrapBitVec(a2.type());
+                        if (bv1 != null || bv2 != null) {
+                            int w = bv1 != null ? bv1.width() : bv2.width();
+                            Coerced c1 = bv1 != null
+                                    ? coerceToBitVec(a1, w, "++")
+                                    : coerceOrResolveBitVec(cx, rawLeft, a1, w, "++", false);
+                            Coerced c2 = bv2 != null
+                                    ? coerceToBitVec(a2, w, "++")
+                                    : coerceOrResolveBitVec(cx, rawRight, a2, w, "++", false);
+                            if (c1.error() != null) {
+                                bvErrors.add(Alt.err(c1.spanOr(a1.span()), c1.error()));
+                            } else if (c2.error() != null) {
+                                bvErrors.add(Alt.err(c2.spanOr(a2.span()), c2.error()));
+                            } else {
+                                unions.add(typed(p, new TBitVec(w), new Fun("++", List.of(c1.expr(), c2.expr()))));
+                            }
+                            continue;
+                        }
+                        // Coercion alternatives must agree on collection kind. A mixed
+                        // object/value union can otherwise hide a partial implicit dereference.
+                        if (compatibleUnion(a1.type(), a2.type())) {
+                            unions.add(typed(p, union(a1.type(), a2.type()), new Fun("++", List.of(a1, a2))));
+                        }
+                    }
+                }
+                if (unions.isEmpty() && !bvErrors.isEmpty()) {
+                    return prioritizeBvErrors(bvErrors);
+                }
+                if (unions.isEmpty()) {
+                    return List.of(Alt.err(pos, "Set union requires compatible object or primitive operands"));
                 }
                 List<Alt> sorted = new ArrayList<>(unions);
                 sorted.sort(java.util.Comparator.comparing((Alt a) -> isTBoolean(a.ok().type()))
@@ -2047,28 +3219,108 @@ final class Resolver {
                 return binary(cx, p, f);
             }
             case Fun f when f.op().equals("ifthenelse") && f.args().size() == 3 -> {
+                List<P> conds = resolveTPExp(cx, f.args().get(0));
+                P rawThen = f.args().get(1);
+                P rawElse = f.args().get(2);
+                List<P> thens = null;
+                List<P> elses = null;
+                Abort thenErr = null;
+                Abort elseErr = null;
+                try {
+                    thens = resolveTPExp(cx, rawThen);
+                } catch (Abort ex) {
+                    thenErr = ex;
+                }
+                try {
+                    elses = resolveTPExp(cx, rawElse);
+                } catch (Abort ex) {
+                    elseErr = ex;
+                }
+                if (thenErr != null && elseErr != null) {
+                    throw thenErr;
+                }
                 List<Alt> out = new ArrayList<>();
-                for (List<P> args : product(cx, f.args())) {
-                    P a1 = args.get(0);
-                    P a2 = args.get(1);
-                    P a3 = args.get(2);
+                List<Alt> bvErrors = new ArrayList<>();
+                if (thenErr != null || elseErr != null) {
+                    boolean coerceThen = thenErr != null;
+                    List<P> known = coerceThen ? elses : thens;
+                    P rawUnknown = coerceThen ? rawThen : rawElse;
+                    List<Integer> widths = bitVecWidths(known);
+                    if (widths.isEmpty()) {
+                        throw coerceThen ? thenErr : elseErr;
+                    }
+                    for (P a1 : conds) {
+                        if (!isTBoolean(a1.type())) {
+                            out.add(Alt.err(pos, "The type of condition in 'if/then/else' must be 'TBoolean', insted it is "
+                                    + showType(a1)));
+                            continue;
+                        }
+                        for (int w : widths) {
+                            Coerced c = resolveCoercedToBitVec(cx, rawUnknown, w, "if/then/else", false);
+                            if (c.error() != null) {
+                                bvErrors.add(Alt.err(c.spanOr(rawUnknown.span()), c.error()));
+                                continue;
+                            }
+                            for (P k : known) {
+                                TBitVec bvk = unwrapBitVec(k.type());
+                                if (bvk != null && bvk.width() == w) {
+                                    List<P> args = coerceThen
+                                            ? List.of(a1, c.expr(), k)
+                                            : List.of(a1, k, c.expr());
+                                    out.add(typed(p, new TBitVec(w), new Fun(f.op(), args)));
+                                }
+                            }
+                        }
+                    }
+                    if (out.stream().noneMatch(a -> a.ok() != null) && !bvErrors.isEmpty()) {
+                        return prioritizeBvErrors(bvErrors);
+                    }
+                    return out;
+                }
+                for (P a1 : conds) {
                     if (!isTBoolean(a1.type())) {
                         out.add(Alt.err(pos, "The type of condition in 'if/then/else' must be 'TBoolean', insted it is "
                                 + showType(a1)));
                         continue;
                     }
-                    Optional<Type> it;
-                    try {
-                        it = ifThenElseType(a2.type(), a3.type());
-                    } catch (Drop d) {
-                        continue;
+                    for (P a2 : thens) {
+                        for (P a3 : elses) {
+                            TBitVec bv2 = unwrapBitVec(a2.type());
+                            TBitVec bv3 = unwrapBitVec(a3.type());
+                            if (bv2 != null || bv3 != null) {
+                                int w = bv2 != null ? bv2.width() : bv3.width();
+                                Coerced c2 = bv2 != null
+                                        ? coerceToBitVec(a2, w, "if/then/else")
+                                        : coerceOrResolveBitVec(cx, rawThen, a2, w, "if/then/else", false);
+                                Coerced c3 = bv3 != null
+                                        ? coerceToBitVec(a3, w, "if/then/else")
+                                        : coerceOrResolveBitVec(cx, rawElse, a3, w, "if/then/else", false);
+                                if (c2.error() != null) {
+                                    bvErrors.add(Alt.err(c2.spanOr(a2.span()), c2.error()));
+                                } else if (c3.error() != null) {
+                                    bvErrors.add(Alt.err(c3.spanOr(a3.span()), c3.error()));
+                                } else {
+                                    out.add(typed(p, new TBitVec(w), new Fun(f.op(), List.of(a1, c2.expr(), c3.expr()))));
+                                }
+                                continue;
+                            }
+                            Optional<Type> it;
+                            try {
+                                it = ifThenElseType(a2.type(), a3.type());
+                            } catch (Drop d) {
+                                continue;
+                            }
+                            if (it.isEmpty()) {
+                                out.add(Alt.err(pos, "Function 'if/then/else' cannot be performed on \nif\n" + showType(a1)
+                                        + "\nthen\n" + showType(a2) + "\nelse\n" + showType(a3)));
+                                continue;
+                            }
+                            out.add(typed(p, it.get(), new Fun(f.op(), List.of(a1, a2, a3))));
+                        }
                     }
-                    if (it.isEmpty()) {
-                        out.add(Alt.err(pos, "Function 'if/then/else' cannot be performed on \nif\n" + showType(a1)
-                                + "\nthen\n" + showType(a2) + "\nelse\n" + showType(a3)));
-                        continue;
-                    }
-                    out.add(typed(p, it.get(), new Fun(f.op(), args)));
+                }
+                if (out.stream().noneMatch(a -> a.ok() != null) && !bvErrors.isEmpty()) {
+                    return prioritizeBvErrors(bvErrors);
                 }
                 return out;
             }
@@ -2089,7 +3341,7 @@ final class Resolver {
         }
     }
 
-    private void declAlternatives(Ctx cx, P p, Q q, int i, List<D> done, List<Alt> out) {
+    private boolean declAlternatives(Ctx cx, P p, Q q, int i, List<D> done, List<Alt> out) {
         SourceSpan pos = p.span();
         if (i == q.decls().size()) {
             List<Map.Entry<String, Type>> extra = new ArrayList<>();
@@ -2098,11 +3350,26 @@ final class Resolver {
                     extra.add(Map.entry(l, d.body().type()));
                 }
             }
-            out.addAll(liftError(cx.withDecls(extra), q.body(), body -> isTBoolean(body.type())
-                    ? List.of(typed(p, Prim.TBoolean, new Q(q.quant(), done, body)))
-                    : List.of(Alt.err(pos, "The type of body of a quantified expression with local declarations must be"
-                            + " 'TBoolean', instead it is\n" + showType(body)))));
-            return;
+            // Each declaration alternative creates a fresh scope that cannot
+            // be reused by another attempt. Keep its derived let/navigation
+            // contexts in the same short-lived session, while preserving the
+            // enclosing expression's cached successes and failures.
+            TypeResolutionSession parentSession = typeResolutionSession;
+            typeResolutionSession = new TypeResolutionSession();
+            try {
+                for (Alt a : liftError(cx.withDecls(extra), q.body(), body -> isTBoolean(body.type())
+                        ? List.of(typed(p, Prim.TBoolean, new Q(q.quant(), done, body)))
+                        : List.of(Alt.err(pos, "The type of body of a quantified expression with local declarations must be"
+                                + " 'TBoolean', instead it is\n" + showType(body))))) {
+                    out.add(a);
+                    if (a.ok() != null) {
+                        return true;
+                    }
+                }
+                return false;
+            } finally {
+                typeResolutionSession = parentSession;
+            }
         }
         D d = q.decls().get(i);
         for (P body : resolveTPExp(cx, d.body())) {
@@ -2112,22 +3379,30 @@ final class Resolver {
             }
             List<D> next = new ArrayList<>(done);
             next.add(new D(d.disj(), d.locals(), body));
-            declAlternatives(cx, p, q, i + 1, next, out);
+            if (declAlternatives(cx, p, q, i + 1, next, out)) {
+                return true;
+            }
         }
+        return false;
     }
 
     private List<List<P>> product(Ctx cx, List<P> args) {
+        List<List<P>> resolved = new ArrayList<>(args.size());
+        for (P a : args) {
+            resolved.add(resolveTPExp(cx, a));
+        }
+        return cartesian(resolved);
+    }
+
+    private static List<List<P>> cartesian(List<List<P>> lists) {
         List<List<P>> out = new ArrayList<>();
         out.add(List.of());
-        for (P a : args) {
-            List<List<P>> next = new ArrayList<>();
-            List<P> alts = null;
+        for (List<P> alts : lists) {
+            List<List<P>> next = new ArrayList<>(out.size() * alts.size());
             for (List<P> prefix : out) {
-                if (alts == null) {
-                    alts = resolveTPExp(cx, a);
-                }
                 for (P x : alts) {
-                    List<P> l = new ArrayList<>(prefix);
+                    List<P> l = new ArrayList<>(prefix.size() + 1);
+                    l.addAll(prefix);
                     l.add(x);
                     next.add(l);
                 }
@@ -2146,31 +3421,684 @@ final class Resolver {
         return h.get(h.size() - 1).uid;
     }
 
+    private static List<Alt> prioritizeBvErrors(List<Alt> bvErrors) {
+        List<Alt> sorted = new ArrayList<>(bvErrors);
+        sorted.sort(java.util.Comparator.comparingInt(a -> {
+            String m = a.err().diagnostic.message();
+            if (m.contains("width mismatch") || m.contains("does not fit") || m.contains("Cannot mix bitvector")
+                    || m.contains("out of bounds") || m.contains("target width")
+                    || m.contains("must be nonnegative")) {
+                return 0;
+            }
+            return 1;
+        }));
+        return sorted;
+    }
+
+    private record Coerced(P expr, SourceSpan errorSpan, String error) {
+        Coerced(P expr, String error) {
+            this(expr, null, error);
+        }
+
+        SourceSpan spanOr(SourceSpan fallback) {
+            return errorSpan != null ? errorSpan : fallback;
+        }
+    }
+
+    private static BigInteger extractIntLiteral(P p) {
+        if (p.exp() instanceof IntE i) {
+            return BigInteger.valueOf(i.value());
+        }
+        if (p.exp() instanceof BigIntE b) {
+            return b.value();
+        }
+        if (p.exp() instanceof Fun f && f.op().equals("-") && f.args().size() == 1) {
+            BigInteger inner = extractIntLiteral(f.args().get(0));
+            return inner == null ? null : inner.negate();
+        }
+        return null;
+    }
+
+    /** Closed integer arithmetic for bitvector contexts, without machine overflow. */
+    private static BigInteger extractIntConstant(P p) {
+        BigInteger literal = extractIntLiteral(p);
+        if (literal != null) return literal;
+        if (!(p.exp() instanceof Fun f)) return null;
+        if (f.op().equals("-") && f.args().size() == 1) {
+            BigInteger inner = extractIntConstant(f.args().getFirst());
+            return inner == null ? null : inner.negate();
+        }
+        if (f.args().size() != 2) return null;
+        BigInteger left = extractIntConstant(f.args().get(0));
+        BigInteger right = extractIntConstant(f.args().get(1));
+        if (left == null || right == null) return null;
+        return switch (f.op()) {
+            case "+" -> left.add(right);
+            case "-" -> left.subtract(right);
+            case "*" -> left.multiply(right);
+            // Match integer arithmetic: division truncates toward zero and
+            // the remainder has the dividend's sign. Zero divisors are invalid.
+            case "/" -> right.signum() == 0 ? null : left.divide(right);
+            case "%" -> right.signum() == 0 ? null : left.remainder(right);
+            default -> null;
+        };
+    }
+
+    private static Coerced coerceToBitVec(P arg, int width, String op) {
+        return coerceToBitVec(arg, width, op, false);
+    }
+
+    private static List<Integer> bitVecWidths(List<P> alts) {
+        List<Integer> widths = new ArrayList<>();
+        for (P alt : alts) {
+            TBitVec bv = unwrapBitVec(alt.type());
+            if (bv != null && !widths.contains(bv.width())) {
+                widths.add(bv.width());
+            }
+        }
+        return widths;
+    }
+
+    private static boolean isContextualBitVecBinaryOp(String op) {
+        return BitwiseInfix.containsKey(op) || op.equals("&") || BvBinaryValueOps.contains(op)
+                || op.equals("+") || op.equals("-") || op.equals("*")
+                || op.equals("--") || op.equals("**");
+    }
+
+    private static boolean isBitVecBinaryOp(String op) {
+        return BitwiseInfix.containsKey(op) || op.equals("&")
+                || Arithmetic.contains(op) || op.equals("+")
+                || Comparisons.contains(op)
+                || op.equals("=") || op.equals("!=")
+                || op.equals("in") || op.equals("not in")
+                || op.equals("--") || op.equals("**");
+    }
+
+    private static Coerced coerceIntConstantToBitVec(BigInteger literal, SourceSpan span,
+            int width, String op, boolean shiftOrRotateAmount) {
+        if (shiftOrRotateAmount) {
+            BigInteger maxUnsigned = BigInteger.ONE.shiftLeft(width).subtract(BigInteger.ONE);
+            String kind = (op.equals("rotl") || op.equals("rotr")) ? "Rotate" : "Shift";
+            if (literal.signum() < 0) {
+                return new Coerced(null, span, kind + " amount " + literal + " in '" + op
+                        + "' must be nonnegative (0.." + maxUnsigned + ")");
+            }
+            if (literal.compareTo(maxUnsigned) > 0) {
+                return new Coerced(null, span, kind + " amount " + literal + " does not fit in "
+                        + BitVec.typeName(width) + " (valid range 0.." + maxUnsigned + ")");
+            }
+        }
+        if (!BitVec.fits(literal, width)) {
+            BigInteger minSigned = BigInteger.ONE.shiftLeft(width - 1).negate();
+            BigInteger maxUnsigned = BigInteger.ONE.shiftLeft(width).subtract(BigInteger.ONE);
+            return new Coerced(null, span, "Literal " + literal + " does not fit in " + BitVec.typeName(width)
+                    + " (valid range " + minSigned + ".." + maxUnsigned + ")");
+        }
+        return new Coerced(new P(new TBitVec(width), span,
+                new BitVecE(width, BitVec.normalizeUnsigned(literal, width))), null, null);
+    }
+
+    private Coerced coerceOrResolveBitVec(Ctx cx, P rawArg, P resolvedArg, int width,
+            String op, boolean shiftOrRotateAmount) {
+        Coerced direct = coerceToBitVec(resolvedArg, width, op, shiftOrRotateAmount);
+        if (direct.error() == null) {
+            return direct;
+        }
+        if (!is(resolvedArg.type(), Prim.TInteger)) {
+            return direct;
+        }
+        return resolveCoercedToBitVec(cx, rawArg, width, op, shiftOrRotateAmount);
+    }
+
+    private static boolean containsContextualBitAnd(P raw) {
+        if (raw.exp() instanceof LetE l) {
+            return containsContextualBitAnd(l.body());
+        }
+        if (raw.exp() instanceof Fun f) {
+            String op = f.op();
+            int arity = f.args().size();
+            if (op.equals("&") && arity == 2) {
+                return true;
+            }
+            if (op.equals("ifthenelse") && arity == 3) {
+                return containsContextualBitAnd(f.args().get(1))
+                        || containsContextualBitAnd(f.args().get(2));
+            }
+            if (op.equals("++") && arity == 2) {
+                return containsContextualBitAnd(f.args().get(0))
+                        || containsContextualBitAnd(f.args().get(1));
+            }
+            if ((op.equals("~") || op.equals("bvnot") || op.equals("-")) && arity == 1) {
+                return containsContextualBitAnd(f.args().get(0));
+            }
+            if (arity == 2 && isContextualBitVecBinaryOp(op)) {
+                return containsContextualBitAnd(f.args().get(0))
+                        || containsContextualBitAnd(f.args().get(1));
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Propagate an enclosing expected {@code bv<width>} type downward through
+     * untyped conditionals, unions, unary bitwise/negation ops, and binary
+     * bitwise/wrapping ops when neither operand carries an explicit width.
+     * Closed pure-integer subexpressions are folded first with exact integer
+     * semantics before range-checking against {@code width}.
+     */
+    private Coerced resolveCoercedToBitVec(Ctx cx, P raw, int width,
+            String outerOp, boolean shiftOrRotateAmount) {
+        BigInteger literal = extractIntConstant(raw);
+        if (literal != null) {
+            return coerceIntConstantToBitVec(literal, raw.span(), width, outerOp, shiftOrRotateAmount);
+        }
+        if (raw.exp() instanceof LetE l) {
+            Ctx bodyContext = letContext(cx, raw, l);
+            Coerced body = resolveCoercedToBitVec(bodyContext, l.body(), width, outerOp, shiftOrRotateAmount);
+            if (body.error() != null) {
+                return body;
+            }
+            return new Coerced(new P(new TBitVec(width), raw.span(),
+                    new LetE(l.local(), l.value(), body.expr(), l.formula())), null, null);
+        }
+        if (raw.exp() instanceof Fun f) {
+            String op = f.op();
+            int arity = f.args().size();
+            if (op.equals("ifthenelse") && arity == 3) {
+                List<P> conds;
+                try {
+                    conds = resolveTPExp(cx, f.args().get(0));
+                } catch (Abort e) {
+                    return new Coerced(null, e.diagnostic.span(), e.diagnostic.message());
+                }
+                P cond = null;
+                for (P c : conds) {
+                    if (isTBoolean(c.type())) {
+                        cond = c;
+                        break;
+                    }
+                }
+                if (cond == null) {
+                    return new Coerced(null, raw.span(),
+                            "The type of condition in 'if/then/else' must be 'TBoolean', insted it is "
+                                    + showType(conds.getFirst()));
+                }
+                String branchOp = shiftOrRotateAmount ? outerOp : "if/then/else";
+                Coerced cThen = resolveCoercedToBitVec(cx, f.args().get(1), width,
+                        branchOp, shiftOrRotateAmount);
+                if (cThen.error() != null) {
+                    return cThen;
+                }
+                Coerced cElse = resolveCoercedToBitVec(cx, f.args().get(2), width,
+                        branchOp, shiftOrRotateAmount);
+                if (cElse.error() != null) {
+                    return cElse;
+                }
+                return new Coerced(new P(new TBitVec(width), raw.span(),
+                        new Fun("ifthenelse", List.of(cond, cThen.expr(), cElse.expr()))), null, null);
+            }
+            if (op.equals("++") && arity == 2) {
+                String elemOp = shiftOrRotateAmount ? outerOp : "++";
+                Coerced c1 = resolveCoercedToBitVec(cx, f.args().get(0), width, elemOp, shiftOrRotateAmount);
+                if (c1.error() != null) {
+                    return c1;
+                }
+                Coerced c2 = resolveCoercedToBitVec(cx, f.args().get(1), width, elemOp, shiftOrRotateAmount);
+                if (c2.error() != null) {
+                    return c2;
+                }
+                return new Coerced(new P(new TBitVec(width), raw.span(),
+                        new Fun("++", List.of(c1.expr(), c2.expr()))), null, null);
+            }
+            if ((op.equals("~") || op.equals("bvnot")) && arity == 1) {
+                Coerced c1 = resolveCoercedToBitVec(cx, f.args().get(0), width, op, false);
+                if (c1.error() != null) {
+                    return c1;
+                }
+                return new Coerced(new P(new TBitVec(width), raw.span(),
+                        new Fun("bvnot", List.of(c1.expr()))), null, null);
+            }
+            if (op.equals("-") && arity == 1) {
+                Coerced c1 = resolveCoercedToBitVec(cx, f.args().get(0), width, "-", false);
+                if (c1.error() != null) {
+                    return c1;
+                }
+                return new Coerced(new P(new TBitVec(width), raw.span(),
+                        new Fun("-", List.of(c1.expr()))), null, null);
+            }
+            if (arity == 2 && isContextualBitVecBinaryOp(op)) {
+                Coerced c1 = resolveCoercedToBitVec(cx, f.args().get(0), width, op, false);
+                if (c1.error() != null) {
+                    return c1;
+                }
+                Coerced c2 = resolveCoercedToBitVec(cx, f.args().get(1), width, op,
+                        BvShiftOrRotateOps.contains(op));
+                if (c2.error() != null) {
+                    return c2;
+                }
+                String actualOp = BitwiseInfix.containsKey(op) ? BitwiseInfix.get(op)
+                        : op.equals("&") ? "bvand" : op;
+                return new Coerced(new P(new TBitVec(width), raw.span(),
+                        new Fun(actualOp, List.of(c1.expr(), c2.expr()))), null, null);
+            }
+        }
+        List<P> alts;
+        try {
+            alts = resolveTPExp(cx, raw);
+        } catch (Abort e) {
+            return new Coerced(null, e.diagnostic.span(), e.diagnostic.message());
+        }
+        List<Alt> errors = new ArrayList<>();
+        for (P alt : alts) {
+            Coerced c = coerceToBitVec(alt, width, outerOp, shiftOrRotateAmount);
+            if (c.error() == null) {
+                return c;
+            }
+            errors.add(Alt.err(c.spanOr(alt.span()), c.error()));
+        }
+        Alt best = prioritizeBvErrors(errors).getFirst();
+        return new Coerced(null, best.err().diagnostic.span(), best.err().diagnostic.message());
+    }
+
+    private static Coerced coerceToBitVec(P arg, int width, String op, boolean shiftOrRotateAmount) {
+        TBitVec bv = unwrapBitVec(arg.type());
+        if (bv != null) {
+            if (bv.width() == width) {
+                return new Coerced(arg, null, null);
+            }
+            return new Coerced(null, arg.span(), "Bitvector width mismatch in '" + op + "': cannot combine "
+                    + BitVec.typeName(width) + " and " + BitVec.typeName(bv.width())
+                    + "; use zext, sext, or extract to match widths");
+        }
+        // Fold integer arithmetic before conversion, rather than changing its
+        // operators to modular bitvector arithmetic or truncating intermediates.
+        BigInteger literal = extractIntConstant(arg);
+        if (literal != null) {
+            return coerceIntConstantToBitVec(literal, arg.span(), width, op, shiftOrRotateAmount);
+        }
+        if (arg.exp() instanceof Fun f
+                && ((f.op().equals("++") && f.args().size() == 2)
+                || (f.op().equals("ifthenelse") && f.args().size() == 3))) {
+            List<P> args = new ArrayList<>(f.args());
+            // Keep the Boolean condition as resolved; only the value branches
+            // inherit the enclosing bitvector width and amount restriction.
+            int firstValue = f.op().equals("ifthenelse") ? 1 : 0;
+            for (int i = firstValue; i < args.size(); i++) {
+                Coerced value = coerceToBitVec(args.get(i), width, op, shiftOrRotateAmount);
+                if (value.error() != null) {
+                    return value;
+                }
+                args.set(i, value.expr());
+            }
+            return new Coerced(new P(new TBitVec(width), arg.span(),
+                    new Fun(f.op(), List.copyOf(args))), null, null);
+        }
+        if (is(arg.type(), Prim.TInteger)) {
+            return new Coerced(null, arg.span(), "Cannot mix bitvector " + BitVec.typeName(width) + " with integer in '" + op
+                    + "'; use " + BitVec.typeName(width) + "(...) or toUInt(...)/toSInt(...)");
+        }
+        return new Coerced(null, arg.span(), "Function '" + op + "' expected " + BitVec.typeName(width)
+                + " but got " + showType(arg));
+    }
+
+    private static final Set<String> BvShiftOrRotateOps = Set.of(
+            "bvshl", "bvlshr", "bvashr", "rotl", "rotr", "<<", ">>", ">>>");
+
+    private static Coerced coerceShiftOrRotateAmount(P arg, int width, String op) {
+        return coerceToBitVec(arg, width, op, true);
+    }
+
+    private static final Set<String> BvBinaryValueOps = Set.of(
+            "bvand", "bvor", "bvxor", "bvshl", "bvlshr", "bvashr", "rotl", "rotr",
+            "bvudiv", "bvurem", "bvsdiv", "bvsrem");
+    private static final Set<String> BvBinaryCmpOps = Set.of(
+            "bvult", "bvule", "bvugt", "bvuge", "bvslt", "bvsle", "bvsgt", "bvsge");
+
+    private List<Alt> resolveBitVecCall(Ctx cx, P p, Fun f) {
+        SourceSpan pos = p.span();
+        String op = f.op();
+        int arity = f.args().size();
+        OptionalInt targetWidth = BitVec.parseWidth(op);
+        if (targetWidth.isPresent()) {
+            if (arity != 1) {
+                return List.of(Alt.err(pos, "'" + op + "' requires 1 argument, got " + arity));
+            }
+            int w = targetWidth.getAsInt();
+            P rawArg = f.args().get(0);
+            if (containsContextualBitAnd(rawArg)) {
+                Coerced coerced = resolveCoercedToBitVec(cx, rawArg, w, op, false);
+                if (coerced.error() == null) {
+                    return List.of(Alt.ok(coerced.expr()));
+                }
+                return List.of(Alt.err(coerced.spanOr(rawArg.span()), coerced.error()));
+            }
+            List<P> resolvedArgs;
+            try {
+                resolvedArgs = resolveTPExp(cx, rawArg);
+            } catch (Abort e) {
+                Coerced coerced = resolveCoercedToBitVec(cx, rawArg, w, op, false);
+                if (coerced.error() == null) {
+                    return List.of(Alt.ok(coerced.expr()));
+                }
+                return List.of(Alt.err(coerced.spanOr(rawArg.span()), coerced.error()));
+            }
+            List<Alt> out = new ArrayList<>();
+            List<Alt> specificErrors = new ArrayList<>();
+            for (P arg : resolvedArgs) {
+                BigInteger lit = extractIntLiteral(arg);
+                if (lit != null) {
+                    if (!BitVec.fits(lit, w)) {
+                        BigInteger minSigned = BigInteger.ONE.shiftLeft(w - 1).negate();
+                        BigInteger maxUnsigned = BigInteger.ONE.shiftLeft(w).subtract(BigInteger.ONE);
+                        specificErrors.add(Alt.err(arg.span(), "Literal " + lit + " does not fit in " + op
+                                + " (valid range " + minSigned + ".." + maxUnsigned + ")"));
+                    } else {
+                        out.add(typed(p, new TBitVec(w), new BitVecE(w, BitVec.normalizeUnsigned(lit, w))));
+                    }
+                    continue;
+                }
+                TBitVec bv = unwrapBitVec(arg.type());
+                if (bv != null) {
+                    if (bv.width() == w) {
+                        out.add(Alt.ok(arg));
+                    } else {
+                        specificErrors.add(Alt.err(arg.span(), "Cannot convert " + BitVec.typeName(bv.width())
+                                + " to " + op + "; use zext, sext, or extract to change bitvector width"));
+                    }
+                    continue;
+                }
+                if (is(arg.type(), Prim.TInteger)) {
+                    out.add(typed(p, new TBitVec(w), new Fun(op, List.of(arg))));
+                } else {
+                    out.add(Alt.err(pos, "'" + op + "' requires an integer or " + op + " argument, got " + showType(arg)));
+                }
+            }
+            if (out.stream().noneMatch(a -> a.ok() != null) && !specificErrors.isEmpty()) {
+                return prioritizeBvErrors(specificErrors);
+            }
+            return out;
+        }
+        if (op.equals("bvnot") || op.equals("toUInt") || op.equals("toSInt")) {
+            if (arity != 1) {
+                return List.of(Alt.err(pos, "'" + op + "' requires 1 argument, got " + arity));
+            }
+            List<Alt> out = new ArrayList<>();
+            for (P arg : resolveTPExp(cx, f.args().get(0))) {
+                TBitVec bv = unwrapBitVec(arg.type());
+                if (bv == null) {
+                    out.add(Alt.err(pos, "'" + op + "' requires a bitvector argument, got " + showType(arg)));
+                } else {
+                    Type res = op.equals("bvnot") ? bv : Prim.TInteger;
+                    out.add(typed(p, res, new Fun(op, List.of(arg))));
+                }
+            }
+            return out;
+        }
+        if (BvBinaryValueOps.contains(op) || BvBinaryCmpOps.contains(op)) {
+            if (arity != 2) {
+                return List.of(Alt.err(pos, "'" + op + "' requires 2 arguments, got " + arity));
+            }
+            boolean cmp = BvBinaryCmpOps.contains(op);
+            boolean isShiftOrRotate = BvShiftOrRotateOps.contains(op);
+            List<Alt> out = new ArrayList<>();
+            List<Alt> specificErrors = new ArrayList<>();
+            P rawLeft = f.args().get(0);
+            P rawRight = f.args().get(1);
+            List<P> left = null;
+            List<P> right = null;
+            Abort leftErr = null;
+            Abort rightErr = null;
+            try {
+                left = resolveTPExp(cx, rawLeft);
+            } catch (Abort e) {
+                leftErr = e;
+            }
+            try {
+                right = resolveTPExp(cx, rawRight);
+            } catch (Abort e) {
+                rightErr = e;
+            }
+            if (leftErr != null && rightErr != null) {
+                throw leftErr;
+            }
+            if (leftErr != null || rightErr != null) {
+                boolean coerceLeft = leftErr != null;
+                List<P> known = coerceLeft ? right : left;
+                P rawUnknown = coerceLeft ? rawLeft : rawRight;
+                List<Integer> widths = bitVecWidths(known);
+                if (widths.isEmpty()) {
+                    throw coerceLeft ? leftErr : rightErr;
+                }
+                for (int w : widths) {
+                    Coerced c = resolveCoercedToBitVec(cx, rawUnknown, w, op,
+                            !coerceLeft && isShiftOrRotate);
+                    if (c.error() != null) {
+                        specificErrors.add(Alt.err(c.spanOr(rawUnknown.span()), c.error()));
+                        continue;
+                    }
+                    for (P k : known) {
+                        TBitVec bvk = unwrapBitVec(k.type());
+                        if (bvk != null && bvk.width() == w) {
+                            List<P> pair = coerceLeft ? List.of(c.expr(), k) : List.of(k, c.expr());
+                            out.add(typed(p, cmp ? Prim.TBoolean : new TBitVec(w), new Fun(op, pair)));
+                        }
+                    }
+                }
+                if (out.stream().noneMatch(a -> a.ok() != null) && !specificErrors.isEmpty()) {
+                    return prioritizeBvErrors(specificErrors);
+                }
+                if (out.isEmpty()) {
+                    throw coerceLeft ? leftErr : rightErr;
+                }
+                return out;
+            }
+            for (P a1 : left) {
+                for (P a2 : right) {
+                    TBitVec bv1 = unwrapBitVec(a1.type());
+                    TBitVec bv2 = unwrapBitVec(a2.type());
+                    if (bv1 == null && bv2 == null) {
+                        out.add(Alt.err(pos, "'" + op + "' requires bitvector operands, got "
+                                + showType(a1) + " and " + showType(a2)));
+                        continue;
+                    }
+                    int w = bv1 != null ? bv1.width() : bv2.width();
+                    Coerced c1 = bv1 != null
+                            ? coerceToBitVec(a1, w, op)
+                            : coerceOrResolveBitVec(cx, rawLeft, a1, w, op, false);
+                    Coerced c2 = bv2 != null
+                            ? (isShiftOrRotate ? coerceShiftOrRotateAmount(a2, w, op) : coerceToBitVec(a2, w, op))
+                            : coerceOrResolveBitVec(cx, rawRight, a2, w, op, isShiftOrRotate);
+                    if (c1.error() != null) {
+                        specificErrors.add(Alt.err(c1.spanOr(a1.span()), c1.error()));
+                    } else if (c2.error() != null) {
+                        specificErrors.add(Alt.err(c2.spanOr(a2.span()), c2.error()));
+                    } else {
+                        out.add(typed(p, cmp ? Prim.TBoolean : new TBitVec(w),
+                                new Fun(op, List.of(c1.expr(), c2.expr()))));
+                    }
+                }
+            }
+            if (out.stream().noneMatch(a -> a.ok() != null) && !specificErrors.isEmpty()) {
+                return prioritizeBvErrors(specificErrors);
+            }
+            return out;
+        }
+        if (op.equals("extract")) {
+            if (arity != 3) {
+                return List.of(Alt.err(pos, "'extract' requires 3 arguments (bv, hi, lo), got " + arity));
+            }
+            List<Alt> out = new ArrayList<>();
+            List<Alt> specificErrors = new ArrayList<>();
+            for (List<P> args : product(cx, f.args())) {
+                P src = args.get(0), hiArg = args.get(1), loArg = args.get(2);
+                TBitVec bv = unwrapBitVec(src.type());
+                if (bv == null) {
+                    out.add(Alt.err(src.span(), "'extract' requires a bitvector first argument, got " + showType(src)));
+                    continue;
+                }
+                BigInteger hi = extractIntConstant(hiArg);
+                BigInteger lo = extractIntConstant(loArg);
+                if (hi == null || lo == null) {
+                    specificErrors.add(Alt.err(pos, "'extract' bit indices hi and lo must be constant integer expressions"));
+                    continue;
+                }
+                if (lo.signum() < 0 || hi.compareTo(lo) < 0 || hi.compareTo(BigInteger.valueOf(bv.width())) >= 0) {
+                    specificErrors.add(Alt.err(pos, "'extract' range [" + hi + ".." + lo
+                            + "] is out of bounds for " + BitVec.typeName(bv.width())
+                            + " (expected 0 <= lo <= hi < " + bv.width() + ")"));
+                    continue;
+                }
+                int hiInt = hi.intValueExact();
+                int loInt = lo.intValueExact();
+                int outWidth = hiInt - loInt + 1;
+                out.add(typed(p, new TBitVec(outWidth), new Fun("extract", List.of(src,
+                        new P(Prim.TInteger, hiArg.span(), new IntE(hiInt)),
+                        new P(Prim.TInteger, loArg.span(), new IntE(loInt))))));
+            }
+            if (out.stream().noneMatch(a -> a.ok() != null) && !specificErrors.isEmpty()) {
+                return prioritizeBvErrors(specificErrors);
+            }
+            return out;
+        }
+        if (op.equals("zext") || op.equals("sext")) {
+            if (arity != 2) {
+                return List.of(Alt.err(pos, "'" + op + "' requires 2 arguments (bv, targetWidth), got " + arity));
+            }
+            List<Alt> out = new ArrayList<>();
+            List<Alt> specificErrors = new ArrayList<>();
+            for (List<P> args : product(cx, f.args())) {
+                P src = args.get(0), widthArg = args.get(1);
+                TBitVec bv = unwrapBitVec(src.type());
+                if (bv == null) {
+                    out.add(Alt.err(src.span(), "'" + op + "' requires a bitvector first argument, got " + showType(src)));
+                    continue;
+                }
+                BigInteger wBig = extractIntConstant(widthArg);
+                if (wBig == null) {
+                    specificErrors.add(Alt.err(widthArg.span(), "'" + op + "' target width must be a constant integer expression"));
+                    continue;
+                }
+                if (wBig.compareTo(BigInteger.valueOf(bv.width())) < 0
+                        || wBig.compareTo(BigInteger.valueOf(BitVec.MAX_WIDTH)) > 0) {
+                    specificErrors.add(Alt.err(widthArg.span(), "'" + op + "' target width " + wBig
+                            + " must be between operand width " + bv.width() + " and " + BitVec.MAX_WIDTH
+                            + (wBig.compareTo(BigInteger.valueOf(bv.width())) < 0
+                                    ? "; use extract(x, hi, lo) to truncate" : "")));
+                    continue;
+                }
+                int w = wBig.intValueExact();
+                out.add(typed(p, new TBitVec(w), new Fun(op, List.of(src,
+                        new P(Prim.TInteger, widthArg.span(), new IntE(w))))));
+            }
+            if (out.stream().noneMatch(a -> a.ok() != null) && !specificErrors.isEmpty()) {
+                return prioritizeBvErrors(specificErrors);
+            }
+            return out;
+        }
+        if (op.equals("bvconcat")) {
+            if (arity < 2) {
+                return List.of(Alt.err(pos, "'bvconcat' requires at least 2 bitvector arguments, got " + arity));
+            }
+            List<List<P>> resolvedArgs = new ArrayList<>(arity);
+            for (P arg : f.args()) {
+                resolvedArgs.add(resolveTPExp(cx, arg));
+            }
+            List<List<P>> bvArgs = new ArrayList<>(arity);
+            for (List<P> alts : resolvedArgs) {
+                List<P> filtered = alts.stream().filter(a -> unwrapBitVec(a.type()) != null).toList();
+                if (filtered.isEmpty()) {
+                    P bad = alts.getFirst();
+                    return List.of(Alt.err(bad.span(), "'bvconcat' operands must have explicit bitvector types"
+                            + " (e.g. bv8(0x01)), got " + showType(bad)));
+                }
+                bvArgs.add(filtered);
+            }
+            List<Alt> out = new ArrayList<>();
+            List<Alt> specificErrors = new ArrayList<>();
+            for (List<P> args : cartesian(bvArgs)) {
+                int total = 0;
+                String err = null;
+                for (P arg : args) {
+                    total += unwrapBitVec(arg.type()).width();
+                    if (total > BitVec.MAX_WIDTH) {
+                        err = "'bvconcat' result width exceeds maximum " + BitVec.MAX_WIDTH;
+                        break;
+                    }
+                }
+                if (err != null) {
+                    specificErrors.add(Alt.err(pos, err));
+                    continue;
+                }
+                // Left-fold into binary bvconcat nodes with intermediate TBitVec widths.
+                P acc = args.get(0);
+                int accWidth = unwrapBitVec(acc.type()).width();
+                for (int i = 1; i < args.size(); i++) {
+                    P next = args.get(i);
+                    accWidth += unwrapBitVec(next.type()).width();
+                    acc = new P(new TBitVec(accWidth), pos, new Fun("bvconcat", List.of(acc, next)));
+                }
+                out.add(Alt.ok(acc));
+            }
+            if (out.stream().noneMatch(a -> a.ok() != null) && !specificErrors.isEmpty()) {
+                return prioritizeBvErrors(specificErrors);
+            }
+            return out;
+        }
+        return List.of(Alt.err(pos, "Unknown bitvector function '" + op + "'"));
+    }
+
     private List<Alt> unary(Ctx cx, P p, Fun f) {
         SourceSpan pos = p.span();
         String op = f.op();
         List<Alt> out = new ArrayList<>();
         for (P arg : resolveTPExp(cx, f.args().get(0))) {
             Type t = arg.type();
+            TBitVec bv = unwrapBitVec(t);
             String msg = "Function '" + op + "' cannot be performed on " + op + " '" + showType(arg) + "'";
             Type result;
             boolean ok;
+            String actualOp = op;
             if (op.equals("!") || LtlUnOps.contains(op)) {
                 ok = isTBoolean(t);
                 result = Prim.TBoolean;
+            } else if (op.equals("~")) {
+                ok = bv != null;
+                result = bv;
+                actualOp = "bvnot";
+                if (!ok) {
+                    msg = "Bitwise '~' requires a bitvector operand (e.g. ~bv32(0)), got '" + showType(arg) + "'";
+                }
             } else if (op.equals("#")) {
-                ok = true;
+                // Counting a clafer must not also count its implicit presence
+                // test. Keeping that invalid alternative duplicates every
+                // cardinality and grows arithmetic combinations exponentially.
+                ok = !isTBoolean(t);
                 result = Prim.TInteger;
             } else if (op.equals("sum")) {
-                ok = is(t, Prim.TInteger) || is(t, Prim.TDecimal) || is(t, Prim.TDouble) || is(t, Prim.TReal);
-                result = is(t, Prim.TReal) ? Prim.TReal : is(t, Prim.TDouble) ? Prim.TDouble
-                        : is(t, Prim.TDecimal) ? Prim.TDecimal : Prim.TInteger;
+                if (bv != null) {
+                    ok = true;
+                    result = bv;
+                } else {
+                    ok = is(t, Prim.TInteger) || is(t, Prim.TDecimal) || is(t, Prim.TDouble) || is(t, Prim.TReal);
+                    result = is(t, Prim.TReal) ? Prim.TReal : is(t, Prim.TDouble) ? Prim.TDouble
+                            : is(t, Prim.TDecimal) ? Prim.TDecimal : Prim.TInteger;
+                }
             } else if (op.equals("product")) {
-                ok = is(t, Prim.TInteger) || is(t, Prim.TDouble) || is(t, Prim.TReal);
-                result = is(t, Prim.TReal) ? Prim.TReal : is(t, Prim.TDouble) ? Prim.TDouble : Prim.TInteger;
+                if (bv != null) {
+                    ok = true;
+                    result = bv;
+                } else {
+                    ok = is(t, Prim.TInteger) || is(t, Prim.TDouble) || is(t, Prim.TReal);
+                    result = is(t, Prim.TReal) ? Prim.TReal : is(t, Prim.TDouble) ? Prim.TDouble : Prim.TInteger;
+                }
             } else if (Set.of("-", "min", "max", "minimize", "maximize").contains(op)) {
-                ok = numeric(t);
-                result = t;
+                if (bv != null) {
+                    ok = true;
+                    result = bv;
+                } else {
+                    ok = numeric(t);
+                    result = t;
+                }
             } else {
                 continue;
             }
@@ -2178,7 +4106,7 @@ final class Resolver {
                 out.add(Alt.err(pos, msg));
                 continue;
             }
-            out.add(typed(p, result, splitUnion(result, new Fun(op, List.of(arg)))));
+            out.add(typed(p, result, splitUnion(result, new Fun(actualOp, List.of(arg)))));
         }
         return out;
     }
@@ -2196,7 +4124,7 @@ final class Resolver {
     }
 
     private static P part(Type t, String op, P a) {
-        if (a.exp() instanceof IntE || a.exp() instanceof DecimalE) {
+        if (a.exp() instanceof IntE || a.exp() instanceof DecimalE || a.exp() instanceof BitVecE) {
             return a;
         }
         return new P(t, a.span(), splitUnion(t, new Fun(op, List.of(a))));
@@ -2204,17 +4132,145 @@ final class Resolver {
 
     private static final Set<String> Comparisons = Set.of("<", ">", "<=", ">=");
     private static final Set<String> Arithmetic = Set.of("-", "*", "/", "%");
+    private static final Map<String, String> BitwiseInfix = Map.of(
+            "|", "bvor", "^", "bvxor", "<<", "bvshl", ">>", "bvashr", ">>>", "bvlshr");
+    private static final Set<String> IntersectOps = Set.of("=", "!=", "in", "not in", "--", "**", "<:", ":>");
 
     private List<Alt> binary(Ctx cx, P p, Fun f) {
         SourceSpan pos = p.span();
         String op = f.op();
         List<Alt> out = new ArrayList<>();
-        for (P a1 : resolveTPExp(cx, f.args().get(0))) {
-            for (P a2 : resolveTPExp(cx, f.args().get(1))) {
+        List<Alt> bvErrors = new ArrayList<>();
+        Alt hintedErr = null;
+        P rawLeft = f.args().get(0);
+        P rawRight = f.args().get(1);
+        List<P> left = null;
+        List<P> right = null;
+        Abort leftErr = null;
+        Abort rightErr = null;
+        try {
+            left = resolveTPExp(cx, rawLeft);
+        } catch (Abort e) {
+            leftErr = e;
+        }
+        try {
+            right = resolveTPExp(cx, rawRight);
+        } catch (Abort e) {
+            rightErr = e;
+        }
+        if (leftErr != null || rightErr != null) {
+            if (!isBitVecBinaryOp(op) || (leftErr != null && rightErr != null)) {
+                throw leftErr != null ? leftErr : rightErr;
+            }
+            boolean coerceLeft = leftErr != null;
+            List<P> known = coerceLeft ? right : left;
+            P rawUnknown = coerceLeft ? rawLeft : rawRight;
+            List<Integer> widths = bitVecWidths(known);
+            if (widths.isEmpty()) {
+                throw coerceLeft ? leftErr : rightErr;
+            }
+            boolean isShift = BvShiftOrRotateOps.contains(op);
+            String actualOp = BitwiseInfix.containsKey(op) ? BitwiseInfix.get(op)
+                    : op.equals("&") ? "bvand" : op;
+            boolean boolResult = Comparisons.contains(op) || op.equals("=") || op.equals("!=")
+                    || op.equals("in") || op.equals("not in");
+            for (int w : widths) {
+                Coerced c = resolveCoercedToBitVec(cx, rawUnknown, w, op, !coerceLeft && isShift);
+                if (c.error() != null) {
+                    bvErrors.add(Alt.err(c.spanOr(rawUnknown.span()), c.error()));
+                    continue;
+                }
+                for (P k : known) {
+                    TBitVec bvk = unwrapBitVec(k.type());
+                    if (bvk != null && bvk.width() == w) {
+                        List<P> pair = coerceLeft ? List.of(c.expr(), k) : List.of(k, c.expr());
+                        Type res = boolResult ? Prim.TBoolean : new TBitVec(w);
+                        out.add(typed(p, res, new Fun(actualOp, pair)));
+                    }
+                }
+            }
+            if (out.stream().noneMatch(a -> a.ok() != null) && !bvErrors.isEmpty()) {
+                return prioritizeBvErrors(bvErrors);
+            }
+            if (out.isEmpty()) {
+                throw coerceLeft ? leftErr : rightErr;
+            }
+            return out;
+        }
+        for (P a1 : left) {
+            for (P a2 : right) {
                 Type t1 = a1.type();
                 Type t2 = a2.type();
+                TBitVec bv1 = unwrapBitVec(t1);
+                TBitVec bv2 = unwrapBitVec(t2);
                 String msg = "Function '" + op + "' cannot be performed on\n" + showType(a1) + "\n" + op + "\n" + showType(a2);
                 Alt err = Alt.err(pos, msg);
+                if (BitwiseInfix.containsKey(op)) {
+                    if (bv1 == null && bv2 == null) {
+                        out.add(err);
+                        continue;
+                    }
+                    int w = bv1 != null ? bv1.width() : bv2.width();
+                    boolean isShift = BvShiftOrRotateOps.contains(op);
+                    Coerced c1 = bv1 != null
+                            ? coerceToBitVec(a1, w, op)
+                            : coerceOrResolveBitVec(cx, rawLeft, a1, w, op, false);
+                    Coerced c2 = bv2 != null
+                            ? (isShift ? coerceShiftOrRotateAmount(a2, w, op) : coerceToBitVec(a2, w, op))
+                            : coerceOrResolveBitVec(cx, rawRight, a2, w, op, isShift);
+                    if (c1.error() != null) {
+                        bvErrors.add(Alt.err(c1.spanOr(a1.span()), c1.error()));
+                    } else if (c2.error() != null) {
+                        bvErrors.add(Alt.err(c2.spanOr(a2.span()), c2.error()));
+                    } else {
+                        out.add(typed(p, new TBitVec(w), new Fun(BitwiseInfix.get(op), List.of(c1.expr(), c2.expr()))));
+                    }
+                    continue;
+                }
+                if (op.equals("&")) {
+                    if (bv1 != null || bv2 != null) {
+                        int w = bv1 != null ? bv1.width() : bv2.width();
+                        Coerced c1 = bv1 != null
+                                ? coerceToBitVec(a1, w, "&")
+                                : coerceOrResolveBitVec(cx, rawLeft, a1, w, "&", false);
+                        Coerced c2 = bv2 != null
+                                ? coerceToBitVec(a2, w, "&")
+                                : coerceOrResolveBitVec(cx, rawRight, a2, w, "&", false);
+                        if (c1.error() != null) {
+                            bvErrors.add(Alt.err(c1.spanOr(a1.span()), c1.error()));
+                        } else if (c2.error() != null) {
+                            bvErrors.add(Alt.err(c2.spanOr(a2.span()), c2.error()));
+                        } else {
+                            out.add(typed(p, new TBitVec(w), new Fun("bvand", List.of(c1.expr(), c2.expr()))));
+                        }
+                        continue;
+                    }
+                    // Backwards-compatible deprecated set intersection (`&` as `**`) on non-bitvectors.
+                    Type inter = testIntersect(t1, t2);
+                    out.add(inter == null ? err : typed(p, inter, new Fun("**", List.of(a1, a2))));
+                    continue;
+                }
+                if ((bv1 != null || bv2 != null) && (Arithmetic.contains(op) || op.equals("+")
+                        || Comparisons.contains(op) || op.equals("=") || op.equals("!=")
+                        || op.equals("in") || op.equals("not in") || op.equals("--") || op.equals("**"))) {
+                    int w = bv1 != null ? bv1.width() : bv2.width();
+                    Coerced c1 = bv1 != null
+                            ? coerceToBitVec(a1, w, op)
+                            : coerceOrResolveBitVec(cx, rawLeft, a1, w, op, false);
+                    Coerced c2 = bv2 != null
+                            ? coerceToBitVec(a2, w, op)
+                            : coerceOrResolveBitVec(cx, rawRight, a2, w, op, false);
+                    if (c1.error() != null) {
+                        bvErrors.add(Alt.err(c1.spanOr(a1.span()), c1.error()));
+                    } else if (c2.error() != null) {
+                        bvErrors.add(Alt.err(c2.spanOr(a2.span()), c2.error()));
+                    } else {
+                        Type res = (Comparisons.contains(op) || op.equals("=") || op.equals("!=")
+                                || op.equals("in") || op.equals("not in")) ? Prim.TBoolean : new TBitVec(w);
+                        out.add(typed(p, res, new Fun(op, List.of(c1.expr(), c2.expr()))));
+                    }
+                    continue;
+                }
                 Type result;
                 try {
                     if (LogBinOps.contains(op) || LtlBinOps.contains(op)) {
@@ -2241,13 +4297,224 @@ final class Resolver {
                 } catch (Drop d) {
                     continue;
                 }
-                out.add(result == null ? err : typed(p, result, new Fun(op, List.of(a1, a2))));
+                if (result == null) {
+                    if (hintedErr == null && IntersectOps.contains(op)) {
+                        if ((t1 instanceof TRel) != (t2 instanceof TRel)) {
+                            Type setT = t1 instanceof TRel ? t2 : t1;
+                            Type relT = t1 instanceof TRel ? t1 : t2;
+                            hintedErr = Alt.err(pos, "Cannot use '" + op + "' between set '" + showUserType(setT)
+                                    + "' and binary relation '" + showUserType(relT)
+                                    + "'; join the relation with a set first (e.g., 'this.closure(...)')");
+                        } else {
+                            String hint = decimalDoubleHint(a1, a2, cx.letValues());
+                            if (hint != null) {
+                                hintedErr = Alt.err(pos, msg + "\n" + hint);
+                            }
+                        }
+                    }
+                    out.add(err);
+                } else {
+                    out.add(typed(p, result, new Fun(op, List.of(a1, a2))));
+                }
             }
+        }
+        if (out.stream().noneMatch(a -> a.ok() != null) && !bvErrors.isEmpty()) {
+            return prioritizeBvErrors(bvErrors);
+        }
+        if (hintedErr != null && out.stream().noneMatch(a -> a.ok() != null)) {
+            return List.of(hintedErr);
         }
         List<Alt> sorted = new ArrayList<>(out);
         sorted.sort(java.util.Comparator.comparingInt((Alt a) -> a.ok() == null ? Integer.MAX_VALUE : viaClafer(a.ok().exp()))
                 .thenComparingInt(a -> a.ok() == null ? Integer.MAX_VALUE : comparesReferences(a.ok().exp())));
         return sorted;
+    }
+
+    private static String decimalDoubleHint(P a1, P a2, Map<String, BoundVal> letValues) {
+        String hint = decimalDoubleHintDirected(a1, a2, letValues);
+        return hint != null ? hint : decimalDoubleHintDirected(a2, a1, letValues);
+    }
+
+    private static String decimalDoubleHintDirected(P refSide, P valSide, Map<String, BoundVal> letValues) {
+        if (!(refSide.type() instanceof TMap m) || valSide.type() instanceof TMap) {
+            return null;
+        }
+        Type target = m.ta();
+        Type valType = valSide.type();
+        if (target == Prim.TDouble) {
+            if (valType == Prim.TDecimal) {
+                String exact = decimalLiteral(valSide);
+                if (exact != null) {
+                    return "Hint: fixed-point literal '" + exact + "' has type 'decimal', whereas 'double' literals"
+                            + " require scientific notation (e.g., '" + exact + "e0').";
+                }
+                String nested = firstDecimalLiteral(valSide, letValues);
+                if (nested != null) {
+                    return "Hint: fixed-point literals such as '" + nested + "' have type 'decimal', whereas 'double'"
+                            + " literals require scientific notation (e.g., '" + nested + "e0').";
+                }
+                return "Hint: 'decimal' and 'double' are distinct types; fixed-point literals (e.g., '10.0') have type"
+                        + " 'decimal', whereas 'double' literals require scientific notation (e.g., '10.0e0').";
+            }
+            if (valType == Prim.TReal && !containsRealLeaf(valSide, letValues)) {
+                String lit = firstDecimalLiteral(valSide, letValues);
+                if (lit != null) {
+                    return "Hint: fixed-point literal '" + lit + "' has type 'decimal', so combining it with 'double'"
+                            + " yields 'real'; 'double' literals require scientific notation (e.g., '" + lit + "e0').";
+                }
+                return "Hint: combining 'decimal' and 'double' yields 'real'; fixed-point literals (e.g., '10.0')"
+                        + " have type 'decimal', whereas 'double' literals require scientific notation (e.g., '10.0e0').";
+            }
+        } else if (target == Prim.TDecimal) {
+            if (valType == Prim.TDouble) {
+                Double d = firstDoubleLiteralValue(valSide, letValues);
+                if (d != null) {
+                    return "Hint: scientific-notation literals have type 'double', whereas 'decimal' literals omit"
+                            + " the exponent (e.g., '" + decimalExample(d) + "').";
+                }
+                return "Hint: 'double' and 'decimal' are distinct types; scientific-notation literals (e.g., '1.0e1')"
+                        + " have type 'double', whereas 'decimal' literals omit the exponent (e.g., '10.0').";
+            }
+            if (valType == Prim.TReal && !containsRealLeaf(valSide, letValues)) {
+                Double d = firstDoubleLiteralValue(valSide, letValues);
+                if (d != null) {
+                    return "Hint: scientific-notation literals have type 'double', so combining one with 'decimal'"
+                            + " yields 'real'; 'decimal' literals omit the exponent (e.g., '" + decimalExample(d) + "').";
+                }
+                return "Hint: combining 'double' and 'decimal' yields 'real'; scientific-notation literals (e.g.,"
+                        + " '1.0e1') have type 'double', whereas 'decimal' literals omit the exponent (e.g., '10.0').";
+            }
+        }
+        return null;
+    }
+
+    private static String decimalLiteral(P p) {
+        if (p.exp() instanceof DecimalE d) {
+            return d.text();
+        }
+        if (p.exp() instanceof Fun f && f.op().equals("-") && f.args().size() == 1
+                && f.args().get(0).exp() instanceof DecimalE d) {
+            return "-" + d.text();
+        }
+        return null;
+    }
+
+    private static String firstDecimalLiteral(P p, Map<String, BoundVal> letValues) {
+        if (p.type() != null && !is(p.type(), Prim.TDecimal) && !is(p.type(), Prim.TReal)) {
+            return null;
+        }
+        String lit = decimalLiteral(p);
+        if (lit != null) {
+            return lit;
+        }
+        if (p.exp() instanceof Id i && i.bind() == Bind.CAPTURED) {
+            BoundVal bound = letValues.get(i.id());
+            return bound != null ? firstDecimalLiteral(bound.value(), bound.env()) : null;
+        }
+        if (p.exp() instanceof Fun f) {
+            if (f.op().equals(".")) {
+                return null;
+            }
+            int start = f.op().equals("ifthenelse") ? 1 : 0;
+            int end = f.op().equals("--") ? 1 : f.args().size();
+            for (int i = start; i < end; i++) {
+                String found = firstDecimalLiteral(f.args().get(i), letValues);
+                if (found != null) {
+                    return found;
+                }
+            }
+        } else if (p.exp() instanceof LetE l) {
+            Map<String, BoundVal> next = new HashMap<>(letValues);
+            next.put(l.local(), new BoundVal(l.value(), letValues));
+            return firstDecimalLiteral(l.body(), Map.copyOf(next));
+        }
+        return null;
+    }
+
+    private static Double doubleLiteralValue(P p) {
+        if (p.exp() instanceof DoubleE d) {
+            return d.value();
+        }
+        if (p.exp() instanceof Fun f && f.op().equals("-") && f.args().size() == 1
+                && f.args().get(0).exp() instanceof DoubleE d) {
+            return -d.value();
+        }
+        return null;
+    }
+
+    private static Double firstDoubleLiteralValue(P p, Map<String, BoundVal> letValues) {
+        if (p.type() != null && !is(p.type(), Prim.TDouble) && !is(p.type(), Prim.TReal)) {
+            return null;
+        }
+        Double v = doubleLiteralValue(p);
+        if (v != null) {
+            return v;
+        }
+        if (p.exp() instanceof Id i && i.bind() == Bind.CAPTURED) {
+            BoundVal bound = letValues.get(i.id());
+            return bound != null ? firstDoubleLiteralValue(bound.value(), bound.env()) : null;
+        }
+        if (p.exp() instanceof Fun f) {
+            if (f.op().equals(".")) {
+                return null;
+            }
+            int start = f.op().equals("ifthenelse") ? 1 : 0;
+            int end = f.op().equals("--") ? 1 : f.args().size();
+            for (int i = start; i < end; i++) {
+                Double found = firstDoubleLiteralValue(f.args().get(i), letValues);
+                if (found != null) {
+                    return found;
+                }
+            }
+        } else if (p.exp() instanceof LetE l) {
+            Map<String, BoundVal> next = new HashMap<>(letValues);
+            next.put(l.local(), new BoundVal(l.value(), letValues));
+            return firstDoubleLiteralValue(l.body(), Map.copyOf(next));
+        }
+        return null;
+    }
+
+    private static boolean containsRealLeaf(P p, Map<String, BoundVal> letValues) {
+        if (p.type() != null && !is(p.type(), Prim.TReal)) {
+            return false;
+        }
+        if (p.exp() instanceof Id i) {
+            if (i.bind() == Bind.CAPTURED) {
+                BoundVal bound = letValues.get(i.id());
+                if (bound != null) {
+                    return containsRealLeaf(bound.value(), bound.env());
+                }
+            }
+            return p.type() != null && is(p.type(), Prim.TReal);
+        }
+        if (p.exp() instanceof Fun f) {
+            if (f.op().equals(".")) {
+                return p.type() != null && is(p.type(), Prim.TReal);
+            }
+            int start = f.op().equals("ifthenelse") ? 1 : 0;
+            int end = f.op().equals("--") ? 1 : f.args().size();
+            for (int i = start; i < end; i++) {
+                if (containsRealLeaf(f.args().get(i), letValues)) {
+                    return true;
+                }
+            }
+        } else if (p.exp() instanceof LetE l) {
+            Map<String, BoundVal> next = new HashMap<>(letValues);
+            next.put(l.local(), new BoundVal(l.value(), letValues));
+            return containsRealLeaf(l.body(), Map.copyOf(next));
+        }
+        return false;
+    }
+
+    static String decimalExample(double value) {
+        if (!Double.isFinite(value)) {
+            return "10.0";
+        }
+        String plain = BigDecimal.valueOf(value).toPlainString();
+        if (!plain.contains(".")) {
+            plain += ".0";
+        }
+        return plain.length() <= 16 ? plain : "10.0";
     }
 
     /**
@@ -2340,13 +4607,37 @@ final class Resolver {
             }
             Env env = new Env(c, null, null, List.of(), List.of(), null);
             P named = resolvePExp(env, target);
-            result = resolveTPExp(new Ctx(c, null, List.of()), named).get(0);
+            // Constraints prefer comparing referenced values. A reference target
+            // names the objects themselves, including inside -- and **, so prefer
+            // the alternative with the fewest inserted dereferences.
+            List<P> alternatives = resolveTPExp(Ctx.referenceTarget(c), named);
+            if (ref.clafer().isPresent()) {
+                // Disjoint object operands can type check only after dereferencing.
+                // Reject that fallback, while allowing dereferences inside a path
+                // that are needed to navigate to its final named object.
+                alternatives = alternatives.stream().filter(p -> !isTBoolean(p.type())
+                        && !getRefIds(p).contains("dref")).toList();
+                if (alternatives.isEmpty()) {
+                    throw new Abort(named.span(),
+                            "The object types in a reference target must be compatible without dereferencing");
+                }
+            }
+            result = alternatives.stream()
+                    .min(java.util.Comparator.comparingInt(Resolver::dereferenceCount)).orElseThrow();
         } catch (Abort a) {
             diagnostics.add(a.diagnostic);
             result = null;
         }
         referenceExps.put(c, result);
         return result;
+    }
+
+    private static int dereferenceCount(P p) {
+        return switch (p.exp()) {
+            case Id i -> i.id().equals("dref") ? 1 : 0;
+            case Fun f -> f.args().stream().mapToInt(Resolver::dereferenceCount).sum();
+            default -> 0;
+        };
     }
 
     // ======================================================================
@@ -2441,8 +4732,11 @@ final class Resolver {
      */
     private boolean atMostOne(P p) {
         return switch (p.exp()) {
+            case FoldE a -> true;
             case LetE l -> atMostOne(scopeExpression(p));
             case IntE i -> true;
+            case BigIntE i -> true;
+            case BitVecE b -> true;
             case DecimalE d -> true;
             case DoubleE d -> true;
             case StrE s -> true;
@@ -2451,9 +4745,10 @@ final class Resolver {
                 C c = i.bound() == null ? null : find(i.bound());
                 yield c != null && c.isTopLevel() && single(c);
             }
+            case Fun f when BitVec.isIrCall(f.op()) -> f.args().stream().allMatch(this::atMostOne);
             case Fun f when f.args().size() == 1 -> switch (f.op()) {
                 case "#", "sum", "product", "max", "min" -> true;
-                case "-" -> atMostOne(f.args().get(0));
+                case "-", "bvnot" -> atMostOne(f.args().get(0));
                 default -> false;
             };
             case Fun f when f.args().size() == 2 -> {
@@ -2512,6 +4807,8 @@ final class Resolver {
     private static Syntax.Exp sugar(P p) {
         SourceSpan s = p.span();
         return switch (p.exp()) {
+            case FoldE a -> new Syntax.FilteredAggregate(s, a.product(), new Syntax.Ident(s, a.local()),
+                    sugar(a.domain()), sugar(a.filter()), sugar(a.body()));
             case LetE l -> new Syntax.Let(s, new Syntax.Ident(s, l.local()), sugar(l.value()), sugar(l.body()));
             case Id i -> {
                 List<Syntax.Ident> path = new ArrayList<>();
@@ -2522,9 +4819,16 @@ final class Resolver {
                 yield new Syntax.ClaferId(s, new Syntax.Name(s, path));
             }
             case IntE i -> new Syntax.Literal(s, Syntax.LiteralKind.Int, Long.toString(i.value()));
+            case BigIntE i -> new Syntax.Literal(s, Syntax.LiteralKind.Int, i.value().toString());
+            case BitVecE b -> new Syntax.Call(s, new Syntax.Ident(s, BitVec.typeName(b.width())),
+                    List.of(new Syntax.Literal(s, Syntax.LiteralKind.Int, BitVec.formatHex(b.value(), b.width()))));
             case DoubleE d -> new Syntax.Literal(s, Syntax.LiteralKind.Double, Double.toString(d.value()));
             case DecimalE d -> new Syntax.Literal(s, Syntax.LiteralKind.Real, d.text());
             case StrE t -> new Syntax.Literal(s, Syntax.LiteralKind.Str, t.text());
+            case RelOfE r -> new Syntax.Call(s, new Syntax.Ident(s, r.isDref() ? "dref" : "parent"),
+                    List.of(new Syntax.ClaferId(s, new Syntax.Name(s, List.of(new Syntax.Ident(s, r.claferUid()))))));
+            case Fun f when BitVec.isIrCall(f.op()) || isRelationalOp(f.op()) -> new Syntax.Call(s, new Syntax.Ident(s, f.op()),
+                    f.args().stream().map(Resolver::sugar).toList());
             case Fun f when f.op().equals("ifthenelse") && f.args().size() == 3 ->
                 new Syntax.IfThenElse(s, sugar(f.args().get(0)), sugar(f.args().get(1)), sugar(f.args().get(2)));
             case Fun f when f.args().size() == 1 -> {
@@ -2622,7 +4926,7 @@ final class Resolver {
         try {
             SourceSpan span = ref.span();
             Ir.Exp dref = new Ir.Dref(span, new Ir.This(span));
-            if (getRefIds(ref).stream().anyMatch(PrimitiveTypes::contains)) {
+            if (getRefIds(ref).stream().anyMatch(Resolver::isPrimitiveType)) {
                 Member m = member(ref, dref);
                 if (m.formula != null) {
                     return List.of(m.formula);
@@ -2640,13 +4944,16 @@ final class Resolver {
         return switch (p.exp()) {
             case LetE l -> unionType(p.type());
             case Id i -> List.of(i.id());
-            case Fun f when f.args().size() == 2 && f.op().equals(".") -> getRefIds(f.args().get(1));
+            case Fun f when f.args().size() == 2 && f.op().equals(".") ->
+                f.args().get(1).type() instanceof TRel rel ? unionType(rel.rng()) : getRefIds(f.args().get(1));
             case Fun f when f.args().size() == 2 && Set.of("++", "--", "**").contains(f.op()) -> {
                 List<String> l = new ArrayList<>(getRefIds(f.args().get(0)));
                 l.addAll(getRefIds(f.args().get(1)));
                 yield l;
             }
             case IntE i -> List.of("integer");
+            case BigIntE i -> List.of("integer");
+            case BitVecE b -> List.of(BitVec.typeName(b.width()));
             case DoubleE d -> List.of("double");
             case DecimalE d -> List.of("decimal");
             case StrE s -> List.of("string");
@@ -2669,7 +4976,7 @@ final class Resolver {
                 default -> and(span, a, not(span, b));
             };
         }
-        if (e.exp() instanceof Id i && PrimitiveTypes.contains(i.id())) {
+        if (e.exp() instanceof Id i && isPrimitiveType(i.id())) {
             return new Member(null, true);
         }
         return new Member(new Ir.Binary(span, Ir.BinaryOp.EQ, List.of(dref, gen(e))), false);
@@ -2777,6 +5084,7 @@ final class Resolver {
     private static void forEachExp(Syntax.Element e, java.util.function.Consumer<Syntax.Exp> f) {
         switch (e) {
             case Syntax.Clafer c -> {
+                c.dimensions().forEach(d -> walk(d, f));
                 c.superClafer().ifPresent(s -> walk(s.exp(), f));
                 c.reference().ifPresent(r -> walk(r.exp(), f));
                 c.init().ifPresent(i -> walk(i.exp(), f));
@@ -2787,6 +5095,16 @@ final class Resolver {
             case Syntax.Constraint c -> c.exps().forEach(x -> walk(x, f));
             case Syntax.Assertion a -> a.exps().forEach(x -> walk(x, f));
             case Syntax.Goal g -> g.exps().forEach(x -> walk(x, f));
+            case Syntax.ForLoop fl -> {
+                walk(fl.low(), f);
+                walk(fl.high(), f);
+                fl.elements().elements().forEach(x -> forEachExp(x, f));
+            }
+            case Syntax.StaticIf si -> {
+                walk(si.condition(), f);
+                si.thenElements().elements().forEach(x -> forEachExp(x, f));
+                si.elseElements().ifPresent(es -> es.elements().forEach(x -> forEachExp(x, f)));
+            }
         }
     }
 
@@ -2998,6 +5316,12 @@ final class Resolver {
                 }
                 return pexp.withExp(new Fun(f.op(), es));
             }
+            if (exp instanceof FoldE a) {
+                P domain = rootPExp(split, a.domain());
+                if (isId(domain, RootIdent)) throw new Abort(pos, "A comprehension variable cannot range over the root");
+                return pexp.withExp(new FoldE(a.product(), a.local(), domain,
+                        rootPExp(split, a.filter()), rootPExp(split, a.body())));
+            }
             if (exp instanceof LetE l) {
                 return pexp.withExp(new LetE(l.local(), rootPExp(split, l.value()), rootPExp(split, l.body()), l.formula()));
             }
@@ -3123,6 +5447,8 @@ final class Resolver {
             }
             case Id i when i.bind() == Bind.CAPTURED -> locals.getOrDefault(i.id(), p);
             case Fun f -> p.withExp(new Fun(f.op(), f.args().stream().map(a -> scopeExpression(a, locals)).toList()));
+            case FoldE a -> p.withExp(new FoldE(a.product(), a.local(), scopeExpression(a.domain(), locals),
+                    scopeExpression(a.filter(), locals), scopeExpression(a.body(), locals)));
             case Q q -> p.withExp(new Q(q.quant(), q.decls().stream()
                     .map(d -> new D(d.disj(), d.locals(), scopeExpression(d.body(), locals))).toList(),
                     scopeExpression(q.body(), locals)));
@@ -3136,6 +5462,7 @@ final class Resolver {
                     && isId(f.args().get(0), "this") -> true;
             case Fun f -> f.args().stream().anyMatch(Resolver::takesParentOfThis);
             case Q q -> q.decls().stream().anyMatch(d -> takesParentOfThis(d.body())) || takesParentOfThis(q.body());
+            case FoldE a -> takesParentOfThis(a.domain()) || takesParentOfThis(a.filter()) || takesParentOfThis(a.body());
             case LetE l -> takesParentOfThis(l.value()) || takesParentOfThis(l.body());
             default -> false;
         };
@@ -3214,9 +5541,22 @@ final class Resolver {
             }
             return p1;
         }
-        if (p1.exp() instanceof Fun f && f.op().equals("-") && f.args().size() == 1
-                && f.args().get(0).exp() instanceof IntE i) {
-            return p1.withExp(new IntE(-i.value()));
+        if (p1.exp() instanceof Fun f && f.op().equals("-") && f.args().size() == 1) {
+            E arg = f.args().get(0).exp();
+            if (arg instanceof IntE i) {
+                return p1.withExp(new IntE(-i.value()));
+            }
+            if (arg instanceof BigIntE i) {
+                BigInteger neg = i.value().negate();
+                if (neg.compareTo(BigInteger.valueOf(Long.MIN_VALUE)) >= 0
+                        && neg.compareTo(BigInteger.valueOf(Long.MAX_VALUE)) <= 0) {
+                    return p1.withExp(new IntE(neg.longValueExact()));
+                }
+                return p1.withExp(new BigIntE(neg));
+            }
+            if (arg instanceof BitVecE b) {
+                return p1.withExp(new BitVecE(b.width(), BitVec.normalizeUnsigned(b.value().negate(), b.width())));
+            }
         }
         return p1;
     }
@@ -3228,6 +5568,16 @@ final class Resolver {
 
     private Ir.Exp genExp(SourceSpan span, E e) {
         return switch (e) {
+            case FoldE a -> {
+                Ir.Exp body = gen(a.body());
+                // Retain the numeric sort even when no domain member is allocated.
+                if (a.body().type() != Prim.TInteger) {
+                    body = new Ir.Cast(body.span(), true, body, unionType(a.body().type()).stream()
+                            .map(t -> new Ir.Name(a.body().span(), t)).toList());
+                }
+                yield new Ir.FilteredAggregate(span, a.product(), new Ir.Name(span, a.local()),
+                        gen(a.domain()), gen(a.filter()), body);
+            }
             case LetE l -> new Ir.Call(span, "let", List.of(new Ir.NameExp(span, l.local()), gen(l.value()), gen(l.body())));
             case Q q when q.decls().isEmpty() -> new Ir.QuantifiedSet(span, q.quant(), gen(q.body()));
             case Q q -> new Ir.Quantified(span, q.quant(), q.decls().stream().map(d -> new Ir.Decl(d.body().span(),
@@ -3248,6 +5598,10 @@ final class Resolver {
                 if (r.exp() instanceof Id i) {
                     yield new Ir.Join(span, gen(l), new Ir.NameExp(r.span(), i.id()));
                 }
+                if (r.type() instanceof TRel || r.exp() instanceof RelOfE
+                        || (r.exp() instanceof Fun rf && isRelationalOp(rf.op()))) {
+                    yield new Ir.Join(span, gen(l), gen(r));
+                }
                 throw new Abort(span, "Did not rewrite all joins to left joins.");
             }
             case Fun f when f.op().equals("-") && f.args().size() == 1 -> new Ir.Unary(span, Ir.UnaryOp.MINUS,
@@ -3266,14 +5620,24 @@ final class Resolver {
                 yield new Ir.Unary(span, op == Ir.UnaryOp.SUM ? Ir.UnaryOp.SUM_VALUES : Ir.UnaryOp.PRODUCT_VALUES,
                         gen(f.args().get(0)));
             }
-            case Fun f when f.op().equals("+") && f.args().get(0).type() == Prim.TString -> new Ir.Call(span, "concat",
+            case Fun f when f.op().equals("+") && is(f.args().get(0).type(), Prim.TString) -> new Ir.Call(span, "concat",
                     f.args().stream().map(this::gen).toList());
             case Fun f -> fun(span, f);
             case Id i when i.id().equals(NoClaferIdent) -> new Ir.NoClafer(span);
             case Id i when i.id().equals("this") -> new Ir.This(span);
             case Id i -> new Ir.NameExp(span, i.id());
             case IntE i -> new Ir.IntLit(span, i.value());
+            case BigIntE i -> {
+                if (i.value().compareTo(BigInteger.valueOf(Long.MIN_VALUE)) >= 0
+                        && i.value().compareTo(BigInteger.valueOf(Long.MAX_VALUE)) <= 0) {
+                    yield new Ir.IntLit(span, i.value().longValueExact());
+                }
+                throw new Abort(span, "The number " + i.value()
+                        + " is too large for int; use a fixed-width bitvector type such as bv64 or bv128");
+            }
+            case BitVecE b -> new Ir.BitVecLit(span, b.width(), b.value());
             case StrE s -> new Ir.StringLit(span, s.text());
+            case RelOfE r -> new Ir.RelationOf(span, r.isDref(), new Ir.Name(span, r.claferUid()));
             case DoubleE d -> new Ir.DoubleLit(span, showEFloat(d.value()));
             case DecimalE d -> new Ir.DecimalLit(span, genDecimal(d.text()));
         };
@@ -3311,6 +5675,9 @@ final class Resolver {
         String op = f.op();
         List<Ir.Exp> args = f.args().stream().map(a -> isId(a, NoClaferIdent) ? (Ir.Exp) new Ir.NoClafer(a.span())
                 : gen(a)).toList();
+        if (BitVec.isIrCall(op)) {
+            return new Ir.Call(span, op, args);
+        }
         Ir.BinaryOp bin = switch (op) {
             case "<=>" -> Ir.BinaryOp.IFF;
             case "=>" -> Ir.BinaryOp.IMPLIES;
@@ -3345,6 +5712,12 @@ final class Resolver {
                 return new Ir.Unary(span, Ir.UnaryOp.NOT, args.get(0));
             case "#":
                 return new Ir.Unary(span, Ir.UnaryOp.CARD, args.get(0));
+            case "inverse":
+                return new Ir.Unary(span, Ir.UnaryOp.INVERSE, args.get(0));
+            case "closure":
+                return new Ir.Unary(span, Ir.UnaryOp.CLOSURE, args.get(0));
+            case "rclosure":
+                return new Ir.Unary(span, Ir.UnaryOp.REFLEXIVE_CLOSURE, args.get(0));
             case "min":
                 return new Ir.Unary(span, Ir.UnaryOp.MIN, args.get(0));
             case "max":

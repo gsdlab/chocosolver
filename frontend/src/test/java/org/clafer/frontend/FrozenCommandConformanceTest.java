@@ -24,7 +24,7 @@ public class FrozenCommandConformanceTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
     @Parameterized.Parameter(0) public String mode;
     @Parameterized.Parameter(1) public Path fixture;
-    private static final List<String> Outputs = List.of(".des.cfr", ".core.cfr", ".cfr-map",
+    static final List<String> Outputs = List.of(".des.cfr", ".core.cfr", ".cfr-map",
             ".des.cfr-scope", ".core.cfr-scope", ".als");
 
     @Parameterized.Parameters(name = "{0} {1}")
@@ -97,16 +97,52 @@ public class FrozenCommandConformanceTest {
             Path file = work.resolve(base + suffix);
             String actual = Files.exists(file) ? normalize(Files.readString(file), work) : null;
             String reference = expected.getProperty("artifact" + suffix);
+            if (mode.equals("alloy") && suffix.equals(".als"))
+                reference = StaticFinalityReference.corrected(name, reference);
             if (mode.equals("alloy") && name.equals("parent_of_top_level.cfr") && suffix.equals(".als")) {
                 // Parentheses around an atomic relation do not change its Alloy meaning.
                 reference = reference.replaceAll("\\((alive_\\w+)\\)", "$1");
                 actual = actual.replaceAll("\\((alive_\\w+)\\)", "$1");
             }
-            assertEquals(suffix, reference, actual);
+            if (mode.equals("alloy") && name.equals("let_binding.cfr") && suffix.equals(".als")) {
+                // #201: native Alloy let shares same-state expressions. The original
+                // Haskell capture remains intact; this intentional difference has
+                // cross-backend semantic coverage in LetBackendConformanceTest.
+                try (var golden = getClass().getResourceAsStream("/alloy-let/let_binding.als")) {
+                    assertNotNull("Missing optimized let golden", golden);
+                    reference = new String(golden.readAllBytes(), StandardCharsets.UTF_8);
+                }
+            }
+            if (mode.equals("alloy") && name.equals("mergeExpAndSetExpAlloy.cfr") && suffix.equals(".als")) {
+                reference = ReferenceTargetTest.correctedAlloyReference(reference);
+            }
+            if (mode.equals("alloy") && suffix.equals(".als")) {
+                reference = appendRecursiveContainmentAcyclicity(name, reference);
+            }
+            assertEquals(suffix, ParentNavigationTest.correctedReference(name, reference), actual);
         }
     }
 
-    private static String normalize(String text, Path work) {
+    /**
+     * #349: recursive containment SCCs now emit an acyclicity fact so Alloy
+     * cannot satisfy models with disconnected containment cycles.
+     */
+    private static String appendRecursiveContainmentAcyclicity(String name, String reference) {
+        if (reference == null) {
+            return null;
+        }
+        return switch (name) {
+            case "mutually_recursive_abstract_clafers.cfr" ->
+                    reference + "fact { always (no (iden & ^(@r_b + @r_a))) }\n";
+            case "nested_clafer_extends_enclosing_abstract.cfr" ->
+                    reference + "fact { always (no (iden & ^@r_p)) }\n";
+            case "umlcd_model.cfr" ->
+                    reference + "fact { always (no (iden & ^@r_qualifier)) }\n";
+            default -> reference;
+        };
+    }
+
+    static String normalize(String text, Path work) {
         return text.replace("\r\n", "\n").replace(work.toString() + java.io.File.separator, "")
                 .replace(work.toString().replace('\\', '/') + "/", "");
     }

@@ -19,6 +19,7 @@ import org.clafer.ir.IrOffset;
 import org.clafer.ir.IrOr;
 import org.clafer.ir.IrRewriter;
 import org.clafer.ir.IrSetExpr;
+import org.clafer.ir.IrUtil;
 import org.clafer.ir.Irs;
 import static org.clafer.ir.Irs.add;
 import static org.clafer.ir.Irs.and;
@@ -197,6 +198,9 @@ public class Optimizer {
      */
     private static IrBoolExpr optimizeLoneCompare(IrBoolExpr antecedent, Compare compare) {
         IrIntExpr left = compare.left;
+        if (!Irs.hasRepresentableIntSpan(left) || !IrUtil.isAlwaysDefined(left)) {
+            return null;
+        }
         IrCompare.Op op = compare.op;
         IrIntExpr right = compare.right;
         Domain domain = left.getDomain();
@@ -255,19 +259,31 @@ public class Optimizer {
      */
     private static IrBoolExpr optimizeOrCompare(IrBoolExpr antecedent, Compare compare) {
         IrIntExpr left = compare.left;
+        if (!Irs.hasRepresentableIntSpan(left) || !IrUtil.isAlwaysDefined(left)) {
+            return null;
+        }
         IrCompare.Op op = compare.op;
         IrIntExpr right = compare.right;
         Domain domain = left.getDomain();
         if (right.isConstant()) {
             int constant = right.getLowBound();
             if (constant == domain.getHighBound()) {
-                int span = constant - domain.getLowBound();
+                long spanLong = (long) constant - domain.getLowBound();
+                if (spanLong <= 0 || spanLong >= Integer.MAX_VALUE) {
+                    return null;
+                }
+                int span = (int) spanLong;
                 switch (op) {
                     case Equal:
                         if (domain.size() == 2) {
                             // Optimize antecedent || (left == max) to
                             // antecedent + left > min
                             return greaterThan(add(antecedent, left), domain.getLowBound());
+                        }
+                        if (IrUtil.containsWideMul(antecedent)) {
+                            // Keep IrOr intact when antecedent involves a wide IrMul so FBBT
+                            // constructive disjunction can narrow `left` from both branches.
+                            return null;
                         }
                         // Optimize antecedent || (left == max) to
                         // left >= max - span * antecedent
@@ -283,13 +299,22 @@ public class Optimizer {
                         return lessThanEqual(left, sub(constant, not(antecedent)));
                 }
             } else if (constant == left.getLowBound()) {
-                int span = left.getHighBound() - constant;
+                long spanLong = (long) left.getHighBound() - constant;
+                if (spanLong <= 0 || spanLong >= Integer.MAX_VALUE) {
+                    return null;
+                }
+                int span = (int) spanLong;
                 switch (op) {
                     case Equal:
                         if (domain.size() == 2) {
                             // Optimize antecedent || (left == min) to
                             // antecedent > left - max
                             return greaterThan(antecedent, sub(left, domain.getHighBound()));
+                        }
+                        if (IrUtil.containsWideMul(antecedent)) {
+                            // Keep IrOr intact when antecedent involves a wide IrMul so FBBT
+                            // constructive disjunction can narrow `left` from both branches.
+                            return null;
                         }
                         // Optimize antecedent || (left == min) to
                         // left <= min + span * antecedent
@@ -320,7 +345,10 @@ public class Optimizer {
         IrIntExpr left2 = compare2.left;
         IrCompare.Op op2 = compare2.op;
         IrIntExpr right2 = compare2.right;
-        if (IrCompare.Op.Equal.equals(op1) && IrCompare.Op.Equal.equals(op2) && left1.equals(left2)) {
+        if (IrCompare.Op.Equal.equals(op1) && IrCompare.Op.Equal.equals(op2) && left1.equals(left2)
+                && Irs.hasRepresentableIntSpan(right1) && Irs.hasRepresentableIntSpan(right2)
+                && IrUtil.isAlwaysDefined(left1)
+                && IrUtil.isAlwaysDefined(right1) && IrUtil.isAlwaysDefined(right2)) {
             return equal(left1, ternary(condition, right1, right2));
         }
         return null;
@@ -328,12 +356,19 @@ public class Optimizer {
 
     private static IrBoolExpr optimizeIfOnlyIfCompare(IrBoolExpr reify, Compare compare) {
         IrIntExpr left = compare.left;
+        if (!Irs.hasRepresentableIntSpan(left) || !IrUtil.isAlwaysDefined(left)) {
+            return null;
+        }
         IrCompare.Op op = compare.op;
         IrIntExpr right = compare.right;
         if (right.isConstant()) {
             int constant = right.getLowBound();
             if (constant == left.getHighBound()) {
-                int span = constant - left.getLowBound();
+                long spanLong = (long) constant - left.getLowBound();
+                if (spanLong <= 0 || spanLong >= Integer.MAX_VALUE) {
+                    return null;
+                }
+                int span = (int) spanLong;
                 switch (op) {
                     case Equal:
                         if (left.getDomain().size() == 2) {
@@ -359,7 +394,11 @@ public class Optimizer {
                                 greaterThanEqual(left, sub(constant, mul(span, reify, boundDomain(0, span)))));
                 }
             } else if (constant == left.getLowBound()) {
-                int span = left.getHighBound() - constant;
+                long spanLong = (long) left.getHighBound() - constant;
+                if (spanLong <= 0 || spanLong >= Integer.MAX_VALUE) {
+                    return null;
+                }
+                int span = (int) spanLong;
                 switch (op) {
                     case Equal:
                         if (left.getDomain().size() == 2) {

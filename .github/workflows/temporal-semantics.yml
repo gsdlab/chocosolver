@@ -36,18 +36,21 @@ jobs:
             if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 15))"; fi
           done
           exit 1
-      - name: Install nuXmv for academic semantic verification
+      - name: Install NuSMV
+        # FBK's download pages reject automated clients, so this is FBK's own Linux
+        # binary as repackaged in the CoLoMoTo conda channel, pinned by its checksum.
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxml2
-          curl --fail --location --retry 3 --output "$RUNNER_TEMP/nuxmv.tar.xz" https://nuxmv.fbk.eu/downloads/2.2.0/nuXmv-2.2.0-linux64.tar.xz
-          echo "d31709895ae2d7737e1e3c59eec9442c76527d2273380eaff6f3aea8cce9f946  $RUNNER_TEMP/nuxmv.tar.xz" | sha256sum --check
-          tar -xJf "$RUNNER_TEMP/nuxmv.tar.xz" -C "$RUNNER_TEMP"
+          sudo apt-get install -y unzip zstd
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/nusmv.conda" https://conda.anaconda.org/colomoto/linux-64/nusmv-2.7.0-0.conda
+          echo "563045585ad47e2faae91cbbf3940858e2daadcc75e6455361d8f766cdcdacfd  $RUNNER_TEMP/nusmv.conda" | sha256sum --check
+          mkdir "$RUNNER_TEMP/nusmv"
+          unzip -p "$RUNNER_TEMP/nusmv.conda" pkg-nusmv-2.7.0-0.tar.zst | tar --zstd -xf - -C "$RUNNER_TEMP/nusmv"
       - name: Prove Java temporal expansions with Haskell blocked
         run: |
           python3 ci/temporal_semantics.py \
-            --jar frontend/target/clafer-frontend-0.6.1-jar-with-dependencies.jar \
-            --nuxmv "$RUNNER_TEMP/nuXmv-2.2.0-linux64/usr/local/bin/nuXmv" \
+            --jar frontend/target/clafer-frontend-0.7.0-jar-with-dependencies.jar \
+            --nusmv "$RUNNER_TEMP/nusmv/bin/NuSMV" \
             --keep target/temporal-semantics
       - name: Save formulas and counterexamples
         if: always()

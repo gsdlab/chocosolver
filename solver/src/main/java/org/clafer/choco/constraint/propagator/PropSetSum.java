@@ -99,28 +99,31 @@ public class PropSetSum extends Propagator<Variable> {
             int[] smallest = triple.getSnd();
             int[] largest = triple.getThd();
 
-            int kerSum = Util.sum(ker);
-            int low = kerSum;
+            long kerSum = 0;
+            for (int k : ker) {
+                kerSum += k;
+            }
+            long low = kerSum;
             int lowEnd;
-            int lowCandidate = 0; // Remove this value when adding another.
+            long lowCandidate = 0; // Remove this value when adding another.
             for (lowEnd = 0; lowEnd < ubEnd; lowEnd++) {
                 int val = smallest[lowEnd];
                 if (!(lowEnd < lbEnd || val < 0)) {
                     // Still room left. Don't remove lowCandidate if it's negative.
-                    lowCandidate = Math.max(lowCandidate, 0);
+                    lowCandidate = Math.max(lowCandidate, 0L);
                     break;
                 }
                 lowCandidate = val;
                 low += val;
             }
-            int high = kerSum;
+            long high = kerSum;
             int highStart;
-            int highCandidate = 0; // Remove this value when adding another.
+            long highCandidate = 0; // Remove this value when adding another.
             for (highStart = 0; highStart < ubEnd; highStart++) {
                 int val = largest[highStart];
                 if (!(highStart < lbEnd || val > 0)) {
                     // Still room left. Don't remove highCandidate if it's positive.
-                    highCandidate = Math.min(highCandidate, 0);
+                    highCandidate = Math.min(highCandidate, 0L);
                     break;
                 }
                 highCandidate = val;
@@ -140,14 +143,14 @@ public class PropSetSum extends Propagator<Variable> {
                 int i = iter.nextInt();
                 if (!Util.in(i, ker)) {
                     if (index >= lowEnd) {
-                        int val = low + i - lowCandidate;
+                        long val = low + i - lowCandidate;
                         // Adding i will never be under the upper bound.
                         if (val > ub) {
                             changed |= set.remove(i, this);
                         }
                     }
                     if (index < highStart) {
-                        int val = high + i - highCandidate;
+                        long val = high + i - highCandidate;
                         // Adding i will never be over the lower bound.
                         if (val < lb) {
                             changed |= set.remove(i, this);
@@ -167,8 +170,8 @@ public class PropSetSum extends Propagator<Variable> {
             return ESat.FALSE;
         }
         int[] ker = PropUtil.iterateKer(set);
-        int low = 0;
-        int high = 0;
+        long low = 0;
+        long high = 0;
         // The number of elements seen in env but not in ker.
         int index = 0;
         int lowEnd = Math.max(setCard.getLB(), envSize) - kerSize;

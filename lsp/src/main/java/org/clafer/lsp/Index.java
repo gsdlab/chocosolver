@@ -40,9 +40,9 @@ final class Index {
 
     /**
      * @param declaration the local where it is declared, in this document
-     * @param declaredBy the quantifier or {@code let} that declares it
+     * @param declaredBy the quantifier, {@code let}, {@code for} loop, or parameterized clafer that declares it
      */
-    record Local(Syntax.Ident declaration, Syntax.Exp declaredBy) implements Target {
+    record Local(Syntax.Ident declaration, Syntax.Node declaredBy) implements Target {
     }
 
     /**
@@ -72,6 +72,11 @@ final class Index {
      * The clafers of this document's tree, in pre-order.
      */
     private final List<Syntax.Clafer> syntaxClafers = new ArrayList<>();
+    private final List<Syntax.Ident> relationalCalls = new ArrayList<>();
+
+    private static boolean isRelationalCall(String name) {
+        return name.equals("inverse") || name.equals("closure") || name.equals("rclosure");
+    }
 
     /**
      * @param uri the document's URI
@@ -154,13 +159,22 @@ final class Index {
         for (Occurrence o : occurrences) {
             SourceSpan s = o.span();
             if (o.file() == self && s.line() == lc[0] && s.column() <= lc[1] && lc[1] <= s.endColumn()) {
-                // the name of a clafer use, `A, declares a clafer and names its super: it is the super's
-                if (found == null || (found.declaration() && !o.declaration())) {
+                // prefer narrower spans (e.g., index variable inside `a[i]`), and for equal spans
+                // prefer non-declaration (`A declares a clafer and names its super: it is the super's)
+                if (found == null || isNarrower(s, found.span())
+                        || (s.equals(found.span()) && found.declaration() && !o.declaration())) {
                     found = o;
                 }
             }
         }
         return Optional.ofNullable(found);
+    }
+
+    private static boolean isNarrower(SourceSpan a, SourceSpan b) {
+        if (a.line() != b.line() || a.endLine() != b.endLine()) {
+            return (a.endLine() - a.line()) < (b.endLine() - b.line());
+        }
+        return (a.endColumn() - a.column()) < (b.endColumn() - b.column());
     }
 
     /**
@@ -174,7 +188,22 @@ final class Index {
      * @return the range of the name at a position
      */
     Optional<Range> rangeAt(Position position) {
-        return at(position).map(o -> self.positions().toLsp(o.span()));
+        Optional<Range> direct = at(position).map(o -> self.positions().toLsp(o.span()));
+        if (direct.isPresent()) {
+            return direct;
+        }
+        return relationalCallAt(position).map(id -> self.positions().toLsp(id.span()));
+    }
+
+    private Optional<Syntax.Ident> relationalCallAt(Position position) {
+        int[] lc = self.positions().fromLsp(position);
+        for (Syntax.Ident id : relationalCalls) {
+            SourceSpan s = id.span();
+            if (s.line() == lc[0] && s.column() <= lc[1] && lc[1] <= s.endColumn()) {
+                return Optional.of(id);
+            }
+        }
+        return Optional.empty();
     }
 
     /**
@@ -224,17 +253,34 @@ final class Index {
         return locations;
     }
 
-    private static boolean same(Target a, Target b) {
-        return a instanceof Clafer ca && b instanceof Clafer cb ? ca.symbol() == cb.symbol() : a.equals(b);
+    private boolean same(Target a, Target b) {
+        if (a instanceof Clafer ca && b instanceof Clafer cb) {
+            if (ca.symbol() == cb.symbol()) {
+                return true;
+            }
+            Occurrence da = declarations.get(ca.symbol());
+            Occurrence db = declarations.get(cb.symbol());
+            return da != null && db != null && da.file() == db.file() && da.span().equals(db.span());
+        }
+        return a.equals(b);
     }
 
     /**
      * @return the hover text of the name at a position, in Markdown
      */
     Optional<String> hover(Position position) {
-        return targetAt(position).map(t -> switch (t) {
+        Optional<String> targetHover = targetAt(position).map(t -> switch (t) {
             case Clafer c -> hover(c.symbol());
             case Local l -> "```clafer\n" + localText(l) + "\n```\nlocal";
+        });
+        if (targetHover.isPresent()) {
+            return targetHover;
+        }
+        return relationalCallAt(position).map(id -> switch (id.text()) {
+            case "inverse" -> "```clafer\ninverse(r)\n```\nRelational inverse of binary relation `r` (flips domain and range).";
+            case "closure" -> "```clafer\nclosure(r)\n```\nTransitive closure of binary relation `r` (one or more steps).";
+            case "rclosure" -> "```clafer\nrclosure(r)\n```\nReflexive transitive closure of binary relation `r` (zero or more steps).";
+            default -> "";
         });
     }
 
@@ -301,8 +347,14 @@ final class Index {
     private String localText(Local l) {
         Positions p = self.positions();
         return switch (l.declaredBy()) {
+            case Syntax.IndexFold f -> f.kind().syntax() + " " + l.declaration().text() + " in "
+                    + text(p, f.low().span()) + ".." + text(p, f.high().span());
+            case Syntax.FilteredAggregate a -> l.declaration().text() + " : " + text(p, a.domain().span());
             case Syntax.Quantified q -> l.declaration().text() + " : " + text(p, q.decl().exp().span());
             case Syntax.Let let -> "let " + l.declaration().text() + " = " + text(p, let.value().span());
+            case Syntax.ForLoop fl -> "for " + l.declaration().text() + " in "
+                    + text(p, fl.low().span()) + ".." + text(p, fl.high().span());
+            case Syntax.Clafer c -> "parameter " + l.declaration().text() + " of " + c.name().text();
             default -> l.declaration().text();
         };
     }
@@ -384,7 +436,6 @@ final class Index {
                         }
                     }
                 }
-                break;
             }
         }
         return out;
@@ -437,14 +488,16 @@ final class Index {
     }
 
     private static final java.util.regex.Pattern AfterDot = java.util.regex.Pattern.compile(
-            "([A-Za-z_\\u00C0-\\u00FF][A-Za-z0-9_'\\u00C0-\\u00FF]*)\\s*\\.\\s*[A-Za-z0-9_'\\u00C0-\\u00FF]*$");
+            "([A-Za-z_\\u00C0-\\u00FF][A-Za-z0-9_'\\u00C0-\\u00FF]*)"
+                    + "(?:\\s*(?:\\[[^\\[\\]]*\\]|<(?:[^<>]|<[^<>]*>)*>))*"
+                    + "\\s*\\.\\s*[A-Za-z0-9_'\\u00C0-\\u00FF]*$");
 
     /**
      * The words that start or join expressions and declarations, which
      * completion offers outside a path.
      */
     private static final List<String> Keywords = List.of(
-            "abstract", "all", "assert", "disj", "else", "enum", "if", "in", "let", "lone", "max", "min",
+            "abstract", "all", "assert", "disj", "else", "enum", "for", "if", "in", "let", "lone", "max", "min",
             "mux", "no", "not", "one", "opt", "or", "product", "some", "sum", "then", "xor");
 
     /**
@@ -491,8 +544,9 @@ final class Index {
             boolean refs = false;
             for (ClaferSymbol c : of) {
                 for (ClaferSymbol child : members(c)) {
-                    if (seen.add(child.name())) {
-                        items.add(new Completion(child.name(), org.eclipse.lsp4j.CompletionItemKind.Field,
+                    String label = known.sourceName(child);
+                    if (seen.add(label)) {
+                        items.add(new Completion(label, org.eclipse.lsp4j.CompletionItemKind.Field,
                                 known.declarationLine(child), 0));
                     }
                 }
@@ -503,6 +557,12 @@ final class Index {
             }
             if (!of.isEmpty()) {
                 items.add(new Completion("parent", org.eclipse.lsp4j.CompletionItemKind.Keyword, "the parent", 1));
+                items.add(new Completion("inverse", org.eclipse.lsp4j.CompletionItemKind.Function,
+                        "inverse(r) — relational inverse", 2));
+                items.add(new Completion("closure", org.eclipse.lsp4j.CompletionItemKind.Function,
+                        "closure(r) — transitive closure", 2));
+                items.add(new Completion("rclosure", org.eclipse.lsp4j.CompletionItemKind.Function,
+                        "rclosure(r) — reflexive transitive closure", 2));
             }
             return items;
         }
@@ -538,6 +598,18 @@ final class Index {
             if (seen.add(k)) {
                 items.add(new Completion(k, org.eclipse.lsp4j.CompletionItemKind.Keyword, null, 4));
             }
+        }
+        if (seen.add("inverse")) {
+            items.add(new Completion("inverse", org.eclipse.lsp4j.CompletionItemKind.Function,
+                    "inverse(r) — relational inverse", 4));
+        }
+        if (seen.add("closure")) {
+            items.add(new Completion("closure", org.eclipse.lsp4j.CompletionItemKind.Function,
+                    "closure(r) — transitive closure", 4));
+        }
+        if (seen.add("rclosure")) {
+            items.add(new Completion("rclosure", org.eclipse.lsp4j.CompletionItemKind.Function,
+                    "rclosure(r) — reflexive transitive closure", 4));
         }
         return items;
     }
@@ -602,8 +674,26 @@ final class Index {
                 && q.decl().exp() instanceof Syntax.ClaferId id) {
             name = id.name().path().get(id.name().path().size() - 1).text();
         }
+        if (t.isPresent() && t.get() instanceof Local l && l.declaredBy() instanceof Syntax.FilteredAggregate a
+                && a.domain() instanceof Syntax.ClaferId id) {
+            name = id.name().path().getLast().text();
+        }
         String n = name;
-        return known.clafers.stream().filter(c -> c.name().equals(n)).toList();
+        List<ClaferSymbol> direct = known.clafers.stream().filter(c -> c.name().equals(n)).toList();
+        if (!direct.isEmpty()) {
+            return direct;
+        }
+        return known.clafers.stream().filter(c -> known.sourceName(c).equals(n)).toList();
+    }
+
+    private String sourceName(ClaferSymbol c) {
+        if (c.declaration() instanceof Syntax.Clafer) {
+            String w = written(c.nameSpan());
+            if (!w.isEmpty() && !w.equals("?") && w.matches("[A-Za-z_\\u00C0-\\u00FF][A-Za-z0-9_'\\u00C0-\\u00FF]*")) {
+                return w;
+            }
+        }
+        return c.name();
     }
 
     /**
@@ -664,23 +754,77 @@ final class Index {
                 }
                 case Syntax.Clafer c -> {
                     syntaxClafers.add(c);
+                    c.groupCard().ifPresent(this::gcard);
+                    int mark = scope.size();
+                    SourceSpan paramScope = new SourceSpan(
+                            c.name().span().line(), c.name().span().column(),
+                            c.span().endLine(), c.span().endColumn());
+                    for (Syntax.Ident param : c.typeParams()) {
+                        declare(param, c, paramScope);
+                    }
+                    c.dimensions().forEach(this::exp);
                     c.superClafer().ifPresent(s -> exp(s.exp()));
                     c.reference().ifPresent(r -> exp(r.exp()));
+                    c.card().ifPresent(this::card);
                     c.init().ifPresent(i -> exp(i.exp()));
                     c.transition().ifPresent(t -> {
                         t.arrow().guard().ifPresent(this::exp);
                         exp(t.exp());
                     });
                     c.elements().ifPresent(es -> es.elements().forEach(this::declaration));
+                    unwind(mark);
                 }
-                case Syntax.ClaferUse u -> u.elements().ifPresent(es -> es.elements().forEach(this::declaration));
+                case Syntax.ClaferUse u -> {
+                    if (u.name().path().size() == 1) {
+                        Syntax.Ident name = u.name().path().get(0);
+                        for (int i = scope.size() - 1; i >= 0; i--) {
+                            if (scope.get(i).declaration().text().equals(name.text())) {
+                                occurrences.removeIf(o -> o.file() == self && !o.declaration()
+                                        && o.span().equals(name.span()));
+                                occurrences.add(new Occurrence(self, name.span(), scope.get(i), false));
+                                break;
+                            }
+                        }
+                    }
+                    u.card().ifPresent(this::card);
+                    u.elements().ifPresent(es -> es.elements().forEach(this::declaration));
+                }
+                case Syntax.ForLoop fl -> {
+                    exp(fl.low());
+                    exp(fl.high());
+                    int mark = scope.size();
+                    declare(fl.var(), fl, fl.elements().span());
+                    fl.elements().elements().forEach(this::declaration);
+                    unwind(mark);
+                }
+                case Syntax.StaticIf si -> {
+                    exp(si.condition());
+                    si.thenElements().elements().forEach(this::declaration);
+                    si.elseElements().ifPresent(es -> es.elements().forEach(this::declaration));
+                }
                 case Syntax.Constraint c -> c.exps().forEach(this::exp);
                 case Syntax.Assertion a -> a.exps().forEach(this::exp);
                 case Syntax.Goal g -> g.exps().forEach(this::exp);
             }
         }
 
-        private void declare(Syntax.Ident ident, Syntax.Exp by, SourceSpan scopeSpan) {
+        private void card(Syntax.Card c) {
+            if (c instanceof Syntax.CardExp ce) {
+                exp(ce.exp());
+            } else if (c instanceof Syntax.NCardExp ne) {
+                exp(ne.low());
+                ne.high().ifPresent(this::exp);
+            }
+        }
+
+        private void gcard(Syntax.GCard g) {
+            if (g instanceof Syntax.NCardExp ne) {
+                exp(ne.low());
+                ne.high().ifPresent(this::exp);
+            }
+        }
+
+        private void declare(Syntax.Ident ident, Syntax.Node by, SourceSpan scopeSpan) {
             Local l = new Local(ident, by);
             localScopes.put(l, scopeSpan);
             occurrences.add(new Occurrence(self, ident.span(), l, true));
@@ -689,6 +833,21 @@ final class Index {
 
         private void exp(Syntax.Exp e) {
             switch (e) {
+                case Syntax.IndexFold f -> {
+                    exp(f.low()); exp(f.high());
+                    int mark = scope.size();
+                    declare(f.local(), f, f.body().span());
+                    exp(f.body());
+                    unwind(mark);
+                }
+                case Syntax.FilteredAggregate a -> {
+                    exp(a.domain());
+                    int mark = scope.size();
+                    declare(a.local(), a, new SourceSpan(a.filter().span().line(), a.filter().span().column(),
+                            a.body().span().endLine(), a.body().span().endColumn()));
+                    exp(a.filter()); exp(a.body());
+                    unwind(mark);
+                }
                 case Syntax.Quantified q -> {
                     exp(q.decl().exp());
                     int mark = scope.size();
@@ -743,6 +902,25 @@ final class Index {
                 }
                 case Syntax.Unary u -> exp(u.exp());
                 case Syntax.QuantExp q -> exp(q.exp());
+                case Syntax.IndexExp ix -> {
+                    exp(ix.target());
+                    switch (ix.arg()) {
+                        case Syntax.IndexAll a -> {
+                        }
+                        case Syntax.IndexSingle s -> exp(s.index());
+                        case Syntax.IndexRange r -> {
+                            exp(r.low());
+                            exp(r.high());
+                        }
+                    }
+                }
+                case Syntax.TemplateApp t -> t.args().forEach(this::exp);
+                case Syntax.Call c -> {
+                    if (isRelationalCall(c.function().text())) {
+                        relationalCalls.add(c.function());
+                    }
+                    c.args().forEach(this::exp);
+                }
                 case Syntax.Literal l -> {
                 }
             }

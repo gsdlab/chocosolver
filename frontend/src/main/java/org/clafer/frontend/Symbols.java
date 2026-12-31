@@ -1,5 +1,6 @@
 package org.clafer.frontend;
 
+import java.math.BigInteger;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -28,6 +29,7 @@ import org.clafer.frontend.Syntax.Exp;
 import org.clafer.frontend.Syntax.GroupKeyword;
 import org.clafer.frontend.Syntax.Ident;
 import org.clafer.frontend.Syntax.Literal;
+import org.clafer.frontend.Syntax.LiteralKind;
 import org.clafer.frontend.Syntax.Model;
 import org.clafer.frontend.Syntax.NCard;
 import org.clafer.frontend.Syntax.Node;
@@ -303,15 +305,15 @@ public final class Symbols {
         }
 
         /**
-         * @return whether it is initial, as written or as its super is
-         * written
+         * @return whether it is initial, as written or inherited from any
+         * ancestor
          */
         public boolean isInitial() {
             return initial || inheritsInitial;
         }
 
         /**
-         * @return whether it is final, as written or as its super is written
+         * @return whether it is final, as written or inherited from any ancestor
          */
         public boolean isFinal() {
             return isFinal || inheritsFinal;
@@ -363,6 +365,10 @@ public final class Symbols {
     }
 
     static final Set<String> Primitives = Set.of("string", "int", "integer", "decimal", "double", "real");
+
+    static boolean isPrimitive(String name) {
+        return Primitives.contains(name) || BitVec.isTypeName(name);
+    }
     private static final Set<String> Specials = Set.of("this", "parent", "dref", "root", "children", "noclafer");
 
     /**
@@ -461,7 +467,8 @@ public final class Symbols {
 
         private void declareClafer(Clafer c, ClaferSymbol parent) {
             Optional<Interval> writtenCard = c.card().flatMap(this::card);
-            Optional<Syntax.Reference> reference = c.reference();
+            Optional<Syntax.Reference> reference = c.reference().map(r ->
+                    new Syntax.Reference(r.span(), r.bag(), foldReferenceTarget(r.exp())));
             Optional<Exp> superExp = c.superClafer().map(Syntax.Super::exp);
             Optional<InitKind> init = c.init().map(i -> switch (i.how()) {
                 case Constant -> InitKind.FIXED;
@@ -476,7 +483,7 @@ public final class Symbols {
                 init = Optional.of(InitKind.FIXED);
             }
             // a primitive super, `: integer`, is a reference
-            if (superExp.isPresent() && superName(superExp.get()).filter(Primitives::contains).isPresent()) {
+            if (superExp.isPresent() && superName(superExp.get()).filter(Symbols::isPrimitive).isPresent()) {
                 if (reference.isPresent()) {
                     error(superExp.get().span(), "A clafer with a reference cannot have a primitive type as its super: "
                             + superName(superExp.get()).get());
@@ -540,6 +547,8 @@ public final class Symbols {
                 });
                 case CardNum n -> number(n.span(), n.number()).map(k -> new Interval(k, k));
                 case NCard n -> interval(n);
+                case Syntax.CardExp e -> Optional.empty();
+                case Syntax.NCardExp n -> Optional.empty();
             };
         }
 
@@ -552,6 +561,7 @@ public final class Symbols {
                     default -> Interval.Any;
                 }));
                 case NCard n -> interval(n).map(i -> new GroupCard(false, i));
+                case Syntax.NCardExp n -> Optional.empty();
             };
         }
 
@@ -571,10 +581,52 @@ public final class Symbols {
         }
 
         /**
+         * Adapted from Frank Zeyda's Sigil-Logic/clafer a13f1a4 and 08cf2c5.
+         * Normalize before constant-initializer recognition and name navigation.
+         * BigInteger avoids introducing overflow while folding integer targets.
+         */
+        private static Exp foldReferenceTarget(Exp exp) {
+            if (exp instanceof Unary u) {
+                Exp operand = foldReferenceTarget(u.exp());
+                if (u.op() == UnaryOp.Minus && operand instanceof Literal l && l.kind() != LiteralKind.Str) {
+                    String value = l.text().startsWith("-") ? l.text().substring(1) : "-" + l.text();
+                    return new Literal(u.span(), l.kind(), value);
+                }
+                return new Unary(u.span(), u.op(), operand);
+            }
+            if (exp instanceof Binary b) {
+                Exp left = foldReferenceTarget(b.left()), right = foldReferenceTarget(b.right());
+                if (left instanceof Literal a && a.kind() == LiteralKind.Int
+                        && right instanceof Literal z && z.kind() == LiteralKind.Int) {
+                    BigInteger x = BitVec.parseIntegerLiteral(a.text()), y = BitVec.parseIntegerLiteral(z.text());
+                    BigInteger value = switch (b.op()) {
+                        case Add -> x.add(y);
+                        case Sub -> x.subtract(y);
+                        case Mul -> x.multiply(y);
+                        case Div -> y.signum() == 0 ? null : x.divide(y);
+                        case Rem -> y.signum() == 0 ? null : x.remainder(y);
+                        default -> null;
+                    };
+                    if (value != null) return new Literal(b.span(), LiteralKind.Int, value.toString());
+                }
+                return new Binary(b.span(), b.op(), left, right);
+            }
+            return exp;
+        }
+
+        /**
          * The type of a constant as a reference's target, as the desugarer's
          * {@code constantType}: a real literal, {@code 3.14}, is a decimal.
          */
         private static Optional<String> constantType(Exp exp) {
+            if (exp instanceof Syntax.Call call && BitVec.isTypeName(call.function().text())
+                    && call.args().size() == 1) {
+                Exp arg = call.args().get(0);
+                Exp inner = arg instanceof Unary u && u.op() == UnaryOp.Minus ? u.exp() : arg;
+                if (inner instanceof Literal l && l.kind() == LiteralKind.Int) {
+                    return Optional.of(call.function().text());
+                }
+            }
             Exp e = exp instanceof Unary u && u.op() == UnaryOp.Minus ? u.exp() : exp;
             if (e instanceof Literal l) {
                 return Optional.of(switch (l.kind()) {
@@ -690,8 +742,9 @@ public final class Symbols {
                 };
                 c.superResolved = true;
                 if (c.superClafer != null) {
-                    c.inheritsInitial = c.superClafer.initial;
-                    c.inheritsFinal = c.superClafer.isFinal;
+                    resolveSuper(c.superClafer);
+                    c.inheritsInitial = c.superClafer.isInitial();
+                    c.inheritsFinal = c.superClafer.isFinal();
                 }
                 return c.superClafer;
             } finally {
@@ -870,6 +923,30 @@ public final class Symbols {
             c.referenceIds = leaves.stream().map(t -> t.clafer().map(ClaferSymbol::uid).orElseGet(() -> t.primitive().get()))
                     .toList();
             Optional<Type> type = setExp ? setExpType(leaves) : leaves.size() == 1 ? Optional.of(leaves.get(0)) : Optional.empty();
+            if (setExp && type.isEmpty()
+                    && leaves.stream().anyMatch(t -> t.primitive().filter(BitVec::isTypeName).isPresent())) {
+                Set<String> bvTypes = new java.util.LinkedHashSet<>();
+                Set<String> otherTypes = new java.util.LinkedHashSet<>();
+                for (Type leaf : leaves) {
+                    if (leaf.primitive().isPresent()) {
+                        String p = leaf.primitive().get();
+                        if (BitVec.isTypeName(p)) {
+                            bvTypes.add(p);
+                        } else {
+                            otherTypes.add(p);
+                        }
+                    } else if (leaf.clafer().isPresent()) {
+                        otherTypes.add(leaf.clafer().get().uid());
+                    }
+                }
+                if (bvTypes.size() > 1) {
+                    error(target.span(), "Bitvector width mismatch in reference target: cannot combine "
+                            + String.join(" and ", bvTypes));
+                } else {
+                    error(target.span(), "Cannot combine bitvector " + bvTypes.iterator().next()
+                            + " with " + String.join(", ", otherTypes) + " in reference target");
+                }
+            }
             c.reference = new Reference(target.span(), isSet, target,
                     type.flatMap(Type::clafer), type.flatMap(Type::primitive));
         }
@@ -944,7 +1021,7 @@ public final class Symbols {
          */
         private Optional<Type> resolveFirst(ClaferSymbol c, ClaferId id) {
             String name = last(id);
-            if (Primitives.contains(name)) {
+            if (isPrimitive(name)) {
                 return Optional.of(Type.of(name));
             }
             if (Specials.contains(name)) {
@@ -1089,6 +1166,12 @@ public final class Symbols {
                 if (types.size() == 1) {
                     return Optional.of(Type.of(types.iterator().next()));
                 }
+                if (types.size() == 2 && types.contains("integer")) {
+                    String other = types.stream().filter(t -> !t.equals("integer")).findFirst().orElse("");
+                    if (BitVec.isTypeName(other)) {
+                        return Optional.of(Type.of(other));
+                    }
+                }
                 if (types.equals(Set.of("decimal", "integer"))) {
                     return Optional.of(Type.of("decimal"));
                 }
@@ -1205,11 +1288,52 @@ public final class Symbols {
                 if (!supersOfId(target).contains(superTarget)
                         && !((target.equals("integer") || target.equals("int")) && superTarget.equals("double"))) {
                     problem = "Improper target subtyping for clafer";
+                    String hint = decimalDoubleTargetHint(c.reference, target, superTarget);
+                    if (hint != null) {
+                        error(c.declaration.span(), problem + " '" + c.name() + "'\n" + hint);
+                        return;
+                    }
                 }
             }
             if (problem != null) {
                 error(c.declaration.span(), problem + " '" + c.name() + "'");
             }
+        }
+
+        private static String decimalDoubleTargetHint(Reference ref, String target, String superTarget) {
+            if (ref == null || ref.target() == null) {
+                return null;
+            }
+            if (target.equals("decimal") && superTarget.equals("double")) {
+                String lit = numericLiteral(ref.target(), LiteralKind.Real);
+                if (lit != null) {
+                    return "Hint: fixed-point literal '" + lit + "' has type 'decimal', whereas 'double' literals"
+                            + " require scientific notation (e.g., '" + lit + "e0').";
+                }
+            } else if (target.equals("double") && superTarget.equals("decimal")) {
+                String lit = numericLiteral(ref.target(), LiteralKind.Double);
+                if (lit != null) {
+                    String example = "10.0";
+                    try {
+                        example = Resolver.decimalExample(Double.parseDouble(lit));
+                    } catch (NumberFormatException ignored) {
+                    }
+                    return "Hint: scientific-notation literal '" + lit + "' has type 'double', whereas 'decimal'"
+                            + " literals omit the exponent (e.g., '" + example + "').";
+                }
+            }
+            return null;
+        }
+
+        private static String numericLiteral(Exp exp, LiteralKind kind) {
+            if (exp instanceof Literal l && l.kind() == kind) {
+                return l.text();
+            }
+            if (exp instanceof Unary u && u.op() == UnaryOp.Minus
+                    && u.exp() instanceof Literal l && l.kind() == kind) {
+                return "-" + l.text();
+            }
+            return null;
         }
 
         /**

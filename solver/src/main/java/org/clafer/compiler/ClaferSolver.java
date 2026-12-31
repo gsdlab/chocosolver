@@ -15,6 +15,7 @@ public class ClaferSolver implements ClaferSearch {
     private final Solver solver;
     private final ClaferSolutionMap solutionMap;
     private final boolean restartAfterEachSolution;
+    private ReferenceInstanceFilter instances;
     private int count = 0;
     private boolean more = true;
 
@@ -36,6 +37,12 @@ public class ClaferSolver implements ClaferSearch {
         this.restartAfterEachSolution = restartAfterEachSolution;
     }
 
+    ClaferSolver(Solver solver, ClaferSolutionMap solutionMap, boolean restartAfterEachSolution,
+            ReferenceInstanceFilter instances) {
+        this(solver, solutionMap, restartAfterEachSolution);
+        this.instances = instances;
+    }
+
     public ClaferSolutionMap getSolutionMap() {
         return solutionMap;
     }
@@ -45,20 +52,20 @@ public class ClaferSolver implements ClaferSearch {
         if (!more) {
             return false;
         }
-        if (restartAfterEachSolution) {
-            ResetKeepsLimits.reset(solver);
-            more &= solver.solve();
-        } else {
-            more &= solver.solve();
-        }
-        if (solver.isStopCriterionMet()) {
+        try {
+            do {
+                if (restartAfterEachSolution) ResetKeepsLimits.reset(solver);
+                more = solver.solve();
+                if (solver.isStopCriterionMet()) throw new ReachedLimitException();
+            } while (more && instances != null && !instances.add(solutionMap.getInstance()));
+            if (more) count++;
+            else if (instances != null) instances.clear();
+            return more;
+        } catch (ReachedLimitException e) {
             more = false;
-            throw new ReachedLimitException();
+            if (instances != null) instances.clear();
+            throw e;
         }
-        if (more) {
-            count++;
-        }
-        return more;
     }
 
     @Override

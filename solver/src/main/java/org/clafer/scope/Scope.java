@@ -87,6 +87,7 @@ public class Scope implements Scopable {
     private final Map<AstClafer, Integer> scopes;
     private final int defaultScope;
     private final int intLow, intHigh;
+    private final boolean intLowExplicit, intHighExplicit;
     private final Integer mulLow, mulHigh;
     private final int stringLength;
     private final char charLow, charHigh;
@@ -141,6 +142,18 @@ public class Scope implements Scopable {
     public Scope(Map<AstClafer, Integer> scopes, int defaultScope, int intLow, int intHigh,
             Integer mulLow, Integer mulHigh, int stringLength, char charLow, char charHigh,
             int decimalScale, BigDecimal decimalLow, BigDecimal decimalHigh) {
+        this(scopes, defaultScope, intLow, intHigh, true, true,
+                mulLow, mulHigh, stringLength, charLow, charHigh,
+                decimalScale, decimalLow, decimalHigh);
+    }
+
+    /**
+     * Construct a new scope with per-endpoint integer bound explicitness.
+     */
+    public Scope(Map<AstClafer, Integer> scopes, int defaultScope, int intLow, int intHigh,
+            boolean intLowExplicit, boolean intHighExplicit,
+            Integer mulLow, Integer mulHigh, int stringLength, char charLow, char charHigh,
+            int decimalScale, BigDecimal decimalLow, BigDecimal decimalHigh) {
         if (defaultScope <= 0) {
             throw new IllegalArgumentException("Default scope must be positive");
         }
@@ -177,6 +190,8 @@ public class Scope implements Scopable {
         this.defaultScope = defaultScope;
         this.intLow = intLow;
         this.intHigh = intHigh;
+        this.intLowExplicit = intLowExplicit;
+        this.intHighExplicit = intHighExplicit;
         this.mulLow = mulLow;
         this.mulHigh = mulHigh;
         this.stringLength = stringLength;
@@ -231,6 +246,22 @@ public class Scope implements Scopable {
      */
     public int getIntHigh() {
         return intHigh;
+    }
+
+    /**
+     * Returns whether {@link #getIntLow()} was explicitly specified by the user
+     * or scope configuration rather than inferred as a default.
+     */
+    public boolean isIntLowExplicit() {
+        return intLowExplicit;
+    }
+
+    /**
+     * Returns whether {@link #getIntHigh()} was explicitly specified by the user
+     * or scope configuration rather than inferred as a default.
+     */
+    public boolean isIntHighExplicit() {
+        return intHighExplicit;
     }
 
     /**
@@ -478,6 +509,7 @@ public class Scope implements Scopable {
      */
     public ScopeBuilder toBuilder() {
         return new ScopeBuilder(scopes, defaultScope, intLow, intHigh,
+                intLowExplicit, intHighExplicit,
                 mulLow, mulHigh, stringLength, charLow, charHigh,
                 decimalScale, decimalLowBound, decimalHighBound);
     }
@@ -490,6 +522,7 @@ public class Scope implements Scopable {
      */
     public Scope withScopes(Map<AstClafer, Integer> scopes) {
         return new Scope(scopes, defaultScope, intLow, intHigh,
+                intLowExplicit, intHighExplicit,
                 mulLow, mulHigh, stringLength, charLow, charHigh,
                 decimalScale, decimalLowBound, decimalHighBound);
     }

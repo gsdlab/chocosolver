@@ -52,11 +52,16 @@ public class GlobalCardAnalyzer implements Analyzer {
         return GraphUtil.computeStronglyConnectedComponents(dependency);
     }
 
+    private static Card primitiveCard(int low, int high) {
+        long size = (long) high - (long) low + 1;
+        return size >= Integer.MAX_VALUE ? new Card(0) : new Card(0, (int) size);
+    }
+
     @Override
     public Analysis analyze(Analysis analysis) {
         Map<AstClafer, Card> globalCardMap = new HashMap<>();
-        globalCardMap.put(IntType, new Card(0, analysis.getScope().getIntHigh() - analysis.getScope().getIntLow() + 1));
-        globalCardMap.put(DecimalType, new Card(0, analysis.getScope().getDecimalHigh() - analysis.getScope().getDecimalLow() + 1));
+        globalCardMap.put(IntType, primitiveCard(analysis.getScope().getIntLow(), analysis.getScope().getIntHigh()));
+        globalCardMap.put(DecimalType, primitiveCard(analysis.getScope().getDecimalLow(), analysis.getScope().getDecimalHigh()));
         List<Pair<AstClafer, Integer>> insufficientScopes = new ArrayList<>();
 
         // Step 1. Simple pass.
@@ -122,6 +127,9 @@ public class GlobalCardAnalyzer implements Analyzer {
             for (Entry<AstClafer, AstClafer> inverse : analysis.getInverseMap().entrySet()) {
                 model.arithm(lowCards.get(inverse.getKey()), "=", lowCards.get(inverse.getValue())).post();
                 model.arithm(highCards.get(inverse.getKey()), "=", highCards.get(inverse.getValue())).post();
+            }
+            for (FunctionalPartition partition : analysis.getPartitionMap().values()) {
+                model.arithm(highCards.get(partition.clafer()), "<=", highCards.get(partition.target())).post();
             }
             boolean feasible = true;
             try {
@@ -304,6 +312,11 @@ public class GlobalCardAnalyzer implements Analyzer {
                 return false;
             }
         }
+        for (FunctionalPartition partition : analysis.getPartitionMap().values()) {
+            if (vals.get(partition.clafer()) > vals.get(partition.target())) {
+                return false;
+            }
+        }
         return true;
     }
 
@@ -354,16 +367,29 @@ public class GlobalCardAnalyzer implements Analyzer {
                 parentGlobalCard = new Card(0, analysis.getScope(clafer.getParent()));
             }
         }
-        // Cap by scope
+        // Cap by scope and functional-partition target cardinality
         Card globalCard = parentGlobalCard.mult(getCard(clafer, analysis, globalCardMap));
         int scope = analysis.getScope(clafer);
+        int highCap = scope;
+        FunctionalPartition partition = analysis.getPartition(clafer);
+        if (partition != null) {
+            Card targetCard = globalCardMap.get(partition.target());
+            if (targetCard != null) {
+                highCap = Math.min(highCap, targetCard.getHigh());
+            }
+        }
+        int cappedHigh = Math.min(globalCard.getHigh(), highCap);
         if (scope < globalCard.getLow()) {
             insufficientScopes.add(new Pair<>(clafer, globalCard.getLow()));
-            globalCard = new Card(0, scope);
-        } else {
+            globalCard = new Card(0, cappedHigh);
+        } else if (globalCard.getLow() > cappedHigh) {
             globalCard = new Card(
                     globalCard.getLow(),
                     Math.min(globalCard.getHigh(), scope));
+        } else {
+            globalCard = new Card(
+                    globalCard.getLow(),
+                    cappedHigh);
         }
         globalCardMap.put(clafer, globalCard);
     }

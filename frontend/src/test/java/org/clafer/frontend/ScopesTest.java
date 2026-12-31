@@ -5,7 +5,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -122,5 +124,169 @@ public class ScopesTest {
         assertEquals(List.of("5:16: Name resolver: 'A' not found within paths:B\nin context of '\"B\"'"),
                 ToIr.toIr("A\n  b\n[some A\\b]\nB\n  [this.parent\\A = A]\n").messages());
         assertEquals(List.of(), ToIr.toIr("A\n  b\n[some A\\b]\n[some M\\A]\n").messages());
+    }
+
+    /**
+     * Regression tests for #347: cyclic containment/inheritance in
+     * {@code ScopeAnalysis.bounded} must not overflow the stack, while acyclic
+     * shared-parent dependencies and explicit abstract upper bounds stay bounded.
+     */
+    @Test
+    public void testRecursiveReferenceBoundedCycleGuard() {
+        // Exact #347 reproducer (optional reference and optional top-level subtype).
+        String optionalRecursive = """
+                abstract P
+                  D : P ?
+                    r -> P ?
+                B : P ?
+                """;
+        ToIr.Result optRes = ToIr.toIr(optionalRecursive);
+        assertEquals(List.of(), optRes.messages());
+        assertTrue(optRes.scopes().isPresent());
+
+        // Mandatory variant.
+        String mandatoryRecursive = """
+                abstract P
+                  D : P ?
+                    r -> P
+                B : P
+                """;
+        ToIr.Result mandRes = ToIr.toIr(mandatoryRecursive);
+        assertEquals(List.of(), mandRes.messages());
+        assertTrue(mandRes.scopes().isPresent());
+
+        // Mutual recursion across two abstract clafers.
+        String mutualRecursive = """
+                abstract P
+                  D : Q ?
+                    r -> P ?
+                abstract Q
+                  E : P ?
+                B : P ?
+                """;
+        ToIr.Result mutRes = ToIr.toIr(mutualRecursive);
+        assertEquals(List.of(), mutRes.messages());
+        assertTrue(mutRes.scopes().isPresent());
+
+        // Unbounded recursive type with a wide set reference: bounded(P) must
+        // return false on cycle revisit so #125 does not falsely cap r to 2.
+        String unboundedRecursiveWideRef = """
+                abstract P
+                  D : P ?
+                    r -> P 0..10
+                B : P ?
+                """;
+        ToIr.Result wideRes = ToIr.toIr(unboundedRecursiveWideRef);
+        assertEquals(List.of(), wideRes.messages());
+        assertEquals(10L, scopeOf(wideRes.scopes().orElseThrow().clafers(), "r"));
+
+        // Explicit abstract bound nested under an unbounded vs bounded recursive parent:
+        // under unbounded Outer, bounded(P) must check bounded(Outer) and return false (r=20);
+        // under bounded Outer 2, bounded(P) returns true and #125 caps r to 4.
+        String explicitUnderUnboundedParent = """
+                abstract Outer
+                  C : Outer ?
+                    abstract P 3
+                    B : P ?
+                    r -> P 0..10
+                Root : Outer ?
+                """;
+        ToIr.Result unboundedParentRes = ToIr.toIr(explicitUnderUnboundedParent);
+        assertEquals(List.of(), unboundedParentRes.messages());
+        assertEquals(20L, scopeOf(unboundedParentRes.scopes().orElseThrow().clafers(), "r"));
+
+        String explicitUnderBoundedParent = """
+                abstract Outer 2
+                  C : Outer ?
+                    abstract P 3
+                    B : P ?
+                    r -> P 0..10
+                Root : Outer ?
+                """;
+        ToIr.Result boundedParentRes = ToIr.toIr(explicitUnderBoundedParent);
+        assertEquals(List.of(), boundedParentRes.messages());
+        assertEquals(4L, scopeOf(boundedParentRes.scopes().orElseThrow().clafers(), "r"));
+
+        // Acyclic shared-parent control: Container is visited via both A and B;
+        // revisiting a completed dependency must still recognize Item as bounded
+        // and apply the #125 set-reference cap on refs (max 2 * 4 = 8, not 20).
+        String sharedParentDiamond = """
+                abstract Item
+                Container 2
+                  A : Item 1
+                  B : Item 1
+                  refs -> Item 0..10
+                """;
+        ToIr.Result diamondRes = ToIr.toIr(sharedParentDiamond);
+        assertEquals(List.of(), diamondRes.messages());
+        var diamondScopes = diamondRes.scopes().orElseThrow().clafers();
+        long itemScope = scopeOf(diamondScopes, "Item");
+        long refsScope = scopeOf(diamondScopes, "refs");
+        assertEquals(4L, itemScope);
+        assertEquals(8L, refsScope);
+
+        // Recursive type with an explicit abstract upper bound still bounds set references.
+        String boundedRecursive = """
+                abstract P 3
+                  D : P ?
+                    r -> P 0..10
+                B : P ?
+                """;
+        ToIr.Result boundedRes = ToIr.toIr(boundedRecursive);
+        assertEquals(List.of(), boundedRes.messages());
+        var boundedScopes = boundedRes.scopes().orElseThrow().clafers();
+        long rScope = scopeOf(boundedScopes, "r");
+        long dScope = scopeOf(boundedScopes, "D");
+        long pScope = scopeOf(boundedScopes, "P");
+        assertEquals(2L, pScope);
+        assertEquals(1L, dScope);
+        assertEquals(2L, rScope);
+        assertTrue("Expected #125 tightening below 10 on r, got " + rScope, rScope < 10L);
+        assertEquals("Expected #125 set-reference cap dScope * pScope on r", dScope * pScope, rScope);
+    }
+
+    private static long scopeOf(Map<String, Long> scopes, String name) {
+        return scopes.entrySet().stream()
+                .filter(e -> e.getKey().equals(name) || e.getKey().endsWith("_" + name))
+                .map(Map.Entry::getValue)
+                .findFirst()
+                .orElse(1L);
+    }
+
+    @Test
+    public void testMutuallyRecursiveAbstractUnions() {
+        String model = "abstract P\n  D : Q ?\nabstract Q : P\nB : Q\n";
+        assertEquals(scopes("B", "1", "D", "1", "P", "2", "Q", "2"), scopeFile(model));
+        assertEquals(scopes("B", "1", "D", "1", "P", "2", "Q", "2"),
+                scopeFile("B : Q\nabstract Q : P\nabstract P\n  D : Q ?\n"));
+        // A longer inheritance chain must propagate the union all the way up.
+        assertEquals(scopes("B", "1", "D", "1", "P", "2", "Q", "2", "R", "2"),
+                scopeFile("abstract P\n  D : R ?\nabstract Q : P\nabstract R : Q\nB : R\n"));
+        // Downstream containment and references see the completed abstract scopes.
+        assertEquals(scopes("B", "1", "D", "1", "P", "2", "Q", "2", "e", "2", "r", "2"),
+                scopeFile("abstract P\n  D : Q ?\n    r -> P 0..2\nabstract Q : P\n  e ?\nB : Q ?\n"));
+        // The abstract union still respects an explicit multiplicity bound.
+        assertEquals(scopes("B", "1", "D", "1", "P", "1", "Q", "2"),
+                scopeFile(model.replace("abstract P\n", "abstract P 1\n")));
+        assertEquals(scopes("B", "1", "D", "1", "P", "1", "Q", "1"),
+                scopeFile(model.replace("abstract Q : P\n", "abstract Q : P 1\n")));
+        // This change belongs to the simple analysis; the none strategy stays explicit.
+        assertEquals(scopes("B", "1", "D", "1", "P", "1", "Q", "1"),
+                scopeFile("//# OPTIONS --ss=none\n" + model));
+    }
+
+    @Test(timeout = 10000)
+    public void testNestedAbstractCapUsesFinalParentScope() {
+        String model = "abstract P\n  abstract Q : P 0..1\n"
+                + "  D0 : Q ?\n  D1 : Q ?\n  D2 : Q ?\nB : P\n";
+        assertEquals(scopes("B", "1", "D0", "1", "D1", "1", "D2", "1", "P", "4", "Q", "3"),
+                scopeFile(model));
+        // A cap on P propagates through Q's cap and back through the union.
+        assertEquals(scopes("B", "1", "D0", "1", "D1", "1", "D2", "1", "P", "2", "Q", "2"),
+                scopeFile(model.replace("abstract P\n", "abstract P 0..2\n")));
+        // Scope analysis operates on totals, without enumerating possible instances.
+        assertEquals(scopes("B", "1000000000", "D0", "1", "D1", "1", "D2", "1",
+                "P", "1000000003", "Q", "3"),
+                scopeFile(model.replace("B : P\n", "B : P 1000000000\n")));
     }
 }

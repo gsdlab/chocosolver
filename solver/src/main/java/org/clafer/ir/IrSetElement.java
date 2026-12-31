@@ -27,6 +27,10 @@ public class IrSetElement extends IrAbstractSet {
         return index;
     }
 
+    public boolean hasInBoundsIndex() {
+        return index.getLowBound() >= 0 && index.getHighBound() < array.length();
+    }
+
     @Override
     public <A, B> B accept(IrSetExprVisitor<A, B> visitor, A a) {
         return visitor.visit(this, a);

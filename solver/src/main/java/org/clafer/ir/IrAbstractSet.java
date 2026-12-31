@@ -10,6 +10,7 @@ public abstract class IrAbstractSet implements IrSetExpr {
 
     private final Domain env, ker, card;
     private final boolean isConstant;
+    byte alwaysDefined;
 
     IrAbstractSet(Domain env, Domain ker, Domain card) {
         if (!ker.isSubsetOf(env)) {
@@ -60,7 +61,7 @@ public abstract class IrAbstractSet implements IrSetExpr {
 
     @Override
     public boolean isConstant() {
-        return isConstant;
+        return isConstant && IrUtil.isAlwaysDefined(this);
     }
 
     @Override

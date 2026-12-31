@@ -259,7 +259,7 @@ final class Util {
                 return null;
             }
             if (newSub != let.sub) {
-                ExprLet.make(let.pos, let.var, let.expr, newSub);
+                return ExprLet.make(let.pos, let.var, let.expr, newSub);
             }
         }
         return node;

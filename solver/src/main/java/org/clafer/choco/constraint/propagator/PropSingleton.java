@@ -87,6 +87,9 @@ public class PropSingleton extends Propagator<Variable> {
                 s.instantiateTo(new int[]{val}, this);
             } else {
                 sD.forEach(env -> i.removeValue(env, this), SetEventType.REMOVE_FROM_ENVELOPE);
+                if (PropUtil.isBoundedDomain(i)) {
+                    PropUtil.domSubsetEnv(i, s, this);
+                }
                 if (i.isInstantiated()) {
                     s.instantiateTo(new int[]{i.getValue()}, this);
                 }

@@ -9,13 +9,24 @@ import org.clafer.z3.SlotAllocator.Slot;
 /** The structural clauses and attached constraints, each with Clafer provenance. */
 final class StructuralEncoder {
     private final SolverSession session;
+    private final java.util.function.Consumer<BoolExpr> sink;
     private final Context ctx;
     private final SlotAllocator slots;
     private final ExpressionEncoder expressions;
 
     StructuralEncoder(SolverSession session, SlotAllocator slots, ExpressionEncoder expressions) {
         this.session = session;
+        this.sink = null;
         ctx = session.context;
+        this.slots = slots;
+        this.expressions = expressions;
+    }
+
+    StructuralEncoder(Context ctx, SlotAllocator slots, ExpressionEncoder expressions,
+            java.util.function.Consumer<BoolExpr> sink) {
+        this.session = null;
+        this.sink = sink;
+        this.ctx = ctx;
         this.slots = slots;
         this.expressions = expressions;
     }
@@ -29,8 +40,11 @@ final class StructuralEncoder {
             bound(children, d.groupCard(), s.alive(), d, "group cardinality");
             if (s.reference() == null) continue;
             for (Ir.ClaferDecl ancestor : slots.hierarchy(d)) if (ancestor.ref().isPresent()) {
-                SlotAllocator.Kind kind = SlotAllocator.kind(ancestor.ref().get().target().text());
-                var converted = expressions.numbers.convert(expressions.numbers.scalar(s.kind(), s.reference()), kind);
+                String targetName = ancestor.ref().get().target().text();
+                SlotAllocator.Kind kind = SlotAllocator.kind(targetName);
+                var converted = expressions.numbers.convert(
+                        expressions.numbers.scalar(s.kind(), s.bitWidth(), s.reference()),
+                        kind, SlotAllocator.bitWidth(targetName));
                 if (!converted.defined().isTrue())
                     track(ctx.mkImplies(s.alive(), converted.defined()), d, "reference refinement domain");
             }
@@ -127,18 +141,26 @@ final class StructuralEncoder {
                                             d.span(), d.origin(), "set reference uniqueness");
                                 } else track(distinct, d, "set reference uniqueness");
                             }
-                        } else for (int i = 0; i < local.size(); i++) for (int j = i + 1; j < local.size(); j++) {
-                            Slot a = local.get(i), b = local.get(j);
-                            track(ctx.mkImplies(ctx.mkAnd(a.alive(), b.alive()), ctx.mkNot(ctx.mkEq(
-                                    expressions.numbers.convert(expressions.numbers.scalar(a.kind(), a.reference()), kind).value(),
-                                    expressions.numbers.convert(expressions.numbers.scalar(b.kind(), b.reference()), kind).value()))),
-                                    d, "set reference uniqueness");
+                        } else {
+                            int keyWidth = SlotAllocator.bitWidth(key.target().text());
+                            for (int i = 0; i < local.size(); i++) for (int j = i + 1; j < local.size(); j++) {
+                                Slot a = local.get(i), b = local.get(j);
+                                track(ctx.mkImplies(ctx.mkAnd(a.alive(), b.alive()), ctx.mkNot(ctx.mkEq(
+                                        expressions.numbers.convert(expressions.numbers.scalar(a.kind(), a.bitWidth(), a.reference()), kind, keyWidth).value(),
+                                        expressions.numbers.convert(expressions.numbers.scalar(b.kind(), b.bitWidth(), b.reference()), kind, keyWidth).value()))),
+                                        d, "set reference uniqueness");
+                            }
                         }
                     }
                 }
             }
         }
-        if (!slots.temporal) constraints(model.elements(), null);
+        if (!slots.temporal) {
+            if (session != null) expressions.attachDefinitions(session::define);
+            expressions.analyzeStaticConstants(model);
+            constraints(model.elements(), null);
+            if (session != null) expressions.finishSearch(session.enumeration);
+        }
     }
 
     private IntExpr count(List<Slot> members) {
@@ -194,6 +216,11 @@ final class StructuralEncoder {
     }
 
     private void track(BoolExpr clause, Ir.ClaferDecl d, String description) {
+        if (sink != null) {
+            EncodingBudget.check();
+            if (!clause.isTrue()) sink.accept(clause);
+            return;
+        }
         session.track(clause, d.span(), d.origin(), description);
     }
 
@@ -204,12 +231,22 @@ final class StructuralEncoder {
                 case Ir.Constraint c -> {
                     List<Slot> contexts = attachment == null ? List.of(slots.root) : slots.extent(attachment);
                     for (Slot self : contexts) {
-                        expressions.beginConstraint();
-                        var value = expressions.evaluate(c.exp(), new ExpressionEncoder.Environment(self, Map.of()));
-                        if (!value.defined().isTrue()) session.track(guard(self.alive(), value.defined()),
-                                c.span(), c.origin(), expressions.definednessDescription());
+                        expressions.beginConstraint(c, self);
+                        var env = new ExpressionEncoder.Environment(self, Map.of());
+                        var value = expressions.evaluate(c.exp(), env);
+                        boolean usedRefDomain = expressions.finiteSets.usedReferenceDomain();
+                        var coreValue = usedRefDomain || expressions.usedNonWeakeningPruning()
+                                ? expressions.coreValue(c.exp(), env) : null;
+                        if (!value.defined().isTrue() || usedRefDomain) {
+                            BoolExpr defined = guard(self.alive(), value.defined());
+                            session.track(defined, defined,
+                                    coreValue == null ? null : () -> guard(self.alive(), coreValue.get().defined()),
+                                    c.span(), c.origin(), expressions.definednessDescription());
+                        }
                         session.track(guard(self.alive(), expressions.truth(value)),
-                                expressions.searchConstraint(value, self.alive()), c.span(), c.origin(), "constraint");
+                                expressions.searchConstraint(value, self.alive()),
+                                coreValue == null ? null : () -> guard(self.alive(), expressions.truth(coreValue.get())),
+                                c.span(), c.origin(), "constraint");
                     }
                 }
                 case Ir.RootBlock r -> constraints(new ArrayList<Ir.Element>(r.constraints()), null);

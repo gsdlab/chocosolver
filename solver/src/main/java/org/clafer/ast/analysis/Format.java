@@ -32,5 +32,15 @@ package org.clafer.ast.analysis;
 public enum Format {
 
     LowGroup,
-    ParentGroup;
+    ParentGroup,
+    /** Optional Boolean leaves have one fixed candidate identity per singleton owner. */
+    SingletonGroup,
+    /**
+     * Each element is indexed directly by its reference target id (for a
+     * unique-reference concrete Clafer functionally partitioned over its target
+     * type). Slot {@code v} is the unique instance referencing target {@code v},
+     * eliminating slot-permutation symmetry and enabling direct dual
+     * {@code target -> parent} lowering.
+     */
+    TargetGroup;
 }

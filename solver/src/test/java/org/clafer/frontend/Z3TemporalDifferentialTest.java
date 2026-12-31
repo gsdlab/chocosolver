@@ -12,6 +12,75 @@ import static org.junit.Assert.*;
 import static org.clafer.frontend.Z3TemporalConformanceTest.*;
 
 public class Z3TemporalDifferentialTest {
+    @Test public void transitiveFinalPreservesPresenceInAlloyAndZ3() throws Exception {
+        String hierarchy = "abstract final Grand\nabstract Mid : Grand\nC : Mid ?\n";
+        assertFeasible(hierarchy + "[ initially (some C) ]\n[ X (no C) ]\n", 2, false);
+        assertFeasible(hierarchy + "[ initially (no C && X some C) ]\n", 2, false);
+        assertFeasible(hierarchy + "[ G some C ]\n", 2, true);
+        assertFeasible(hierarchy + "[ G no C ]\n", 2, true);
+    }
+
+    @Test public void transitiveInitialRequiresPresenceAtParentBirthInAlloyAndZ3() throws Exception {
+        String hierarchy = "abstract initial Grand\nabstract Mid : Grand\nC : Mid ?\n";
+        assertFeasible(hierarchy + "[ initially (no C) ]\n[ X (some C) ]\n", 2, false);
+        // Initial does not imply final: a child may disappear and reappear later.
+        assertFeasible(hierarchy + "[ initially (some C && X (no C && X some C)) ]\n", 3, true);
+    }
+
+    @Test public void transitiveModifiersFollowNestedParentLifetimeInAlloyAndZ3() throws Exception {
+        String hierarchy = "P ?\n  C : Sub ?\n  abstract Sub : Mid\n"
+                + "  abstract Mid : Grand\n  abstract initial final Grand\n";
+        // The child is required at each parent birth, including a birth after time zero.
+        assertFeasible(hierarchy + "[ initially (no P && X (some P && no P.C)) ]\n", 2, false);
+        assertFeasible(hierarchy + "[ initially (no P && X (some P.C && X no P)) ]\n", 3, true);
+        assertFeasible(hierarchy + "[ initially (some P.C && X (some P && no P.C)) ]\n", 2, false);
+    }
+
+    private static void assertFeasible(String source, int length, boolean expected) throws Exception {
+        var input = ToIr.toIr(source);
+        assertEquals(source, List.of(), input.messages());
+        var translation = AlloyGenerator.translate(input.model(), input.scopes().orElseThrow().clafers(), length);
+        assertEquals("Alloy: " + source, expected, alloy(translation.code(), 4, length).next().isPresent());
+        try (var z3 = new Z3Backend(input, new Z3Options(Map.of(), BigInteger.valueOf(-8), BigInteger.valueOf(7),
+                10000, 0, 10000, true, false, 256, length))) {
+            assertEquals("Z3: " + source, expected, z3.nextTrace() != null);
+        }
+    }
+
+    @Test public void countingBarriersAgreeWithAlloyOnCancellationAndAnchors() throws Exception {
+        String parent = "D\nP ?\n  C\n    assert [ %s ]\n"
+                + "[ initially some P ]\n[ G (some P => X no P) ]\n";
+        List<String> sources = List.of(
+                "D\np ?\nassert [ previous (some root) => (one d : D | !(initially p)) ]\n",
+                parent.formatted("one d : D | !(X (some root))"),
+                parent.formatted("one d : D | ((X (some root)) xor (X (some root)))"),
+                parent.replace("D\n", "D 2\n").formatted("lone d : D | !(X (some root))"));
+        for (int i = 0; i < sources.size(); i++) {
+            String source = sources.get(i);
+            var input = ToIr.toIr(source, ToIr.LetMode.CAPTURE);
+            assertEquals(input.messages().toString(), List.of(), input.messages());
+            var translation = AlloyGenerator.translate(input.model(), input.scopes().orElseThrow().clafers(), 2);
+            var alloy = alloy(translation.code(), 4, 2);
+            boolean counterexample = i != 3;
+            assertEquals(source, counterexample, alloy.check(translation.assertions().getFirst().name()).isPresent());
+            try (var z3 = new Z3Backend(input, new Z3Options(Map.of(), null, null, 15000, 0, 10000,
+                    true, false, 256, 2))) {
+                var bounded = z3.checkAssertions().getFirst();
+                assertEquals(source, counterexample ? Z3Backend.AssertionStatus.COUNTEREXAMPLE
+                        : Z3Backend.AssertionStatus.HOLDS, bounded.status());
+                var unbounded = z3.checkAssertionsByKInduction(5).getFirst();
+                assertEquals(source, counterexample ? Z3Backend.InductionStatus.COUNTEREXAMPLE
+                        : Z3Backend.InductionStatus.PROVED, unbounded.status());
+                if (counterexample) {
+                    var witness = (Solution.Trace) unbounded.witness();
+                    var checked = alloy(translation.code() + pin(input.model(), translation, witness), 4, 2);
+                    assertTrue("Alloy must accept the certified counterexample", checked.check(
+                            translation.assertions().getFirst().name()).isPresent());
+                }
+            }
+        }
+    }
+
     @Test public void traceValidatorRejectsWrongValueAndWrongLoop() throws Exception {
         var input = ToIr.toIr("x -> integer ?\n[ initially (x = 1 && X G no x) ]\n");
         var translation = AlloyGenerator.translate(input.model(), input.scopes().orElseThrow().clafers(), 2);

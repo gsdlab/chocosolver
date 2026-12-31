@@ -7,10 +7,10 @@ compiler or toolchain, and does not install a command named `clafer`.
 
 ## Release artifacts
 
-The Java release artifacts are `clafer-tools-java-0.6.1.tar.gz` and
-`clafer-tools-java-0.6.1.zip`, each with its checksum, `<archive>.sha256`. Both
+The Java release artifacts are `clafer-tools-java-<version>.tar.gz` and
+`clafer-tools-java-<version>.zip`, each with its checksum, `<archive>.sha256`. Both
 archives contain the same tools and dependencies, for Linux, macOS and Windows;
-their filenames do not select a CPU or OS. They unpack into `clafer-tools-0.6.1/`,
+their filenames do not select a CPU or OS. They unpack into `clafer-tools-<version>/`,
 the folder that the Haskell tools' bundle also unpacks into.
 
 ## Use an archive
@@ -44,20 +44,26 @@ invoke `clafer -m choco` must be migrated first. Existing JavaScript models are
 still accepted by `clafersg`; this package does not add a JavaScript exporter.
 Retired export/frontend requests fail with migration guidance; installing Haskell
 beside this bundle does not enable them. Historical workflows need a separate
-legacy release. See the migration guide before changing a deployment. ClaferWiki's adapter can use
+legacy release. See the [migration guide](../MIGRATING_TO_JAVA.md) before changing a deployment. ClaferWiki's adapter can use
 this compiler, but its Gitit host is still a separate Haskell application.
 
 CI checks archives on Linux, Windows and Apple Silicon macOS. Intel macOS is a
 manual compatibility job. Native solver support follows the bundled Alloy and
 Z3 libraries; other CPU/OS combinations have not been certified by this job.
 
-`clafersg` (`clafersg.cmd` on Windows) uses optimized builds of MiniSat and of
-Alloy's MiniSat prover for the current OS and CPU, each if the bundle has it in
-`lib/<os>-<arch>/` (`linux-x86_64`, `linux-aarch64`, `macos-arm64`, `macos-x86_64`,
-`windows-x86_64` or `windows-arm64`), and Alloy's own build, where it has one,
-otherwise. MiniSat solves first, and the prover finds the unsat cores. The archive
-that chocosolver builds has none; the clafer-tools release adds them with `--add`
-(below).
+`clafersg` (`clafersg.cmd` on Windows, and direct `java -jar clafersg.jar`
+invocations) uses optimized builds of MiniSat and of Alloy's MiniSat prover for
+the current OS and CPU, each if the bundle has a loadable copy in
+`lib/<os>-<arch>/` (`linux-x86_64`, `linux-aarch64`, `macos-arm64`,
+`macos-x86_64`, `windows-x86_64` or `windows-arm64`), and Alloy's own build,
+where it has one, otherwise. Bundled libraries take precedence over
+`java.library.path`; explicit `-Dalloy.native.lib.<solver>=...` properties
+(including `NO`) take precedence over everything. When a bundled library fails
+to load on the host (for example, due to an older `glibc`/`libstdc++`), direct
+`java -jar` invocations print a one-line notice to `stderr` and fall back to
+Alloy's built-in MiniSat rather than dropping to SAT4J. MiniSat solves first,
+and the prover finds the unsat cores. The archive that chocosolver builds has
+none; the clafer-tools release adds them with `--add` (below).
 
 ## Build and check a release candidate
 
@@ -65,7 +71,7 @@ From the source checkout, with Python 3.11+, Maven and JDK 21 installed:
 
 ```sh
 mvn clean verify
-python3 release/package.py [--add DEST=SOURCE ...]
+python3 release/package.py [--add DEST=SOURCE ...] [--doc-ref REF]
 python3 ci/release.py
 ```
 
@@ -74,10 +80,16 @@ and verifies their SHA-256 checksums, including cached copies. An offline build
 can supply these files with `--dependencies-dir DIRECTORY`. Maven packages must
 already exist and match the current project version. The assembler includes only
 explicitly selected files, never the source checkout or the Haskell reference
-used by tests. `--add DEST=SOURCE` (repeatable) also bundles the file or folder
-SOURCE as DEST, a relative path in the bundle, e.g., `--add lib=libraries/` for
-native libraries; it may not replace a bundled file, and the manifest lists it.
-`make release` runs the assembler on an existing Maven build.
+used by tests. Packaged Markdown guides (`README.md`, `clafersg-README.md`,
+`CHANGES.md`, `THIRD_PARTY.md`, `MIGRATING_TO_JAVA.md`, `z3/README.md`,
+`lsp/README.md`, `docs/*.md`, and the user-facing `frontend/` specs) have their
+relative links updated for the bundle layout, with links to repository-only
+files rewritten to GitHub URLs at `--doc-ref` (defaulting to the Maven version
+in `pom.xml`) and verified before archiving. `--add DEST=SOURCE` (repeatable)
+also bundles the file or folder SOURCE as DEST, a relative path in the bundle,
+e.g., `--add lib=libraries/` for native libraries; it may not replace a bundled
+file, and the manifest lists it. `make release` runs the assembler on an
+existing Maven build.
 
 Archives and their `.sha256` files are written under `target/release` (replacing
 earlier ones), alongside the `bundle` directory used by Docker. Each archive includes a manifest of its

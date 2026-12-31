@@ -119,7 +119,7 @@ public final class AlloyGenerator {
             AlloyLtl.Result output = AlloyLtl.genAlloyLtlModule(input.statics(), input.staticRefs(), input.literals(),
                     validate, input.root(), input.scopes(), input.traceLength(), escapes);
             Map<Object, SourceSpan> spans = new IdentityHashMap<>();
-            positions(input.root(), spans, new ArrayList<>());
+            positions(input.root(), spans, new ArrayList<>(), output.assertionNames());
             Map<Object, String> ids = new IdentityHashMap<>();
             Map<String, String> originalNames = new java.util.HashMap<>();
             input.names().forEach((uid, name) -> originalNames.put(name, uid));
@@ -220,16 +220,17 @@ public final class AlloyGenerator {
         AlloyInput.Input in;
         AlloyLtl.Result result;
         try {
-            in = AlloyInput.input(rich, scopes, traceLength, true);
+            boolean staticModel = rich.options().traceLength().isEmpty()
+                    && org.clafer.frontend.Core.firstTemporal(rich).isEmpty();
+            in = AlloyInput.input(rich, scopes, traceLength, true, true, escapes.isEmpty(), staticModel);
             result = AlloyLtl.genAlloyLtlModule(in.statics(), in.staticRefs(), in.literals(), false, in.root(),
-                    in.scopes(), in.traceLength(), escapes, rich.options().traceLength().isEmpty()
-                            && org.clafer.frontend.Core.firstTemporal(rich).isEmpty());
+                    in.scopes(), in.traceLength(), escapes, staticModel);
         } catch (AlloyInput.Unsupported e) {
             throw new UnsupportedModel(e);
         }
         Map<Object, SourceSpan> spans = new IdentityHashMap<>();
         List<Assertion> assertions = new ArrayList<>();
-        positions(in.root(), spans, assertions);
+        positions(in.root(), spans, assertions, result.assertionNames());
         assertions.sort(Comparator.comparing(Assertion::span,
                 Comparator.comparingInt(SourceSpan::line).thenComparingInt(SourceSpan::column)));
         List<Mapped> mapping = new ArrayList<>();
@@ -261,14 +262,16 @@ public final class AlloyGenerator {
      * The spans of the expressions of the constraints, by their ids, and the
      * assertions ({@code parseConstraints}, {@code parseAssertions}).
      */
-    private static void positions(IClafer c, Map<Object, SourceSpan> spans, List<Assertion> assertions) {
+    private static void positions(IClafer c, Map<Object, SourceSpan> spans, List<Assertion> assertions,
+            Map<PExp, String> assertionNames) {
         for (IElement e : c.elements) {
             switch (e) {
-                case IClafer sub -> positions(sub, spans, assertions);
+                case IClafer sub -> positions(sub, spans, assertions, assertionNames);
                 case IConstraint k -> {
                     subexpressions(k.pexp(), spans);
                     if (!k.isHard()) {
-                        assertions.add(new Assertion(AlloyLtl.assertionName(k.pexp()), k.pexp().inPos()));
+                        String name = assertionNames.getOrDefault(k.pexp(), AlloyLtl.assertionName(k.pexp()));
+                        assertions.add(new Assertion(name, k.pexp().inPos()));
                     }
                 }
                 default -> {

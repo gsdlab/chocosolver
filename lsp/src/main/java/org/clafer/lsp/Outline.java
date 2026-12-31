@@ -55,7 +55,14 @@ final class Outline {
                 yield Optional.of(s);
             }
             case Syntax.Clafer c -> {
-                DocumentSymbol s = symbol(c.name().text(), c.isAbstract() ? SymbolKind.Class : SymbolKind.Field,
+                String name = c.name().text();
+                if (!c.typeParams().isEmpty()) {
+                    name += "<" + String.join(", ", c.typeParams().stream().map(Syntax.Ident::text).toList()) + ">";
+                }
+                for (Syntax.Exp dim : c.dimensions()) {
+                    name += "[" + text(dim.span()) + "]";
+                }
+                DocumentSymbol s = symbol(name, c.isAbstract() ? SymbolKind.Class : SymbolKind.Field,
                         c.span(), c.name().span());
                 String detail = detail(c);
                 s.setDetail(detail.isEmpty() ? null : detail);
@@ -66,6 +73,19 @@ final class Outline {
                 DocumentSymbol s = symbol("`" + text(u.name().span()), SymbolKind.Field, u.span(), u.name().span());
                 u.card().ifPresent(card -> s.setDetail(text(card.span())));
                 s.setChildren(elements(u.elements()));
+                yield Optional.of(s);
+            }
+            case Syntax.ForLoop f -> {
+                DocumentSymbol s = symbol("for " + f.var().text() + " in " + text(f.low().span()) + ".."
+                        + text(f.high().span()), SymbolKind.Operator, f.span(), f.var().span());
+                s.setChildren(elements(Optional.of(f.elements())));
+                yield Optional.of(s);
+            }
+            case Syntax.StaticIf si -> {
+                DocumentSymbol s = firstLine(SymbolKind.Boolean, si.span());
+                List<DocumentSymbol> children = new ArrayList<>(elements(Optional.of(si.thenElements())));
+                si.elseElements().ifPresent(el -> children.addAll(elements(Optional.of(el))));
+                s.setChildren(children);
                 yield Optional.of(s);
             }
             case Syntax.Constraint c -> Optional.of(firstLine(SymbolKind.Event, c.span()));

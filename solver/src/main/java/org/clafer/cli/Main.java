@@ -33,7 +33,7 @@ public class Main
                         "Import a saved Alloy XML solution using --file model.cfr, without solving.")
                     .withRequiredArg().ofType(File.class).describedAs("Alloy XML file");
                 accepts( "addtypes", "Add the super clafer of each clafer to the prettified output (the default output always has them)." );
-                accepts("backend", "Solver: auto (Choco for static, Z3 for static real/double, Alloy for temporal), choco, alloy, or z3.")
+                accepts("backend", "Solver: auto (Choco for static, Z3 for real/double/bitvector, Alloy for temporal), choco, alloy, or z3.")
                     .withRequiredArg().defaultsTo("auto").describedAs("auto|choco|alloy|z3");
                 accepts( "dataFile", "Text file to store time (in seconds) to find each instance.").withRequiredArg()
                         .ofType( File.class ).describedAs("text file");
@@ -47,6 +47,7 @@ public class Main
                 acceptsAll(java.util.List.of("f", "skip-resolver"), "Treat declaration names as UIDs; require unique names without apostrophes.");
                 acceptsAll(java.util.List.of("ss", "scope-strategy"), "Compiler scope analysis: none or simple; overrides file options.")
                         .withRequiredArg().describedAs("none|simple");
+                accepts("exit-code", "With -v, exit with 2 if any assertion fails or is undefined, 3 if inconclusive (k-induction), or 0 if all hold. With --z3-check-feasibility, exit with 0 if feasible (HAS_RUN), 2 if proved empty (NO_RUN), or 3 if inconclusive (UNKNOWN).");
                 accepts( "explicit", "The .cfr model is an explicit model (as 'clafer -m clafer' prints it): read it directly, without the Clafer compiler. A model whose first line is '//# OPTIONS --explicit' is one without this option." );
                 accepts( "haskell-frontend", "Retired: remove this option to compile .cfr with Java." );
                 accepts( "import-root", "Allow only local imports inside DIR (repeatable), as clafer's --import-root." )
@@ -77,7 +78,7 @@ public class Main
                 accepts( "search", "PreferSmallerInstances/PreferLargerInstances/Random" ).withRequiredArg().ofType( ClaferSearchStrategy.class );
                 accepts( "time", "Time how long it takes to find all instances (and print if it is turned on");
                 accepts("tl", "Maximum trace length for Alloy temporal models or --backend z3.").withRequiredArg().ofType(Integer.class);
-                accepts("timeout", "Z3 timeout per solver check, in milliseconds (optimization defaults to 10000).")
+                accepts("timeout", "Z3 timeout per solver check, in milliseconds (default: unlimited for bounded solving, 10000 for optimization, k-induction, and unbounded feasibility; 0 uses defaults).")
                     .withRequiredArg().ofType(Integer.class);
                 accepts("z3-max-slots", "Maximum Z3 candidate slots (default 10000); raise this or lower scopes for larger models.")
                     .withRequiredArg().ofType(Integer.class);
@@ -85,9 +86,13 @@ public class Main
                 accepts("z3-improvement-limit", "Maximum guided Pareto improvements before reporting inconclusive (default 256).")
                     .withRequiredArg().ofType(Integer.class);
                 accepts("z3-temporal-objectives", "Explicit temporal objective policy: initial or worst.").withRequiredArg();
-                accepts("z3-encoding-timeout", "Cooperative Z3 encoding timeout in milliseconds (default: unlimited).")
+                accepts("z3-encoding-timeout", "Cooperative Z3 encoding timeout in milliseconds (under --z3-k-induction, total encoding/checking budget that preserves decided results). Does not interrupt an active solver query; use --timeout for each query (default: unlimited).")
                     .withRequiredArg().ofType(Integer.class);
-                acceptsAll( java.util.List.of( "useuids", "u" ), "Name the instances by the UIDs of their clafers and their numbers (e.g., Car__name$1), as claferIG's --useuids." );
+                accepts("z3-k-induction", "Check temporal assertions via unbounded k-induction up to depth MAX_K (default 20; requires --backend z3 and -v).")
+                    .withOptionalArg().ofType(Integer.class).defaultsTo(20).describedAs("MAX_K");
+                accepts("z3-check-feasibility", "Check unbounded temporal model feasibility (whether an infinite trace exists) up to depth MAX_K without checking assertions (default 20; requires --backend z3).")
+                    .withOptionalArg().ofType(Integer.class).defaultsTo(20).describedAs("MAX_K");
+                acceptsAll( java.util.List.of( "useuids", "u" ), "Show qualified instance names throughout the tree (e.g., Car__name); JSON includes declarationUid." );
                 accepts( "v", "Run in validation mode; checks all assertions." );
                 accepts( "version", "Display the tool version" );
             }
@@ -188,14 +193,36 @@ public class Main
             usageError("unknown backend " + backend + "; choose auto, choco, alloy, or z3");
             return;
         }
-        boolean autoZ3 = backend.equals("auto") && Z3Cli.numericHint(inputFile, options);
+        boolean autoZ3Numeric = backend.equals("auto") && Z3Cli.numericHint(inputFile, options);
+        boolean autoZ3BitVec = backend.equals("auto") && !autoZ3Numeric && Z3Cli.bitVecHint(inputFile, options);
+        boolean autoZ3 = autoZ3Numeric || autoZ3BitVec;
         if (autoZ3) {
             backend = "z3";
         }
         if (!backend.equals("z3") && (options.has("timeout") || options.has("z3-improvement-limit")
                 || options.has("z3-temporal-objectives") || options.has("z3-encoding-timeout")
-                || options.has("z3-max-slots") || options.has("z3-enumerate-all"))) {
+                || options.has("z3-max-slots") || options.has("z3-enumerate-all")
+                || options.has("z3-k-induction") || options.has("z3-check-feasibility"))) {
             usageError("--timeout and --z3-* options require the Z3 backend");
+            return;
+        }
+        if (options.has("exit-code") && !options.has("v") && !options.has("z3-check-feasibility")) {
+            usageError("--exit-code requires -v (assertion validation) or --z3-check-feasibility");
+            return;
+        }
+        if (options.has("z3-check-feasibility")) {
+            if (options.has("v") || options.has("all") || options.has("repl") || options.has("moo")
+                    || options.has("z3-k-induction")) {
+                usageError("--z3-check-feasibility cannot be combined with -v, --all, --repl, --moo, or --z3-k-induction");
+                return;
+            }
+            if ((Integer) options.valueOf("z3-check-feasibility") < 1) {
+                usageError("--z3-check-feasibility depth must be positive");
+                return;
+            }
+        }
+        if (options.has("z3-k-induction") && !options.has("v")) {
+            usageError("--z3-k-induction requires -v (assertion validation)");
             return;
         }
         Optional<ToIr.Result> temporal = backend.equals("auto") || backend.equals("choco")
@@ -224,18 +251,22 @@ public class Main
             }
         }
         if (backend.equals("z3") || backend.equals("alloy")) {
+            int validationStatus = 0;
             try (PrintStream output = options.has("output") ? new PrintStream((File) options.valueOf("output")) : null) {
                 PrintStream destination = output == null ? System.out : output;
                 if (backend.equals("z3")) {
-                    if (autoZ3) {
+                    if (autoZ3BitVec) {
+                        System.out.println("Solving with Z3 (the model has bitvector values)...");
+                    } else if (autoZ3Numeric) {
                         System.out.println("Solving with Z3 (the static model has real or double values)...");
                     }
-                    Z3Cli.run(inputFile, options, destination);
-                } else Temporal.runSelected(inputFile, options, destination);
+                    validationStatus = Z3Cli.run(inputFile, options, destination);
+                } else validationStatus = Temporal.runSelected(inputFile, options, destination);
             } catch (Exception e) {
                 System.err.println("clafersg: " + e.getMessage());
                 System.exit(1);
             }
+            if (options.has("exit-code") && validationStatus != 0) System.exit(validationStatus);
             return;
         }
         if (backend.equals("choco") && temporal.isPresent()) {
@@ -270,9 +301,10 @@ public class Main
         }
 
         if (temporal.isPresent()) {
+            int validationStatus = 0;
             try {
                 if (options.has("v"))
-                    Temporal.runSelected(inputFile, options, outStream);
+                    validationStatus = Temporal.runSelected(inputFile, options, outStream);
                 else if (options.has("all"))
                     All.runTemporal(inputFile, temporal.get(), options);
                 else if (options.has("repl"))
@@ -285,6 +317,7 @@ public class Main
             } finally {
                 if (outStream != System.out) outStream.close();
             }
+            if (options.has("exit-code") && validationStatus != 0) System.exit(validationStatus);
             return;
         }
 
@@ -300,6 +333,8 @@ public class Main
             System.out.println(e.getMessage());
             if (Z3Cli.numericHint(inputFile, options))
                 System.out.println("For static models with real or double values, use --backend z3.");
+            else if (Z3Cli.bitVecHint(inputFile, options))
+                System.out.println("For models with bitvector values, use --backend z3.");
             System.exit(1);
             return;
         }
@@ -310,6 +345,8 @@ public class Main
             System.out.println(e.getMessage());
             if (Z3Cli.numericHint(inputFile, options))
                 System.out.println("For static models with real or double values, use --backend z3.");
+            else if (Z3Cli.bitVecHint(inputFile, options))
+                System.out.println("For models with bitvector values, use --backend z3.");
             System.exit(1);
             return;
         }
@@ -326,9 +363,10 @@ public class Main
         // A backend switch must not discard an already-started interactive session.
         boolean[] fallbackAllowed = {backend.equals("auto") && fileName.endsWith(".cfr")
                 && !options.has("haskell-frontend") && !javascriptFile.hasChocoEscapes()};
+        int validationStatus = 0;
         try {
             if (options.has("v"))
-                Validate.runValidate(inputFile, javascriptFile, options, outStream);
+                validationStatus = Validate.runValidateStatus(inputFile, javascriptFile, options, outStream);
             else if (options.has("all"))
                 All.runStatic(inputFile, javascriptFile, options);
             else if (options.has("repl"))
@@ -340,13 +378,18 @@ public class Main
             if (fallbackAllowed[0]) {
                 System.err.println("clafersg: Falling back to Z3 for these integer bounds.");
                 try {
-                    Z3Cli.runFallback(inputFile, options, outStream);
+                    validationStatus = Z3Cli.runFallback(inputFile, options, outStream);
+                    if (outStream != System.out) outStream.close();
+                    if (options.has("exit-code") && validationStatus != 0) System.exit(validationStatus);
                     return;
                 } catch (Exception fallback) {
                     System.err.println("clafersg: " + fallback.getMessage());
                 }
             }
+            if (outStream != System.out) outStream.close();
             System.exit(1);
         }
+        if (outStream != System.out) outStream.close();
+        if (options.has("exit-code") && validationStatus != 0) System.exit(validationStatus);
     }
 }

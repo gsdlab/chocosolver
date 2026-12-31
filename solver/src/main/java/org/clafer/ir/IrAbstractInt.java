@@ -10,6 +10,7 @@ import org.clafer.domain.Domain;
 public abstract class IrAbstractInt implements IrIntExpr {
 
     private final Domain domain;
+    byte alwaysDefined;
 
     public IrAbstractInt(Domain domain) {
         this.domain = Check.notNull(domain);
@@ -26,7 +27,7 @@ public abstract class IrAbstractInt implements IrIntExpr {
 
     @Override
     public boolean isConstant() {
-        return domain.isConstant();
+        return domain.isConstant() && IrUtil.isAlwaysDefined(this);
     }
 
     @Override

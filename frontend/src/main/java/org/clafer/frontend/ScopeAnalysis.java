@@ -147,7 +147,12 @@ final class ScopeAnalysis {
     }
 
     private Cl findIClafer(String uid) {
-        return uidClaferMap.get(uid);
+        Cl cl = uidClaferMap.get(uid);
+        if (cl == null && BitVec.isTypeName(uid)) {
+            cl = new Cl(uid, false, Interval.One, 0, null, false, false, List.of());
+            uidClaferMap.put(uid, cl);
+        }
+        return cl;
     }
 
     private static List<String> getSuper(Cl c) {
@@ -316,27 +321,39 @@ final class ScopeAnalysis {
      * clafer.
      */
     private boolean bounded(Cl c) {
-        String parent = parentMap.get(c.uid);
-        boolean boundedParent = (c.isAbstract || c.ub >= 0)
-                && (parent == null || boundedUid(parent))
-                && (!c.isAbstract || subclaferMap.getOrDefault(c.uid, List.of()).stream().allMatch(this::boundedUid));
-        if (boundedParent) {
-            return true;
-        }
-        for (Cl s : findHierarchy(c)) {
-            if (s.isAbstract && s.ub > 0) {
-                String sp = parentMap.get(s.uid);
-                if (sp == null || boundedUid(sp)) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        return bounded(c, new HashSet<>());
     }
 
-    private boolean boundedUid(String uid) {
+    private boolean bounded(Cl c, Set<String> visiting) {
+        if (!visiting.add(c.uid)) {
+            return false;
+        }
+        try {
+            String parent = parentMap.get(c.uid);
+            boolean boundedParent = (c.isAbstract || c.ub >= 0)
+                    && (parent == null || boundedUid(parent, visiting))
+                    && (!c.isAbstract || subclaferMap.getOrDefault(c.uid, List.of()).stream()
+                            .allMatch(sub -> boundedUid(sub, visiting)));
+            if (boundedParent) {
+                return true;
+            }
+            for (Cl s : findHierarchy(c)) {
+                if (s.isAbstract && s.ub > 0) {
+                    String sp = parentMap.get(s.uid);
+                    if (sp == null || boundedUid(sp, visiting)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        } finally {
+            visiting.remove(c.uid);
+        }
+    }
+
+    private boolean boundedUid(String uid, Set<String> visiting) {
         Cl c = findIClafer(uid);
-        return c != null && bounded(c);
+        return c != null && bounded(c, visiting);
     }
 
     private long parentScopeOf(Map<String, Long> analysis, Cl c) {
@@ -415,6 +432,55 @@ final class ScopeAnalysis {
         for (int i = component.size() - 1; i >= 0; i--) {
             analyze(analysis, findClafer(component.get(i)));
         }
+        // The pass above chooses finite concrete scopes by cutting recursive
+        // containment dependencies at 1. An abstract subtype may have been
+        // visited before those concrete scopes were chosen. First compute finite
+        // upper bounds from the concrete totals, ignoring abstract caps. Starting
+        // below those totals and iterating upward can require one iteration per
+        // instance when a nested abstract's cap depends on its recursive parent.
+        Set<String> remaining = new HashSet<>(component);
+        for (String uid : component) {
+            analyzeAbstractUnion(analysis, uid, remaining);
+        }
+        // Refine those upper bounds downward. Parent-dependent caps may form a
+        // cycle with inheritance, so a single inheritance-order pass is not enough.
+        // Concrete scopes remain fixed: iterating containment would grow them.
+        boolean changed;
+        do {
+            changed = false;
+            for (String uid : component) {
+                Cl clafer = findClafer(uid);
+                if (clafer.isAbstract) {
+                    long previous = analysis.get(uid);
+                    long scope = Math.min(previous, abstractUnionScope(analysis, clafer));
+                    Optional<Long> cap = abstractCap(analysis, clafer);
+                    if (cap.isPresent()) {
+                        scope = Math.min(scope, cap.get());
+                    }
+                    analysis.put(uid, scope);
+                    changed |= scope != previous;
+                }
+            }
+        } while (changed);
+    }
+
+    private void analyzeAbstractUnion(Map<String, Long> analysis, String uid, Set<String> remaining) {
+        Cl clafer = findClafer(uid);
+        if (!clafer.isAbstract || !remaining.remove(uid)) {
+            return;
+        }
+        for (String sub : subclaferMap.getOrDefault(uid, List.of())) {
+            analyzeAbstractUnion(analysis, sub, remaining);
+        }
+        analysis.put(uid, abstractUnionScope(analysis, clafer));
+    }
+
+    private long abstractUnionScope(Map<String, Long> analysis, Cl clafer) {
+        long scope = 0;
+        for (String sub : subclaferMap.getOrDefault(clafer.uid, List.of())) {
+            scope += findOrError(analysis, sub, " subclafer scope not found");
+        }
+        return scope;
     }
 
     private Cl findClafer(String uid) {
@@ -429,10 +495,7 @@ final class ScopeAnalysis {
         long scope;
         Optional<Long> bound;
         if (clafer.isAbstract) {
-            scope = 0;
-            for (String sub : subclaferMap.getOrDefault(clafer.uid, List.of())) {
-                scope += findOrError(analysis, sub, " subclafer scope not found");
-            }
+            scope = abstractUnionScope(analysis, clafer);
             bound = abstractCap(analysis, clafer);
         } else {
             String parent = parentMap.get(clafer.uid);
@@ -554,6 +617,11 @@ final class ScopeAnalysis {
         }
         for (Resolver.D d : q.decls()) {
             List<String> path = dropThisAndParent(unfoldJoins(d.body()));
+            // This heuristic needs a declared clafer's cardinality at each step.
+            // Relations such as parent are not declarations, as in countOf above.
+            if (!path.stream().allMatch(upperCardsMap::containsKey)) {
+                continue;
+            }
             long minScope = d.disj() ? d.locals().size() : 1;
             insertAll(analysis, path, assign(path, minScope));
         }

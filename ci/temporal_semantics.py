@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check Java temporal lowering against independent LTL semantics using nuXmv.
+"""Check Java temporal lowering against independent LTL semantics using NuSMV.
 
 Reference formulas and recursive monitors adapted from gsdlab/clafer's
 MIT-licensed test/patterns/check-patterns.py at
@@ -140,7 +140,7 @@ def to_smv(text):
             op = toks[pos]
             pos += 1
             right = operand()
-            if op == "W":  # nuXmv has no weak until: a W b is b V (a | b)
+            if op == "W":  # NuSMV has no weak until: a W b is b V (a | b)
                 return f"({right} V ({left} | {right}))"
             return f"{left} {dict({'<=>': '<->', '=>': '->', '&&': '&', '||': '|', **PAST_BINARY}).get(op, op)} {right}"
         return left
@@ -248,12 +248,12 @@ def run(command, timeout, env=None):
 
 
 def verdict(output):
-    # Each generated SMV file has exactly one property. nuXmv prints its formula,
+    # Each generated SMV file has exactly one property. NuSMV prints its formula,
     # not its NAME; ignore banners and require one complete property verdict.
     lines = [line for line in output.splitlines() if line.startswith("-- specification ")]
     result = re.fullmatch(r"-- specification .+\s+is (true|false)\s*", lines[0]) if len(lines) == 1 else None
     if result is None:
-        raise RuntimeError(f"Expected exactly one nuXmv property verdict:\n{output}")
+        raise RuntimeError(f"Expected exactly one NuSMV property verdict:\n{output}")
     return result.group(1) == "true"
 
 
@@ -289,8 +289,8 @@ def past_formula(output):
 
 
 class Suite:
-    def __init__(self, jar, java, nuxmv, work, timeout):
-        self.work, self.nuxmv, self.timeout = work, nuxmv, timeout
+    def __init__(self, jar, java, nusmv, work, timeout):
+        self.work, self.nusmv, self.timeout = work, nusmv, timeout
         self.results = []
         # This directory cannot be executed, even if a Haskell binary is on PATH
         # or next to the compiler JAR. Clear JVM options that could override it.
@@ -317,11 +317,11 @@ class Suite:
         if past:
             specification = f"G (p -> ({specification}))"
         smv.write_text(model + f"LTLSPEC NAME equivalent := {specification}\n", encoding="utf-8")
-        output = run([self.nuxmv, str(smv)], self.timeout)
+        output = run([self.nusmv, str(smv)], self.timeout)
         (self.work / f"{name}.log").write_text(output, encoding="utf-8")
         actual = verdict(output)
         if not actual and "Trace Type: Counterexample" not in output:
-            raise RuntimeError(f"nuXmv reported false without a counterexample:\n{output}")
+            raise RuntimeError(f"NuSMV reported false without a counterexample:\n{output}")
         ok = actual == expected
         self.results.append({"case": name, "passed": ok, "expected_equivalent": expected})
         print(f"{'OK' if ok else 'DIFF'} {name}", flush=True)
@@ -354,7 +354,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--jar", type=Path, required=True, help="Packaged Java claferc JAR")
     parser.add_argument("--java", default=shutil.which("java"), help="Java 21+ executable")
-    parser.add_argument("--nuxmv", default="nuXmv", help="nuXmv executable")
+    parser.add_argument("--nusmv", default="NuSMV", help="NuSMV executable")
     parser.add_argument("--timeout", type=float, default=60, help="Seconds allowed per process")
     parser.add_argument("--keep", type=Path, help="Parent directory for a fresh evidence directory")
     args = parser.parse_args()
@@ -365,7 +365,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="temporal-semantics-") as temporary:
         work = (Path(tempfile.mkdtemp(prefix="run-", dir=args.keep.resolve()))
                 if args.keep else Path(temporary))
-        suite = Suite(args.jar.resolve(), args.java, args.nuxmv, work, args.timeout)
+        suite = Suite(args.jar.resolve(), args.java, args.nusmv, work, args.timeout)
         error = None
         try:
             suite.verify()

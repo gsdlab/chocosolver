@@ -94,6 +94,7 @@ public abstract class IrTraverser<T>
 
     @Override
     public Void visit(IrNot ir, T a) {
+        traverse(ir.getExpr(), a);
         return null;
     }
 
@@ -200,6 +201,13 @@ public abstract class IrTraverser<T>
     }
 
     @Override
+    public Void visit(IrBinPacking ir, T a) {
+        traverse(ir.getItemBins(), a);
+        traverse(ir.getBinLoads(), a);
+        return null;
+    }
+
+    @Override
     public Void visit(IrSortStrings ir, T a) {
         traverse(ir.getStrings(), a);
         return null;
@@ -208,6 +216,7 @@ public abstract class IrTraverser<T>
     @Override
     public Void visit(IrSortSets ir, T a) {
         traverse(ir.getSets(), a);
+        traverse(ir.getBounds(), a);
         return null;
     }
 
@@ -495,6 +504,7 @@ public abstract class IrTraverser<T>
 
     @Override
     public Void visit(IrConnected ir, T a) {
+        traverse(ir.getNodes(), a);
         traverse(ir.getRelation(), a);
         return null;
     }

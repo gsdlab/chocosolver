@@ -14,6 +14,7 @@ import org.chocosolver.solver.constraints.binary.PropGreaterOrEqualXY_C;
 import org.chocosolver.solver.constraints.binary.PropGreaterOrEqualX_Y;
 import org.chocosolver.solver.constraints.nary.element.PropElementV_fast;
 import org.chocosolver.solver.constraints.nary.sum.PropSum;
+import org.chocosolver.solver.constraints.set.PropIntBoundedMemberSet;
 import org.chocosolver.solver.constraints.set.PropIntEnumMemberSet;
 import org.chocosolver.solver.constraints.set.PropIntersection;
 import org.chocosolver.solver.constraints.set.PropIntersectionFilterSets;
@@ -49,14 +50,21 @@ import org.clafer.choco.constraint.propagator.PropJoinInjectiveRelationCard;
 import org.clafer.choco.constraint.propagator.PropJoinRelation;
 import org.clafer.choco.constraint.propagator.PropDecimalDiv;
 import org.clafer.choco.constraint.propagator.PropDecimalMul;
+import org.clafer.choco.constraint.propagator.PropDivLong;
 import org.clafer.choco.constraint.propagator.PropLength;
 import org.clafer.choco.constraint.propagator.PropLexChainChannel;
 import org.clafer.choco.constraint.propagator.PropLone;
 import org.clafer.choco.constraint.propagator.PropMask;
 import org.clafer.choco.constraint.propagator.PropMaskCard;
+import org.clafer.choco.constraint.propagator.PropModLong;
+import org.clafer.choco.constraint.propagator.PropMulCompareLong;
+import org.clafer.choco.constraint.propagator.PropNotDivLong;
 import org.clafer.choco.constraint.propagator.PropNotEqualXY_Z;
+import org.clafer.choco.constraint.propagator.PropNotModLong;
 import org.clafer.choco.constraint.propagator.PropOne;
 import org.clafer.choco.constraint.propagator.PropOr;
+import org.clafer.choco.constraint.propagator.PropProductCompareLong;
+import org.clafer.choco.constraint.propagator.PropProductLong;
 import org.clafer.choco.constraint.propagator.PropReflexive;
 import org.clafer.choco.constraint.propagator.PropSamePrefix;
 import org.clafer.choco.constraint.propagator.PropSelectN;
@@ -73,8 +81,11 @@ import org.clafer.choco.constraint.propagator.PropSetUnion;
 import org.clafer.choco.constraint.propagator.PropSetUnionCard;
 import org.clafer.choco.constraint.propagator.PropSingleton;
 import org.clafer.choco.constraint.propagator.PropSingletonFilter;
+import org.clafer.choco.constraint.propagator.PropSquareCompareLong;
+import org.clafer.choco.constraint.propagator.PropSquareLong;
 import org.clafer.choco.constraint.propagator.PropSubsetEqCard;
 import org.clafer.choco.constraint.propagator.PropTernary;
+import org.clafer.choco.constraint.propagator.PropTimesLong;
 import org.clafer.choco.constraint.propagator.PropTransitive;
 import org.clafer.choco.constraint.propagator.PropTransitiveCard;
 import org.clafer.choco.constraint.propagator.PropTransitiveUnreachable;
@@ -356,7 +367,9 @@ public class Constraints {
      */
     public static Constraint member(IntVar element, SetVar set) {
         return new Constraint("member",
-                new PropIntEnumMemberSet(set, element),
+                element.hasEnumeratedDomain()
+                        ? new PropIntEnumMemberSet(set, element)
+                        : new PropIntBoundedMemberSet(set, element),
                 new PropIntMemberSetCard(element, set, set.getCard())) {
                     @Override
                     protected Constraint makeOpposite() {
@@ -507,7 +520,20 @@ public class Constraints {
      * @return constraint enforcing no cycles
      */
     public static Constraint acyclic(IntVar... edges) {
-        return new Constraint("acyclic", new PropAcyclic(edges));
+        return acyclic(edges, false);
+    }
+
+    /**
+     * A constraint enforcing no cycles, optionally allowing {@code edges.length + 1}
+     * to represent absent nodes that cannot accept incoming edges.
+     *
+     * @param edges the edges of the graph
+     * @param allowAbsent whether {@code edges.length + 1} denotes an absent node
+     * @return constraint enforcing no cycles
+     */
+    public static Constraint acyclic(IntVar[] edges, boolean allowAbsent) {
+        return new Constraint(allowAbsent ? "rootedAcyclic" : "acyclic",
+                new PropAcyclic(edges, allowAbsent));
     }
 
     public static Constraint connected(SetVar nodes, SetVar[] edges, boolean directed) {
@@ -932,7 +958,9 @@ public class Constraints {
         }
         return new Constraint("min",
                 new PropSetMin(set, setCard, min, 0),
-                new PropIntEnumMemberSet(set, min),
+                min.hasEnumeratedDomain()
+                        ? new PropIntEnumMemberSet(set, min)
+                        : new PropIntBoundedMemberSet(set, min),
                 new PropIntMemberSetCard(min, set, setCard));
     }
 
@@ -1242,6 +1270,102 @@ public class Constraints {
                 new PropContainsImpliesEqualCard(cond, z, xCard, yCard),
                 new PropContainsImpliesEqualCard2(x, xCard, y)
         );
+    }
+
+    public static Constraint squareLong(IntVar product, IntVar root) {
+        return new Constraint("SQUARE", new PropSquareLong(product, root)) {
+            @Override
+            protected Constraint makeOpposite() {
+                return squareCompareLong(root, PropSquareCompareLong.Op.NQ, product);
+            }
+        };
+    }
+
+    public static Constraint divLong(IntVar dividend, IntVar divisor, IntVar quotient) {
+        return new Constraint("DIV", new PropDivLong(dividend, divisor, quotient)) {
+            @Override
+            protected Constraint makeOpposite() {
+                return notDivLong(dividend, divisor, quotient);
+            }
+        };
+    }
+
+    public static Constraint notDivLong(IntVar dividend, IntVar divisor, IntVar quotient) {
+        return new Constraint("NOT_DIV", new PropNotDivLong(dividend, divisor, quotient)) {
+            @Override
+            protected Constraint makeOpposite() {
+                return divLong(dividend, divisor, quotient);
+            }
+        };
+    }
+
+    public static Constraint modLong(IntVar dividend, IntVar divisor, IntVar remainder) {
+        return new Constraint("MOD", new PropModLong(dividend, divisor, remainder)) {
+            @Override
+            protected Constraint makeOpposite() {
+                return notModLong(dividend, divisor, remainder);
+            }
+        };
+    }
+
+    public static Constraint notModLong(IntVar dividend, IntVar divisor, IntVar remainder) {
+        return new Constraint("NOT_MOD", new PropNotModLong(dividend, divisor, remainder)) {
+            @Override
+            protected Constraint makeOpposite() {
+                return modLong(dividend, divisor, remainder);
+            }
+        };
+    }
+
+    public static Constraint timesLong(IntVar a, IntVar b, IntVar product) {
+        return new Constraint("TIMES", new PropTimesLong(a, b, product)) {
+            @Override
+            protected Constraint makeOpposite() {
+                return mulCompareLong(a, b, PropMulCompareLong.Op.NQ, product);
+            }
+        };
+    }
+
+    public static Constraint squareCompareLong(IntVar root, PropSquareCompareLong.Op op, IntVar rhs) {
+        return new Constraint("SQUARE_COMPARE", new PropSquareCompareLong(root, op, rhs)) {
+            @Override
+            protected Constraint makeOpposite() {
+                return op == PropSquareCompareLong.Op.NQ
+                        ? squareLong(rhs, root)
+                        : squareCompareLong(root, op.negate(), rhs);
+            }
+        };
+    }
+
+    public static Constraint mulCompareLong(IntVar a, IntVar b, PropMulCompareLong.Op op, IntVar rhs) {
+        return new Constraint("MUL_COMPARE", new PropMulCompareLong(a, b, op, rhs)) {
+            @Override
+            protected Constraint makeOpposite() {
+                return op == PropMulCompareLong.Op.NQ
+                        ? timesLong(a, b, rhs)
+                        : mulCompareLong(a, b, op.negate(), rhs);
+            }
+        };
+    }
+
+    public static Constraint productLong(IntVar[] factors, IntVar product) {
+        return new Constraint("PRODUCT", new PropProductLong(factors, product)) {
+            @Override
+            protected Constraint makeOpposite() {
+                return productCompareLong(factors, PropMulCompareLong.Op.NQ, product);
+            }
+        };
+    }
+
+    public static Constraint productCompareLong(IntVar[] factors, PropMulCompareLong.Op op, IntVar rhs) {
+        return new Constraint("PRODUCT_COMPARE", new PropProductCompareLong(factors, op, rhs)) {
+            @Override
+            protected Constraint makeOpposite() {
+                return op == PropMulCompareLong.Op.NQ
+                        ? productLong(factors, rhs)
+                        : productCompareLong(factors, op.negate(), rhs);
+            }
+        };
     }
 
     public static Constraint transitive(SetVar[] relation) {
