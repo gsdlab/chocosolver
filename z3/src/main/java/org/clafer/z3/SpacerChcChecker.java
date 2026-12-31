@@ -309,14 +309,19 @@ final class SpacerChcChecker {
             EncodingBudget.check();
             String reason = fp.getReasonUnknown();
             if (isBudgetStopReason(reason, timeout, options.resourceLimit())) {
-                if (clampedByBudget) throw new Z3Backend.Inconclusive("encoding timeout reached during Spacer CHC search");
+                if (clampedByBudget && isTimeoutStopReason(reason, timeout)) {
+                    throw new Z3Backend.Inconclusive("encoding timeout reached during Spacer CHC search");
+                }
                 return Outcome.TIMEOUT;
             }
             return Outcome.UNSUPPORTED;
         } catch (Z3Exception e) {
             EncodingBudget.check();
-            if (isBudgetStopReason(e.getMessage(), timeout, options.resourceLimit())) {
-                if (clampedByBudget) throw new Z3Backend.Inconclusive("encoding timeout reached during Spacer CHC search");
+            String reason = e.getMessage();
+            if (isBudgetStopReason(reason, timeout, options.resourceLimit())) {
+                if (clampedByBudget && isTimeoutStopReason(reason, timeout)) {
+                    throw new Z3Backend.Inconclusive("encoding timeout reached during Spacer CHC search");
+                }
                 return Outcome.TIMEOUT;
             }
             return Outcome.UNSUPPORTED;
@@ -336,14 +341,18 @@ final class SpacerChcChecker {
         return major < 5 || (major == 5 && (minor < 4 || (minor == 4 && build < 1)));
     }
 
-    private static boolean isBudgetStopReason(String reason, int timeout, int rlimit) {
-        if (SolverSession.isTimeoutReason(reason, timeout, rlimit)) return true;
+    static boolean isTimeoutStopReason(String reason, int timeout) {
+        if (reason == null || timeout <= 0) return false;
+        String lower = reason.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("timeout") || lower.contains("canceled") || lower.contains("cancelled")
+                || lower.contains("interrupted");
+    }
+
+    static boolean isBudgetStopReason(String reason, int timeout, int rlimit) {
+        if (isTimeoutStopReason(reason, timeout)) return true;
         if (reason == null) return false;
         String lower = reason.toLowerCase(java.util.Locale.ROOT);
-        if (lower.contains("timeout") || lower.contains("canceled") || lower.contains("cancelled")
-                || lower.contains("interrupted") || lower.contains("memory")) {
-            return true;
-        }
+        if (lower.contains("memory")) return true;
         return rlimit > 0 && (lower.contains("rlimit") || lower.contains("resource"));
     }
 
