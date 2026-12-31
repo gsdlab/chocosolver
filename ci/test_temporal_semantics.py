@@ -52,7 +52,7 @@ class OracleTest(unittest.TestCase):
 
     def test_negative_control_cannot_pass_an_always_true_solver(self):
         with tempfile.TemporaryDirectory() as directory:
-            suite = temporal.Suite(Path('compiler.jar'), 'java', 'nuXmv', Path(directory), 5)
+            suite = temporal.Suite(Path('compiler.jar'), 'java', 'NuSMV', Path(directory), 5)
             with patch.object(temporal, 'run', return_value='-- specification p is true\n'):
                 self.assertFalse(suite.check('negative', 'p', '!p', expected=False))
             self.assertFalse(suite.results[-1]['passed'])
