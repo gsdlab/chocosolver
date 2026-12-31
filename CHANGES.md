@@ -4,7 +4,7 @@ changelog.d/ instead (see changelog.d/README.md) to avoid merge conflicts.
 Before a release, run: python3 release/changelog.py build --date "<Month Day, Year>"
 -->
 
-# chocosolver version 0.6.2, Dec 31, 2026
+# chocosolver version 0.7.0, Dec 31, 2026
 
 A substantial evaluation using Clafer encodings of Dennis Yurichev's
 [*SAT/SMT by Example*](https://smt.st/) (April 21, 2026 edition) drove many of this

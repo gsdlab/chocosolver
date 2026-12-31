@@ -49,7 +49,7 @@ jobs:
       - name: Prove Java temporal expansions with Haskell blocked
         run: |
           python3 ci/temporal_semantics.py \
-            --jar frontend/target/clafer-frontend-0.6.2-jar-with-dependencies.jar \
+            --jar frontend/target/clafer-frontend-0.7.0-jar-with-dependencies.jar \
             --nusmv "$RUNNER_TEMP/nusmv/bin/NuSMV" \
             --keep target/temporal-semantics
       - name: Save formulas and counterexamples
