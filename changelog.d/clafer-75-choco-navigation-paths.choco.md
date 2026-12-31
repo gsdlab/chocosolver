@@ -1,1 +1,0 @@
-Optimize away redundant containment navigation hops in `OptimizerAnalyzer` when the left operand is a full-extent constant (`1..1` prefix) or a singleton `this` whose child is not in `ParentGroup` format, collapsing deep chains such as `a.b.d.e` directly to global `e` without increasing Choco variables or constraints (addresses gsdlab/clafer#75).

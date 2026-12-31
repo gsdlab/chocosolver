@@ -1,1 +1,0 @@
-Avoid redundant Z3 unsat-core solves when definedness follows from mandatory nested clafers, including children guarded by an optional parent's presence. Genuine undefined operations still produce diagnostics (fixes #295).

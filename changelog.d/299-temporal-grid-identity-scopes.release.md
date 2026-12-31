@@ -1,1 +1,0 @@
-Document why shared abstract temporal grids and inline grids can have different inferred identity scopes, and cover the distinction between persistent and replaced child identities with regression tests (#299).

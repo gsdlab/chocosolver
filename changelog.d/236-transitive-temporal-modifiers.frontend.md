@@ -1,1 +1,0 @@
-The frontend preserves inherited `initial` and `final` modifiers through the full superclass chain, including forward declarations. Alloy and Z3 now enforce parent-birth presence and lifetime stability on descendants more than one inheritance step away (fixes #236).

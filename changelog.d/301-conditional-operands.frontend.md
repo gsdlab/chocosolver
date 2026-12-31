@@ -1,1 +1,0 @@
-Allow unparenthesized `if ... then ... else ...` expressions on the right-hand side of comparisons, arithmetic operators, and default equations while preserving low-precedence conditional branches (fixes #301).

@@ -1,1 +1,0 @@
-Added auxiliary-only 1-occurrence Tseitin variable elimination (`SimplifyingSatSolver`) in `AlloySession` ahead of Alloy 6.2.0's non-preprocessing `minisat` solver, shrinking Tseitin-heavy CNFs (such as `rubik/cube3-8step.cfr`) while keeping primary variables frozen for incremental enumeration (fixes #353).

@@ -1,1 +1,0 @@
-Optimize away redundant containment navigation hops in the Z3 `ExpressionEncoder`, directly resolving global declaring-parent chains, concrete slot child chains, and `this.parent` without intermediate relation tables or redundant parent-liveness conjunctions while lazily preserving exact parent-presence provenance in static unsat cores (addresses gsdlab/clafer#75).

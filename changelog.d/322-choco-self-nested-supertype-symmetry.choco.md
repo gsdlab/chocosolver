@@ -1,1 +1,0 @@
-Choco no longer adds conflicting `unreachable` order constraints to recursive inheritance/containment hierarchies, fixing false UNSAT when a subclafer extends the abstract clafer it is nested in (fixes #322).

@@ -1,1 +1,0 @@
-Choco full-symmetry enumeration now removes the remaining cyclic-reference duplicates by comparing complete typed instance graphs, including equivalent optimal instances. Basic enumeration and random sampling retain their existing behavior. The Fan/Star regressions emit each valid graph exactly once (fixes #327).

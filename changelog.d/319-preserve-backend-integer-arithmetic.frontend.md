@@ -1,1 +1,0 @@
-Keep runtime integer arithmetic intact when expanding static loops, templates, and index folds. This preserves Alloy's configured overflow behavior, assertion counterexamples, and automatic integer scope. Constant recognition for the Social Golfer optimization remains in the Z3 backend.

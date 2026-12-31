@@ -1,1 +1,0 @@
-Default scope analysis now includes every concrete subtype's chosen scope in mutually recursive abstract types, preserving valid instances and counterexamples on Z3 and Alloy while retaining explicit abstract multiplicity bounds (fixes #370).

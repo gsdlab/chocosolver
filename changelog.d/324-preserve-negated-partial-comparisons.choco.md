@@ -1,1 +1,0 @@
-Preserve operand validity when simplifying false integer comparisons, including comparisons under negation, so division by zero cannot introduce extra solutions. Remainders whose divisor can only evaluate to zero now report unsatisfiability instead of crashing with basic optimizations; absent owners and empty quantifiers remain valid.

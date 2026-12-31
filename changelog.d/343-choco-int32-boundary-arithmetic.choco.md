@@ -1,1 +1,0 @@
-Replaced Choco's 32-bit `model.div` (and boundary `model.mod`) with overflow-safe 64-bit propagators (`PropDivLong`/`PropNotDivLong`, `PropModLong`/`PropNotModLong`) and tightened `IrCompiler.fitsScalarInt32` and `_arithm` to guard per-term `rhs - term` and `rhs ± 1` overflow, preventing dropped solutions near `int32` limits (fixes #343).

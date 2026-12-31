@@ -1,1 +1,0 @@
-Reuse type-resolution results and diagnostics during contextual bitvector retries, preserving distinct binding environments. Nested conditionals, casts, and captured `let` expressions now avoid repeated exponential work without retaining cached trees between expressions.
