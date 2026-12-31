@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -162,7 +163,7 @@ public final class ToAst {
             builder.diagnostics.addAll(parseErrors);
             builder.build(tree);
         }
-        List<Diagnostic> diagnostics = new ArrayList<>(builder.diagnostics);
+        List<Diagnostic> diagnostics = new ArrayList<>(new LinkedHashSet<>(builder.diagnostics));
         diagnostics.sort((a, b) -> a.span().line() != b.span().line()
                 ? Integer.compare(a.span().line(), b.span().line())
                 : Integer.compare(a.span().column(), b.span().column()));

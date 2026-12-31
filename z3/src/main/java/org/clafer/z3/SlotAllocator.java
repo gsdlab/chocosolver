@@ -5,6 +5,8 @@ import java.util.*;
 import java.util.function.ToLongFunction;
 import java.math.BigInteger;
 import org.clafer.frontend.BitVec;
+import org.clafer.frontend.Diagnostic;
+import org.clafer.frontend.ExplicitParser;
 import org.clafer.frontend.Ir;
 import org.clafer.frontend.Scopes;
 
@@ -38,6 +40,11 @@ final class SlotAllocator {
 
         Metadata(Ir.Model model, Scopes scopes, Z3Options options) {
             this.model = model;
+            List<Diagnostic> nameDiagnostics = ExplicitParser.validateDeclarationNames(model);
+            if (!nameDiagnostics.isEmpty()) {
+                throw new IllegalArgumentException(String.join("\n",
+                        nameDiagnostics.stream().map(Diagnostic::toString).toList()));
+            }
             this.fixedIdentities = SymmetryBreaking.fixedIdentities(model);
             this.scopes = new LinkedHashMap<>(scopes.clafers());
             this.scopes.putAll(options.scopes());
@@ -153,6 +160,10 @@ final class SlotAllocator {
         private void collect(List<Ir.Element> elements, String parent) {
             for (Ir.Element element : elements) {
                 if (element instanceof Ir.ClaferDecl d) {
+                    if (declarations.containsKey(d.name().text())) {
+                        throw new IllegalArgumentException(d.name().span().format(
+                                "A clafer named " + d.name().text() + " is already declared"));
+                    }
                     declarations.put(d.name().text(), d);
                     parents.put(d.name().text(), parent);
                     declOrder.put(d, declOrder.size());

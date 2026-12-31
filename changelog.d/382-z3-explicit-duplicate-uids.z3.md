@@ -1,0 +1,1 @@
+Rejected explicit models with duplicate, reserved, built-in type, or apostrophe-containing declaration UIDs so `--backend z3` fails with a clear diagnostic instead of silently dropping clafers or mis-resolving names (fixes #382).
