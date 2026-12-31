@@ -3,6 +3,7 @@ package org.clafer.frontend;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -68,6 +69,10 @@ public final class ExplicitParser {
             "lonce", PatternKind.LONCE, "always", PatternKind.ALWAYS);
     private static final Set<String> Calls = Set.of(
             "concat", "prefix", "suffix", "let", "upcast", "downcast", "connected", "dref", "parent");
+    private static final Set<String> BuiltinTypeNames = Set.of(
+            "int", "integer", "string", "decimal", "real", "double");
+    private static final Set<String> ReservedDeclarationNames = Set.of(
+            "root", "this", "noclafer");
 
     static {
         for (BinaryOp op : BinaryOp.values()) {
@@ -107,11 +112,63 @@ public final class ExplicitParser {
         Model model = parser.readModel(options);
         // a model that declares itself the core (--core) has no rich construct, as in the compiler
         parser.diagnostics.addAll(Core.richInCore(model));
+        // every declared name in an explicit model is a global UID: unique, valid, and not a built-in/reserved name
+        parser.diagnostics.addAll(validateDeclarationNames(model));
         List<Diagnostic> diagnostics = new ArrayList<>(parser.diagnostics);
         diagnostics.sort((a, b) -> a.span().line() != b.span().line()
                 ? Integer.compare(a.span().line(), b.span().line())
                 : Integer.compare(a.span().column(), b.span().column()));
         return new Result(model, Collections.unmodifiableList(diagnostics));
+    }
+
+    /**
+     * Checks that every declared clafer, enumeration, and enumeration literal in
+     * {@code model} has a unique, valid UID that does not collide with built-in
+     * primitive types or reserved explicit-IR identifiers.
+     *
+     * @param model the explicit IR model to validate
+     * @return the diagnostics for any invalid or duplicate declaration names
+     */
+    public static List<Diagnostic> validateDeclarationNames(Model model) {
+        List<Diagnostic> diagnostics = new ArrayList<>();
+        checkDeclarationNames(model.elements(), new HashSet<>(), diagnostics);
+        return diagnostics;
+    }
+
+    private static void checkDeclarationNames(List<Element> elements, Set<String> seen, List<Diagnostic> diagnostics) {
+        for (Element element : elements) {
+            if (element instanceof ClaferDecl decl) {
+                checkDeclarationName(decl.name(), seen, diagnostics);
+                checkDeclarationNames(decl.elements(), seen, diagnostics);
+            } else if (element instanceof EnumDecl en) {
+                checkDeclarationName(en.name(), seen, diagnostics);
+                for (Name lit : en.literals()) {
+                    checkDeclarationName(lit, seen, diagnostics);
+                }
+            }
+        }
+    }
+
+    private static void checkDeclarationName(Name name, Set<String> seen, List<Diagnostic> diagnostics) {
+        String text = name.text();
+        if (BuiltinTypeNames.contains(text) || BitVec.isTypeName(text)) {
+            diagnostics.add(new Diagnostic(name.span(),
+                    "A clafer named " + text + " is already declared"));
+            return;
+        }
+        if (ReservedDeclarationNames.contains(text)) {
+            diagnostics.add(new Diagnostic(name.span(),
+                    "Reserved clafer name '" + text + "'; choose another name"));
+            return;
+        }
+        if (text.contains("'")) {
+            diagnostics.add(new Diagnostic(name.span(),
+                    "Explicit clafer UID '" + text + "' cannot contain an apostrophe"));
+        }
+        if (!seen.add(text)) {
+            diagnostics.add(new Diagnostic(name.span(),
+                    "A clafer named " + text + " is already declared"));
+        }
     }
 
     // ------------------------------------------------------------------

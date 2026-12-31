@@ -93,6 +93,11 @@ public final class Z3Backend implements Backend, AutoCloseable {
     private void reloadWithinBudget() throws Exception {
         ToIr.Result next = loader.load();
         if (!next.messages().isEmpty()) throw new IllegalArgumentException(String.join("\n", next.messages()));
+        List<Diagnostic> nameDiagnostics = ExplicitParser.validateDeclarationNames(next.model());
+        if (!nameDiagnostics.isEmpty()) {
+            throw new IllegalArgumentException(String.join("\n",
+                    nameDiagnostics.stream().map(next.files()::format).toList()));
+        }
         boolean nextDynamic = options.traceLength() > 0 || next.model().options().traceLength().isPresent()
                 || Core.firstTemporal(next.model()).isPresent();
         int length = options.traceLength() > 0 ? options.traceLength() : next.model().options().traceLength().orElse(10);

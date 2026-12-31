@@ -77,4 +77,26 @@ public class SlotAllocatorTest {
         assertTrue(error.getMessage(), error.getMessage().contains("needs at least"));
     }
 
+    @Test public void metadataRejectsDuplicateAndInvalidDeclarationNamesWithLineColumnSpan() {
+        String dup = """
+                //# OPTIONS --explicit --core
+                0..* Dev 1..1 {
+                  0..* m1 1..1 {}
+                }
+                0..* Ops 1..1 {
+                  0..* m1 1..1 {}
+                }
+                """;
+        var error = assertThrows(IllegalArgumentException.class,
+                () -> new SlotAllocator.Metadata(ExplicitParser.parse(dup).model(),
+                        new Scopes(Map.of("Dev", 1L, "Ops", 1L, "m1", 2L), -16, 15, 16, 0),
+                        Z3Options.DEFAULT));
+        assertEquals("6:8: A clafer named m1 is already declared", error.getMessage());
+
+        var reserved = assertThrows(IllegalArgumentException.class,
+                () -> new SlotAllocator.Metadata(ExplicitParser.parse("0..* root 0..1 {}\n").model(),
+                        new Scopes(Map.of("root", 1L), -16, 15, 16, 0), Z3Options.DEFAULT));
+        assertEquals("1:6: Reserved clafer name 'root'; choose another name", reserved.getMessage());
+    }
+
 }
