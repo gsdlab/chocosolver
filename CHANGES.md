@@ -6,6 +6,14 @@ Before a release, run: python3 release/changelog.py build --date "<Month Day, Ye
 
 # chocosolver version 0.6.2, Dec 31, 2026
 
+A substantial evaluation using Clafer encodings of Dennis Yurichev's
+[*SAT/SMT by Example*](https://smt.st/) (April 21, 2026 edition) drove many of this
+release's correctness fixes, performance improvements, and language additions.
+The study compared Choco, Z3, and Alloy with independent correctness checks and
+benchmarks, distinguishing backend limitations and resource-limited runs from
+implementation defects. See the [case-study models](https://github.com/gsdlab/ClaferCaseStudies/tree/1758b17f26cf64bcd900097774758db3d3ebe31e/PlainClafer/SatSmtByExample)
+and [evaluation findings](https://github.com/gsdlab/ClaferCaseStudies/blob/1758b17f26cf64bcd900097774758db3d3ebe31e/PlainClafer/SatSmtByExample/FINDINGS.md).
+
 * Z3 k-induction honors `--tl` as a minimum counterexample-certification horizon, independently of `MAX_K`. Fair-lasso search can certify false or undefined assertions beyond the proof depth while keeping induction and Spacer escalation at their existing proof limits ([#207](https://github.com/gsdlab/chocosolver/issues/207)).
 * Bounded temporal validation (`-v` and REPL `check`) in Alloy and Z3 warns when no model trace exists at the active scopes and maximum trace length, identifying vacuous assertion passes without changing validation exit codes. Compound-expression parser errors for `never`, `always`, and `sometime` suggest their unscoped `G !(...)`, `G (...)`, and `F (...)` forms ([#205](https://github.com/gsdlab/chocosolver/issues/205)).
 * Alloy validation (`-v` and REPL `check`) first checks the conjunction of selected assertions at the active scopes, bitwidth and trace bounds. When all hold, one bounded check replaces the individual checks; otherwise, individual checks retain each assertion's counterexample and reporting. Complete assertion guards are preserved ([#203](https://github.com/gsdlab/chocosolver/issues/203)).
