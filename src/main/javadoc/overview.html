@@ -6,6 +6,15 @@
 <a href="https://github.com/gsdlab/chocosolver">clafersg</a>, the Clafer solution generator (formerly chocosolver),
 <code>claferc</code>, the Clafer compiler in Java, and <code>clafer-ls</code>, the Clafer language server.</p>
 
+<p><strong>What changes in 0.6.2</strong></p>
+<ul>
+<li>Bitvectors <code>bv&lt;N&gt;</code> (solved with Z3), indexed sequences, static <code>for</code> loops, parameterized abstract
+clafers, filtered aggregates, and <code>inverse</code>, <code>closure</code> and <code>rclosure</code>.</li>
+<li>Instances have stable names based on containment paths in every backend, and their JSON has explicit declaration
+identifiers.</li>
+<li><code>clafersg --backend z3 -v --z3-k-induction</code> checks temporal assertions for traces of any length.</li>
+</ul>
+
 <p><strong>What changes in 0.6.1</strong></p>
 <ul>
 <li>The Java tools never run the Haskell <code>clafer</code>. <code>claferc</code> handles
@@ -19,7 +28,7 @@ reals, binary64 doubles and native strings, and Pareto optimization over integer
 <li><code>clafersg --backend alloy</code> also solves static models; <code>--alloy-solution</code> imports saved Alloy
 instances and traces.</li>
 </ul>
-<p>The Haskell <code>clafer</code> and <code>claferIG</code> 0.6.1 are still released, and <code>clafer</code> keeps
+<p>The Haskell <code>clafer</code> and <code>claferIG</code> 0.6.2 are still released, and <code>clafer</code> keeps
 <code>-m choco</code>. See the
 <a href="https://github.com/gsdlab/chocosolver/blob/master/MIGRATING_TO_JAVA.md">migration guide</a>.</p>
 
@@ -47,7 +56,7 @@ instances and traces.</li>
 &lt;/dependency&gt;
 </pre>
 
-<p><strong>Clafer Tools 0.6.1</strong></p>
+<p><strong>Clafer Tools 0.6.2</strong></p>
 <p>The binaries are on <a href="https://wiselab.uwaterloo.ca/clafer-tools-binary-distributions">Clafer Tools - Binary
 Distributions</a>. See the <a href="https://github.com/gsdlab/chocosolver/blob/master/README.md">README</a> and the
 <a href="https://github.com/gsdlab/chocosolver/blob/master/CHANGES.md">change log</a>.</p>
