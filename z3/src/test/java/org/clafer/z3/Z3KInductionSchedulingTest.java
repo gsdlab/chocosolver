@@ -277,10 +277,86 @@ public class Z3KInductionSchedulingTest {
                 nlChecker.lastStats().l2sStepCalls() > L2SChecker.PRE_SPACER_STEP_CAP);
     }
 
+    /**
+     * 20-bit maximal-length Boolean LFSR (taps 20 and 17, period {@code 2^20 - 1 = 1,048,575}).
+     */
+    private static String lfsr20Transitions() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 20; i++) sb.append("b").append(i).append(" ?\n");
+        sb.append("[ initially (some b0");
+        for (int i = 1; i < 20; i++) sb.append(" && no b").append(i);
+        sb.append(") ]\n");
+        for (int i = 1; i < 20; i++) {
+            sb.append("[ (some b").append(i - 1).append(" => X some b").append(i)
+              .append(") && (no b").append(i - 1).append(" => X no b").append(i).append(") ]\n");
+        }
+        sb.append("[ ((some b19 && no b16) || (no b19 && some b16)) => X some b0 ]\n");
+        sb.append("[ ((some b19 && some b16) || (no b19 && no b16)) => X no b0 ]\n");
+        return sb.toString();
+    }
+
+    /** Unique predecessor of the LFSR initial state on the cycle (reached at step {@code 2^20 - 2 = 1,048,574}). */
+    private static String lfsr20TargetState() {
+        StringBuilder sb = new StringBuilder("some b19");
+        for (int i = 0; i < 19; i++) sb.append(" && no b").append(i);
+        return sb.toString();
+    }
+
+    /**
+     * Safety assertion on the 20-bit LFSR that is false at step {@code 2^20 - 2 = 1,048,574}.
+     * Spacer can never return {@code PROVED} and cannot refute it within any short timeout or rlimit.
+     */
+    private static String lfsr20SafetyModel() {
+        return lfsr20Transitions() + "assert [ !(" + lfsr20TargetState() + ") ]\n";
+    }
+
+    /**
+     * Fair 20-bit LFSR that visits the target state infinitely often (period {@code 2^20 - 1 = 1,048,575}).
+     * Because a fair run exists, l2s Spacer can never prove {@code NO_RUN} at any rlimit, and short
+     * bounded Base cannot close a lasso of length {@code > 10^6}.
+     */
+    private static String lfsr20FairModel() {
+        return lfsr20Transitions() + "[ G (F (" + lfsr20TargetState() + ")) ]\n";
+    }
+
     @Test public void spacerTimeoutAndRlimitClassifyAsTimeoutWithoutDeepStepFallback() {
-        // Z3 Fixedpoint.query throws Z3Exception ("canceled" / "max. resource limit exceeded") on
-        // timeout and rlimit; SpacerChcChecker must classify both as TIMEOUT (never UNSUPPORTED)
-        // so neither KInductionChecker nor L2SChecker falls back to deep quadratic Step(k).
+        // 1. Direct classification of Z3 Spacer stop reasons (timeout/cancellation vs rlimit/OOM vs non-budget).
+        assertTrue(SpacerChcChecker.isTimeoutStopReason("timeout", 1));
+        assertTrue(SpacerChcChecker.isTimeoutStopReason("canceled", 1));
+        assertTrue(SpacerChcChecker.isTimeoutStopReason("cancelled", 1));
+        assertTrue(SpacerChcChecker.isTimeoutStopReason("interrupted", 1));
+        assertFalse(SpacerChcChecker.isTimeoutStopReason("timeout", 0));
+        assertFalse(SpacerChcChecker.isTimeoutStopReason("canceled", 0));
+        assertFalse(SpacerChcChecker.isTimeoutStopReason("max. resource limit exceeded", 15000));
+        assertFalse(SpacerChcChecker.isTimeoutStopReason("out of memory", 15000));
+        assertFalse(SpacerChcChecker.isTimeoutStopReason(null, 15000));
+
+        assertTrue(SpacerChcChecker.isBudgetStopReason("timeout", 1, 0));
+        assertTrue(SpacerChcChecker.isBudgetStopReason("canceled", 1, 0));
+        assertTrue(SpacerChcChecker.isBudgetStopReason("cancelled", 1, 0));
+        assertTrue(SpacerChcChecker.isBudgetStopReason("interrupted", 1, 0));
+        assertTrue(SpacerChcChecker.isBudgetStopReason("out of memory", 15000, 0));
+        assertTrue(SpacerChcChecker.isBudgetStopReason("max. resource limit exceeded", 15000, 100));
+        assertTrue(SpacerChcChecker.isBudgetStopReason("rlimit", 15000, 100));
+        assertFalse(SpacerChcChecker.isBudgetStopReason("timeout", 0, 0));
+        assertFalse(SpacerChcChecker.isBudgetStopReason("max. resource limit exceeded", 15000, 0));
+        assertFalse(SpacerChcChecker.isBudgetStopReason(null, 15000, 100));
+        assertFalse(SpacerChcChecker.isBudgetStopReason("incomplete", 15000, 100));
+        assertFalse(SpacerChcChecker.isBudgetStopReason("unknown", 15000, 0));
+
+        // 2. Z3 Fixedpoint.query timeout and rlimit paths: SpacerChcChecker must classify both as
+        //    TIMEOUT (never UNSUPPORTED) so neither KInductionChecker nor L2SChecker falls back to
+        //    deep quadratic Step(k). Use the 20-bit LFSR for the wall-clock timeout check so Z3
+        //    cannot beat the 1ms timer (even on OSes with ~15ms timer ticks) or prove the assertion.
+        String lfsr20 = lfsr20SafetyModel();
+        Z3Options tinyTimeout = new Z3Options(Map.of(), null, null, 1, 0, 10000, true, false, 256, 2);
+        Fixture toFix = compile(lfsr20, tinyTimeout);
+        SpacerChcChecker toSpacer = new SpacerChcChecker(toFix.input(), toFix.lowered(), toFix.lowering(),
+                tinyTimeout, null, null);
+        assertEquals("Spacer 1ms timeout must classify as TIMEOUT, not UNSUPPORTED",
+                SpacerChcChecker.Outcome.TIMEOUT,
+                toSpacer.tryProveStatus(toFix.lowered().assertions().getFirst(), false, List.of(), List.of(), List.of()));
+
         String modeSwitch = """
                 x -> integer
                 y -> integer
@@ -292,14 +368,6 @@ public class Z3KInductionSchedulingTest {
                      else X (x = ox - 1 && y = oy - 2 && mode = 1)) ]
                 assert [ mode = 1 => y >= 2 * x ]
                 """;
-        Z3Options tinyTimeout = new Z3Options(Map.of(), null, null, 1, 0, 10000, true, false, 256, 2);
-        Fixture toFix = compile(modeSwitch, tinyTimeout);
-        SpacerChcChecker toSpacer = new SpacerChcChecker(toFix.input(), toFix.lowered(), toFix.lowering(),
-                tinyTimeout, null, null);
-        assertEquals("Spacer 1ms timeout must classify as TIMEOUT, not UNSUPPORTED",
-                SpacerChcChecker.Outcome.TIMEOUT,
-                toSpacer.tryProveStatus(toFix.lowered().assertions().getFirst(), false, List.of(), List.of(), List.of()));
-
         Z3Options tinyRlimit = new Z3Options(Map.of(), null, null, 15000, 100, 10000, true, false, 256, 2);
         Fixture rlFix = compile(modeSwitch, tinyRlimit);
         SpacerChcChecker rlSpacer = new SpacerChcChecker(rlFix.input(), rlFix.lowered(), rlFix.lowering(),
@@ -308,35 +376,59 @@ public class Z3KInductionSchedulingTest {
                 SpacerChcChecker.Outcome.TIMEOUT,
                 rlSpacer.tryProveStatus(rlFix.lowered().assertions().getFirst(), false, List.of(), List.of(), List.of()));
 
-        // Safety KInductionChecker must NOT fall back to Step(5..10) when Spacer hits rlimit.
-        Z3Options safetyRlimit = new Z3Options(Map.of(), null, null, 15000, 10000, 10000, true, false, 256, 2);
-        Fixture srFix = compile(modeSwitch, safetyRlimit);
-        KInductionChecker srChecker = newChecker(srFix, null, null);
-        srChecker.checkAssertions(srFix.lowered().assertions(), 10, 4);
-        assertTrue("Safety Step(k) must stay <= SAFETY_PRE_SPACER_STEP_CAP when Spacer times out/hits rlimit, got "
-                + srChecker.lastStats().safetyStepMaxK(),
-                srChecker.lastStats().safetyStepMaxK() <= KInductionChecker.SAFETY_PRE_SPACER_STEP_CAP);
+        Fixture lfsrRlFix = compile(lfsr20, tinyRlimit);
+        SpacerChcChecker lfsrRlSpacer = new SpacerChcChecker(lfsrRlFix.input(), lfsrRlFix.lowered(), lfsrRlFix.lowering(),
+                tinyRlimit, null, null);
+        assertEquals("Spacer rlimit exhaustion on LFSR must classify as TIMEOUT, not UNSUPPORTED",
+                SpacerChcChecker.Outcome.TIMEOUT,
+                lfsrRlSpacer.tryProveStatus(lfsrRlFix.lowered().assertions().getFirst(), false, List.of(), List.of(), List.of()));
 
-        // L2SChecker must NOT fall back to Step(3..6) when emptiness Spacer hits rlimit.
-        String emptyFair = """
-                x -> integer
-                y -> integer
-                [ x >= 0 && x <= 8 ]
-                [ y >= 0 && y <= 8 ]
-                [ initially x = 0 ]
-                [ initially y = 0 ]
-                [ let old = x.dref in X (x = old || (x = old + 1 && old < 7)) ]
-                [ let old = y.dref in X (y = old || y = old + 1) ]
-                [ initially (sometime (x = 8 && y = 8)) ]
-                assert [ 1 = 0 ]
-                """;
-        Z3Options l2sRlimit = new Z3Options(Map.of(), null, null, 15000, 15000, 10000, true, false, 256, 2);
-        Fixture l2sFix = compile(emptyFair, l2sRlimit);
+        // Hitting rlimit while an EncodingBudget is active (and clamping timeoutMillis) must still
+        // return Outcome.TIMEOUT rather than throwing an encoding-timeout Inconclusive error.
+        try (var ignoredBudget = EncodingBudget.start(5000)) {
+            assertEquals("rlimit under active EncodingBudget must return TIMEOUT, not throw encoding timeout",
+                    SpacerChcChecker.Outcome.TIMEOUT,
+                    lfsrRlSpacer.tryProveStatus(lfsrRlFix.lowered().assertions().getFirst(), false,
+                            List.of(), List.of(), List.of()));
+        }
+
+        // Conversely, hitting a wall-clock timeout clamped by an active EncodingBudget must throw Inconclusive.
+        Z3Options longTimeout = new Z3Options(Map.of(), null, null, 15000, 0, 10000, true, false, 256, 2);
+        Fixture encFix = compile(lfsr20, longTimeout);
+        SpacerChcChecker encSpacer = new SpacerChcChecker(encFix.input(), encFix.lowered(), encFix.lowering(),
+                longTimeout, null, null);
+        Z3Backend.Inconclusive encTimeout = assertThrows(Z3Backend.Inconclusive.class, () -> {
+            try (var ignoredBudget = EncodingBudget.start(50)) {
+                encSpacer.tryProveStatus(encFix.lowered().assertions().getFirst(), false,
+                        List.of(), List.of(), List.of());
+            }
+        });
+        assertTrue(encTimeout.getMessage(), encTimeout.getMessage().contains("encoding timeout"));
+
+        // 3. Safety KInductionChecker must finish Base(0..10) + Step(1..4), invoke Spacer, hit rlimit,
+        //    and NOT fall back to Step(5..10).
+        Z3Options safetyRlimit = new Z3Options(Map.of(), null, null, 15000, 500000, 10000, true, false, 256, 2);
+        Fixture srFix = compile(lfsr20, safetyRlimit);
+        KInductionChecker srChecker = newChecker(srFix, null, null);
+        InductionResult srRes = srChecker.checkAssertions(srFix.lowered().assertions(), 10, 4).getFirst();
+        assertEquals(srRes.toString(), InductionStatus.INCONCLUSIVE, srRes.status());
+        assertEquals("Safety check must reach Spacer before stopping: " + srChecker.lastStats(),
+                1, srChecker.lastStats().safetySpacerCalls());
+        assertEquals("Safety Step(k) must stop at SAFETY_PRE_SPACER_STEP_CAP when Spacer hits rlimit: "
+                + srChecker.lastStats(),
+                KInductionChecker.SAFETY_PRE_SPACER_STEP_CAP, srChecker.lastStats().safetyStepMaxK());
+
+        // 4. L2SChecker must finish Base(0..6), run capped Step(1..2), invoke Spacer, hit rlimit,
+        //    and NOT fall back to Step(3..6).
+        Z3Options l2sRlimit = new Z3Options(Map.of(), null, null, 15000, 500000, 10000, true, false, 256, 2);
+        Fixture l2sFix = compile(lfsr20FairModel(), l2sRlimit);
         L2SChecker l2s = newL2s(l2sFix, null, null);
-        l2s.checkModelFeasibility(6);
-        assertTrue("l2s Step(k) must stay <= PRE_SPACER_STEP_CAP when Spacer hits rlimit, got "
-                + l2s.stepCalls(),
-                l2s.stepCalls() <= L2SChecker.PRE_SPACER_STEP_CAP);
+        Z3Backend.FeasibilityResult l2sFeas = l2s.checkModelFeasibility(6);
+        assertEquals(l2sFeas.toString(), Z3Backend.FeasibilityStatus.UNKNOWN, l2sFeas.status());
+        assertEquals("l2s Base(0..6) must complete before entering proveAfterBase", 6, l2s.checkedModelBaseDepth());
+        assertEquals("l2s feasibility must reach Spacer before stopping", 1, l2s.spacerCalls());
+        assertEquals("l2s Step(k) must stop at PRE_SPACER_STEP_CAP when Spacer hits rlimit",
+                L2SChecker.PRE_SPACER_STEP_CAP, l2s.stepCalls());
     }
 
     @Test public void upfrontFeasibilitySubBudgetNeverStarvesFastK1SafetyProofs() {
@@ -361,8 +453,11 @@ public class Z3KInductionSchedulingTest {
                 a11 -> integer ?
                 assert [ x >= 0 ]
                 """;
+        // Warm up native Z3 JNI initialization outside the timed encoding budget so a cold JVM
+        // cannot exhaust the budget before Phase 0 even starts.
+        try (com.microsoft.z3.Context ignored = new com.microsoft.z3.Context()) {}
         Z3Options tightEncoding = new Z3Options(Map.of(), null, null, 15000, 0, 10000, true, false, 256, 2)
-                .withEncodingTimeoutMillis(250);
+                .withEncodingTimeoutMillis(1500);
         Fixture f = compile(heavyInf, tightEncoding);
         KInductionChecker checker = newChecker(f, null, null);
         InductionResult r = checker.checkAssertions(f.lowered().assertions(), 1, 20).getFirst();

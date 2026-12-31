@@ -1,0 +1,1 @@
+Fixed Spacer resource-limit stop handling under active encoding budgets so `rlimit` stops classify as `TIMEOUT` rather than encoding timeouts, and eliminated wall-clock test flakes in `Z3KInductionSchedulingTest` (fixes #385).
