@@ -160,6 +160,7 @@ and [evaluation findings](https://github.com/gsdlab/ClaferCaseStudies/blob/1758b
 
 ## Release, packaging, and tests
 
+* The independent check of temporal semantics uses NuSMV 2.7.0 instead of nuXmv, whose site no longer allows automated downloads. The formulas and their verdicts are the same ([#389](https://github.com/gsdlab/chocosolver/pull/389)).
 * Maven packaging uses JAR plugin 3.5.0 consistently across build environments instead of inheriting different plugin versions from the installed Maven distribution ([#264](https://github.com/gsdlab/chocosolver/pull/264)).
 * Document why shared abstract temporal grids and inline grids can have different inferred identity scopes, and cover the distinction between persistent and replaced child identities with regression tests ([#307](https://github.com/gsdlab/chocosolver/pull/307), [#299](https://github.com/gsdlab/chocosolver/issues/299)).
 * Package `z3/README.md`, `MIGRATING_TO_JAVA.md`, and the user-facing `frontend/` specs (`CLI_COMPATIBILITY.md`, `INDEXED_SEQUENCES.md`, `TEMPORAL_SEMANTICS.md`) in the Java release archives, rewrite packaged Markdown links so bundled targets resolve locally and repository-only references point to the matching release tag, and verify all packaged documentation links and anchors during assembly and release archive checks ([#376](https://github.com/gsdlab/chocosolver/pull/376), [#375](https://github.com/gsdlab/chocosolver/issues/375)).
