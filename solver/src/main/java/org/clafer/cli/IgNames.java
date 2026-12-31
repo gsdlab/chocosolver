@@ -90,45 +90,34 @@ final class IgNames {
     // that the Haskell compiler compiles): the name is the UID without the compiler's prefix
     private static Map<String, JsonGenerator.Info> fromAst(AstModel model) {
         Map<String, JsonGenerator.Info> out = new HashMap<>();
-        for (AstAbstractClafer a : model.getAbstracts()) {
-            add(a, out);
-        }
-        for (AstConcreteClafer c : model.getChildren()) {
-            add(c, out);
+        for (AstClafer c : Utils.getAllModelClafers(model)) {
+            if (c.getName().startsWith("#")) {
+                continue;
+            }
+            String uid = c.getName();
+            String ident = uid.contains("__") ? uid.substring(uid.lastIndexOf("__") + 2)
+                    : uid.replaceFirst("^c[0-9]+_", "");
+            String superUid = c.hasSuperClafer() && !c.getSuperClafer().getName().startsWith("#")
+                    ? c.getSuperClafer().getName() : null;
+            String reference = null;
+            if (c.hasRef()) {
+                AstRef ref = c.getRef();
+                String target = ref.getTargetType().getName();
+                reference = target.equals("int") ? "integer" : target;
+            }
+            int low;
+            int high;
+            if (c instanceof AstConcreteClafer cc) {
+                Card card = cc.getCard();
+                low = card.getLow();
+                high = card.hasHigh() ? card.getHigh() : -1;
+            } else {
+                low = 0;
+                high = -1;
+            }
+            out.put(uid, new JsonGenerator.Info(ident, superUid, reference, low, high));
         }
         return out;
-    }
-
-    private static void add(AstClafer c, Map<String, JsonGenerator.Info> out) {
-        if (c.getName().startsWith("#")) {
-            c.getChildren().forEach(x -> add(x, out));
-            return;
-        }
-        String uid = c.getName();
-        String ident = uid.contains("__") ? uid.substring(uid.lastIndexOf("__") + 2)
-                : uid.replaceFirst("^c[0-9]+_", "");
-        String superUid = c.hasSuperClafer() && !c.getSuperClafer().getName().startsWith("#")
-                ? c.getSuperClafer().getName() : null;
-        String reference = null;
-        if (c.hasRef()) {
-            AstRef ref = c.getRef();
-            String target = ref.getTargetType().getName();
-            reference = target.equals("int") ? "integer" : target;
-        }
-        int low = 1;
-        int high = 1;
-        if (c instanceof AstConcreteClafer cc) {
-            Card card = cc.getCard();
-            low = card.getLow();
-            high = card.hasHigh() ? card.getHigh() : -1;
-        } else {
-            low = 0;
-            high = -1;
-        }
-        out.put(uid, new JsonGenerator.Info(ident, superUid, reference, low, high));
-        for (AstConcreteClafer child : c.getChildren()) {
-            add(child, out);
-        }
     }
 
     /**
