@@ -30,10 +30,10 @@ final class StringAlphabetWarnings {
             AstExpr expression = pending.removeFirst();
             if (!visited.add(expression)) continue;
             if (expression instanceof AstStringConstant literal
-                    // Choco's alphabet is a range of Java char values (UTF-16 units).
+                    // Choco-solver's alphabet is a range of Java char values (UTF-16 units).
                     && literal.value().chars().anyMatch(c -> c < scope.getCharLow() || c > scope.getCharHigh())
                     && reported.add(literal.value())) {
-                warnings.println("Warning: Choco string literal " + AstPrinter.print(literal)
+                warnings.println("Warning: Choco-solver string literal " + AstPrinter.print(literal)
                         + " contains characters outside chars [" + (int) scope.getCharLow() + ", "
                         + (int) scope.getCharHigh() + "]; string references cannot take this value. "
                         + "Adjust the \"chars\" entry in the scope file if needed.");

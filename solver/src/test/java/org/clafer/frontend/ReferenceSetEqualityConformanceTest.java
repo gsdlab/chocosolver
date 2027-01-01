@@ -13,7 +13,7 @@ import static org.junit.Assert.*;
  * Z3 rewrites equalities between interchangeable set-reference heads and known
  * targets into ordered assignments for search. These end-to-end models cover the
  * contexts in which the rewrite must keep, or must not apply, the set equality;
- * Z3 and Choco must enumerate the same number of instances.
+ * Z3 and Choco-solver must enumerate the same number of instances.
  */
 public class ReferenceSetEqualityConformanceTest {
     private static final String TARGETS = "abstract T\nA : T ?\nB : T ?\nC : T ?\n";
@@ -52,7 +52,7 @@ public class ReferenceSetEqualityConformanceTest {
         var choco = ClaferCompiler.compile(ast.model(), scope);
         int count = 0;
         while (choco.find()) assertTrue(source, ++count <= expected);
-        assertEquals("Choco\n" + source, expected, count);
+        assertEquals("Choco-solver\n" + source, expected, count);
         assertEquals("Z3\n" + source, expected, z3(input));
     }
 

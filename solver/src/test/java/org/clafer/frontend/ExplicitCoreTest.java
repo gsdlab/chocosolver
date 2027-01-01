@@ -35,10 +35,10 @@ import org.junit.runners.Parameterized.Parameters;
  * ({@code test/regression/*.core.cfr.reg} and {@code *.des.cfr.reg}, in a
  * Clafer checkout next to chocosolver or at {@code -Dclafer.dir}): every
  * static model, the rich ones lowered by {@link ToCore}, builds
- * without errors, and solves as the compiler's Choco output of the same model
+ * without errors, and solves as the compiler's Choco-solver output of the same model
  * ({@code *.js.reg}) does: the same first instances (optimal instances,
  * counterexamples) in the same order, or both the same error, with the scopes
- * of the Choco output.
+ * of the Choco-solver output.
  */
 @RunWith(Parameterized.class)
 public class ExplicitCoreTest {
@@ -83,7 +83,7 @@ public class ExplicitCoreTest {
             return;
         }
         assertEquals(List.of(), built.diagnostics().stream().map(Diagnostic::toString).toList());
-        // the Choco output of the model, if the compiler gives one
+        // the Choco-solver output of the model, if the compiler gives one
         assumeTrue(jsFile().isFile());
         // Read the generated JavaScript unchanged, as ordinary CLI input is read.
         JavascriptFile js = Javascript.readModel(jsFile());

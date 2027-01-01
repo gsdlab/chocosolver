@@ -236,7 +236,7 @@ public class MainTest {
         Run run = chocosolverWithStub(dir, null, "--file", model.getPath(), "-n", "2");
         assertEquals(run.output(), 0, run.exitCode());
         assertTrue(run.output(), run.output().startsWith(
-                "Solving with Choco (the static model has no real or double values)...\nCompiling the Clafer model...\n"));
+                "Solving with Choco-solver (the static model has no real or double values)...\nCompiling the Clafer model...\n"));
         assertTrue(run.output(), run.output().contains("A \n  b \n"));
         assertTrue(run.output(), run.output().contains("Generated 1 instance(s) within the scope"));
         assertEquals("", calls(dir));
@@ -298,7 +298,7 @@ public class MainTest {
         assertTrue(run.output(), run.output().contains("Alloy> Global scope = 1\n  A scope = 1\n"));
         assertTrue(run.output(), run.output().contains("No other trace has the states of the last trace before"
                 + " state 1."));
-        assertTrue(run.output(), run.output().contains("The command 'x' is for static models, which Choco solves."));
+        assertTrue(run.output(), run.output().contains("The command 'x' is for static models, which Choco-solver solves."));
     }
 
     // the REPL of a static model: clafersg's, with the views of the loop
@@ -447,7 +447,7 @@ public class MainTest {
                     "[ let unused = missing in 1 = 1 ]\n", "r -> real\n")) {
                 Path dir = Files.createTempDirectory("cfr");
                 File model = cfr(dir, "model.cfr", source);
-                // Auto intentionally selects Z3 for real models; force Choco for that diagnostic.
+                // Auto intentionally selects Z3 for real models; force Choco-solver for that diagnostic.
                 if (backend.equals("auto") && source.equals("r -> real\n")) continue;
                 String diagnostic = frontendDiagnostic(model);
                 Run run = chocosolverWithStub(dir, MODEL, "--backend", backend, "--file", model.getPath());
@@ -509,7 +509,7 @@ public class MainTest {
         assertEquals("", calls(dir));
     }
 
-    // A Choco escape runs natively and must never invoke the compiler stub.
+    // A Choco-solver escape runs natively and must never invoke the compiler stub.
     @Test
     public void testChocoEscape() throws Exception {
         Path dir = Files.createTempDirectory("cfr");

@@ -92,7 +92,7 @@ public final class BackendBenchmark {
                     }
                 }
                 case "choco" -> {
-                    if (length > 0) throw new UnsupportedOperationException("Choco does not solve temporal models");
+                    if (length > 0) throw new UnsupportedOperationException("Choco-solver does not solve temporal models");
                     var ast = ToAst.toAst(m);
                     if (!ast.diagnostics().isEmpty()) throw new UnsupportedOperationException(ast.diagnostics().toString());
                     var scope = ScopeFile.parse(scopes.scopeFile(), "benchmark").applyTo(Scope.builder().toScope(), ast.model());

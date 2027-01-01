@@ -22,7 +22,7 @@ import org.junit.Test;
  * {@link Symbols} and {@link ToIr}, the rich explicit model that the compiler
  * gives for it, {@code test/regression/ACCDemo_attributedFeatureModels.des.cfr.reg}
  * (the compiler gives that file for the rewrite too), and chocosolver solves
- * it as the compiler's Choco output of the original model.
+ * it as the compiler's Choco-solver output of the original model.
  */
 public class FullExplicitModelTest {
 

@@ -15,7 +15,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 /**
- * Regression tests for #343: Choco division and linear comparisons near int32
+ * Regression tests for #343: Choco-solver division and linear comparisons near int32
  * boundaries must retain all exact solutions across operand orders, neighboring
  * bounds, and both coalescing modes while preserving partial-element validity.
  */
@@ -148,7 +148,7 @@ public class Int32BoundaryArithmeticTest {
     @Test(timeout = 60000)
     public void issue343SumComparisonNearIntMaxIsExactForBothOperandOrdersAndCoalescingModes() {
         // Exact #343 IR reproducer across neighboring RHS values (2147483641..2147483646,
-        // up to Choco's IntVar.MAX_INT_BOUND), both operand orders, and both coalescing modes.
+        // up to Choco-solver's IntVar.MAX_INT_BOUND), both operand orders, and both coalescing modes.
         int[] rhsValues = {100, 2147483641, 2147483642, 2147483643, 2147483644, 2147483645, 2147483646};
         for (int rhs : rhsValues) {
             for (boolean swap : new boolean[]{false, true}) {
@@ -189,7 +189,7 @@ public class Int32BoundaryArithmeticTest {
 
     @Test(timeout = 60000)
     public void issue343ModNearIntBoundariesRetainsExactSolutionsAndReification() {
-        // Choco's PropModXYZ overflows 2 * maxAbsY whenever |divisor| > Integer.MAX_VALUE / 2.
+        // Choco-solver's PropModXYZ overflows 2 * maxAbsY whenever |divisor| > Integer.MAX_VALUE / 2.
         // Verify exact remainder solutions and negated reification near [-2147483647, 2147483646].
         for (boolean coalesce : new boolean[]{false, true}) {
             IrIntVar d = Irs.boundInt("d", -2147483647, -2147483645);

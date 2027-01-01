@@ -35,7 +35,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 /**
- * Regression tests for #324: Choco must not crash with ArrayIndexOutOfBoundsException
+ * Regression tests for #324: Choco-solver must not crash with ArrayIndexOutOfBoundsException
  * in SetElementDeducer, ElementDeducer, or Irs.element / Irs.div when an index expression
  * (such as a parent-group division on an optional descendant) has out-of-bounds values.
  */
@@ -128,9 +128,9 @@ public class SetElementBoundsRegressionTest {
         };
         for (String model : models) {
             int z3Count = countZ3(model);
-            assertEquals("Default Choco count mismatch for:\n" + model, z3Count, countChoco(model, ClaferOption.Default));
+            assertEquals("Default Choco-solver count mismatch for:\n" + model, z3Count, countChoco(model, ClaferOption.Default));
             int basicCount = countChoco(model, ClaferOption.Basic);
-            assertTrue("Basic Choco should preserve satisfiability for:\n" + model,
+            assertTrue("Basic Choco-solver should preserve satisfiability for:\n" + model,
                     (z3Count > 0) == (basicCount > 0) && basicCount >= z3Count);
         }
 

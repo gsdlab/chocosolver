@@ -4,7 +4,7 @@ The Java frontend (`org.clafer.frontend`) supports compile-time indexed finite
 sequences (fixed-length arrays), static `for`/`if` elaboration, and size- and
 type-parameterized abstract clafers. All constructs lower in `StaticExpansion`
 into plain static Clafer declarations and constraints before symbol analysis,
-name/type resolution, and backend compilation, so Choco, Z3, Alloy, `claferc`,
+name/type resolution, and backend compilation, so Choco-solver, Z3, Alloy, `claferc`,
 and `clafer-ls` benefit automatically with zero runtime coordinate-search
 overhead.
 
@@ -40,13 +40,16 @@ expression parses as an indexed sequence dimension (`bit[8]`) or subscript
 include whitespace (a space or newline) before `[`:
 
 ```clafer
-a -> integer [ this > 3 ]
+a -> integer [ a > 3 ]
 b : A [ 1 = 1 ]
-a -> integer = 3 [ this = 3 ]
+c -> integer = 3 [ c = 3 ]
 ```
 
-Writing the constraint without a space (such as `a -> integer[ this > 3 ]`,
-`b : A[ 1 = 1 ]`, or `a -> integer = 3[ this = 3 ]`) is now rejected as an
+Such a constraint belongs to the level of the declaration, not to the declared
+clafer: `this` is not `a`. Put a nested constraint below the declaration, indented.
+
+Writing the constraint without a space (such as `a -> integer[ a > 3 ]`,
+`b : A[ 1 = 1 ]`, or `c -> integer = 3[ c = 3 ]`) is now rejected as an
 invalid subscript or dimension with a diagnostic suggesting a space before `[`.
 
 ## Indexing, Slicing, and Wildcards

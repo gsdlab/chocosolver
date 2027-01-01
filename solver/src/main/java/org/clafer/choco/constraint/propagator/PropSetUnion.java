@@ -12,7 +12,7 @@ import org.chocosolver.util.objects.setDataStructures.ISetIterator;
 import org.clafer.common.Util;
 
 /**
- * Idempotent version of the one provided by the Choco library.
+ * Idempotent version of the one provided by the Choco-solver library.
  *
  * @author jimmy
  */

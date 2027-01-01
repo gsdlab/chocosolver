@@ -2407,7 +2407,7 @@ public class AstCompiler {
 
         /*
          * A set of strings, e.g. names.ref for names -> string 2: each string with whether it
-         * is in the set. Choco has no sets of strings, so a comparison of sets of strings is
+         * is in the set. Choco-solver has no sets of strings, so a comparison of sets of strings is
          * compiled string by string (https://github.com/gsdlab/chocosolver/issues/49).
          */
         private record StringSet(IrBoolExpr[] members, IrStringExpr[] strings) {
@@ -3075,7 +3075,7 @@ public class AstCompiler {
         private IrExpr visit(AstUnion ast) {
             ProductType supertype = getCommonSupertype(ast);
             if (supertype.arity() == 1 && supertype.getClaferType() instanceof AstStringClafer) {
-                throw new AstException("Choco supports unions of strings in equality and membership comparisons; "
+                throw new AstException("Choco-solver supports unions of strings in equality and membership comparisons; "
                         + "this operation requires a single string. Parenthesize each concatenation before forming its union.");
             }
             if (supertype.arity() == 1) {

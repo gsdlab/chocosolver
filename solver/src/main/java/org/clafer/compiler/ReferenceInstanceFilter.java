@@ -87,7 +87,7 @@ final class ReferenceInstanceFilter {
             case Integer number -> new ClaferModel.IntValue(number);
             case BigDecimal decimal -> new ClaferModel.DecimalValue(decimal);
             case String string -> new ClaferModel.StringValue(string);
-            default -> throw new IllegalArgumentException("Unsupported Choco reference value: " + node.getRef().getClass());
+            default -> throw new IllegalArgumentException("Unsupported Choco-solver reference value: " + node.getRef().getClass());
         };
         List<ClaferModel.Clafer> children = new ArrayList<>();
         for (var child : node.getChildren()) children.add(convert(child));

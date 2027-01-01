@@ -1,6 +1,6 @@
 # Backend benchmarks
 
-This suite compares Z3, Choco and Alloy using the same Java frontend, declaration
+This suite compares Z3, Choco-solver and Alloy using the same Java frontend, declaration
 scopes, and explicit integer endpoints. It contains published web-tool examples,
 compiler scenarios, optional dissertation models, and generated boundary sweeps.
 Results are workload-specific; capability coverage is reported separately from
@@ -8,9 +8,9 @@ speed. No backend is assumed to win.
 
 Start with the [full backend comparison](performance-refresh.md) and its
 [full measurements](performance-refresh.csv). They compare the optimized frontend,
-Z3 and Choco against patched Alloy, including the larger-stack Linux rerun,
+Z3 and Choco-solver against patched Alloy, including the larger-stack Linux rerun,
 a separate native MiniSat build comparison, and remaining correctness issues.
-Z3 wins the measured 256-variable Boolean case and longer temporal cycles; Choco
+Z3 wins the measured 256-variable Boolean case and longer temporal cycles; Choco-solver
 wins the dense integer and complete-front workloads. These are workload-specific
 results.
 
@@ -21,7 +21,7 @@ The [review-fix follow-up](review-fixes.md) checks distinct optimal-instance cou
 from the published case studies and measures before/after controls for the static
 and temporal review fixes. It preserves the earlier patched-Alloy comparison.
 
-The [WSAP conformance check](wsap-conformance.md) explains why Choco emits 226
+The [WSAP conformance check](wsap-conformance.md) explains why Choco-solver emits 226
 optimal instances while Z3 emits 86, and independently checks the same 86 allocations.
 
 The [string-enumeration follow-up](string-enumeration.md) measures literal-key
@@ -38,13 +38,13 @@ latency and complete Pareto enumeration after reusing an already proven optimum.
 The [default-timeout follow-up](reference-set-equality.md) measures direct
 reference-set assignments and reuse of the feasible solver for Pareto ties.
 
-The [Choco setup follow-up](choco-domain-addition.md) checks the fragmented-domain
+The [Choco-solver setup follow-up](choco-domain-addition.md) checks the fragmented-domain
 addition regression and repeated case-study controls.
-The [Choco reference-uniqueness follow-up](choco-reference-uniqueness.md) checks
+The [Choco-solver reference-uniqueness follow-up](choco-reference-uniqueness.md) checks
 set keys with child structure and incoming references, including repeated
 case-study and generated-size performance controls.
 
-The [Choco quantifier correction](choco-disjoint-quantifiers.md) explains the
+The [Choco-solver quantifier correction](choco-disjoint-quantifiers.md) explains the
 tax-rules discrepancy and provides a minimal reproducer.
 
 The [original December measurements](results-2026-12-12.md) and
@@ -159,9 +159,9 @@ never an UNSAT result. Native allocations can exceed the Java heap limit.
 
 The driver records frontend, encoding and search phases as well as whole-process
 time. Alloy's search phase includes Kodkod translation and SAT compilation;
-these phase timings are not interchangeable with Z3's SMT check or Choco's
+these phase timings are not interchangeable with Z3's SMT check or Choco-solver's
 search. The Alloy trial stops after its first feasibility result without calling
-`next()`, which would solve for another instance. Z3 and Choco decode the
+`next()`, which would solve for another instance. Z3 and Choco-solver decode the
 requested solutions; Alloy feasibility does not include XML serialization.
 Linux memory observations use the child's reported high-water RSS while it is
 alive; the final peak can be missed and other platforms report no memory value.

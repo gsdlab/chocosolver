@@ -19,7 +19,7 @@ public class ChocoDiagnosticCliTest {
             for (List<String> mode : List.of(List.<String>of(), List.of("--moo"), List.of("--all"))) {
                 Run run = run(source, backend, mode);
                 assertEquals(run.stdout() + run.stderr(), 1, run.status());
-                assertTrue(run.stderr(), run.stderr().startsWith("clafersg: Choco supports unions of strings"));
+                assertTrue(run.stderr(), run.stderr().startsWith("clafersg: Choco-solver supports unions of strings"));
                 assertTrue(run.stderr(), run.stderr().contains("this operation requires a single string"));
                 assertEquals(run.stderr(), 1, run.stderr().lines().count());
                 assertFalse(run.stderr(), run.stderr().contains("Exception"));

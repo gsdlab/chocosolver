@@ -25,7 +25,7 @@ public class FilteredAggregateConformanceTest {
         assertEquals(source, List.of(), ast.diagnostics());
         var scope = ScopeFile.parse(input.scopes().orElseThrow().scopeFile(), "model.cfr-scope")
                 .applyTo(Scope.defaultScope(2).intLow(-20).intHigh(20).toScope(), ast.model());
-        assertEquals("Choco: " + source, expected, ClaferCompiler.compile(ast.model(), scope).find());
+        assertEquals("Choco-solver: " + source, expected, ClaferCompiler.compile(ast.model(), scope).find());
         try (var z3 = new Z3Backend(input)) {
             assertEquals("Z3: " + source, expected, z3.nextInstance() != null);
         }

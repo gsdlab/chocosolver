@@ -33,7 +33,7 @@ public final class AlloyGenerator {
     /** Raw Alloy body and its span in the concatenated original model, excluding delimiters. */
     public record Escape(String code, SourceSpan source) {}
 
-    /** Extract actual Alloy tokens in source/import order; comments, strings and Choco escapes are ignored. */
+    /** Extract actual Alloy tokens in source/import order; comments, strings and Choco-solver escapes are ignored. */
     public static List<Escape> escapes(String source) {
         return escapes(source, org.clafer.frontend.ModelOptions.of(source));
     }

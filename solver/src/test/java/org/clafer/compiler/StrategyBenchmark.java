@@ -19,7 +19,7 @@ import org.clafer.objective.Objective;
 import org.clafer.scope.Scope;
 
 /**
- * Compares Choco search strategies on native Clafer models (.cfr).
+ * Compares Choco-solver search strategies on native Clafer models (.cfr).
  * Existing .js files remain accepted for comparing historical results.
  *
  * <pre>

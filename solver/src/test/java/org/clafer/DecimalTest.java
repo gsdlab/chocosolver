@@ -281,7 +281,7 @@ public class DecimalTest {
     }
 
     /**
-     * The default range of decimals is the largest that fits Choco's integers:
+     * The default range of decimals is the largest that fits Choco-solver's integers:
      * 214748.35 with 2 digits.
      * <pre>
      * X -> decimal

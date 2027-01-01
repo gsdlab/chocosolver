@@ -51,7 +51,7 @@ public class IfThenElseSoundnessTest {
                 ClaferOption.Default.basicOptimizations(),
                 ClaferOption.Basic)) {
             int chocoCount = countChoco(source, option);
-            assertEquals("Choco (" + option + ") count for:\n" + source, expectedCount, chocoCount);
+            assertEquals("Choco-solver (" + option + ") count for:\n" + source, expectedCount, chocoCount);
         }
     }
 

@@ -112,9 +112,9 @@ public class StringAlphabetCliTest {
 
     private static void check(Run run, int warnings) {
         assertEquals(run.stdout() + run.stderr(), 0, run.status());
-        assertEquals(run.stderr(), warnings, run.stderr().lines().filter(s -> s.startsWith("Warning: Choco string literal")).count());
-        assertFalse(run.stdout(), run.stdout().contains("Warning: Choco string literal"));
-        assertFalse(run.instances(), run.instances().contains("Warning: Choco string literal"));
+        assertEquals(run.stderr(), warnings, run.stderr().lines().filter(s -> s.startsWith("Warning: Choco-solver string literal")).count());
+        assertFalse(run.stdout(), run.stdout().contains("Warning: Choco-solver string literal"));
+        assertFalse(run.instances(), run.instances().contains("Warning: Choco-solver string literal"));
         assertFalse(run.stderr(), run.stderr().contains("Exception"));
     }
 

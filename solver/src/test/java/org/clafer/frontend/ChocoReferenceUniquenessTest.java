@@ -99,7 +99,7 @@ public class ChocoReferenceUniquenessTest {
             Set<String> instances = new HashSet<>();
             for (ClaferModel model : labeledInstances)
                 instances.add(Z3DistinctConformanceTest.canonical(model));
-            // Choco can retain isomorphic labelings of anonymous targets even
+            // Choco-solver can retain isomorphic labelings of anonymous targets even
             // with full symmetry breaking. Compare semantic instances across modes.
             assertEquals(source + "\n" + option, expectedCount, instances.size());
             if (expected == null) expected = instances;

@@ -215,7 +215,7 @@ class Suite:
                      contains=(f"Generated {0 if unsat else 1} instance(s)",))
         self.run("choco-escape-error", "clafersg", ["--file", "model.cfr"],
                  files={"model.cfr": "A\n[choco|\nmissingEscapeFunction();\n|]\n"},
-                 code=1, contains=("model.cfr:3:", "Choco escape", "missingEscapeFunction"))
+                 code=1, contains=("model.cfr:3:", "Choco-solver escape", "missingEscapeFunction"))
         self.run("z3-unsat", "clafersg", ["--backend", "z3", "--file", "model.cfr", "-n", "1"],
                  files={"model.cfr": "A\n[ no A ]\n"}, contains=("Generated 0 instance(s)",))
         for backend in ("auto", "choco"):

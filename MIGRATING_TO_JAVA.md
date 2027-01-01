@@ -56,11 +56,11 @@ They include expected outcomes and work without generating JavaScript.
 
 ## Select a backend deliberately
 
-`--backend choco` selects static Choco solving. `--backend z3` supports static
+`--backend choco` selects static Choco-solver solving. `--backend z3` supports static
 and temporal models, including unbounded integers, exact reals, binary64 doubles,
 and fixed-width bitvectors (`bv<N>`).
 `--backend alloy` supports static and temporal models, without optimization, and
-replaces claferIG for both. The default, `auto`, selects Choco for a static model,
+replaces claferIG for both. The default, `auto`, selects Choco-solver for a static model,
 Z3 for a static model with `real` or `double` or a static/temporal model with `bv<N>`,
 and Alloy for other temporal models.
 
@@ -140,7 +140,7 @@ its submodule names. They use `claferc` by default; set `"compiler": "claferc"` 
 bundle visible on the **server process's** `PATH`. The compiler setting may also
 point to `claferc.jar`. Restart the server after changing configuration.
 
-Their Choco backend consumes `clafer_source` (`.cfr`), not exported JavaScript.
+Their Choco-solver backend consumes `clafer_source` (`.cfr`), not exported JavaScript.
 ClaferIDE's and ClaferConfigurator's `alloyIG` backends run `clafersg --backend alloy`,
 for static models too. In a customized `Server/Backends/backends.json`, replace
 `claferIG` commands with the ones of the release rather than only the tool's name:
@@ -159,7 +159,7 @@ instructions, without invoking Haskell or changing existing artifacts:
 
 | Retired request | Replacement |
 | --- | --- |
-| `claferc -m choco model.cfr` | `clafersg --file model.cfr`; remove Choco export from editor/compiler arguments. |
+| `claferc -m choco model.cfr` | `clafersg --file model.cfr`; remove Choco-solver export from editor/compiler arguments. |
 | `clafersg --haskell-frontend --file model.cfr` | Remove `--haskell-frontend`; Java compilation is always used for source input. |
 | `claferc -m AlloyLtl model.cfr` | `claferc -m alloy model.cfr` for native Alloy 6 output. |
 

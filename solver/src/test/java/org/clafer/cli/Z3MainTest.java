@@ -264,7 +264,7 @@ public class Z3MainTest {
         Run mixedExit = z3(mixedFailAndInc, "--z3-k-induction", "5", "-v", "--exit-code");
         assertEquals(mixedExit.output(), 2, mixedExit.status());
 
-        // --exit-code across static Z3, Choco, and Alloy backends (0 when all hold, 2 on failure/undefined).
+        // --exit-code across static Z3, Choco-solver, and Alloy backends (0 when all hold, 2 on failure/undefined).
         Path passingStatic = Files.writeString(temporary.getRoot().toPath().resolve("passing.cfr"),
                 "x -> integer = 1\nassert [ x = 1 ]\n");
         Path failingStatic = Files.writeString(temporary.getRoot().toPath().resolve("failing.cfr"),
@@ -547,8 +547,8 @@ public class Z3MainTest {
         Path file = model("A\n");
         String original = run("", "--file", file.toString(), "-n", "1").success().output();
         assertEquals(original, run("", "--file", file.toString(), "-n", "1", "--backend", "auto").success().output());
-        // auto says which backend it chose; otherwise Choco's output is the same
-        assertEquals(original, "Solving with Choco (the static model has no real or double values)..."
+        // auto says which backend it chose; otherwise Choco-solver's output is the same
+        assertEquals(original, "Solving with Choco-solver (the static model has no real or double values)..."
                 + System.lineSeparator()
                 + run("", "--file", file.toString(), "-n", "1", "--backend", "choco").success().output());
         run("", "--file", file.toString(), "-n", "1", "--backend", "alloy").success().contains("Generated 1 instance(s)");
@@ -557,7 +557,7 @@ public class Z3MainTest {
         assertEquals(original, run("", "--file", file.toString(), "-n", "1", "--backend", "auto").success().output());
         run("", "--file", file.toString(), "-n", "1", "--backend", "alloy").success().contains("Generated 1 trace(s)");
         z3(file, "-n", "1").success().contains("Generated 1 trace(s)");
-        run("", "--file", file.toString(), "--backend", "choco").contains("Choco does not solve temporal");
+        run("", "--file", file.toString(), "--backend", "choco").contains("Choco-solver does not solve temporal");
     }
 
     @Test public void numericAutoSelectionAndUnknownIsNotExhaustion() throws Exception {
@@ -607,7 +607,7 @@ public class Z3MainTest {
             Path file = model(source);
             run("", "--file", file.toString(), "-n", "1", "--json").success().contains("Solving with Z3");
             run("", "--file", file.toString(), "-n", "1", "--search", "PreferSmallerInstances")
-                    .contains("--search configures Choco");
+                    .contains("--search configures Choco-solver");
             run("", "--file", file.toString(), "-n", "1", "--timeout", "1000", "--z3-max-slots", "100")
                     .success().contains("Solving with Z3");
         }

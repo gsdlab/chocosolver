@@ -13,7 +13,7 @@ public class IrDiv extends IrAbstractInt {
     /**
      * Division is internally represented as a binary operation unlike
      * addition and subtraction. The reason is that this makes optimizing for
-     * Choco easier.
+     * Choco-solver easier.
      */
     private final IrIntExpr dividend, divisor;
 

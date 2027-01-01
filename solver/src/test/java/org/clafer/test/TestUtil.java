@@ -83,7 +83,7 @@ public class TestUtil {
                 }
             }
         }
-        // Choco rejects strategies over no variables.
+        // Choco-solver rejects strategies over no variables.
         List<AbstractStrategy<?>> strategies = new ArrayList<>();
         if (!setVars.isEmpty()) {
             strategies.add(randomSearch(setVars.toArray(new SetVar[setVars.size()])));

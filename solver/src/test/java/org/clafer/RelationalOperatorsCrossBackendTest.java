@@ -26,7 +26,7 @@ import org.clafer.z3.Z3Options;
 import org.junit.Test;
 
 /**
- * Cross-backend verification (Choco, Z3, Alloy) for {@code inverse(r)},
+ * Cross-backend verification (Choco-solver, Z3, Alloy) for {@code inverse(r)},
  * {@code closure(r)}, and {@code rclosure(r)} in static and temporal Clafer models.
  */
 public class RelationalOperatorsCrossBackendTest {
@@ -56,7 +56,7 @@ public class RelationalOperatorsCrossBackendTest {
         int count = 0;
         while (solver.find()) {
             count++;
-            assertTrue("Exceeded Choco limit", count <= INSTANCE_LIMIT);
+            assertTrue("Exceeded Choco-solver limit", count <= INSTANCE_LIMIT);
         }
         return count;
     }
@@ -94,7 +94,7 @@ public class RelationalOperatorsCrossBackendTest {
     }
 
     private static void assertAllThree(String label, String source, int expected) throws Exception {
-        assertEquals(label + " (Choco)", expected, chocoCount(source));
+        assertEquals(label + " (Choco-solver)", expected, chocoCount(source));
         assertEquals(label + " (Z3)", expected, z3Count(source));
         assertEquals(label + " (Alloy)", expected, alloyCount(source));
     }
@@ -550,7 +550,7 @@ public class RelationalOperatorsCrossBackendTest {
     @Test
     public void subclaferDomainAndRangeRestrictionsAgreeAcrossAllBackends() throws Exception {
         // Regression (#315 review blocker 2): restricting a relation by a non-first subclafer
-        // must upcast the restricting set to the relation's column type in Choco.
+        // must upcast the restricting set to the relation's column type in Choco-solver.
         String rangeClosure = """
                 abstract Node
                     succ -> Node *
@@ -610,7 +610,7 @@ public class RelationalOperatorsCrossBackendTest {
 
     @Test
     public void relationDifferenceAndIntersectionAgreeAcrossAllBackends() throws Exception {
-        // Regression (#315 review blocker 3): Choco must compile arity-2 relation `--` and `**`.
+        // Regression (#315 review blocker 3): Choco-solver must compile arity-2 relation `--` and `**`.
         String diffClosure = """
                 abstract Node
                     a -> Node *
@@ -680,7 +680,7 @@ public class RelationalOperatorsCrossBackendTest {
     @Test
     public void supertypeSetJoinedWithSubtypeDomainRelationAgreesAcrossAllBackends() throws Exception {
         // Regression (#315 re-review blocker): joining a set S with a relation R whose domain
-        // is a strict subtype of S (S.R = (S & dom(R)).R) must downcast S in Choco.
+        // is a strict subtype of S (S.R = (S & dom(R)).R) must downcast S in Choco-solver.
         String personCelebrityThis = """
                 abstract Person
                     likes -> Celebrity *

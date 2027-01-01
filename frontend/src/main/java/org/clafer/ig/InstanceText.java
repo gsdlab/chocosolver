@@ -7,7 +7,7 @@ import java.util.function.Function;
 import org.clafer.frontend.BitVec;
 import org.clafer.ig.ClaferModel.*;
 
-/** Choco/MOO's typed text, using the same instance names as JSON and other views. */
+/** Choco-solver/MOO's typed text, using the same instance names as JSON and other views. */
 public final class InstanceText {
     private InstanceText() {}
 

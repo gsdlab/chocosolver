@@ -5,7 +5,7 @@ This repository (`gsdlab/clafer-java`) is a Java 21 Maven multi-module project:
 - `frontend/` — Clafer parser, resolver, scope analyzer, and `claferc` CLI (`org.clafer:clafer-frontend`)
 - `alloy/` — Alloy 6 / Kodkod backend (`org.clafer:clafer-alloy`)
 - `z3/` — Z3 backend for static, optimization, and temporal/k-induction solving (`org.clafer:clafer-z3`)
-- `solver/` — Choco backend and `clafersg` CLI/REPL (`org.clafer:clafersg`)
+- `solver/` — Choco-solver backend and `clafersg` CLI/REPL (`org.clafer:clafersg`)
 - `lsp/` — Clafer language server `clafer-ls` (`org.clafer:clafer-language-server`)
 - `release/` and `ci/` — zero-dependency Python 3.12 packaging, changelog, and verification scripts
 
@@ -23,7 +23,7 @@ changelog.d/<slug>.<category>.md
 - **`<category>`** (must be one of):
   - `z3` — The Z3 backend
   - `alloy` — The Alloy backend
-  - `choco` — The Choco backend
+  - `choco` — The Choco-solver backend
   - `frontend` — The language and frontend (`claferc`, parser, resolver, types, scopes)
   - `lsp` — The language server (`clafer-ls`)
   - `cli` — Shared `clafersg` CLI/REPL, JSON/DOT output, `--backend auto`

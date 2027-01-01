@@ -1,6 +1,6 @@
 # Search strategy benchmark
 
-Compares Choco search strategies on Clafer models. The strategy replaces the default
+Compares Choco-solver search strategies on Clafer models. The strategy replaces the default
 search (`PreferSmallerInstances`: `failureRateBasedFirst` since 0.5.8, i.e., `failureRateBased`
 with the ties broken by the first variable instead of at random; `failureRateBased` since 0.5.3,
 `minDomLB` before) in each
@@ -33,7 +33,7 @@ within the time limit completes as `done`; hitting a time limit, or exceeding th
 100000-instance cap in exhaustive workloads B and C (`--exhaustive`), is reported
 as `limit` so a capped enumeration is not treated as a completed count or Pareto front.
 
-Invalid models and constructs unsupported by the native Choco frontend produce
+Invalid models and constructs unsupported by the native Choco-solver frontend produce
 `error` rows in A/B and diagnostics under `solver/target/benchmark/logs`. Models
 that cannot be classified are excluded from C and remain visible in A/B. A process
 that exceeds its outer deadline produces a `killed` row. No compiler fallback is

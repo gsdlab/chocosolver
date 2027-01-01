@@ -23,7 +23,7 @@ Supply only applicable options; repeat file options for the other applications, 
 ## What the checks establish
 
 - Bundle file hashes agree with its manifest; compiler, solver, language server, Alloy validator, Ecore converter and platform launchers are present. This checks internal consistency, not the origin/authenticity of an archive. Verify the release checksum separately.
-- Explicit legacy compiler selections and retired Choco/AlloyLtl export or Haskell frontend flags are identified. Existing `.js` input and selecting the Choco solver remain supported.
+- Explicit legacy compiler selections and retired Choco-solver/AlloyLtl export or Haskell frontend flags are identified. Existing `.js` input and selecting Choco-solver remain supported.
 - Editor tool directories are compared with the selected bundle. Layers are reported independently; the utility does not reproduce editor precedence or prove the consumer code has been upgraded. Missing explicit settings and server PATH resolution need maintainer review.
 - Backend configurations identify generated-JavaScript consumers and optional claferIG dependencies. Retaining claferIG requires a matching separate legacy installation; changing static Alloy to a different solver is a semantic decision.
 - With `--check-runtime`, only Java property/version and optional Graphviz version probes run, with timeouts. Use `--java` to select the intended runtime. This does not test native solver library loading; the release archive checks do that.

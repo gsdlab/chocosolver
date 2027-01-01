@@ -37,7 +37,7 @@ import org.clafer.frontend.Syntax.*;
  * Models that use none of these constructs are returned unchanged in O(n) time.
  * Because everything lowers to plain static Clafer {@link Syntax} before
  * {@link ModelChecks}, {@link Symbols}, {@link Resolver}, and {@link ToIr},
- * all backends (Choco, Z3, Alloy) and compiler outputs inherit zero-overhead
+ * all backends (Choco-solver, Z3, Alloy) and compiler outputs inherit zero-overhead
  * static structure automatically.
  */
 final class StaticExpansion {

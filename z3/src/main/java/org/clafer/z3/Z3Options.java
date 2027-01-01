@@ -6,7 +6,7 @@ import java.util.Map;
 /**
  * Explicit solver limits. Null integer endpoints mean unbounded on that side.
  *
- * @param chocoText each instance of a static model also has its text as Choco prints it, for
+ * @param chocoText each instance of a static model also has its text as Choco-solver prints it, for
  * {@code --moo} (see {@link ChocoText})
  */
 public record Z3Options(Map<String, Long> scopes, BigInteger minInt, BigInteger maxInt,

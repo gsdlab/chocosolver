@@ -9,7 +9,7 @@ import org.chocosolver.util.ESat;
 
 /**
  * Overflow-safe square propagator {@code product = root * root} using 64-bit
- * arithmetic. Unlike Choco's built-in {@code PropPowEven}, this handles wide
+ * arithmetic. Unlike Choco-solver's built-in {@code PropPowEven}, this handles wide
  * root domains ({@code |root| >= 46341}) without 32-bit overflow while still
  * pruning {@code root} immediately to {@code [-floorSqrt(product.UB), floorSqrt(product.UB)]}.
  */

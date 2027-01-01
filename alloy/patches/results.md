@@ -7,7 +7,7 @@ The patches remain an isolated candidate; normal Maven builds still use the
 published Alloy dependencies.
 
 These experiments freeze the Clafer frontend used for the initial comparison.
-Subsequent frontend, Z3 and Choco optimizations supersede the old integrated
+Subsequent frontend, Z3 and Choco-solver optimizations supersede the old integrated
 Linux timeout results. They do not change the archived Alloy-file comparison
 or the paired attribution of the two upstream patches. The
 [latest backend comparison](../../solver/src/test/benchmark/backends/performance-refresh.md)

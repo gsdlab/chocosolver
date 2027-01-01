@@ -30,7 +30,7 @@ public final class DisjunctiveScheduling {
         if (left == null || right == null || left.variable.equals(right.variable)) return null;
         long duration = (long) left.offset - right.offset;
         if (duration <= 0 || duration > Integer.MAX_VALUE) return null;
-        // Task end views must fit Choco's integer representation throughout the domain.
+        // Task end views must fit Choco-solver's integer representation throughout the domain.
         if ((long) left.variable.getHighBound() + duration > Integer.MAX_VALUE) return null;
         return new Before(left.variable, right.variable, (int) duration);
     }

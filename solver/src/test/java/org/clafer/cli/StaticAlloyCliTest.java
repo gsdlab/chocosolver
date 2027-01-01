@@ -137,10 +137,10 @@ public class StaticAlloyCliTest {
         Path file = model("A\n[alloy|fact { no A }|]\n");
         run(file, "", "--noprint").success().contains("Generated 0 instance(s)");
         file = model("A\n[choco|throw 'must not be ignored';|]\n");
-        run(file, "", "-n", "1").failure().contains("cannot execute Choco escapes").excludes("Generated");
+        run(file, "", "-n", "1").failure().contains("cannot execute Choco-solver escapes").excludes("Generated");
         Files.writeString(temporary.getRoot().toPath().resolve("part.cfr"), "[choco|throw 'import';|]\n");
         file = model("//# OPTIONS --import=part.cfr\nA\n");
-        run(file, "", "-n", "1").failure().contains("part.cfr:1:1").contains("cannot execute Choco escapes");
+        run(file, "", "-n", "1").failure().contains("part.cfr:1:1").contains("cannot execute Choco-solver escapes");
         file = model("// [choco|not an escape|]\nA -> string = \"[choco|literal|]\"\n");
         run(file, "", "-n", "1").success().contains("Generated 1 instance(s)");
     }
@@ -154,7 +154,7 @@ public class StaticAlloyCliTest {
         run(file, "", "--haskell-frontend", "-n", "1").failure()
                 .contains("--haskell-frontend has been retired").contains("Remove it to compile .cfr with Java");
         // Auto-routed temporal models must report Alloy load errors cleanly without a stack trace
-        // and must not misclassify [choco| in comments/strings as a Choco escape.
+        // and must not misclassify [choco| in comments/strings as a Choco-solver escape.
         file = model("A ?\n[ G some A ]\n<< maximize #A >>\n");
         runAuto(file, "-n", "1").failure().contains("clafersg: Alloy does not optimize objectives")
                 .contains("--z3-temporal-objectives")

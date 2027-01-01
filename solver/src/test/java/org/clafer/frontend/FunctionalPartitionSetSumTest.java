@@ -220,13 +220,13 @@ public class FunctionalPartitionSetSumTest {
         Set<String> out = new HashSet<>();
         int count = 0;
         while (solver.find()) {
-            assertTrue("Too many Choco instances (" + option + ")", ++count < 100000);
+            assertTrue("Too many Choco-solver instances (" + option + ")", ++count < 100000);
             String key = Z3DistinctConformanceTest.canonical(new ClaferModel(
                     Arrays.stream(solver.instance().getTopClafers())
                             .map(Z3DistinctConformanceTest::raw).toList()));
             boolean fresh = out.add(key);
             if (checkNoDuplicates) {
-                assertTrue("Duplicate canonical Choco instance:\n" + key, fresh);
+                assertTrue("Duplicate canonical Choco-solver instance:\n" + key, fresh);
             }
         }
         return out;

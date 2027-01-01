@@ -48,7 +48,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Regression tests for Choco's {@code in} / {@code not in} compilation when the
+ * Regression tests for Choco-solver's {@code in} / {@code not in} compilation when the
  * left-hand side can be empty and the right-hand side is a mandatory singleton
  * value (https://github.com/gsdlab/chocosolver/issues/229).
  *
@@ -126,7 +126,7 @@ public class EmptySetMembershipTest {
 
     private static void assertBackendCounts(String label, String source, int expected, boolean checkAlloy)
             throws Exception {
-        assertEquals(label + " (Choco)", expected, chocoInstances(source).size());
+        assertEquals(label + " (Choco-solver)", expected, chocoInstances(source).size());
         assertEquals(label + " (Z3)", expected, z3InstanceCount(source));
         if (checkAlloy) {
             assertEquals(label + " (Alloy)", expected, alloyInstanceCount(source));

@@ -71,7 +71,7 @@ public class AstPrinterBindingTest {
         var first = local("A");
         var second = local("A");
         model.addConstraint(all(new AstDecl[]{decl(first, global(a)), decl(second, first)}, equal(first, second)));
-        // Choco does not solve dependent declaration domains; check their
+        // Choco-solver does not solve dependent declaration domains; check their
         // printable representation and binding identity without invoking it.
         String printed = AstPrinter.print(model);
         assertTrue(printed, printed.contains("all A_1 : A, A_2 : A_1 | A_1 = A_2"));

@@ -1,7 +1,7 @@
 # Clafer Java tools
 
 This bundle contains `claferc` (compiler), `clafersg` (solution generator with
-Choco, Alloy and Z3, the last two for static and temporal models), and `clafer-ls` (language server). It also includes
+Choco-solver, Alloy and Z3, the last two for static and temporal models), and `clafer-ls` (language server). It also includes
 the Alloy 6.2 validator and Ecore-to-Clafer converter. It contains no Haskell
 compiler or toolchain, and does not install a command named `clafer`.
 

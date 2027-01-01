@@ -9,7 +9,7 @@ The fixture in `src/test/resources/alloy-escapes` compares generated code and
 legacy mapping against that compiler.
 
 The lexer distinguishes actual blocks from text inside comments, string
-literals and Choco escapes. An unterminated block is a Clafer source error.
+literals and Choco-solver escapes. An unterminated block is a Clafer source error.
 Alloy syntax/type errors inside a complete block are checked by Alloy, through
 `--validate` or the Alloy solver. Ordinary generation retains the raw code even
 if Alloy would reject it, as the Haskell generator does.
@@ -22,7 +22,7 @@ the backend's existing first-command selection is unchanged.
 Raw code is not rewritten when Clafer names are normalized for Alloy, and is
 not analyzed to discover references to otherwise-unused abstract clafers. Use
 Alloy's generated names and `-k` when a block needs such an abstract. The direct
-Alloy backend already retains unused abstracts. Choco/Z3 do not translate Alloy
+Alloy backend already retains unused abstracts. Choco-solver/Z3 do not translate Alloy
 blocks; `[choco| ... |]` is still a separate legacy compatibility path.
 
 With `-a`, `.map.json` has `AlloyEscape` regions pointing to the original raw
