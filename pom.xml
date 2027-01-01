@@ -8,7 +8,7 @@
     <packaging>pom</packaging>
 
     <name>org.clafer</name>
-    <url>http://github.com/gsdlab/chocosolver</url>
+    <url>http://github.com/gsdlab/clafer-java</url>
     <description>The Java implementation of Clafer: the frontend (claferc), the language server (clafer-ls), the Alloy 6 and Z3 backends, and clafersg, the Clafer solution generator with Choco 6, Alloy 6 and Z3.</description>
 
     <modules>

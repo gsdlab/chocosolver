@@ -13,7 +13,7 @@
     <packaging>jar</packaging>
 
     <name>clafersg</name>
-    <url>http://github.com/gsdlab/chocosolver</url>
+    <url>http://github.com/gsdlab/clafer-java</url>
     <description>A backend for Clafer based on the Choco 6 constraint programming library.</description>
 
     <properties>

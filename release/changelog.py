@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 FRAGMENTS_DIR = 'changelog.d'
 CHANGES_FILE = 'CHANGES.md'
-DEFAULT_REPO_URL = 'https://github.com/gsdlab/chocosolver'
+DEFAULT_REPO_URL = 'https://github.com/gsdlab/clafer-java'
 
 CATEGORIES = (
     ('z3', 'The Z3 backend'),

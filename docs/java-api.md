@@ -1,7 +1,7 @@
 # Java & JavaScript API Guide
 
 The full Javadoc for `org.clafer` is published at
-[gsdlab.github.io/chocosolver](https://gsdlab.github.io/chocosolver/).
+[gsdlab.github.io/clafer-java](https://gsdlab.github.io/clafer-java/).
 
 The CLI classes are good end-to-end references for using the API:
 
@@ -24,9 +24,9 @@ Installation
         [this > 2]
 ```
 
-[AstModel](https://gsdlab.github.io/chocosolver/org/clafer/ast/AstModel.html)
+[AstModel](https://gsdlab.github.io/clafer-java/org/clafer/ast/AstModel.html)
 represents the implicit root under which all clafers are nested, and
-[Asts](https://gsdlab.github.io/chocosolver/org/clafer/ast/Asts.html) provides
+[Asts](https://gsdlab.github.io/clafer-java/org/clafer/ast/Asts.html) provides
 builders for expressions and constraints:
 
 ```java

@@ -25,7 +25,7 @@ import zipfile
 from doc_links import rewrite_markdown_links, validate_doc_ref, verify_bundle_docs
 
 ROOT = Path(__file__).resolve().parents[1]
-REPO_URL = 'https://github.com/gsdlab/chocosolver'
+REPO_URL = 'https://github.com/gsdlab/clafer-java'
 TOOLS = {'claferc': ('frontend', 'clafer-frontend'), 'clafersg': ('solver', 'clafersg'),
          'clafer-ls': ('lsp', 'clafer-language-server')}
 STATIC_DOCS = (

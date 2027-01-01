@@ -91,38 +91,38 @@ class FragmentValidationTests(unittest.TestCase):
 class FormattingAndAssemblyTests(unittest.TestCase):
     def test_format_entry_normalizes_prose_and_auto_links_pr(self):
         self.assertEqual(
-            '* Improve Z3 diagnostics ([#219](https://github.com/gsdlab/chocosolver/pull/219)).',
+            '* Improve Z3 diagnostics ([#219](https://github.com/gsdlab/clafer-java/pull/219)).',
             changelog.format_entry('Improve Z3 diagnostics.', pr_number=219),
         )
         self.assertEqual(
-            '* Improve Z3 diagnostics ([#219](https://github.com/gsdlab/chocosolver/pull/219), '
-            'fixes [#190](https://github.com/gsdlab/chocosolver/issues/190)).',
+            '* Improve Z3 diagnostics ([#219](https://github.com/gsdlab/clafer-java/pull/219), '
+            'fixes [#190](https://github.com/gsdlab/clafer-java/issues/190)).',
             changelog.format_entry('- Improve Z3 diagnostics (fixes #190).', pr_number=219),
         )
         self.assertEqual(
-            '* Preserve parent navigation ([#173](https://github.com/gsdlab/chocosolver/pull/173), '
+            '* Preserve parent navigation ([#173](https://github.com/gsdlab/clafer-java/pull/173), '
             'gsdlab/clafer#148).',
             changelog.format_entry('* Preserve parent navigation (gsdlab/clafer#148).', pr_number=173),
         )
         # Merge PR link into existing parenthesized markdown-link refs and `addresses #N` refs.
         self.assertEqual(
-            '* Fix Alloy scope check ([#264](https://github.com/gsdlab/chocosolver/pull/264), '
-            '[#244](https://github.com/gsdlab/chocosolver/issues/244)).',
+            '* Fix Alloy scope check ([#264](https://github.com/gsdlab/clafer-java/pull/264), '
+            '[#244](https://github.com/gsdlab/clafer-java/issues/244)).',
             changelog.format_entry(
-                '* Fix Alloy scope check ([#244](https://github.com/gsdlab/chocosolver/issues/244)).',
+                '* Fix Alloy scope check ([#244](https://github.com/gsdlab/clafer-java/issues/244)).',
                 pr_number=264,
             ),
         )
         self.assertEqual(
-            '* Fix Alloy scope check ([#264](https://github.com/gsdlab/chocosolver/pull/264), '
-            'fixes [#244](https://github.com/gsdlab/chocosolver/issues/244)).',
+            '* Fix Alloy scope check ([#264](https://github.com/gsdlab/clafer-java/pull/264), '
+            'fixes [#244](https://github.com/gsdlab/clafer-java/issues/244)).',
             changelog.format_entry(
-                '* Fix Alloy scope check (fixes [#244](https://github.com/gsdlab/chocosolver/issues/244)).',
+                '* Fix Alloy scope check (fixes [#244](https://github.com/gsdlab/clafer-java/issues/244)).',
                 pr_number=264,
             ),
         )
         self.assertEqual(
-            '* Preserve parent navigation ([#173](https://github.com/gsdlab/chocosolver/pull/173), '
+            '* Preserve parent navigation ([#173](https://github.com/gsdlab/clafer-java/pull/173), '
             '[gsdlab/clafer#148](https://github.com/gsdlab/clafer/issues/148)).',
             changelog.format_entry(
                 '* Preserve parent navigation ([gsdlab/clafer#148](https://github.com/gsdlab/clafer/issues/148)).',
@@ -131,34 +131,34 @@ class FormattingAndAssemblyTests(unittest.TestCase):
         )
         self.assertEqual(
             '* Add k-induction invariant synthesis (multi-slot) '
-            '([#258](https://github.com/gsdlab/chocosolver/pull/258), '
-            'fixes [#244](https://github.com/gsdlab/chocosolver/issues/244), '
-            'addresses [#218](https://github.com/gsdlab/chocosolver/issues/218)).',
+            '([#258](https://github.com/gsdlab/clafer-java/pull/258), '
+            'fixes [#244](https://github.com/gsdlab/clafer-java/issues/244), '
+            'addresses [#218](https://github.com/gsdlab/clafer-java/issues/218)).',
             changelog.format_entry(
                 'Add k-induction invariant synthesis (multi-slot) '
-                '(fixes [#244](https://github.com/gsdlab/chocosolver/issues/244), addresses #218).',
+                '(fixes [#244](https://github.com/gsdlab/clafer-java/issues/244), addresses #218).',
                 pr_number=258,
             ),
         )
         # Do not duplicate when the PR link is already present.
-        already = '* Improve Z3 diagnostics ([#219](https://github.com/gsdlab/chocosolver/pull/219)).'
+        already = '* Improve Z3 diagnostics ([#219](https://github.com/gsdlab/clafer-java/pull/219)).'
         self.assertEqual(already, changelog.format_entry(already, pr_number=219))
         # Do not touch Clafer cardinality `#this.A`, parenthetical prose (even with inner parens),
         # or a bare trailing markdown link not wrapped in ref parentheses.
         clafer = '* Fix `#this.A` lowering (when optional).'
         self.assertEqual(
-            '* Fix `#this.A` lowering (when optional) ([#250](https://github.com/gsdlab/chocosolver/pull/250)).',
+            '* Fix `#this.A` lowering (when optional) ([#250](https://github.com/gsdlab/clafer-java/pull/250)).',
             changelog.format_entry(clafer, pr_number=250),
         )
         self.assertEqual(
-            '* Fix lowering (e.g., foo(bar)) ([#250](https://github.com/gsdlab/chocosolver/pull/250)).',
+            '* Fix lowering (e.g., foo(bar)) ([#250](https://github.com/gsdlab/clafer-java/pull/250)).',
             changelog.format_entry('* Fix lowering (e.g., foo(bar)).', pr_number=250),
         )
         self.assertEqual(
-            '* Fix [#244](https://github.com/gsdlab/chocosolver/issues/244) '
-            '([#264](https://github.com/gsdlab/chocosolver/pull/264)).',
+            '* Fix [#244](https://github.com/gsdlab/clafer-java/issues/244) '
+            '([#264](https://github.com/gsdlab/clafer-java/pull/264)).',
             changelog.format_entry(
-                '* Fix [#244](https://github.com/gsdlab/chocosolver/issues/244).',
+                '* Fix [#244](https://github.com/gsdlab/clafer-java/issues/244).',
                 pr_number=264,
             ),
         )
@@ -167,7 +167,7 @@ class FormattingAndAssemblyTests(unittest.TestCase):
         raw = 'Choco no longer:\n- crashes on empty sets\n- drops errors\n'
         formatted = changelog.format_entry(raw, pr_number=300)
         self.assertEqual(
-            '* Choco no longer ([#300](https://github.com/gsdlab/chocosolver/pull/300)):\n'
+            '* Choco no longer ([#300](https://github.com/gsdlab/clafer-java/pull/300)):\n'
             '  * crashes on empty sets\n'
             '  * drops errors',
             formatted,
@@ -181,7 +181,7 @@ class FormattingAndAssemblyTests(unittest.TestCase):
             '* Older release.\n'
         )
         grouped = {
-            'z3': ['* New Z3 entry ([#280](https://github.com/gsdlab/chocosolver/pull/280)).'],
+            'z3': ['* New Z3 entry ([#280](https://github.com/gsdlab/clafer-java/pull/280)).'],
             'release': ['* New release entry.'],
         }
         result = changelog.assemble_changes_md(existing, '0.6.2', 'Dec 30, 2026', grouped)
@@ -328,8 +328,8 @@ class GitWorkflowTests(unittest.TestCase):
         self.assertIn('# chocosolver version 0.6.2, Dec 30, 2026', changes)
         self.assertIn(
             '* Z3 lowers guarded integer quantifiers '
-            '([#281](https://github.com/gsdlab/chocosolver/pull/281), '
-            'fixes [#204](https://github.com/gsdlab/chocosolver/issues/204)).',
+            '([#281](https://github.com/gsdlab/clafer-java/pull/281), '
+            'fixes [#204](https://github.com/gsdlab/clafer-java/issues/204)).',
             changes,
         )
         run_git(self.repo, 'add', '-A')
@@ -406,7 +406,7 @@ class GitWorkflowTests(unittest.TestCase):
         with redirect_stdout(buf):
             rc = changelog.main(['--root', str(self.repo), 'build', '--dry-run', '--flat'])
         self.assertEqual(0, rc)
-        self.assertIn('* First stacked change ([#265](https://github.com/gsdlab/chocosolver/pull/265)).', buf.getvalue())
+        self.assertIn('* First stacked change ([#265](https://github.com/gsdlab/clafer-java/pull/265)).', buf.getvalue())
         self.assertEqual(before, (self.repo / 'CHANGES.md').read_text(encoding='utf-8'))
         self.assertTrue((self.repo / 'changelog.d/265-bag.z3.md').exists())
 
