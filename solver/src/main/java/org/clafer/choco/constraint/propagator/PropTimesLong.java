@@ -9,10 +9,10 @@ import org.chocosolver.util.ESat;
 
 /**
  * Overflow-safe ternary multiplication propagator {@code a * b = product} using
- * 64-bit arithmetic in both propagation and entailment checking. Unlike Choco's
- * built-in {@code PropTimesNaiveWithLong}, {@link #isEntailed()} uses 64-bit
- * multiplication (avoiding 32-bit wraparound such as {@code 65536 * 65536 == 0})
- * and detects disjoint product bounds immediately when reified.
+ * 64-bit arithmetic in both propagation and entailment checking. Choco 6.0.5
+ * also fixes the instantiated overflow check in {@code PropTimesNaiveWithLong};
+ * this implementation additionally detects disjoint product bounds immediately
+ * when reified and supports Clafer's exact arithmetic opposites.
  */
 public class PropTimesLong extends Propagator<IntVar> {
 

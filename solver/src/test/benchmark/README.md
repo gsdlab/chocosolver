@@ -55,6 +55,8 @@ To compare two versions, e.g., of choco-solver, run `run.sh` in a checkout of ea
 the results with `compare.py <old results> <new results>`. Runs at the same time slow each
 other down, so rerun the models whose times differ alone. The comparison of choco-solver 6.0.2
 with 4.10.18 is in [results-choco-6.0.2.md](results-choco-6.0.2.md).
+The 6.0.5 upgrade and bounded regression comparison are in
+[results-choco-6.0.5.md](results-choco-6.0.5.md).
 
 The strategies are listed in [StrategyBenchmark.java](../java/org/clafer/compiler/StrategyBenchmark.java).
 `activityBased` restarts the search, so it returns duplicate instances and its counts are wrong.

@@ -35,6 +35,7 @@ STATIC_DOCS = (
     ('release/README.md', 'README.md'),
     ('release/THIRD_PARTY.md', 'THIRD_PARTY.md'),
     ('release/ECORE-LICENSE', 'ECORE-LICENSE'),
+    ('solver/src/main/resources/META-INF/licenses/dk.brics.automaton-LICENSE.txt', 'AUTOMATON-LICENSE'),
     ('MIGRATING_TO_JAVA.md', 'MIGRATING_TO_JAVA.md'),
     ('z3/README.md', 'z3/README.md'),
     ('lsp/README.md', 'lsp/README.md'),

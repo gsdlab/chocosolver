@@ -5,7 +5,7 @@
 ##### v0.7.0
 
 The Java implementation of [Clafer](http://clafer.org): a compiler (`claferc`),
-a solution generator and multi-objective optimizer (`clafersg`) with Choco 6.0.2,
+a solution generator and multi-objective optimizer (`clafersg`) with Choco 6.0.5,
 Alloy 6.2.0, and Z3 backends, and a Language Server Protocol server (`clafer-ls`).
 The project can be used from the command line or programmatically through the
 Java API.

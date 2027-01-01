@@ -172,6 +172,7 @@ class PackageFailures(unittest.TestCase):
         (root / 'release/dependencies.json').write_text('{}')
         for doc in ('LICENSE', 'CHANGES.md', 'README.md', 'release/README.md', 'release/THIRD_PARTY.md',
                     'release/ECORE-LICENSE', 'MIGRATING_TO_JAVA.md', 'z3/README.md', 'lsp/README.md',
+                    'solver/src/main/resources/META-INF/licenses/dk.brics.automaton-LICENSE.txt',
                     'frontend/CLI_COMPATIBILITY.md', 'frontend/INDEXED_SEQUENCES.md',
                     'frontend/TEMPORAL_SEMANTICS.md', 'docs/cli.md', 'docs/language-and-backends.md'):
             path = root / doc
@@ -391,7 +392,7 @@ class DocumentationPackaging(unittest.TestCase):
             verify_bundle_docs(staging, version=version)
 
             for expected in (
-                'README.md', 'clafersg-README.md', 'CHANGES.md', 'LICENSE', 'ECORE-LICENSE',
+                'README.md', 'clafersg-README.md', 'CHANGES.md', 'LICENSE', 'ECORE-LICENSE', 'AUTOMATON-LICENSE',
                 'THIRD_PARTY.md', 'MIGRATING_TO_JAVA.md', 'z3/README.md', 'lsp/README.md',
                 'frontend/CLI_COMPATIBILITY.md', 'frontend/INDEXED_SEQUENCES.md',
                 'frontend/TEMPORAL_SEMANTICS.md', 'docs/cli.md', 'docs/java-api.md',
