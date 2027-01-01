@@ -1,6 +1,6 @@
-[![Java 21 backends](https://github.com/gsdlab/chocosolver/actions/workflows/ci.yml/badge.svg)](https://github.com/gsdlab/chocosolver/actions/workflows/ci.yml)
+[![Java 21 backends](https://github.com/gsdlab/clafer-java/actions/workflows/ci.yml/badge.svg)](https://github.com/gsdlab/clafer-java/actions/workflows/ci.yml)
 
-# chocosolver
+# clafer-java
 
 ##### v0.7.0
 
@@ -11,11 +11,11 @@ The project can be used from the command line or programmatically through the
 Java API.
 
 API Javadoc for Clafer 0.7.0, `org.clafer` (`clafersg`, `claferc`, and `clafer-ls`) is
-published at [gsdlab.github.io/chocosolver](https://gsdlab.github.io/chocosolver/).
+published at [gsdlab.github.io/clafer-java](https://gsdlab.github.io/clafer-java/).
 
 > **Naming note:** `choco-solver` (with a hyphen) refers to the
 > [Java constraint programming library](http://choco-solver.org/); `chocosolver`
-> is the historical name of this repository. In Clafer Tools binary
+> is the former name of this repository. In Clafer Tools binary
 > distributions, the CLI executable and JAR are named `clafersg` and
 > `clafersg.jar` (`chocosolver.jar` is retired).
 
@@ -54,8 +54,8 @@ Migrating from legacy Haskell workflows? Start with the
 ### Building from source
 
 ```bash
-git clone https://github.com/gsdlab/chocosolver.git
-cd chocosolver
+git clone https://github.com/gsdlab/clafer-java.git
+cd clafer-java
 mvn install -DskipTests
 ```
 
@@ -145,4 +145,4 @@ Run `clafersg --help` or `claferc --help` for the complete option list.
 ## Need Help?
 
 * Visit the [Clafer website](http://clafer.org).
-* Report bugs or request features in the [issue tracker](https://github.com/gsdlab/chocosolver/issues).
+* Report bugs or request features in the [issue tracker](https://github.com/gsdlab/clafer-java/issues).

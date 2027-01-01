@@ -1,6 +1,6 @@
-# Working on chocosolver (`claferc`, `clafersg`, `clafer-ls`)
+# Working on clafer-java, formerly chocosolver (`claferc`, `clafersg`, `clafer-ls`)
 
-This repository (`gsdlab/chocosolver`) is a Java 21 Maven multi-module project:
+This repository (`gsdlab/clafer-java`) is a Java 21 Maven multi-module project:
 
 - `frontend/` — Clafer parser, resolver, scope analyzer, and `claferc` CLI (`org.clafer:clafer-frontend`)
 - `alloy/` — Alloy 6 / Kodkod backend (`org.clafer:clafer-alloy`)
@@ -58,7 +58,7 @@ This groups all fragments in `changelog.d/` into `CHANGES.md`, auto-links their 
 
 ### Opening & Flagging PRs
 
-- **Create feature branches directly in `gsdlab/chocosolver`** (not personal forks) whenever you have push access, so native GitHub stacking, automatic base retargeting, and branch auto-deletion on merge work automatically.
+- **Create feature branches directly in `gsdlab/clafer-java`** (not personal forks) whenever you have push access, so native GitHub stacking, automatic base retargeting, and branch auto-deletion on merge work automatically.
 - **Cross-platform CI flag:** If a PR touches native libraries, OS-specific paths/shells, Maven/packaging plugins (`pom.xml`, `release/`), or `.github/workflows/`, prepend this banner to the PR description:
   ```markdown
   > **CI requirement:** Must pass GitHub CI across Linux, macOS, and Windows.
@@ -67,7 +67,7 @@ This groups all fragments in `changelog.d/` into `CHANGES.md`, auto-links their 
 
 ### Stacking Dependent PRs
 
-- Stack PRs that conflict in code or tests linearly: PR `1/N` targets the release/default branch (`release-0-6-2` or `master`), and PR `i/N` targets PR `(i-1)`'s branch directly on `gsdlab/chocosolver` with a short top banner stating the merge order.
+- Stack PRs that conflict in code or tests linearly: PR `1/N` targets the release/default branch (`release-0-6-2` or `master`), and PR `i/N` targets PR `(i-1)`'s branch directly on `gsdlab/clafer-java` with a short top banner stating the merge order.
 - **Advancing after a squash-merge (CRITICAL):** When the lower PR `#A` is squash-merged into `<target>`, **never run `git merge <target>` into the upper PR `#B`** — a 3-way merge against a squashed commit can silently duplicate code without reporting a conflict. Always replay only `#B`'s commits with `--onto`:
   ```sh
   git fetch upstream
@@ -82,7 +82,7 @@ Approvals stay valid after pushes, so before merging an approved PR compare the 
 
 ```sh
 # Latest approving review commit
-gh api repos/gsdlab/chocosolver/pulls/<PR>/reviews \
+gh api repos/gsdlab/clafer-java/pulls/<PR>/reviews \
   --jq '[.[] | select(.state=="APPROVED")] | last | {user: .user.login, commit_id}'
 
 # Replay the approved commit onto <new-base> in memory and compare trees
