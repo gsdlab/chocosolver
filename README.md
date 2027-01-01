@@ -137,10 +137,12 @@ Run `clafersg --help` or `claferc --help` for the complete option list.
 
 ## Contributors
 
-* [Jimmy Liang](http://gsd.uwaterloo.ca/jliang), Ph.D. Candidate — main developer.
-* [Michal Antkiewicz](https://uwaterloo.ca/wise-lab/profiles/michal-antkiewicz), Research Engineer — release management, development, testing.
-* [Alexandr Murashkin](http://gsd.uwaterloo.ca/amurashk) — CLI, stress testing.
-* [Jordan Ross](http://gsd.uwaterloo.ca/j25ross) — stress testing.
+* [Jimmy Liang](https://github.com/JLiangWaterloo) — original main developer, Choco backend.
+* [Kacper Bąk](https://kacper.me/) — main developer of the Java frontend (`claferc`) and the Z3 backend; Alloy and Choco backends, `clafersg`, language server.
+* [Michał Antkiewicz](https://uwaterloo.ca/waterloo-intelligent-systems-engineering-lab/profiles/michal-antkiewicz), Research Engineer — release management, development, testing.
+* [Alexandr Murashkin](https://github.com/alex-murashkin) — CLI, stress testing.
+* [Ed Zulkoski](https://github.com/ezulkosk) — connectivity constraints.
+* Jordan Ross — stress testing.
 
 ## Need Help?
 
