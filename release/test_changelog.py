@@ -357,9 +357,9 @@ class GitWorkflowTests(unittest.TestCase):
         self.assertEqual(0, rc)
         self.assertIn('Passed.', summary_file.read_text(encoding='utf-8'))
 
-    def test_release_branch_into_master_rejects_leftover_fragments(self):
-        # Create master at initial commit, and leave a fragment on release-0-6-2.
-        run_git(self.repo, 'branch', 'master', self.base_sha)
+    def test_release_branch_into_main_rejects_leftover_fragments(self):
+        # Create main at the initial commit, and leave a fragment on release-0-6-2.
+        run_git(self.repo, 'branch', 'main', self.base_sha)
         (self.repo / 'changelog.d/205-leftover.alloy.md').write_text('Leftover entry.\n', encoding='utf-8')
         run_git(self.repo, 'add', '.')
         run_git(self.repo, 'commit', '-m', 'Add leftover (#282)')
@@ -367,7 +367,7 @@ class GitWorkflowTests(unittest.TestCase):
 
         event = {
             'pull_request': {
-                'base': {'ref': 'master', 'sha': self.base_sha},
+                'base': {'ref': 'main', 'sha': self.base_sha},
                 'head': {'ref': 'release-0-6-2', 'sha': head_sha},
                 'labels': [],
             }

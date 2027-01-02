@@ -39,11 +39,11 @@ Verify your PR locally before pushing (works on committed and uncommitted/untrac
 python3 release/changelog.py check --base <base-branch>
 ```
 
-For example, `--base release-0-6-2` or `--base master`. See [changelog.d/README.md](changelog.d/README.md) for full details and examples.
+For example, `--base main`. See [changelog.d/README.md](changelog.d/README.md) for full details and examples.
 
 ### Assembling `CHANGES.md` Before a Release (Maintainers)
 
-Before cutting a release (on a PR labeled `release` or a `release-*` branch merging into `master`):
+Before cutting a release (on a PR labeled `release` or a `release-*` branch merging into `main`):
 
 ```sh
 python3 release/changelog.py build --date "<Month Day, Year>"
@@ -54,7 +54,7 @@ This groups all fragments in `changelog.d/` into `CHANGES.md`, auto-links their 
 
 ## Pull Requests, Stacking, and Merging
 
-`master` and `release-*` are protected by a repository ruleset requiring **1 approving review** (retained across pushes) and the **`verify (ubuntu-latest)`** and **`Changelog fragment`** GitHub Actions checks (Organization Admins may bypass for version bumps and release commits).
+`main` and `release-*` are protected by a repository ruleset requiring **1 approving review** (retained across pushes) and the **`verify (ubuntu-latest)`** and **`Changelog fragment`** GitHub Actions checks (Organization Admins may bypass for version bumps and release commits).
 
 ### Opening & Flagging PRs
 
@@ -67,7 +67,7 @@ This groups all fragments in `changelog.d/` into `CHANGES.md`, auto-links their 
 
 ### Stacking Dependent PRs
 
-- Stack PRs that conflict in code or tests linearly: PR `1/N` targets the release/default branch (`release-0-6-2` or `master`), and PR `i/N` targets PR `(i-1)`'s branch directly on `gsdlab/clafer-java` with a short top banner stating the merge order.
+- Stack PRs that conflict in code or tests linearly: PR `1/N` targets `main` (or the release branch of a hotfix), and PR `i/N` targets PR `(i-1)`'s branch directly on `gsdlab/clafer-java` with a short top banner stating the merge order.
 - **Advancing after a squash-merge (CRITICAL):** When the lower PR `#A` is squash-merged into `<target>`, **never run `git merge <target>` into the upper PR `#B`** — a 3-way merge against a squashed commit can silently duplicate code without reporting a conflict. Always replay only `#B`'s commits with `--onto`:
   ```sh
   git fetch upstream

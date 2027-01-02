@@ -71,5 +71,5 @@ python3 release/changelog.py build --date "<Month Day, Year>"
 
 Use `--date today` to format the current UTC date (or `SOURCE_DATE_EPOCH`).
 Edit `CHANGES.md` for any final release polish, then open a release PR with the `release`
-label (or merge a `release-*` branch into `master`). CI verifies that no unreleased
+label (or merge a `release-*` branch into `main`). CI verifies that no unreleased
 fragments remain in `changelog.d/` on release PRs.

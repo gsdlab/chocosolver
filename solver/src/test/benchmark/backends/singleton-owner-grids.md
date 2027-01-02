@@ -2,7 +2,7 @@
 
 Issue [#298](https://github.com/gsdlab/chocosolver/issues/298) compares the
 inline and shared-row forms of the Game of Life Garden-of-Eden model in
-[ClaferCaseStudies](https://github.com/gsdlab/ClaferCaseStudies/tree/master/PlainClafer/SatSmtByExample/cellular-automata).
+[ClaferCaseStudies](https://github.com/gsdlab/ClaferCaseStudies/tree/main/PlainClafer/SatSmtByExample/cellular-automata).
 The constraint bodies and integer scope must be identical when comparing them.
 
 The specialized representation applies only to optional, non-inheriting leaves
