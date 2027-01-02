@@ -216,7 +216,7 @@
 <span class="source-line-no">203</span><span id="line-203">            default -&gt; null;</span>
 <span class="source-line-no">204</span><span id="line-204">        };</span>
 <span class="source-line-no">205</span><span id="line-205">        if (what != null) {</span>
-<span class="source-line-no">206</span><span id="line-206">            temporal.add(new Diagnostic(node.span(), "Chocosolver does not solve temporal models: " + what</span>
+<span class="source-line-no">206</span><span id="line-206">            temporal.add(new Diagnostic(node.span(), "Choco-solver does not solve temporal models: " + what</span>
 <span class="source-line-no">207</span><span id="line-207">                    + "; Alloy solves them (claferIG)"));</span>
 <span class="source-line-no">208</span><span id="line-208">        }</span>
 <span class="source-line-no">209</span><span id="line-209">        for (Node child : Core.children(node)) {</span>
@@ -364,7 +364,7 @@
 <span class="source-line-no">351</span><span id="line-351">            AstClafer target = clafers.get(targetName.text());</span>
 <span class="source-line-no">352</span><span id="line-352">            if (target == null) {</span>
 <span class="source-line-no">353</span><span id="line-353">                diagnostics.add(new Diagnostic(targetName.span(), isUnsolvedPrimitive(targetName.text())</span>
-<span class="source-line-no">354</span><span id="line-354">                        ? "Chocosolver does not solve " + targetName.text()</span>
+<span class="source-line-no">354</span><span id="line-354">                        ? "Choco-solver does not solve " + targetName.text()</span>
 <span class="source-line-no">355</span><span id="line-355">                        : "No clafer named " + targetName.text()));</span>
 <span class="source-line-no">356</span><span id="line-356">            } else if (ref.isSet()) {</span>
 <span class="source-line-no">357</span><span id="line-357">                clafer.refToUnique(target);</span>
@@ -512,8 +512,8 @@
 <span class="source-line-no">499</span><span id="line-499">                yield Asts.constant((int) e.value());</span>
 <span class="source-line-no">500</span><span id="line-500">            }</span>
 <span class="source-line-no">501</span><span id="line-501">            case Ir.DecimalLit e -&gt; new AstDecimalConstant(new BigDecimal(e.text()));</span>
-<span class="source-line-no">502</span><span id="line-502">            case Ir.DoubleLit e -&gt; throw error(e, "Chocosolver does not solve double");</span>
-<span class="source-line-no">503</span><span id="line-503">            case Ir.BitVecLit e -&gt; throw error(e, "Chocosolver does not solve " + BitVec.typeName(e.width()));</span>
+<span class="source-line-no">502</span><span id="line-502">            case Ir.DoubleLit e -&gt; throw error(e, "Choco-solver does not solve double");</span>
+<span class="source-line-no">503</span><span id="line-503">            case Ir.BitVecLit e -&gt; throw error(e, "Choco-solver does not solve " + BitVec.typeName(e.width()));</span>
 <span class="source-line-no">504</span><span id="line-504">            // The IR retains source syntax; the solver operates on character values.</span>
 <span class="source-line-no">505</span><span id="line-505">            case Ir.StringLit e -&gt; new AstStringConstant(org.clafer.frontend.Lexer.unescape(e.text()));</span>
 <span class="source-line-no">506</span><span id="line-506">            case Ir.NoClafer e -&gt; noClafer(null);</span>
@@ -557,7 +557,7 @@
 <span class="source-line-no">544</span><span id="line-544">                    case NO -&gt; Asts.none(set);</span>
 <span class="source-line-no">545</span><span id="line-545">                    case LONE -&gt; Asts.lone(set);</span>
 <span class="source-line-no">546</span><span id="line-546">                    case ONE -&gt; Asts.one(set);</span>
-<span class="source-line-no">547</span><span id="line-547">                    case ALL -&gt; throw error(e, "Chocosolver has no 'all' without variables");</span>
+<span class="source-line-no">547</span><span id="line-547">                    case ALL -&gt; throw error(e, "Choco-solver has no 'all' without variables");</span>
 <span class="source-line-no">548</span><span id="line-548">                };</span>
 <span class="source-line-no">549</span><span id="line-549">            }</span>
 <span class="source-line-no">550</span><span id="line-550">            case Ir.Call e -&gt; {</span>
@@ -569,7 +569,7 @@
 <span class="source-line-no">556</span><span id="line-556">                    finally { locals.pop(); }</span>
 <span class="source-line-no">557</span><span id="line-557">                }</span>
 <span class="source-line-no">558</span><span id="line-558">                if (BitVec.isIrCall(e.function())) {</span>
-<span class="source-line-no">559</span><span id="line-559">                    throw error(e, "Chocosolver does not solve bitvector operation " + e.function());</span>
+<span class="source-line-no">559</span><span id="line-559">                    throw error(e, "Choco-solver does not solve bitvector operation " + e.function());</span>
 <span class="source-line-no">560</span><span id="line-560">                }</span>
 <span class="source-line-no">561</span><span id="line-561">                AstSetExpr first = set(e, convert(e.args().get(0), false));</span>
 <span class="source-line-no">562</span><span id="line-562">                AstSetExpr second = set(e, convert(e.args().get(1), false));</span>
@@ -613,10 +613,10 @@
 <span class="source-line-no">600</span><span id="line-600">                        .toArray(int[][]::new);</span>
 <span class="source-line-no">601</span><span id="line-601">                yield new AstConstant(type, rows);</span>
 <span class="source-line-no">602</span><span id="line-602">            }</span>
-<span class="source-line-no">603</span><span id="line-603">            case Ir.Temporal e -&gt; throw error(e, "Chocosolver does not solve temporal models");</span>
-<span class="source-line-no">604</span><span id="line-604">            case Ir.Anchor e -&gt; throw error(e, "Chocosolver does not solve temporal models");</span>
-<span class="source-line-no">605</span><span id="line-605">            case Ir.Pattern e -&gt; throw error(e, "Chocosolver does not solve temporal models");</span>
-<span class="source-line-no">606</span><span id="line-606">            case Ir.Transition e -&gt; throw error(e, "Chocosolver does not solve temporal models");</span>
+<span class="source-line-no">603</span><span id="line-603">            case Ir.Temporal e -&gt; throw error(e, "Choco-solver does not solve temporal models");</span>
+<span class="source-line-no">604</span><span id="line-604">            case Ir.Anchor e -&gt; throw error(e, "Choco-solver does not solve temporal models");</span>
+<span class="source-line-no">605</span><span id="line-605">            case Ir.Pattern e -&gt; throw error(e, "Choco-solver does not solve temporal models");</span>
+<span class="source-line-no">606</span><span id="line-606">            case Ir.Transition e -&gt; throw error(e, "Choco-solver does not solve temporal models");</span>
 <span class="source-line-no">607</span><span id="line-607">        };</span>
 <span class="source-line-no">608</span><span id="line-608">    }</span>
 <span class="source-line-no">609</span><span id="line-609"></span>
@@ -743,7 +743,7 @@
 <span class="source-line-no">730</span><span id="line-730">        AstClafer clafer = clafers.get(name);</span>
 <span class="source-line-no">731</span><span id="line-731">        if (clafer == null) {</span>
 <span class="source-line-no">732</span><span id="line-732">            throw new BuildError(span, Unsolved.contains(name)</span>
-<span class="source-line-no">733</span><span id="line-733">                    ? "Chocosolver does not solve " + name</span>
+<span class="source-line-no">733</span><span id="line-733">                    ? "Choco-solver does not solve " + name</span>
 <span class="source-line-no">734</span><span id="line-734">                    : "No clafer named " + name);</span>
 <span class="source-line-no">735</span><span id="line-735">        }</span>
 <span class="source-line-no">736</span><span id="line-736">        return clafer;</span>

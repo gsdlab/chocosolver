@@ -21,13 +21,13 @@
 <span class="source-line-no">008</span><span id="line-8"></span>
 <span class="source-line-no">009</span><span id="line-9">/**</span>
 <span class="source-line-no">010</span><span id="line-10"> * Stop criteria, for example a time limit, that survive {@link #reset(Solver)}.</span>
-<span class="source-line-no">011</span><span id="line-11"> * Choco's reset removes them, but the solvers in Clafer reset the search to</span>
-<span class="source-line-no">012</span><span id="line-12"> * find further solutions under the same limits. Choco's solver is final, so</span>
+<span class="source-line-no">011</span><span id="line-11"> * Choco-solver's reset removes them, but the solvers in Clafer reset the search to</span>
+<span class="source-line-no">012</span><span id="line-12"> * find further solutions under the same limits. Choco-solver's solver is final, so</span>
 <span class="source-line-no">013</span><span id="line-13"> * the limits are kept in a hook of its model and the solvers in Clafer reset</span>
 <span class="source-line-no">014</span><span id="line-14"> * through {@link #reset(Solver)} instead of {@link Solver#reset()}.</span>
 <span class="source-line-no">015</span><span id="line-15"> *</span>
 <span class="source-line-no">016</span><span id="line-16"> * A time limit is a deadline: it counts from the call to</span>
-<span class="source-line-no">017</span><span id="line-17"> * {@link #limitTime(Solver, long)}, not from the last reset, because Choco</span>
+<span class="source-line-no">017</span><span id="line-17"> * {@link #limitTime(Solver, long)}, not from the last reset, because Choco-solver</span>
 <span class="source-line-no">018</span><span id="line-18"> * restarts its clock on reset.</span>
 <span class="source-line-no">019</span><span id="line-19"> *</span>
 <span class="source-line-no">020</span><span id="line-20"> * @author Michał Antkiewicz</span>

@@ -22,10 +22,10 @@
 <span class="source-line-no">009</span><span id="line-9"></span>
 <span class="source-line-no">010</span><span id="line-10">/**</span>
 <span class="source-line-no">011</span><span id="line-11"> * Overflow-safe ternary multiplication propagator {@code a * b = product} using</span>
-<span class="source-line-no">012</span><span id="line-12"> * 64-bit arithmetic in both propagation and entailment checking. Unlike Choco's</span>
-<span class="source-line-no">013</span><span id="line-13"> * built-in {@code PropTimesNaiveWithLong}, {@link #isEntailed()} uses 64-bit</span>
-<span class="source-line-no">014</span><span id="line-14"> * multiplication (avoiding 32-bit wraparound such as {@code 65536 * 65536 == 0})</span>
-<span class="source-line-no">015</span><span id="line-15"> * and detects disjoint product bounds immediately when reified.</span>
+<span class="source-line-no">012</span><span id="line-12"> * 64-bit arithmetic in both propagation and entailment checking. Choco-solver 6.0.5</span>
+<span class="source-line-no">013</span><span id="line-13"> * also fixes the instantiated overflow check in {@code PropTimesNaiveWithLong};</span>
+<span class="source-line-no">014</span><span id="line-14"> * this implementation additionally detects disjoint product bounds immediately</span>
+<span class="source-line-no">015</span><span id="line-15"> * when reified and supports Clafer's exact arithmetic opposites.</span>
 <span class="source-line-no">016</span><span id="line-16"> */</span>
 <span class="source-line-no">017</span><span id="line-17">public class PropTimesLong extends Propagator&lt;IntVar&gt; {</span>
 <span class="source-line-no">018</span><span id="line-18"></span>

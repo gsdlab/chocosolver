@@ -378,7 +378,7 @@
 <span class="source-line-no">365</span><span id="line-365"></span>
 <span class="source-line-no">366</span><span id="line-366">    public static IrIntExpr requireExactIntDomain(IrIntExpr expr, String context) {</span>
 <span class="source-line-no">367</span><span id="line-367">        if (!expr.hasExactIntDomain()) {</span>
-<span class="source-line-no">368</span><span id="line-368">            throw new IntegerRangeException("Choco " + context + " requires bounds ["</span>
+<span class="source-line-no">368</span><span id="line-368">            throw new IntegerRangeException("Choco-solver " + context + " requires bounds ["</span>
 <span class="source-line-no">369</span><span id="line-369">                    + expr.getLowBoundBig() + ", " + expr.getHighBoundBig()</span>
 <span class="source-line-no">370</span><span id="line-370">                    + "] outside the representable integer range [" + Integer.MIN_VALUE</span>
 <span class="source-line-no">371</span><span id="line-371">                    + ", " + (Integer.MAX_VALUE - 1)</span>
@@ -841,7 +841,7 @@
 <span class="source-line-no">828</span><span id="line-828">            if (!left.hasExactIntDomain() &amp;&amp; !right.hasExactIntDomain()) {</span>
 <span class="source-line-no">829</span><span id="line-829">                BigInteger lo = left.getLowBoundBig().min(right.getLowBoundBig());</span>
 <span class="source-line-no">830</span><span id="line-830">                BigInteger hi = left.getHighBoundBig().max(right.getHighBoundBig());</span>
-<span class="source-line-no">831</span><span id="line-831">                throw new IntegerRangeException("Choco integer comparison requires bounds ["</span>
+<span class="source-line-no">831</span><span id="line-831">                throw new IntegerRangeException("Choco-solver integer comparison requires bounds ["</span>
 <span class="source-line-no">832</span><span id="line-832">                        + lo + ", " + hi + "] outside the representable integer range ["</span>
 <span class="source-line-no">833</span><span id="line-833">                        + Integer.MIN_VALUE + ", " + (Integer.MAX_VALUE - 1)</span>
 <span class="source-line-no">834</span><span id="line-834">                        + "]. Use smaller integer bounds/constants or --backend z3.");</span>
@@ -1919,7 +1919,7 @@
 <span class="source-line-no">1906</span><span id="line-1906"></span>
 <span class="source-line-no">1907</span><span id="line-1907">    /**</span>
 <span class="source-line-no">1908</span><span id="line-1908">     * The largest magnitude of the result of a decimal multiplication or</span>
-<span class="source-line-no">1909</span><span id="line-1909">     * division. Choco rejects domains wider than {@code Integer.MAX_VALUE}.</span>
+<span class="source-line-no">1909</span><span id="line-1909">     * division. Choco-solver rejects domains wider than {@code Integer.MAX_VALUE}.</span>
 <span class="source-line-no">1910</span><span id="line-1910">     */</span>
 <span class="source-line-no">1911</span><span id="line-1911">    private static final long DecimalArithmBound = Integer.MAX_VALUE / 2 - 1;</span>
 <span class="source-line-no">1912</span><span id="line-1912"></span>
@@ -1997,7 +1997,7 @@
 <span class="source-line-no">1984</span><span id="line-1984">        // The result is not limited to the range of decimals: an operand can be</span>
 <span class="source-line-no">1985</span><span id="line-1985">        // the uninitialized reference of a Clafer that does not exist, e.g. in</span>
 <span class="source-line-no">1986</span><span id="line-1986">        // [ all i : Item | i.dref * 1.5 &lt;= 30 ], and the product must not fail</span>
-<span class="source-line-no">1987</span><span id="line-1987">        // then. Saturated so that Choco accepts the domain.</span>
+<span class="source-line-no">1987</span><span id="line-1987">        // then. Saturated so that Choco-solver accepts the domain.</span>
 <span class="source-line-no">1988</span><span id="line-1988">        low = Math.max(low, -DecimalArithmBound);</span>
 <span class="source-line-no">1989</span><span id="line-1989">        high = Math.min(high, DecimalArithmBound);</span>
 <span class="source-line-no">1990</span><span id="line-1990">        return new IrDecimalArithm(op, left, right, one, decimalRange, boundDomain((int) low, (int) high));</span>

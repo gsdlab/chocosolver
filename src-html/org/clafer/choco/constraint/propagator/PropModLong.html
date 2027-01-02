@@ -23,301 +23,302 @@
 <span class="source-line-no">010</span><span id="line-10">/**</span>
 <span class="source-line-no">011</span><span id="line-11"> * Overflow-safe truncating integer remainder propagator {@code dividend % divisor = remainder}</span>
 <span class="source-line-no">012</span><span id="line-12"> * (with {@code divisor != 0}) using 64-bit arithmetic in both bound propagation and</span>
-<span class="source-line-no">013</span><span id="line-13"> * entailment checking. Avoids Choco 6.0.2's {@code PropModXY}/{@code PropModXYZ} 32-bit</span>
-<span class="source-line-no">014</span><span id="line-14"> * overflow on {@code Math.abs(Integer.MIN_VALUE)} and {@code 2 * maxAbsY}.</span>
-<span class="source-line-no">015</span><span id="line-15"> */</span>
-<span class="source-line-no">016</span><span id="line-16">public class PropModLong extends Propagator&lt;IntVar&gt; {</span>
-<span class="source-line-no">017</span><span id="line-17"></span>
-<span class="source-line-no">018</span><span id="line-18">    private final IntVar dividend;</span>
-<span class="source-line-no">019</span><span id="line-19">    private final IntVar divisor;</span>
-<span class="source-line-no">020</span><span id="line-20">    private final IntVar remainder;</span>
-<span class="source-line-no">021</span><span id="line-21"></span>
-<span class="source-line-no">022</span><span id="line-22">    public PropModLong(IntVar dividend, IntVar divisor, IntVar remainder) {</span>
-<span class="source-line-no">023</span><span id="line-23">        super(new IntVar[]{dividend, divisor, remainder}, PropagatorPriority.TERNARY, false);</span>
-<span class="source-line-no">024</span><span id="line-24">        this.dividend = dividend;</span>
-<span class="source-line-no">025</span><span id="line-25">        this.divisor = divisor;</span>
-<span class="source-line-no">026</span><span id="line-26">        this.remainder = remainder;</span>
-<span class="source-line-no">027</span><span id="line-27">    }</span>
-<span class="source-line-no">028</span><span id="line-28"></span>
-<span class="source-line-no">029</span><span id="line-29">    @Override</span>
-<span class="source-line-no">030</span><span id="line-30">    public int getPropagationConditions(int vIdx) {</span>
-<span class="source-line-no">031</span><span id="line-31">        return IntEventType.boundAndInst();</span>
-<span class="source-line-no">032</span><span id="line-32">    }</span>
-<span class="source-line-no">033</span><span id="line-33"></span>
-<span class="source-line-no">034</span><span id="line-34">    private boolean updateBoundsLong(IntVar var, long lb, long ub) throws ContradictionException {</span>
-<span class="source-line-no">035</span><span id="line-35">        if (lb &gt; ub || lb &gt; var.getUB() || ub &lt; var.getLB()) {</span>
-<span class="source-line-no">036</span><span id="line-36">            fails();</span>
-<span class="source-line-no">037</span><span id="line-37">        }</span>
-<span class="source-line-no">038</span><span id="line-38">        boolean changed = false;</span>
-<span class="source-line-no">039</span><span id="line-39">        if (lb &gt; var.getLB()) {</span>
-<span class="source-line-no">040</span><span id="line-40">            changed |= var.updateLowerBound((int) lb, this);</span>
-<span class="source-line-no">041</span><span id="line-41">        }</span>
-<span class="source-line-no">042</span><span id="line-42">        if (ub &lt; var.getUB()) {</span>
-<span class="source-line-no">043</span><span id="line-43">            changed |= var.updateUpperBound((int) ub, this);</span>
-<span class="source-line-no">044</span><span id="line-44">        }</span>
-<span class="source-line-no">045</span><span id="line-45">        return changed;</span>
-<span class="source-line-no">046</span><span id="line-46">    }</span>
-<span class="source-line-no">047</span><span id="line-47"></span>
-<span class="source-line-no">048</span><span id="line-48">    /**</span>
-<span class="source-line-no">049</span><span id="line-49">     * Returns conservative {@code [rMin, rMax]} bounds for {@code dividend % divisor}</span>
-<span class="source-line-no">050</span><span id="line-50">     * over non-zero {@code divisor} values, or {@code null} if {@code divisor} has no</span>
-<span class="source-line-no">051</span><span id="line-51">     * non-zero values.</span>
-<span class="source-line-no">052</span><span id="line-52">     */</span>
-<span class="source-line-no">053</span><span id="line-53">    static long[] remainderBounds(IntVar dividend, IntVar divisor) {</span>
-<span class="source-line-no">054</span><span id="line-54">        int dLb = divisor.getLB();</span>
-<span class="source-line-no">055</span><span id="line-55">        int dUb = divisor.getUB();</span>
-<span class="source-line-no">056</span><span id="line-56">        long maxAbsD = 0L;</span>
-<span class="source-line-no">057</span><span id="line-57">        if (dLb &lt; 0) {</span>
-<span class="source-line-no">058</span><span id="line-58">            int negMax = dUb &lt; 0 ? dUb : divisor.previousValue(0);</span>
-<span class="source-line-no">059</span><span id="line-59">            if (negMax &gt;= dLb &amp;&amp; negMax &lt; 0) {</span>
-<span class="source-line-no">060</span><span id="line-60">                maxAbsD = Math.max(maxAbsD, -(long) dLb);</span>
-<span class="source-line-no">061</span><span id="line-61">            }</span>
-<span class="source-line-no">062</span><span id="line-62">        }</span>
-<span class="source-line-no">063</span><span id="line-63">        if (dUb &gt; 0) {</span>
-<span class="source-line-no">064</span><span id="line-64">            int posMin = dLb &gt; 0 ? dLb : divisor.nextValue(0);</span>
-<span class="source-line-no">065</span><span id="line-65">            if (posMin &gt; 0 &amp;&amp; posMin &lt;= dUb) {</span>
-<span class="source-line-no">066</span><span id="line-66">                maxAbsD = Math.max(maxAbsD, (long) dUb);</span>
-<span class="source-line-no">067</span><span id="line-67">            }</span>
-<span class="source-line-no">068</span><span id="line-68">        }</span>
-<span class="source-line-no">069</span><span id="line-69">        if (maxAbsD == 0L) {</span>
-<span class="source-line-no">070</span><span id="line-70">            return null;</span>
-<span class="source-line-no">071</span><span id="line-71">        }</span>
-<span class="source-line-no">072</span><span id="line-72">        long nLo = dividend.getLB();</span>
-<span class="source-line-no">073</span><span id="line-73">        long nHi = dividend.getUB();</span>
-<span class="source-line-no">074</span><span id="line-74">        long limit = maxAbsD - 1L;</span>
-<span class="source-line-no">075</span><span id="line-75">        long rMin;</span>
-<span class="source-line-no">076</span><span id="line-76">        long rMax;</span>
-<span class="source-line-no">077</span><span id="line-77">        if (nLo &gt;= 0L) {</span>
-<span class="source-line-no">078</span><span id="line-78">            rMin = 0L;</span>
-<span class="source-line-no">079</span><span id="line-79">            rMax = Math.min(nHi, limit);</span>
-<span class="source-line-no">080</span><span id="line-80">        } else if (nHi &lt;= 0L) {</span>
-<span class="source-line-no">081</span><span id="line-81">            rMin = Math.max(nLo, -limit);</span>
-<span class="source-line-no">082</span><span id="line-82">            rMax = 0L;</span>
-<span class="source-line-no">083</span><span id="line-83">        } else {</span>
-<span class="source-line-no">084</span><span id="line-84">            rMin = Math.max(nLo, -limit);</span>
-<span class="source-line-no">085</span><span id="line-85">            rMax = Math.min(nHi, limit);</span>
-<span class="source-line-no">086</span><span id="line-86">        }</span>
-<span class="source-line-no">087</span><span id="line-87">        return new long[]{rMin, rMax};</span>
-<span class="source-line-no">088</span><span id="line-88">    }</span>
-<span class="source-line-no">089</span><span id="line-89"></span>
-<span class="source-line-no">090</span><span id="line-90">    private static long minAbsNonZero(IntVar var) {</span>
-<span class="source-line-no">091</span><span id="line-91">        int lb = var.getLB();</span>
-<span class="source-line-no">092</span><span id="line-92">        int ub = var.getUB();</span>
-<span class="source-line-no">093</span><span id="line-93">        long minAbs = Long.MAX_VALUE;</span>
-<span class="source-line-no">094</span><span id="line-94">        if (lb &lt; 0) {</span>
-<span class="source-line-no">095</span><span id="line-95">            int negMax = ub &lt; 0 ? ub : var.previousValue(0);</span>
-<span class="source-line-no">096</span><span id="line-96">            if (negMax &gt;= lb &amp;&amp; negMax &lt; 0) {</span>
-<span class="source-line-no">097</span><span id="line-97">                minAbs = Math.min(minAbs, -(long) negMax);</span>
-<span class="source-line-no">098</span><span id="line-98">            }</span>
-<span class="source-line-no">099</span><span id="line-99">        }</span>
-<span class="source-line-no">100</span><span id="line-100">        if (ub &gt; 0) {</span>
-<span class="source-line-no">101</span><span id="line-101">            int posMin = lb &gt; 0 ? lb : var.nextValue(0);</span>
-<span class="source-line-no">102</span><span id="line-102">            if (posMin &gt; 0 &amp;&amp; posMin &lt;= ub) {</span>
-<span class="source-line-no">103</span><span id="line-103">                minAbs = Math.min(minAbs, (long) posMin);</span>
-<span class="source-line-no">104</span><span id="line-104">            }</span>
-<span class="source-line-no">105</span><span id="line-105">        }</span>
-<span class="source-line-no">106</span><span id="line-106">        return minAbs;</span>
-<span class="source-line-no">107</span><span id="line-107">    }</span>
-<span class="source-line-no">108</span><span id="line-108"></span>
-<span class="source-line-no">109</span><span id="line-109">    /**</span>
-<span class="source-line-no">110</span><span id="line-110">     * Computes exact bounds-consistent {@code [newLo, newHi]} for a non-negative dividend</span>
-<span class="source-line-no">111</span><span id="line-111">     * {@code n in [lo, hi]} subject to {@code n % m in [rl, rh]} where {@code m &gt;= 1} and</span>
-<span class="source-line-no">112</span><span id="line-112">     * {@code 0 &lt;= rl &lt;= rh &lt; m}. Returns {@code newLo &gt; newHi} when infeasible.</span>
-<span class="source-line-no">113</span><span id="line-113">     */</span>
-<span class="source-line-no">114</span><span id="line-114">    private static long[] tightenNonNegativeDividend(long lo, long hi, long m, long rl, long rh) {</span>
-<span class="source-line-no">115</span><span id="line-115">        long r = lo % m;</span>
-<span class="source-line-no">116</span><span id="line-116">        if (r &lt; rl) {</span>
-<span class="source-line-no">117</span><span id="line-117">            lo += rl - r;</span>
-<span class="source-line-no">118</span><span id="line-118">        } else if (r &gt; rh) {</span>
-<span class="source-line-no">119</span><span id="line-119">            lo += (m - r) + rl;</span>
-<span class="source-line-no">120</span><span id="line-120">        }</span>
-<span class="source-line-no">121</span><span id="line-121">        r = hi % m;</span>
-<span class="source-line-no">122</span><span id="line-122">        if (r &gt; rh) {</span>
-<span class="source-line-no">123</span><span id="line-123">            hi -= r - rh;</span>
-<span class="source-line-no">124</span><span id="line-124">        } else if (r &lt; rl) {</span>
-<span class="source-line-no">125</span><span id="line-125">            hi -= r + (m - rh);</span>
-<span class="source-line-no">126</span><span id="line-126">        }</span>
-<span class="source-line-no">127</span><span id="line-127">        return new long[]{lo, hi};</span>
-<span class="source-line-no">128</span><span id="line-128">    }</span>
-<span class="source-line-no">129</span><span id="line-129"></span>
-<span class="source-line-no">130</span><span id="line-130">    /**</span>
-<span class="source-line-no">131</span><span id="line-131">     * Computes tightened {@code [newLo, newHi]} for {@code n in [lo, hi]} subject to</span>
-<span class="source-line-no">132</span><span id="line-132">     * {@code n % m in [rl, rh]} where {@code m = |divisor| &gt;= 1}, {@code -(m - 1) &lt;= rl &lt;= rh &lt;= m - 1},</span>
-<span class="source-line-no">133</span><span id="line-133">     * and {@code [lo, hi]} / {@code [rl, rh]} are already sign-compatible ({@code lo &gt;= 0 =&gt; rl &gt;= 0},</span>
-<span class="source-line-no">134</span><span id="line-134">     * {@code hi &lt;= 0 =&gt; rh &lt;= 0}, {@code lo &lt; 0 &lt; hi =&gt; rl &lt;= 0 &lt;= rh}).</span>
-<span class="source-line-no">135</span><span id="line-135">     */</span>
-<span class="source-line-no">136</span><span id="line-136">    private static long[] tightenDividendForConstMod(long lo, long hi, long m, long rl, long rh) {</span>
-<span class="source-line-no">137</span><span id="line-137">        if (lo &gt;= 0L) {</span>
-<span class="source-line-no">138</span><span id="line-138">            return tightenNonNegativeDividend(lo, hi, m, rl, rh);</span>
-<span class="source-line-no">139</span><span id="line-139">        }</span>
-<span class="source-line-no">140</span><span id="line-140">        if (hi &lt;= 0L) {</span>
-<span class="source-line-no">141</span><span id="line-141">            long[] pBounds = tightenNonNegativeDividend(-hi, -lo, m, -rh, -rl);</span>
-<span class="source-line-no">142</span><span id="line-142">            return new long[]{-pBounds[1], -pBounds[0]};</span>
-<span class="source-line-no">143</span><span id="line-143">        }</span>
-<span class="source-line-no">144</span><span id="line-144">        // Straddling zero with rl &lt;= 0 &lt;= rh: prune each tail independently.</span>
-<span class="source-line-no">145</span><span id="line-145">        long rHi = hi % m;</span>
-<span class="source-line-no">146</span><span id="line-146">        if (rHi &gt; rh) {</span>
-<span class="source-line-no">147</span><span id="line-147">            hi -= rHi - rh;</span>
-<span class="source-line-no">148</span><span id="line-148">        }</span>
-<span class="source-line-no">149</span><span id="line-149">        long pHi = -lo;</span>
-<span class="source-line-no">150</span><span id="line-150">        long rLo = pHi % m;</span>
-<span class="source-line-no">151</span><span id="line-151">        if (rLo &gt; -rl) {</span>
-<span class="source-line-no">152</span><span id="line-152">            pHi -= rLo - (-rl);</span>
-<span class="source-line-no">153</span><span id="line-153">        }</span>
-<span class="source-line-no">154</span><span id="line-154">        return new long[]{-pHi, hi};</span>
-<span class="source-line-no">155</span><span id="line-155">    }</span>
-<span class="source-line-no">156</span><span id="line-156"></span>
-<span class="source-line-no">157</span><span id="line-157">    @Override</span>
-<span class="source-line-no">158</span><span id="line-158">    public void propagate(int evtmask) throws ContradictionException {</span>
-<span class="source-line-no">159</span><span id="line-159">        divisor.removeValue(0, this);</span>
-<span class="source-line-no">160</span><span id="line-160">        boolean changed;</span>
-<span class="source-line-no">161</span><span id="line-161">        do {</span>
-<span class="source-line-no">162</span><span id="line-162">            changed = false;</span>
-<span class="source-line-no">163</span><span id="line-163">            long[] rb = remainderBounds(dividend, divisor);</span>
-<span class="source-line-no">164</span><span id="line-164">            if (rb == null) {</span>
-<span class="source-line-no">165</span><span id="line-165">                fails();</span>
-<span class="source-line-no">166</span><span id="line-166">            }</span>
-<span class="source-line-no">167</span><span id="line-167">            changed |= updateBoundsLong(remainder, rb[0], rb[1]);</span>
-<span class="source-line-no">168</span><span id="line-168"></span>
-<span class="source-line-no">169</span><span id="line-169">            // Sign and magnitude constraints from remainder back to dividend.</span>
-<span class="source-line-no">170</span><span id="line-170">            if (remainder.getLB() &gt; 0) {</span>
-<span class="source-line-no">171</span><span id="line-171">                changed |= updateBoundsLong(dividend, remainder.getLB(), dividend.getUB());</span>
-<span class="source-line-no">172</span><span id="line-172">            } else if (remainder.getUB() &lt; 0) {</span>
-<span class="source-line-no">173</span><span id="line-173">                changed |= updateBoundsLong(dividend, dividend.getLB(), remainder.getUB());</span>
-<span class="source-line-no">174</span><span id="line-174">            }</span>
-<span class="source-line-no">175</span><span id="line-175"></span>
-<span class="source-line-no">176</span><span id="line-176">            // When |dividend| &lt; min(|divisor|), dividend % divisor == dividend identically.</span>
-<span class="source-line-no">177</span><span id="line-177">            long minAbsD = minAbsNonZero(divisor);</span>
-<span class="source-line-no">178</span><span id="line-178">            if (minAbsD == Long.MAX_VALUE) {</span>
-<span class="source-line-no">179</span><span id="line-179">                fails();</span>
-<span class="source-line-no">180</span><span id="line-180">            }</span>
-<span class="source-line-no">181</span><span id="line-181">            if ((long) dividend.getLB() &gt; -minAbsD &amp;&amp; (long) dividend.getUB() &lt; minAbsD) {</span>
-<span class="source-line-no">182</span><span id="line-182">                changed |= updateBoundsLong(remainder, dividend.getLB(), dividend.getUB());</span>
-<span class="source-line-no">183</span><span id="line-183">                changed |= updateBoundsLong(dividend, remainder.getLB(), remainder.getUB());</span>
-<span class="source-line-no">184</span><span id="line-184">            }</span>
-<span class="source-line-no">185</span><span id="line-185"></span>
-<span class="source-line-no">186</span><span id="line-186">            // When 0 is excluded from remainder, |divisor| must exceed min(|remainder|).</span>
-<span class="source-line-no">187</span><span id="line-187">            if (!remainder.contains(0)) {</span>
-<span class="source-line-no">188</span><span id="line-188">                long minAbsR = minAbsNonZero(remainder);</span>
-<span class="source-line-no">189</span><span id="line-189">                if (minAbsR &lt; Long.MAX_VALUE) {</span>
-<span class="source-line-no">190</span><span id="line-190">                    if (divisor.getLB() &gt;= -minAbsR &amp;&amp; divisor.getUB() &lt;= minAbsR) {</span>
-<span class="source-line-no">191</span><span id="line-191">                        fails();</span>
-<span class="source-line-no">192</span><span id="line-192">                    }</span>
-<span class="source-line-no">193</span><span id="line-193">                    if (divisor.getLB() &gt;= -minAbsR) {</span>
-<span class="source-line-no">194</span><span id="line-194">                        changed |= updateBoundsLong(divisor, minAbsR + 1L, divisor.getUB());</span>
-<span class="source-line-no">195</span><span id="line-195">                    } else if (divisor.getUB() &lt;= minAbsR) {</span>
-<span class="source-line-no">196</span><span id="line-196">                        changed |= updateBoundsLong(divisor, divisor.getLB(), -(minAbsR + 1L));</span>
-<span class="source-line-no">197</span><span id="line-197">                    }</span>
-<span class="source-line-no">198</span><span id="line-198">                }</span>
-<span class="source-line-no">199</span><span id="line-199">            }</span>
-<span class="source-line-no">200</span><span id="line-200"></span>
-<span class="source-line-no">201</span><span id="line-201">            // Constant-divisor O(1) bounds consistency: snap dividend endpoints to the nearest</span>
-<span class="source-line-no">202</span><span id="line-202">            // values with an allowed remainder, and tighten remainder when dividend lies within</span>
-<span class="source-line-no">203</span><span id="line-203">            // a single quotient block of width |divisor|.</span>
-<span class="source-line-no">204</span><span id="line-204">            if (divisor.isInstantiated()) {</span>
-<span class="source-line-no">205</span><span id="line-205">                long m = Math.abs((long) divisor.getValue());</span>
-<span class="source-line-no">206</span><span id="line-206">                if (m == 0L) {</span>
-<span class="source-line-no">207</span><span id="line-207">                    fails();</span>
-<span class="source-line-no">208</span><span id="line-208">                }</span>
-<span class="source-line-no">209</span><span id="line-209">                if (dividend.getLB() &gt;= 0) {</span>
-<span class="source-line-no">210</span><span id="line-210">                    changed |= updateBoundsLong(remainder, 0L, m - 1L);</span>
-<span class="source-line-no">211</span><span id="line-211">                } else if (dividend.getUB() &lt;= 0) {</span>
-<span class="source-line-no">212</span><span id="line-212">                    changed |= updateBoundsLong(remainder, -(m - 1L), 0L);</span>
-<span class="source-line-no">213</span><span id="line-213">                }</span>
-<span class="source-line-no">214</span><span id="line-214">                if (remainder.getLB() &gt; 0) {</span>
-<span class="source-line-no">215</span><span id="line-215">                    changed |= updateBoundsLong(dividend, remainder.getLB(), dividend.getUB());</span>
-<span class="source-line-no">216</span><span id="line-216">                } else if (remainder.getUB() &lt; 0) {</span>
-<span class="source-line-no">217</span><span id="line-217">                    changed |= updateBoundsLong(dividend, dividend.getLB(), remainder.getUB());</span>
-<span class="source-line-no">218</span><span id="line-218">                }</span>
-<span class="source-line-no">219</span><span id="line-219">                long rl = remainder.getLB();</span>
-<span class="source-line-no">220</span><span id="line-220">                long rh = remainder.getUB();</span>
-<span class="source-line-no">221</span><span id="line-221">                long lo = dividend.getLB();</span>
-<span class="source-line-no">222</span><span id="line-222">                long hi = dividend.getUB();</span>
-<span class="source-line-no">223</span><span id="line-223">                long[] dBounds = tightenDividendForConstMod(lo, hi, m, rl, rh);</span>
-<span class="source-line-no">224</span><span id="line-224">                changed |= updateBoundsLong(dividend, dBounds[0], dBounds[1]);</span>
-<span class="source-line-no">225</span><span id="line-225"></span>
-<span class="source-line-no">226</span><span id="line-226">                lo = dividend.getLB();</span>
-<span class="source-line-no">227</span><span id="line-227">                hi = dividend.getUB();</span>
-<span class="source-line-no">228</span><span id="line-228">                if (lo &gt;= 0L &amp;&amp; lo / m == hi / m) {</span>
-<span class="source-line-no">229</span><span id="line-229">                    changed |= updateBoundsLong(remainder, lo % m, hi % m);</span>
-<span class="source-line-no">230</span><span id="line-230">                } else if (hi &lt;= 0L) {</span>
-<span class="source-line-no">231</span><span id="line-231">                    long pLo = -hi;</span>
-<span class="source-line-no">232</span><span id="line-232">                    long pHi = -lo;</span>
-<span class="source-line-no">233</span><span id="line-233">                    if (pLo / m == pHi / m) {</span>
-<span class="source-line-no">234</span><span id="line-234">                        changed |= updateBoundsLong(remainder, -(pHi % m), -(pLo % m));</span>
-<span class="source-line-no">235</span><span id="line-235">                    }</span>
-<span class="source-line-no">236</span><span id="line-236">                }</span>
-<span class="source-line-no">237</span><span id="line-237">            }</span>
-<span class="source-line-no">238</span><span id="line-238"></span>
-<span class="source-line-no">239</span><span id="line-239">            if (dividend.isInstantiated() &amp;&amp; divisor.isInstantiated()) {</span>
-<span class="source-line-no">240</span><span id="line-240">                long dv = divisor.getValue();</span>
-<span class="source-line-no">241</span><span id="line-241">                if (dv == 0L) {</span>
-<span class="source-line-no">242</span><span id="line-242">                    fails();</span>
-<span class="source-line-no">243</span><span id="line-243">                }</span>
-<span class="source-line-no">244</span><span id="line-244">                long rv = (long) dividend.getValue() % dv;</span>
-<span class="source-line-no">245</span><span id="line-245">                if (rv &lt; remainder.getLB() || rv &gt; remainder.getUB()) {</span>
-<span class="source-line-no">246</span><span id="line-246">                    fails();</span>
-<span class="source-line-no">247</span><span id="line-247">                }</span>
-<span class="source-line-no">248</span><span id="line-248">                remainder.instantiateTo((int) rv, this);</span>
-<span class="source-line-no">249</span><span id="line-249">                setPassive();</span>
-<span class="source-line-no">250</span><span id="line-250">                return;</span>
-<span class="source-line-no">251</span><span id="line-251">            }</span>
-<span class="source-line-no">252</span><span id="line-252">        } while (changed);</span>
-<span class="source-line-no">253</span><span id="line-253">    }</span>
-<span class="source-line-no">254</span><span id="line-254"></span>
-<span class="source-line-no">255</span><span id="line-255">    @Override</span>
-<span class="source-line-no">256</span><span id="line-256">    public ESat isEntailed() {</span>
-<span class="source-line-no">257</span><span id="line-257">        if (divisor.isInstantiatedTo(0)) {</span>
-<span class="source-line-no">258</span><span id="line-258">            return ESat.FALSE;</span>
-<span class="source-line-no">259</span><span id="line-259">        }</span>
-<span class="source-line-no">260</span><span id="line-260">        long[] rb = remainderBounds(dividend, divisor);</span>
-<span class="source-line-no">261</span><span id="line-261">        if (rb == null || rb[1] &lt; remainder.getLB() || rb[0] &gt; remainder.getUB()) {</span>
-<span class="source-line-no">262</span><span id="line-262">            return ESat.FALSE;</span>
-<span class="source-line-no">263</span><span id="line-263">        }</span>
-<span class="source-line-no">264</span><span id="line-264">        if (divisor.isInstantiated()) {</span>
-<span class="source-line-no">265</span><span id="line-265">            long m = Math.abs((long) divisor.getValue());</span>
-<span class="source-line-no">266</span><span id="line-266">            long effRl = Math.max(remainder.getLB(), rb[0]);</span>
-<span class="source-line-no">267</span><span id="line-267">            long effRh = Math.min(remainder.getUB(), rb[1]);</span>
-<span class="source-line-no">268</span><span id="line-268">            long effLo = dividend.getLB();</span>
-<span class="source-line-no">269</span><span id="line-269">            long effHi = dividend.getUB();</span>
-<span class="source-line-no">270</span><span id="line-270">            if (effRl &gt; 0L) {</span>
-<span class="source-line-no">271</span><span id="line-271">                effLo = Math.max(effLo, effRl);</span>
-<span class="source-line-no">272</span><span id="line-272">            } else if (effRh &lt; 0L) {</span>
-<span class="source-line-no">273</span><span id="line-273">                effHi = Math.min(effHi, effRh);</span>
-<span class="source-line-no">274</span><span id="line-274">            }</span>
-<span class="source-line-no">275</span><span id="line-275">            if (effLo &gt; effHi) {</span>
-<span class="source-line-no">276</span><span id="line-276">                return ESat.FALSE;</span>
-<span class="source-line-no">277</span><span id="line-277">            }</span>
-<span class="source-line-no">278</span><span id="line-278">            long[] dBounds = tightenDividendForConstMod(effLo, effHi, m, effRl, effRh);</span>
-<span class="source-line-no">279</span><span id="line-279">            if (dBounds[0] &gt; dBounds[1]) {</span>
-<span class="source-line-no">280</span><span id="line-280">                return ESat.FALSE;</span>
-<span class="source-line-no">281</span><span id="line-281">            }</span>
-<span class="source-line-no">282</span><span id="line-282">        }</span>
-<span class="source-line-no">283</span><span id="line-283">        if (dividend.isInstantiated() &amp;&amp; divisor.isInstantiated()) {</span>
-<span class="source-line-no">284</span><span id="line-284">            long dv = divisor.getValue();</span>
-<span class="source-line-no">285</span><span id="line-285">            if (dv == 0L) {</span>
-<span class="source-line-no">286</span><span id="line-286">                return ESat.FALSE;</span>
-<span class="source-line-no">287</span><span id="line-287">            }</span>
-<span class="source-line-no">288</span><span id="line-288">            int rv = (int) ((long) dividend.getValue() % dv);</span>
-<span class="source-line-no">289</span><span id="line-289">            if (rv &lt; remainder.getLB() || rv &gt; remainder.getUB() || !remainder.contains(rv)) {</span>
-<span class="source-line-no">290</span><span id="line-290">                return ESat.FALSE;</span>
-<span class="source-line-no">291</span><span id="line-291">            }</span>
-<span class="source-line-no">292</span><span id="line-292">            if (remainder.isInstantiated()) {</span>
-<span class="source-line-no">293</span><span id="line-293">                return ESat.TRUE;</span>
-<span class="source-line-no">294</span><span id="line-294">            }</span>
-<span class="source-line-no">295</span><span id="line-295">        }</span>
-<span class="source-line-no">296</span><span id="line-296">        if (isCompletelyInstantiated()) {</span>
-<span class="source-line-no">297</span><span id="line-297">            long dv = divisor.getValue();</span>
-<span class="source-line-no">298</span><span id="line-298">            return ESat.eval(dv != 0L &amp;&amp; (long) dividend.getValue() % dv == (long) remainder.getValue());</span>
-<span class="source-line-no">299</span><span id="line-299">        }</span>
-<span class="source-line-no">300</span><span id="line-300">        return ESat.UNDEFINED;</span>
-<span class="source-line-no">301</span><span id="line-301">    }</span>
-<span class="source-line-no">302</span><span id="line-302"></span>
-<span class="source-line-no">303</span><span id="line-303">    @Override</span>
-<span class="source-line-no">304</span><span id="line-304">    public String toString() {</span>
-<span class="source-line-no">305</span><span id="line-305">        return dividend + " % " + divisor + " = " + remainder;</span>
-<span class="source-line-no">306</span><span id="line-306">    }</span>
-<span class="source-line-no">307</span><span id="line-307">}</span>
+<span class="source-line-no">013</span><span id="line-13"> * entailment checking. Avoids {@code PropModXY}/{@code PropModXYZ} 32-bit</span>
+<span class="source-line-no">014</span><span id="line-14"> * arithmetic on {@code Math.abs(Integer.MIN_VALUE)} and {@code 2 * maxAbsY},</span>
+<span class="source-line-no">015</span><span id="line-15"> * which remains in Choco-solver 6.0.5, and avoids scanning wide operand domains.</span>
+<span class="source-line-no">016</span><span id="line-16"> */</span>
+<span class="source-line-no">017</span><span id="line-17">public class PropModLong extends Propagator&lt;IntVar&gt; {</span>
+<span class="source-line-no">018</span><span id="line-18"></span>
+<span class="source-line-no">019</span><span id="line-19">    private final IntVar dividend;</span>
+<span class="source-line-no">020</span><span id="line-20">    private final IntVar divisor;</span>
+<span class="source-line-no">021</span><span id="line-21">    private final IntVar remainder;</span>
+<span class="source-line-no">022</span><span id="line-22"></span>
+<span class="source-line-no">023</span><span id="line-23">    public PropModLong(IntVar dividend, IntVar divisor, IntVar remainder) {</span>
+<span class="source-line-no">024</span><span id="line-24">        super(new IntVar[]{dividend, divisor, remainder}, PropagatorPriority.TERNARY, false);</span>
+<span class="source-line-no">025</span><span id="line-25">        this.dividend = dividend;</span>
+<span class="source-line-no">026</span><span id="line-26">        this.divisor = divisor;</span>
+<span class="source-line-no">027</span><span id="line-27">        this.remainder = remainder;</span>
+<span class="source-line-no">028</span><span id="line-28">    }</span>
+<span class="source-line-no">029</span><span id="line-29"></span>
+<span class="source-line-no">030</span><span id="line-30">    @Override</span>
+<span class="source-line-no">031</span><span id="line-31">    public int getPropagationConditions(int vIdx) {</span>
+<span class="source-line-no">032</span><span id="line-32">        return IntEventType.boundAndInst();</span>
+<span class="source-line-no">033</span><span id="line-33">    }</span>
+<span class="source-line-no">034</span><span id="line-34"></span>
+<span class="source-line-no">035</span><span id="line-35">    private boolean updateBoundsLong(IntVar var, long lb, long ub) throws ContradictionException {</span>
+<span class="source-line-no">036</span><span id="line-36">        if (lb &gt; ub || lb &gt; var.getUB() || ub &lt; var.getLB()) {</span>
+<span class="source-line-no">037</span><span id="line-37">            fails();</span>
+<span class="source-line-no">038</span><span id="line-38">        }</span>
+<span class="source-line-no">039</span><span id="line-39">        boolean changed = false;</span>
+<span class="source-line-no">040</span><span id="line-40">        if (lb &gt; var.getLB()) {</span>
+<span class="source-line-no">041</span><span id="line-41">            changed |= var.updateLowerBound((int) lb, this);</span>
+<span class="source-line-no">042</span><span id="line-42">        }</span>
+<span class="source-line-no">043</span><span id="line-43">        if (ub &lt; var.getUB()) {</span>
+<span class="source-line-no">044</span><span id="line-44">            changed |= var.updateUpperBound((int) ub, this);</span>
+<span class="source-line-no">045</span><span id="line-45">        }</span>
+<span class="source-line-no">046</span><span id="line-46">        return changed;</span>
+<span class="source-line-no">047</span><span id="line-47">    }</span>
+<span class="source-line-no">048</span><span id="line-48"></span>
+<span class="source-line-no">049</span><span id="line-49">    /**</span>
+<span class="source-line-no">050</span><span id="line-50">     * Returns conservative {@code [rMin, rMax]} bounds for {@code dividend % divisor}</span>
+<span class="source-line-no">051</span><span id="line-51">     * over non-zero {@code divisor} values, or {@code null} if {@code divisor} has no</span>
+<span class="source-line-no">052</span><span id="line-52">     * non-zero values.</span>
+<span class="source-line-no">053</span><span id="line-53">     */</span>
+<span class="source-line-no">054</span><span id="line-54">    static long[] remainderBounds(IntVar dividend, IntVar divisor) {</span>
+<span class="source-line-no">055</span><span id="line-55">        int dLb = divisor.getLB();</span>
+<span class="source-line-no">056</span><span id="line-56">        int dUb = divisor.getUB();</span>
+<span class="source-line-no">057</span><span id="line-57">        long maxAbsD = 0L;</span>
+<span class="source-line-no">058</span><span id="line-58">        if (dLb &lt; 0) {</span>
+<span class="source-line-no">059</span><span id="line-59">            int negMax = dUb &lt; 0 ? dUb : divisor.previousValue(0);</span>
+<span class="source-line-no">060</span><span id="line-60">            if (negMax &gt;= dLb &amp;&amp; negMax &lt; 0) {</span>
+<span class="source-line-no">061</span><span id="line-61">                maxAbsD = Math.max(maxAbsD, -(long) dLb);</span>
+<span class="source-line-no">062</span><span id="line-62">            }</span>
+<span class="source-line-no">063</span><span id="line-63">        }</span>
+<span class="source-line-no">064</span><span id="line-64">        if (dUb &gt; 0) {</span>
+<span class="source-line-no">065</span><span id="line-65">            int posMin = dLb &gt; 0 ? dLb : divisor.nextValue(0);</span>
+<span class="source-line-no">066</span><span id="line-66">            if (posMin &gt; 0 &amp;&amp; posMin &lt;= dUb) {</span>
+<span class="source-line-no">067</span><span id="line-67">                maxAbsD = Math.max(maxAbsD, (long) dUb);</span>
+<span class="source-line-no">068</span><span id="line-68">            }</span>
+<span class="source-line-no">069</span><span id="line-69">        }</span>
+<span class="source-line-no">070</span><span id="line-70">        if (maxAbsD == 0L) {</span>
+<span class="source-line-no">071</span><span id="line-71">            return null;</span>
+<span class="source-line-no">072</span><span id="line-72">        }</span>
+<span class="source-line-no">073</span><span id="line-73">        long nLo = dividend.getLB();</span>
+<span class="source-line-no">074</span><span id="line-74">        long nHi = dividend.getUB();</span>
+<span class="source-line-no">075</span><span id="line-75">        long limit = maxAbsD - 1L;</span>
+<span class="source-line-no">076</span><span id="line-76">        long rMin;</span>
+<span class="source-line-no">077</span><span id="line-77">        long rMax;</span>
+<span class="source-line-no">078</span><span id="line-78">        if (nLo &gt;= 0L) {</span>
+<span class="source-line-no">079</span><span id="line-79">            rMin = 0L;</span>
+<span class="source-line-no">080</span><span id="line-80">            rMax = Math.min(nHi, limit);</span>
+<span class="source-line-no">081</span><span id="line-81">        } else if (nHi &lt;= 0L) {</span>
+<span class="source-line-no">082</span><span id="line-82">            rMin = Math.max(nLo, -limit);</span>
+<span class="source-line-no">083</span><span id="line-83">            rMax = 0L;</span>
+<span class="source-line-no">084</span><span id="line-84">        } else {</span>
+<span class="source-line-no">085</span><span id="line-85">            rMin = Math.max(nLo, -limit);</span>
+<span class="source-line-no">086</span><span id="line-86">            rMax = Math.min(nHi, limit);</span>
+<span class="source-line-no">087</span><span id="line-87">        }</span>
+<span class="source-line-no">088</span><span id="line-88">        return new long[]{rMin, rMax};</span>
+<span class="source-line-no">089</span><span id="line-89">    }</span>
+<span class="source-line-no">090</span><span id="line-90"></span>
+<span class="source-line-no">091</span><span id="line-91">    private static long minAbsNonZero(IntVar var) {</span>
+<span class="source-line-no">092</span><span id="line-92">        int lb = var.getLB();</span>
+<span class="source-line-no">093</span><span id="line-93">        int ub = var.getUB();</span>
+<span class="source-line-no">094</span><span id="line-94">        long minAbs = Long.MAX_VALUE;</span>
+<span class="source-line-no">095</span><span id="line-95">        if (lb &lt; 0) {</span>
+<span class="source-line-no">096</span><span id="line-96">            int negMax = ub &lt; 0 ? ub : var.previousValue(0);</span>
+<span class="source-line-no">097</span><span id="line-97">            if (negMax &gt;= lb &amp;&amp; negMax &lt; 0) {</span>
+<span class="source-line-no">098</span><span id="line-98">                minAbs = Math.min(minAbs, -(long) negMax);</span>
+<span class="source-line-no">099</span><span id="line-99">            }</span>
+<span class="source-line-no">100</span><span id="line-100">        }</span>
+<span class="source-line-no">101</span><span id="line-101">        if (ub &gt; 0) {</span>
+<span class="source-line-no">102</span><span id="line-102">            int posMin = lb &gt; 0 ? lb : var.nextValue(0);</span>
+<span class="source-line-no">103</span><span id="line-103">            if (posMin &gt; 0 &amp;&amp; posMin &lt;= ub) {</span>
+<span class="source-line-no">104</span><span id="line-104">                minAbs = Math.min(minAbs, (long) posMin);</span>
+<span class="source-line-no">105</span><span id="line-105">            }</span>
+<span class="source-line-no">106</span><span id="line-106">        }</span>
+<span class="source-line-no">107</span><span id="line-107">        return minAbs;</span>
+<span class="source-line-no">108</span><span id="line-108">    }</span>
+<span class="source-line-no">109</span><span id="line-109"></span>
+<span class="source-line-no">110</span><span id="line-110">    /**</span>
+<span class="source-line-no">111</span><span id="line-111">     * Computes exact bounds-consistent {@code [newLo, newHi]} for a non-negative dividend</span>
+<span class="source-line-no">112</span><span id="line-112">     * {@code n in [lo, hi]} subject to {@code n % m in [rl, rh]} where {@code m &gt;= 1} and</span>
+<span class="source-line-no">113</span><span id="line-113">     * {@code 0 &lt;= rl &lt;= rh &lt; m}. Returns {@code newLo &gt; newHi} when infeasible.</span>
+<span class="source-line-no">114</span><span id="line-114">     */</span>
+<span class="source-line-no">115</span><span id="line-115">    private static long[] tightenNonNegativeDividend(long lo, long hi, long m, long rl, long rh) {</span>
+<span class="source-line-no">116</span><span id="line-116">        long r = lo % m;</span>
+<span class="source-line-no">117</span><span id="line-117">        if (r &lt; rl) {</span>
+<span class="source-line-no">118</span><span id="line-118">            lo += rl - r;</span>
+<span class="source-line-no">119</span><span id="line-119">        } else if (r &gt; rh) {</span>
+<span class="source-line-no">120</span><span id="line-120">            lo += (m - r) + rl;</span>
+<span class="source-line-no">121</span><span id="line-121">        }</span>
+<span class="source-line-no">122</span><span id="line-122">        r = hi % m;</span>
+<span class="source-line-no">123</span><span id="line-123">        if (r &gt; rh) {</span>
+<span class="source-line-no">124</span><span id="line-124">            hi -= r - rh;</span>
+<span class="source-line-no">125</span><span id="line-125">        } else if (r &lt; rl) {</span>
+<span class="source-line-no">126</span><span id="line-126">            hi -= r + (m - rh);</span>
+<span class="source-line-no">127</span><span id="line-127">        }</span>
+<span class="source-line-no">128</span><span id="line-128">        return new long[]{lo, hi};</span>
+<span class="source-line-no">129</span><span id="line-129">    }</span>
+<span class="source-line-no">130</span><span id="line-130"></span>
+<span class="source-line-no">131</span><span id="line-131">    /**</span>
+<span class="source-line-no">132</span><span id="line-132">     * Computes tightened {@code [newLo, newHi]} for {@code n in [lo, hi]} subject to</span>
+<span class="source-line-no">133</span><span id="line-133">     * {@code n % m in [rl, rh]} where {@code m = |divisor| &gt;= 1}, {@code -(m - 1) &lt;= rl &lt;= rh &lt;= m - 1},</span>
+<span class="source-line-no">134</span><span id="line-134">     * and {@code [lo, hi]} / {@code [rl, rh]} are already sign-compatible ({@code lo &gt;= 0 =&gt; rl &gt;= 0},</span>
+<span class="source-line-no">135</span><span id="line-135">     * {@code hi &lt;= 0 =&gt; rh &lt;= 0}, {@code lo &lt; 0 &lt; hi =&gt; rl &lt;= 0 &lt;= rh}).</span>
+<span class="source-line-no">136</span><span id="line-136">     */</span>
+<span class="source-line-no">137</span><span id="line-137">    private static long[] tightenDividendForConstMod(long lo, long hi, long m, long rl, long rh) {</span>
+<span class="source-line-no">138</span><span id="line-138">        if (lo &gt;= 0L) {</span>
+<span class="source-line-no">139</span><span id="line-139">            return tightenNonNegativeDividend(lo, hi, m, rl, rh);</span>
+<span class="source-line-no">140</span><span id="line-140">        }</span>
+<span class="source-line-no">141</span><span id="line-141">        if (hi &lt;= 0L) {</span>
+<span class="source-line-no">142</span><span id="line-142">            long[] pBounds = tightenNonNegativeDividend(-hi, -lo, m, -rh, -rl);</span>
+<span class="source-line-no">143</span><span id="line-143">            return new long[]{-pBounds[1], -pBounds[0]};</span>
+<span class="source-line-no">144</span><span id="line-144">        }</span>
+<span class="source-line-no">145</span><span id="line-145">        // Straddling zero with rl &lt;= 0 &lt;= rh: prune each tail independently.</span>
+<span class="source-line-no">146</span><span id="line-146">        long rHi = hi % m;</span>
+<span class="source-line-no">147</span><span id="line-147">        if (rHi &gt; rh) {</span>
+<span class="source-line-no">148</span><span id="line-148">            hi -= rHi - rh;</span>
+<span class="source-line-no">149</span><span id="line-149">        }</span>
+<span class="source-line-no">150</span><span id="line-150">        long pHi = -lo;</span>
+<span class="source-line-no">151</span><span id="line-151">        long rLo = pHi % m;</span>
+<span class="source-line-no">152</span><span id="line-152">        if (rLo &gt; -rl) {</span>
+<span class="source-line-no">153</span><span id="line-153">            pHi -= rLo - (-rl);</span>
+<span class="source-line-no">154</span><span id="line-154">        }</span>
+<span class="source-line-no">155</span><span id="line-155">        return new long[]{-pHi, hi};</span>
+<span class="source-line-no">156</span><span id="line-156">    }</span>
+<span class="source-line-no">157</span><span id="line-157"></span>
+<span class="source-line-no">158</span><span id="line-158">    @Override</span>
+<span class="source-line-no">159</span><span id="line-159">    public void propagate(int evtmask) throws ContradictionException {</span>
+<span class="source-line-no">160</span><span id="line-160">        divisor.removeValue(0, this);</span>
+<span class="source-line-no">161</span><span id="line-161">        boolean changed;</span>
+<span class="source-line-no">162</span><span id="line-162">        do {</span>
+<span class="source-line-no">163</span><span id="line-163">            changed = false;</span>
+<span class="source-line-no">164</span><span id="line-164">            long[] rb = remainderBounds(dividend, divisor);</span>
+<span class="source-line-no">165</span><span id="line-165">            if (rb == null) {</span>
+<span class="source-line-no">166</span><span id="line-166">                fails();</span>
+<span class="source-line-no">167</span><span id="line-167">            }</span>
+<span class="source-line-no">168</span><span id="line-168">            changed |= updateBoundsLong(remainder, rb[0], rb[1]);</span>
+<span class="source-line-no">169</span><span id="line-169"></span>
+<span class="source-line-no">170</span><span id="line-170">            // Sign and magnitude constraints from remainder back to dividend.</span>
+<span class="source-line-no">171</span><span id="line-171">            if (remainder.getLB() &gt; 0) {</span>
+<span class="source-line-no">172</span><span id="line-172">                changed |= updateBoundsLong(dividend, remainder.getLB(), dividend.getUB());</span>
+<span class="source-line-no">173</span><span id="line-173">            } else if (remainder.getUB() &lt; 0) {</span>
+<span class="source-line-no">174</span><span id="line-174">                changed |= updateBoundsLong(dividend, dividend.getLB(), remainder.getUB());</span>
+<span class="source-line-no">175</span><span id="line-175">            }</span>
+<span class="source-line-no">176</span><span id="line-176"></span>
+<span class="source-line-no">177</span><span id="line-177">            // When |dividend| &lt; min(|divisor|), dividend % divisor == dividend identically.</span>
+<span class="source-line-no">178</span><span id="line-178">            long minAbsD = minAbsNonZero(divisor);</span>
+<span class="source-line-no">179</span><span id="line-179">            if (minAbsD == Long.MAX_VALUE) {</span>
+<span class="source-line-no">180</span><span id="line-180">                fails();</span>
+<span class="source-line-no">181</span><span id="line-181">            }</span>
+<span class="source-line-no">182</span><span id="line-182">            if ((long) dividend.getLB() &gt; -minAbsD &amp;&amp; (long) dividend.getUB() &lt; minAbsD) {</span>
+<span class="source-line-no">183</span><span id="line-183">                changed |= updateBoundsLong(remainder, dividend.getLB(), dividend.getUB());</span>
+<span class="source-line-no">184</span><span id="line-184">                changed |= updateBoundsLong(dividend, remainder.getLB(), remainder.getUB());</span>
+<span class="source-line-no">185</span><span id="line-185">            }</span>
+<span class="source-line-no">186</span><span id="line-186"></span>
+<span class="source-line-no">187</span><span id="line-187">            // When 0 is excluded from remainder, |divisor| must exceed min(|remainder|).</span>
+<span class="source-line-no">188</span><span id="line-188">            if (!remainder.contains(0)) {</span>
+<span class="source-line-no">189</span><span id="line-189">                long minAbsR = minAbsNonZero(remainder);</span>
+<span class="source-line-no">190</span><span id="line-190">                if (minAbsR &lt; Long.MAX_VALUE) {</span>
+<span class="source-line-no">191</span><span id="line-191">                    if (divisor.getLB() &gt;= -minAbsR &amp;&amp; divisor.getUB() &lt;= minAbsR) {</span>
+<span class="source-line-no">192</span><span id="line-192">                        fails();</span>
+<span class="source-line-no">193</span><span id="line-193">                    }</span>
+<span class="source-line-no">194</span><span id="line-194">                    if (divisor.getLB() &gt;= -minAbsR) {</span>
+<span class="source-line-no">195</span><span id="line-195">                        changed |= updateBoundsLong(divisor, minAbsR + 1L, divisor.getUB());</span>
+<span class="source-line-no">196</span><span id="line-196">                    } else if (divisor.getUB() &lt;= minAbsR) {</span>
+<span class="source-line-no">197</span><span id="line-197">                        changed |= updateBoundsLong(divisor, divisor.getLB(), -(minAbsR + 1L));</span>
+<span class="source-line-no">198</span><span id="line-198">                    }</span>
+<span class="source-line-no">199</span><span id="line-199">                }</span>
+<span class="source-line-no">200</span><span id="line-200">            }</span>
+<span class="source-line-no">201</span><span id="line-201"></span>
+<span class="source-line-no">202</span><span id="line-202">            // Constant-divisor O(1) bounds consistency: snap dividend endpoints to the nearest</span>
+<span class="source-line-no">203</span><span id="line-203">            // values with an allowed remainder, and tighten remainder when dividend lies within</span>
+<span class="source-line-no">204</span><span id="line-204">            // a single quotient block of width |divisor|.</span>
+<span class="source-line-no">205</span><span id="line-205">            if (divisor.isInstantiated()) {</span>
+<span class="source-line-no">206</span><span id="line-206">                long m = Math.abs((long) divisor.getValue());</span>
+<span class="source-line-no">207</span><span id="line-207">                if (m == 0L) {</span>
+<span class="source-line-no">208</span><span id="line-208">                    fails();</span>
+<span class="source-line-no">209</span><span id="line-209">                }</span>
+<span class="source-line-no">210</span><span id="line-210">                if (dividend.getLB() &gt;= 0) {</span>
+<span class="source-line-no">211</span><span id="line-211">                    changed |= updateBoundsLong(remainder, 0L, m - 1L);</span>
+<span class="source-line-no">212</span><span id="line-212">                } else if (dividend.getUB() &lt;= 0) {</span>
+<span class="source-line-no">213</span><span id="line-213">                    changed |= updateBoundsLong(remainder, -(m - 1L), 0L);</span>
+<span class="source-line-no">214</span><span id="line-214">                }</span>
+<span class="source-line-no">215</span><span id="line-215">                if (remainder.getLB() &gt; 0) {</span>
+<span class="source-line-no">216</span><span id="line-216">                    changed |= updateBoundsLong(dividend, remainder.getLB(), dividend.getUB());</span>
+<span class="source-line-no">217</span><span id="line-217">                } else if (remainder.getUB() &lt; 0) {</span>
+<span class="source-line-no">218</span><span id="line-218">                    changed |= updateBoundsLong(dividend, dividend.getLB(), remainder.getUB());</span>
+<span class="source-line-no">219</span><span id="line-219">                }</span>
+<span class="source-line-no">220</span><span id="line-220">                long rl = remainder.getLB();</span>
+<span class="source-line-no">221</span><span id="line-221">                long rh = remainder.getUB();</span>
+<span class="source-line-no">222</span><span id="line-222">                long lo = dividend.getLB();</span>
+<span class="source-line-no">223</span><span id="line-223">                long hi = dividend.getUB();</span>
+<span class="source-line-no">224</span><span id="line-224">                long[] dBounds = tightenDividendForConstMod(lo, hi, m, rl, rh);</span>
+<span class="source-line-no">225</span><span id="line-225">                changed |= updateBoundsLong(dividend, dBounds[0], dBounds[1]);</span>
+<span class="source-line-no">226</span><span id="line-226"></span>
+<span class="source-line-no">227</span><span id="line-227">                lo = dividend.getLB();</span>
+<span class="source-line-no">228</span><span id="line-228">                hi = dividend.getUB();</span>
+<span class="source-line-no">229</span><span id="line-229">                if (lo &gt;= 0L &amp;&amp; lo / m == hi / m) {</span>
+<span class="source-line-no">230</span><span id="line-230">                    changed |= updateBoundsLong(remainder, lo % m, hi % m);</span>
+<span class="source-line-no">231</span><span id="line-231">                } else if (hi &lt;= 0L) {</span>
+<span class="source-line-no">232</span><span id="line-232">                    long pLo = -hi;</span>
+<span class="source-line-no">233</span><span id="line-233">                    long pHi = -lo;</span>
+<span class="source-line-no">234</span><span id="line-234">                    if (pLo / m == pHi / m) {</span>
+<span class="source-line-no">235</span><span id="line-235">                        changed |= updateBoundsLong(remainder, -(pHi % m), -(pLo % m));</span>
+<span class="source-line-no">236</span><span id="line-236">                    }</span>
+<span class="source-line-no">237</span><span id="line-237">                }</span>
+<span class="source-line-no">238</span><span id="line-238">            }</span>
+<span class="source-line-no">239</span><span id="line-239"></span>
+<span class="source-line-no">240</span><span id="line-240">            if (dividend.isInstantiated() &amp;&amp; divisor.isInstantiated()) {</span>
+<span class="source-line-no">241</span><span id="line-241">                long dv = divisor.getValue();</span>
+<span class="source-line-no">242</span><span id="line-242">                if (dv == 0L) {</span>
+<span class="source-line-no">243</span><span id="line-243">                    fails();</span>
+<span class="source-line-no">244</span><span id="line-244">                }</span>
+<span class="source-line-no">245</span><span id="line-245">                long rv = (long) dividend.getValue() % dv;</span>
+<span class="source-line-no">246</span><span id="line-246">                if (rv &lt; remainder.getLB() || rv &gt; remainder.getUB()) {</span>
+<span class="source-line-no">247</span><span id="line-247">                    fails();</span>
+<span class="source-line-no">248</span><span id="line-248">                }</span>
+<span class="source-line-no">249</span><span id="line-249">                remainder.instantiateTo((int) rv, this);</span>
+<span class="source-line-no">250</span><span id="line-250">                setPassive();</span>
+<span class="source-line-no">251</span><span id="line-251">                return;</span>
+<span class="source-line-no">252</span><span id="line-252">            }</span>
+<span class="source-line-no">253</span><span id="line-253">        } while (changed);</span>
+<span class="source-line-no">254</span><span id="line-254">    }</span>
+<span class="source-line-no">255</span><span id="line-255"></span>
+<span class="source-line-no">256</span><span id="line-256">    @Override</span>
+<span class="source-line-no">257</span><span id="line-257">    public ESat isEntailed() {</span>
+<span class="source-line-no">258</span><span id="line-258">        if (divisor.isInstantiatedTo(0)) {</span>
+<span class="source-line-no">259</span><span id="line-259">            return ESat.FALSE;</span>
+<span class="source-line-no">260</span><span id="line-260">        }</span>
+<span class="source-line-no">261</span><span id="line-261">        long[] rb = remainderBounds(dividend, divisor);</span>
+<span class="source-line-no">262</span><span id="line-262">        if (rb == null || rb[1] &lt; remainder.getLB() || rb[0] &gt; remainder.getUB()) {</span>
+<span class="source-line-no">263</span><span id="line-263">            return ESat.FALSE;</span>
+<span class="source-line-no">264</span><span id="line-264">        }</span>
+<span class="source-line-no">265</span><span id="line-265">        if (divisor.isInstantiated()) {</span>
+<span class="source-line-no">266</span><span id="line-266">            long m = Math.abs((long) divisor.getValue());</span>
+<span class="source-line-no">267</span><span id="line-267">            long effRl = Math.max(remainder.getLB(), rb[0]);</span>
+<span class="source-line-no">268</span><span id="line-268">            long effRh = Math.min(remainder.getUB(), rb[1]);</span>
+<span class="source-line-no">269</span><span id="line-269">            long effLo = dividend.getLB();</span>
+<span class="source-line-no">270</span><span id="line-270">            long effHi = dividend.getUB();</span>
+<span class="source-line-no">271</span><span id="line-271">            if (effRl &gt; 0L) {</span>
+<span class="source-line-no">272</span><span id="line-272">                effLo = Math.max(effLo, effRl);</span>
+<span class="source-line-no">273</span><span id="line-273">            } else if (effRh &lt; 0L) {</span>
+<span class="source-line-no">274</span><span id="line-274">                effHi = Math.min(effHi, effRh);</span>
+<span class="source-line-no">275</span><span id="line-275">            }</span>
+<span class="source-line-no">276</span><span id="line-276">            if (effLo &gt; effHi) {</span>
+<span class="source-line-no">277</span><span id="line-277">                return ESat.FALSE;</span>
+<span class="source-line-no">278</span><span id="line-278">            }</span>
+<span class="source-line-no">279</span><span id="line-279">            long[] dBounds = tightenDividendForConstMod(effLo, effHi, m, effRl, effRh);</span>
+<span class="source-line-no">280</span><span id="line-280">            if (dBounds[0] &gt; dBounds[1]) {</span>
+<span class="source-line-no">281</span><span id="line-281">                return ESat.FALSE;</span>
+<span class="source-line-no">282</span><span id="line-282">            }</span>
+<span class="source-line-no">283</span><span id="line-283">        }</span>
+<span class="source-line-no">284</span><span id="line-284">        if (dividend.isInstantiated() &amp;&amp; divisor.isInstantiated()) {</span>
+<span class="source-line-no">285</span><span id="line-285">            long dv = divisor.getValue();</span>
+<span class="source-line-no">286</span><span id="line-286">            if (dv == 0L) {</span>
+<span class="source-line-no">287</span><span id="line-287">                return ESat.FALSE;</span>
+<span class="source-line-no">288</span><span id="line-288">            }</span>
+<span class="source-line-no">289</span><span id="line-289">            int rv = (int) ((long) dividend.getValue() % dv);</span>
+<span class="source-line-no">290</span><span id="line-290">            if (rv &lt; remainder.getLB() || rv &gt; remainder.getUB() || !remainder.contains(rv)) {</span>
+<span class="source-line-no">291</span><span id="line-291">                return ESat.FALSE;</span>
+<span class="source-line-no">292</span><span id="line-292">            }</span>
+<span class="source-line-no">293</span><span id="line-293">            if (remainder.isInstantiated()) {</span>
+<span class="source-line-no">294</span><span id="line-294">                return ESat.TRUE;</span>
+<span class="source-line-no">295</span><span id="line-295">            }</span>
+<span class="source-line-no">296</span><span id="line-296">        }</span>
+<span class="source-line-no">297</span><span id="line-297">        if (isCompletelyInstantiated()) {</span>
+<span class="source-line-no">298</span><span id="line-298">            long dv = divisor.getValue();</span>
+<span class="source-line-no">299</span><span id="line-299">            return ESat.eval(dv != 0L &amp;&amp; (long) dividend.getValue() % dv == (long) remainder.getValue());</span>
+<span class="source-line-no">300</span><span id="line-300">        }</span>
+<span class="source-line-no">301</span><span id="line-301">        return ESat.UNDEFINED;</span>
+<span class="source-line-no">302</span><span id="line-302">    }</span>
+<span class="source-line-no">303</span><span id="line-303"></span>
+<span class="source-line-no">304</span><span id="line-304">    @Override</span>
+<span class="source-line-no">305</span><span id="line-305">    public String toString() {</span>
+<span class="source-line-no">306</span><span id="line-306">        return dividend + " % " + divisor + " = " + remainder;</span>
+<span class="source-line-no">307</span><span id="line-307">    }</span>
+<span class="source-line-no">308</span><span id="line-308">}</span>
 
 
 

@@ -46,7 +46,7 @@
 <span class="source-line-no">033</span><span id="line-33">    /** Raw Alloy body and its span in the concatenated original model, excluding delimiters. */</span>
 <span class="source-line-no">034</span><span id="line-34">    public record Escape(String code, SourceSpan source) {}</span>
 <span class="source-line-no">035</span><span id="line-35"></span>
-<span class="source-line-no">036</span><span id="line-36">    /** Extract actual Alloy tokens in source/import order; comments, strings and Choco escapes are ignored. */</span>
+<span class="source-line-no">036</span><span id="line-36">    /** Extract actual Alloy tokens in source/import order; comments, strings and Choco-solver escapes are ignored. */</span>
 <span class="source-line-no">037</span><span id="line-37">    public static List&lt;Escape&gt; escapes(String source) {</span>
 <span class="source-line-no">038</span><span id="line-38">        return escapes(source, org.clafer.frontend.ModelOptions.of(source));</span>
 <span class="source-line-no">039</span><span id="line-39">    }</span>

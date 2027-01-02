@@ -23,7 +23,7 @@
 <span class="source-line-no">010</span><span id="line-10">/**</span>
 <span class="source-line-no">011</span><span id="line-11"> * Overflow-safe truncating integer division propagator {@code dividend / divisor = quotient}</span>
 <span class="source-line-no">012</span><span id="line-12"> * (with {@code divisor != 0}) using 64-bit arithmetic in both bound propagation and</span>
-<span class="source-line-no">013</span><span id="line-13"> * entailment checking. Avoids Choco 6.0.2's {@code PropDivXYZ} 32-bit overflow near</span>
+<span class="source-line-no">013</span><span id="line-13"> * entailment checking. Avoids {@code PropDivXYZ}'s boundary loss (still present in Choco-solver 6.0.5) near</span>
 <span class="source-line-no">014</span><span id="line-14"> * {@link Integer#MIN_VALUE} that drops valid lowest dividends such as</span>
 <span class="source-line-no">015</span><span id="line-15"> * {@code -2147483647 / 2 = -1073741823}.</span>
 <span class="source-line-no">016</span><span id="line-16"> */</span>

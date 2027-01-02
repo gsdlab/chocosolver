@@ -152,7 +152,7 @@
 <span class="source-line-no">139</span><span id="line-139">            if (token.kind() == org.clafer.frontend.TokenKind.ESCAPE &amp;&amp; token.text().startsWith("[choco|")) {</span>
 <span class="source-line-no">140</span><span id="line-140">                var position = nextIr.files().position(token.span().line());</span>
 <span class="source-line-no">141</span><span id="line-141">                throw new IllegalArgumentException(position.path() + ":" + position.line() + ":"</span>
-<span class="source-line-no">142</span><span id="line-142">                        + token.span().column() + ": the Alloy backend cannot execute Choco escapes; use --backend choco");</span>
+<span class="source-line-no">142</span><span id="line-142">                        + token.span().column() + ": the Alloy backend cannot execute Choco-solver escapes; use --backend choco");</span>
 <span class="source-line-no">143</span><span id="line-143">            }</span>
 <span class="source-line-no">144</span><span id="line-144">        }</span>
 <span class="source-line-no">145</span><span id="line-145">        int nextMaxTraceLength = nextIr.model().options().traceLength().orElse(10);</span>
@@ -1062,7 +1062,7 @@
 <span class="source-line-no">1049</span><span id="line-1049">            }</span>
 <span class="source-line-no">1050</span><span id="line-1050">            case "U", "minUnsat", "p", "prettify", "x", "maximize", "z", "minimize", "t", "stats",</span>
 <span class="source-line-no">1051</span><span id="line-1051">                    "O", "Options", "g", "strategy", "o", "optimizations", "B", "symmetryBreaking" -&gt;</span>
-<span class="source-line-no">1052</span><span id="line-1052">                io.out().println("The command '" + name + "' is for static models, which Choco solves.");</span>
+<span class="source-line-no">1052</span><span id="line-1052">                io.out().println("The command '" + name + "' is for static models, which Choco-solver solves.");</span>
 <span class="source-line-no">1053</span><span id="line-1053">            default -&gt; {</span>
 <span class="source-line-no">1054</span><span id="line-1054">                return false;</span>
 <span class="source-line-no">1055</span><span id="line-1055">            }</span>

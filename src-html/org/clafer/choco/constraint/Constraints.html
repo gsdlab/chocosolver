@@ -107,9 +107,9 @@
 <span class="source-line-no">094</span><span id="line-94">import org.clafer.common.Util;</span>
 <span class="source-line-no">095</span><span id="line-95"></span>
 <span class="source-line-no">096</span><span id="line-96">/**</span>
-<span class="source-line-no">097</span><span id="line-97"> * Custom Choco constraints. Designed for Clafer. Note that these constraints</span>
+<span class="source-line-no">097</span><span id="line-97"> * Custom Choco-solver constraints. Designed for Clafer. Note that these constraints</span>
 <span class="source-line-no">098</span><span id="line-98"> * requires that the envelope and kernel to be in sorted order from lowest to</span>
-<span class="source-line-no">099</span><span id="line-99"> * highest, which is not explicitly enforced by Choco.</span>
+<span class="source-line-no">099</span><span id="line-99"> * highest, which is not explicitly enforced by Choco-solver.</span>
 <span class="source-line-no">100</span><span id="line-100"> *</span>
 <span class="source-line-no">101</span><span id="line-101"> * @author jimmy</span>
 <span class="source-line-no">102</span><span id="line-102"> */</span>
@@ -619,7 +619,7 @@
 <span class="source-line-no">606</span><span id="line-606">     * already enforced elsewhere.</span>
 <span class="source-line-no">607</span><span id="line-607">     * &lt;/p&gt;</span>
 <span class="source-line-no">608</span><span id="line-608">     * &lt;p&gt;</span>
-<span class="source-line-no">609</span><span id="line-609">     * More * efficient than the standard operation in the Choco library when</span>
+<span class="source-line-no">609</span><span id="line-609">     * More * efficient than the standard operation in the Choco-solver library when</span>
 <span class="source-line-no">610</span><span id="line-610">     * the cardinality is bounded to be relatively small.</span>
 <span class="source-line-no">611</span><span id="line-611">     * &lt;/p&gt;</span>
 <span class="source-line-no">612</span><span id="line-612">     * &lt;p&gt;</span>
@@ -635,7 +635,7 @@
 <span class="source-line-no">622</span><span id="line-622">     * be 2. In general, the cardinality is bounded by the scope of Age,</span>
 <span class="source-line-no">623</span><span id="line-623">     * although often times the analysis will find a tighter bound. Once the</span>
 <span class="source-line-no">624</span><span id="line-624">     * first integer x is selected for the set, the second integer 1000 - x is</span>
-<span class="source-line-no">625</span><span id="line-625">     * already determined due to cardinality = 2. Since the Choco library's</span>
+<span class="source-line-no">625</span><span id="line-625">     * already determined due to cardinality = 2. Since the Choco-solver library's</span>
 <span class="source-line-no">626</span><span id="line-626">     * setSum constraint is not given the cardinality, it cannot make this</span>
 <span class="source-line-no">627</span><span id="line-627">     * deduction.</span>
 <span class="source-line-no">628</span><span id="line-628">     * &lt;/p&gt;</span>

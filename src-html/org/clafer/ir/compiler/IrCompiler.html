@@ -139,7 +139,7 @@
 <span class="source-line-no">126</span><span id="line-126">import org.clafer.ir.analysis.deduction.FBBT;</span>
 <span class="source-line-no">127</span><span id="line-127"></span>
 <span class="source-line-no">128</span><span id="line-128">/**</span>
-<span class="source-line-no">129</span><span id="line-129"> * Compile from IR to Choco.</span>
+<span class="source-line-no">129</span><span id="line-129"> * Compile from IR to Choco-solver.</span>
 <span class="source-line-no">130</span><span id="line-130"> *</span>
 <span class="source-line-no">131</span><span id="line-131"> * @author jimmy</span>
 <span class="source-line-no">132</span><span id="line-132"> */</span>
@@ -237,14 +237,14 @@
 <span class="source-line-no">224</span><span id="line-224">    private IntVar intVar(String name, Domain domain) {</span>
 <span class="source-line-no">225</span><span id="line-225">        int lb = domain.getLowBound();</span>
 <span class="source-line-no">226</span><span id="line-226">        int ub = domain.getHighBound();</span>
-<span class="source-line-no">227</span><span id="line-227">        // Choco rejects endpoints at MIN_VALUE / MAX_VALUE and wraps getDomainSize()</span>
+<span class="source-line-no">227</span><span id="line-227">        // Choco-solver rejects endpoints at MIN_VALUE / MAX_VALUE and wraps getDomainSize()</span>
 <span class="source-line-no">228</span><span id="line-228">        // when ub - lb + 1 exceeds Integer.MAX_VALUE.</span>
 <span class="source-line-no">229</span><span id="line-229">        if (lb &lt;= Integer.MIN_VALUE || ub &gt;= Integer.MAX_VALUE) {</span>
 <span class="source-line-no">230</span><span id="line-230">            throw new IntegerRangeException("integer variable " + name, lb, ub);</span>
 <span class="source-line-no">231</span><span id="line-231">        }</span>
 <span class="source-line-no">232</span><span id="line-232">        if ((long) ub - (long) lb &gt;= Integer.MAX_VALUE) {</span>
-<span class="source-line-no">233</span><span id="line-233">            throw new IntegerRangeException("Choco integer variable " + name + " has bounds ["</span>
-<span class="source-line-no">234</span><span id="line-234">                    + lb + ", " + ub + "] whose span exceeds Choco's representable integer range width. "</span>
+<span class="source-line-no">233</span><span id="line-233">            throw new IntegerRangeException("Choco-solver integer variable " + name + " has bounds ["</span>
+<span class="source-line-no">234</span><span id="line-234">                    + lb + ", " + ub + "] whose span exceeds Choco-solver's representable integer range width. "</span>
 <span class="source-line-no">235</span><span id="line-235">                    + "Use smaller integer bounds/constants or --backend z3.");</span>
 <span class="source-line-no">236</span><span id="line-236">        }</span>
 <span class="source-line-no">237</span><span id="line-237">        if (domain.isConstant()) {</span>
@@ -270,20 +270,20 @@
 <span class="source-line-no">257</span><span id="line-257">    }</span>
 <span class="source-line-no">258</span><span id="line-258"></span>
 <span class="source-line-no">259</span><span id="line-259">    /**</span>
-<span class="source-line-no">260</span><span id="line-260">     * Intervals with more values are bounded domains in Choco.</span>
+<span class="source-line-no">260</span><span id="line-260">     * Intervals with more values are bounded domains in Choco-solver.</span>
 <span class="source-line-no">261</span><span id="line-261">     */</span>
 <span class="source-line-no">262</span><span id="line-262">    private static final int LargeDomain = 1 &lt;&lt; 16;</span>
 <span class="source-line-no">263</span><span id="line-263">    /**</span>
-<span class="source-line-no">264</span><span id="line-264">     * Maximum envelope size for Choco's enumerated SetVar representation.</span>
+<span class="source-line-no">264</span><span id="line-264">     * Maximum envelope size for Choco-solver's enumerated SetVar representation.</span>
 <span class="source-line-no">265</span><span id="line-265">     * Larger envelopes would exhaust heap memory or overflow Trove's hash table.</span>
 <span class="source-line-no">266</span><span id="line-266">     */</span>
 <span class="source-line-no">267</span><span id="line-267">    private static final int MaxSetEnvelope = 1 &lt;&lt; 24;</span>
 <span class="source-line-no">268</span><span id="line-268"></span>
 <span class="source-line-no">269</span><span id="line-269">    private static void checkSetEnvelope(String name, Domain env) {</span>
 <span class="source-line-no">270</span><span id="line-270">        if (env.sizeLong() &gt; MaxSetEnvelope) {</span>
-<span class="source-line-no">271</span><span id="line-271">            throw new IntegerRangeException("Choco set envelope " + name + " has " + env.sizeLong()</span>
+<span class="source-line-no">271</span><span id="line-271">            throw new IntegerRangeException("Choco-solver set envelope " + name + " has " + env.sizeLong()</span>
 <span class="source-line-no">272</span><span id="line-272">                    + " elements (bounds [" + env.getLowBound() + ", " + env.getHighBound()</span>
-<span class="source-line-no">273</span><span id="line-273">                    + "]), exceeding Choco's representable set size " + MaxSetEnvelope</span>
+<span class="source-line-no">273</span><span id="line-273">                    + "]), exceeding Choco-solver's representable set size " + MaxSetEnvelope</span>
 <span class="source-line-no">274</span><span id="line-274">                    + ". Use smaller integer bounds/constants or --backend z3.");</span>
 <span class="source-line-no">275</span><span id="line-275">        }</span>
 <span class="source-line-no">276</span><span id="line-276">    }</span>
@@ -563,7 +563,7 @@
 <span class="source-line-no">550</span><span id="line-550">            return compileArithm(a, Arithm.ADD, not.getExpr(), op, 1);</span>
 <span class="source-line-no">551</span><span id="line-551">        }</span>
 <span class="source-line-no">552</span><span id="line-552">        // A strict comparison can shift a representable bound to MIN_VALUE.</span>
-<span class="source-line-no">553</span><span id="line-553">        // Keep that bound as a long scalar rather than an invalid Choco IntVar.</span>
+<span class="source-line-no">553</span><span id="line-553">        // Keep that bound as a long scalar rather than an invalid Choco-solver IntVar.</span>
 <span class="source-line-no">554</span><span id="line-554">        if (b.isConstant() &amp;&amp; !fitsStrictInt(b.getLowBound())) {</span>
 <span class="source-line-no">555</span><span id="line-555">            return compileArithm(a, op, (long) b.getLowBound());</span>
 <span class="source-line-no">556</span><span id="line-556">        }</span>
@@ -576,7 +576,7 @@
 <span class="source-line-no">563</span><span id="line-563">                        &amp;&amp; !a.getDomain().intersects(b.getDomain())) {</span>
 <span class="source-line-no">564</span><span id="line-564">                    // Keep partial operands defined, but do not compile an expression</span>
 <span class="source-line-no">565</span><span id="line-565">                    // into an impossible result variable (e.g. a tiny quotient into</span>
-<span class="source-line-no">566</span><span id="line-566">                    // an extreme constant, which can overflow Choco's division views).</span>
+<span class="source-line-no">566</span><span id="line-566">                    // an extreme constant, which can overflow Choco-solver's division views).</span>
 <span class="source-line-no">567</span><span id="line-567">                    return _arithm(compile(a), "=", compile(b));</span>
 <span class="source-line-no">568</span><span id="line-568">                }</span>
 <span class="source-line-no">569</span><span id="line-569">                if (b instanceof IrVar) {</span>
@@ -2283,7 +2283,7 @@
 <span class="source-line-no">2270</span><span id="line-2270">        if (hasDuplicateBaseVar(vars)) {</span>
 <span class="source-line-no">2271</span><span id="line-2271">            return false;</span>
 <span class="source-line-no">2272</span><span id="line-2272">        }</span>
-<span class="source-line-no">2273</span><span id="line-2273">        // Choco's 32-bit arithm/sum/scalar propagators shift rhs by +/- 1 for strict/opposite</span>
+<span class="source-line-no">2273</span><span id="line-2273">        // Choco-solver's 32-bit arithm/sum/scalar propagators shift rhs by +/- 1 for strict/opposite</span>
 <span class="source-line-no">2274</span><span id="line-2274">        // comparisons, subtract individual terms from rhs, and divide with +/- (|c|-1).</span>
 <span class="source-line-no">2275</span><span id="line-2275">        // Reject views, instantiated vars, and duplicates here so _scalarLong normalizes them</span>
 <span class="source-line-no">2276</span><span id="line-2276">        // in exact 64-bit arithmetic before deciding between 32-bit scalar and PropScalarWithLong.</span>
@@ -2366,7 +2366,7 @@
 <span class="source-line-no">2353</span><span id="line-2353"></span>
 <span class="source-line-no">2354</span><span id="line-2354">    private Constraint _scalarLong(IntVar[] rawVars, long[] rawCoeffs, String op, long rawRhs) {</span>
 <span class="source-line-no">2355</span><span id="line-2355">        // Normalize into distinct non-instantiated underlying IntVars in exact 64-bit arithmetic</span>
-<span class="source-line-no">2356</span><span id="line-2356">        // before deciding whether Choco's 32-bit sum/scalar propagators are overflow-free.</span>
+<span class="source-line-no">2356</span><span id="line-2356">        // before deciding whether Choco-solver's 32-bit sum/scalar propagators are overflow-free.</span>
 <span class="source-line-no">2357</span><span id="line-2357">        Map&lt;Integer, IntVar&gt; varById = new LinkedHashMap&lt;&gt;();</span>
 <span class="source-line-no">2358</span><span id="line-2358">        Map&lt;Integer, Long&gt; coeffById = new LinkedHashMap&lt;&gt;();</span>
 <span class="source-line-no">2359</span><span id="line-2359">        long rhs = rawRhs;</span>

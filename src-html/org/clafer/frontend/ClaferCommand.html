@@ -937,7 +937,7 @@
 <span class="source-line-no">924</span><span id="line-924">    // ------------------------------------------------------------------</span>
 <span class="source-line-no">925</span><span id="line-925"></span>
 <span class="source-line-no">926</span><span id="line-926">    private int retiredModes(List&lt;String&gt; modes) {</span>
-<span class="source-line-no">927</span><span id="line-927">        if (modes.contains("choco")) return usageError("Choco JavaScript export (-m choco) has been retired. "</span>
+<span class="source-line-no">927</span><span id="line-927">        if (modes.contains("choco")) return usageError("Choco-solver JavaScript export (-m choco) has been retired. "</span>
 <span class="source-line-no">928</span><span id="line-928">                + "Solve the source directly with clafersg --file model.cfr. Existing .js models remain supported. "</span>
 <span class="source-line-no">929</span><span id="line-929">                + "For historical export, use a separately installed legacy Clafer release");</span>
 <span class="source-line-no">930</span><span id="line-930">        return usageError("The AlloyLtl output mode has been retired; use -m alloy for native Alloy 6 output");</span>

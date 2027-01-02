@@ -2420,7 +2420,7 @@
 <span class="source-line-no">2407</span><span id="line-2407"></span>
 <span class="source-line-no">2408</span><span id="line-2408">        /*</span>
 <span class="source-line-no">2409</span><span id="line-2409">         * A set of strings, e.g. names.ref for names -&gt; string 2: each string with whether it</span>
-<span class="source-line-no">2410</span><span id="line-2410">         * is in the set. Choco has no sets of strings, so a comparison of sets of strings is</span>
+<span class="source-line-no">2410</span><span id="line-2410">         * is in the set. Choco-solver has no sets of strings, so a comparison of sets of strings is</span>
 <span class="source-line-no">2411</span><span id="line-2411">         * compiled string by string (https://github.com/gsdlab/chocosolver/issues/49).</span>
 <span class="source-line-no">2412</span><span id="line-2412">         */</span>
 <span class="source-line-no">2413</span><span id="line-2413">        private record StringSet(IrBoolExpr[] members, IrStringExpr[] strings) {</span>
@@ -3088,7 +3088,7 @@
 <span class="source-line-no">3075</span><span id="line-3075">        private IrExpr visit(AstUnion ast) {</span>
 <span class="source-line-no">3076</span><span id="line-3076">            ProductType supertype = getCommonSupertype(ast);</span>
 <span class="source-line-no">3077</span><span id="line-3077">            if (supertype.arity() == 1 &amp;&amp; supertype.getClaferType() instanceof AstStringClafer) {</span>
-<span class="source-line-no">3078</span><span id="line-3078">                throw new AstException("Choco supports unions of strings in equality and membership comparisons; "</span>
+<span class="source-line-no">3078</span><span id="line-3078">                throw new AstException("Choco-solver supports unions of strings in equality and membership comparisons; "</span>
 <span class="source-line-no">3079</span><span id="line-3079">                        + "this operation requires a single string. Parenthesize each concatenation before forming its union.");</span>
 <span class="source-line-no">3080</span><span id="line-3080">            }</span>
 <span class="source-line-no">3081</span><span id="line-3081">            if (supertype.arity() == 1) {</span>

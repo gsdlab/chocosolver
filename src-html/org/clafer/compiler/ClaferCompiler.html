@@ -75,7 +75,7 @@
 <span class="source-line-no">062</span><span id="line-62">import org.clafer.scope.Scopable;</span>
 <span class="source-line-no">063</span><span id="line-63"></span>
 <span class="source-line-no">064</span><span id="line-64">/**</span>
-<span class="source-line-no">065</span><span id="line-65"> * Compiles from AST -&gt; Choco</span>
+<span class="source-line-no">065</span><span id="line-65"> * Compiles from AST -&gt; Choco-solver</span>
 <span class="source-line-no">066</span><span id="line-66"> *</span>
 <span class="source-line-no">067</span><span id="line-67"> * @author jimmy</span>
 <span class="source-line-no">068</span><span id="line-68"> */</span>
@@ -380,7 +380,7 @@
 <span class="source-line-no">367</span><span id="line-367">        if (strats.length &gt; 0) {</span>
 <span class="source-line-no">368</span><span id="line-368">            solver.setSearch(strats);</span>
 <span class="source-line-no">369</span><span id="line-369">        } else {</span>
-<span class="source-line-no">370</span><span id="line-370">            // Give the solver a dummy strategy for trivial problems so the underlying Choco</span>
+<span class="source-line-no">370</span><span id="line-370">            // Give the solver a dummy strategy for trivial problems so the underlying Choco-solver</span>
 <span class="source-line-no">371</span><span id="line-371">            // framework does not warn of no search strategy.</span>
 <span class="source-line-no">372</span><span id="line-372">            // TODO</span>
 <span class="source-line-no">373</span><span id="line-373">//            solver.set(ISF.lexico_LB(solver.ZERO()));</span>
@@ -442,7 +442,7 @@
 <span class="source-line-no">429</span><span id="line-429">    }</span>
 <span class="source-line-no">430</span><span id="line-430"></span>
 <span class="source-line-no">431</span><span id="line-431">    /**</span>
-<span class="source-line-no">432</span><span id="line-432">     * Choco's failureRateBased search (FRBA), with deterministic tie-breaking:</span>
+<span class="source-line-no">432</span><span id="line-432">     * Choco-solver's failureRateBased search (FRBA), with deterministic tie-breaking:</span>
 <span class="source-line-no">433</span><span id="line-433">     * before the first contradiction ({@code failCount == 0}, when all variables</span>
 <span class="source-line-no">434</span><span id="line-434">     * share the same initial FRBA numerator), prefer non-Boolean {@link IntVar}s</span>
 <span class="source-line-no">435</span><span id="line-435">     * over {@link BoolVar}s (a non-Boolean variable reduced to domain size 2</span>

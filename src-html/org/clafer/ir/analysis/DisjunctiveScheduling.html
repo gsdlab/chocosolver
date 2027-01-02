@@ -43,7 +43,7 @@
 <span class="source-line-no">030</span><span id="line-30">        if (left == null || right == null || left.variable.equals(right.variable)) return null;</span>
 <span class="source-line-no">031</span><span id="line-31">        long duration = (long) left.offset - right.offset;</span>
 <span class="source-line-no">032</span><span id="line-32">        if (duration &lt;= 0 || duration &gt; Integer.MAX_VALUE) return null;</span>
-<span class="source-line-no">033</span><span id="line-33">        // Task end views must fit Choco's integer representation throughout the domain.</span>
+<span class="source-line-no">033</span><span id="line-33">        // Task end views must fit Choco-solver's integer representation throughout the domain.</span>
 <span class="source-line-no">034</span><span id="line-34">        if ((long) left.variable.getHighBound() + duration &gt; Integer.MAX_VALUE) return null;</span>
 <span class="source-line-no">035</span><span id="line-35">        return new Before(left.variable, right.variable, (int) duration);</span>
 <span class="source-line-no">036</span><span id="line-36">    }</span>
