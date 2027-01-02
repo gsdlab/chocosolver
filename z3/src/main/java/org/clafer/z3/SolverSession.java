@@ -25,6 +25,11 @@ final class SolverSession implements AutoCloseable {
     private final List<Tracked> tracked = new ArrayList<>();
     private final Map<String, Z3Backend.CoreItem> sources = new LinkedHashMap<>();
     private boolean hasLazyCoreConditions;
+    record DefinednessStats(int visitedNodes, int guardComputations) {}
+    private DefinednessStats lastDefinednessStats = new DefinednessStats(0, 0);
+
+    // Package-private diagnostics for deterministic precheck regression tests.
+    DefinednessStats lastDefinednessStats() { return lastDefinednessStats; }
 
     SolverSession(Z3Options options) {
         this.options = options;
@@ -144,6 +149,7 @@ final class SolverSession implements AutoCloseable {
     int optimizationTimeout() { return options.effectiveOptimizationTimeoutMillis(); }
 
     boolean hasNonTrivialDefinedness() {
+        lastDefinednessStats = new DefinednessStats(0, 0);
         List<Tracked> defs = new ArrayList<>();
         for (Tracked t : tracked) {
             if (sources.get(t.name()).description().startsWith("definedness of constraint")) defs.add(t);
@@ -171,8 +177,10 @@ final class SolverSession implements AutoCloseable {
         }
         if (unresolved == null) return false;
 
+        HornClosure closure = new HornClosure(
+                new HashSet<>(), new ArrayList<>(), new ArrayList<>(), new HashMap<>(), 0);
         try {
-            HornClosure closure = HornClosure.build(premises);
+            closure.build(premises);
             for (Tracked d : unresolved) {
                 if (!closure.isImplied(d.condition())) return true;
             }
@@ -180,6 +188,8 @@ final class SolverSession implements AutoCloseable {
         } catch (HornClosure.BudgetExceeded e) {
             // Fall back conservatively to unsat-core extraction when the AST budget is exceeded.
             return true;
+        } finally {
+            lastDefinednessStats = new DefinednessStats(closure.visitedNodes, closure.guardComputations);
         }
     }
 
@@ -216,6 +226,7 @@ final class SolverSession implements AutoCloseable {
         private final Map<Expr<?>, List<Integer>> rulesByAntecedent;
         private final Map<Expr<?>, ScopedState> guardCache = new HashMap<>();
         private int visitedNodes;
+        private int guardComputations;
 
         private HornClosure(Set<Expr<?>> baseTrue, List<Expr<?>> ruleConsequents,
                 List<Integer> baseRemaining, Map<Expr<?>, List<Integer>> rulesByAntecedent, int visitedNodes) {
@@ -250,28 +261,25 @@ final class SolverSession implements AutoCloseable {
             return false;
         }
 
-        static HornClosure build(List<BoolExpr> premises) {
-            HornClosure closure = new HornClosure(
-                    new HashSet<>(), new ArrayList<>(), new ArrayList<>(), new HashMap<>(), 0);
+        void build(List<BoolExpr> premises) {
             ArrayDeque<Expr<?>> queue = new ArrayDeque<>();
             for (BoolExpr premise : premises) {
-                closure.ingestGlobal(premise, queue);
+                ingestGlobal(premise, queue);
             }
             while (!queue.isEmpty()) {
                 Expr<?> atom = queue.poll();
-                List<Integer> triggers = closure.rulesByAntecedent.get(atom);
+                List<Integer> triggers = rulesByAntecedent.get(atom);
                 if (triggers == null) continue;
                 // Index-based loop: firing a deferred rule may append new triggers to the list.
                 for (int i = 0; i < triggers.size(); i++) {
                     int ruleIdx = triggers.get(i);
-                    int rem = closure.baseRemaining.get(ruleIdx) - 1;
-                    closure.baseRemaining.set(ruleIdx, rem);
+                    int rem = baseRemaining.get(ruleIdx) - 1;
+                    baseRemaining.set(ruleIdx, rem);
                     if (rem == 0) {
-                        closure.ingestGlobal(closure.ruleConsequents.get(ruleIdx), queue);
+                        ingestGlobal(ruleConsequents.get(ruleIdx), queue);
                     }
                 }
             }
-            return closure;
         }
 
         private void ingestGlobal(Expr<?> expr, ArrayDeque<Expr<?>> queue) {
@@ -379,6 +387,7 @@ final class SolverSession implements AutoCloseable {
                 if (cached != null) return cached;
             }
 
+            guardComputations++;
             Set<Expr<?>> seeds = new HashSet<>();
             collectGuardAtoms(guard, parent, seeds);
             if (seeds.isEmpty()) {

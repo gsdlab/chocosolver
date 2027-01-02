@@ -3,6 +3,7 @@ package org.clafer.ig;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.clafer.frontend.Symbols;
 import org.clafer.ig.ClaferModel.*;
 
@@ -32,6 +33,7 @@ public final class InstanceNames {
         private final Map<LabelKey, List<String>> temporalByLeaf = new HashMap<>();
         private final Map<List<ShapePart>, Integer> staticQualifyStart = new ConcurrentHashMap<>();
         private final Map<List<ShapePart>, Integer> temporalQualifyStart = new ConcurrentHashMap<>();
+        private final AtomicInteger qualifyComputations = new AtomicInteger();
         private static final String ROOT = "";
 
         public Schema(Collection<Declaration> declarations) {
@@ -157,7 +159,11 @@ public final class InstanceNames {
             return cached != null ? cached : prefixes(uid, temporal, new HashSet<>());
         }
 
+        // Package-private diagnostics for deterministic cache regression tests.
+        int qualifyComputations() { return qualifyComputations.get(); }
+
         private int computeQualifyStart(List<ShapePart> shape, boolean temporal) {
+            qualifyComputations.incrementAndGet();
             ShapePart leaf = shape.getLast();
             List<String> leafUids = (temporal ? temporalByLeaf : staticByLeaf)
                     .getOrDefault(new LabelKey(leaf.label(), leaf.numbered()), List.of());
