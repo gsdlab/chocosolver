@@ -78,15 +78,20 @@ public class Z3DefinednessDiagnosticsTest {
               .append("    S\n")
               .append("      x -> bv8\n")
               .append("    y -> bv8\n")
-              .append("    [ S.x + y = ").append(i % 7).append(" ]\n");
+              .append("    [ S.x + y = ").append(i % 7).append(" ]\n")
+              // A second constraint shares the Q guard to exercise guard-closure memoization.
+              .append("    [ S.x - y = ").append(i % 7).append(" ]\n");
         }
         sb.append("[ P0 ]\n[ P0.Q.y = 1 ]\n[ P0.Q.y = 2 ]\n");
         try (var backend = backend(sb.toString())) {
-            long startNanos = System.nanoTime();
             assertFalse(backend.session().hasNonTrivialDefinedness());
-            long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
-            assertTrue("Expected linear precheck for N=" + n + " (< 1000 ms), took " + elapsedMs + " ms",
-                    elapsedMs < 1000);
+            var stats = backend.session().lastDefinednessStats();
+            // P0 is unconditional; the remaining features each reuse one guard closure.
+            assertEquals("constraints sharing a feature guard should reuse its closure",
+                    n - 1, stats.guardComputations());
+            // Bound AST work rather than elapsed time, which depends on competing test JVMs.
+            assertTrue("expected bounded AST work per feature: " + stats,
+                    stats.visitedNodes() > 0 && stats.visitedNodes() <= 40 * n);
             assertNull(backend.nextInstance());
             assertEquals(List.of(), backend.definednessDiagnostics());
         }
