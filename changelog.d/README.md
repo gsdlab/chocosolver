@@ -20,7 +20,7 @@ changelog.d/<slug>.<category>.md
 |---|---|---|
 | `z3` | The Z3 backend | Z3 solving, k-induction, Spacer/CHC, Pareto optimization, Z3 flags |
 | `alloy` | The Alloy backend | Alloy/Kodkod solving, symmetry breaking, native MiniSat libs, traces |
-| `choco` | The Choco backend | Choco IR/compiler/propagators, search strategies, linear/set constraints |
+| `choco` | The Choco-solver backend | Choco-solver IR/compiler/propagators, search strategies, linear/set constraints |
 | `frontend` | The language and frontend | Clafer syntax/semantics, parser, resolver, scopes, `claferc` |
 | `lsp` | The language server | `clafer-ls` diagnostics, hover, completion, navigation, rename |
 | `cli` | clafersg and CLI | Shared `clafersg` CLI/REPL, JSON/DOT output, `--backend auto` |

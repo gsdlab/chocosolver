@@ -31,7 +31,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Regression and cross-backend parity tests for Choco's union disjointness
+ * Regression and cross-backend parity tests for Choco-solver's union disjointness
  * analysis and cardinality lowering
  * (https://github.com/gsdlab/chocosolver/issues/294).
  */
@@ -66,7 +66,7 @@ public class UnionCardinalityTest {
         int count = 0;
         while (solver.find()) {
             count++;
-            assertTrue("Exceeded Choco instance limit for:\n" + source, count <= INSTANCE_LIMIT);
+            assertTrue("Exceeded Choco-solver instance limit for:\n" + source, count <= INSTANCE_LIMIT);
         }
         return count;
     }
@@ -108,8 +108,8 @@ public class UnionCardinalityTest {
         int chocoNoOpt = chocoInstanceCount(source, ClaferOption.Default.basicOptimizations());
         int z3 = z3InstanceCount(source);
         int alloy = alloyInstanceCount(source);
-        assertEquals(label + " (Choco default)", expected, chocoDefault);
-        assertEquals(label + " (Choco basic-opt)", expected, chocoNoOpt);
+        assertEquals(label + " (Choco-solver default)", expected, chocoDefault);
+        assertEquals(label + " (Choco-solver basic-opt)", expected, chocoNoOpt);
         assertEquals(label + " (Z3)", expected, z3);
         assertEquals(label + " (Alloy)", expected, alloy);
     }
@@ -120,8 +120,8 @@ public class UnionCardinalityTest {
         int chocoDefault = chocoInstanceCount(source, ClaferOption.Default);
         int chocoNoOpt = chocoInstanceCount(source, ClaferOption.Default.basicOptimizations());
         assertEquals(label + " (Z3 vs Alloy)", z3, alloy);
-        assertEquals(label + " (Choco default vs Z3)", z3, chocoDefault);
-        assertEquals(label + " (Choco basic-opt vs Z3)", z3, chocoNoOpt);
+        assertEquals(label + " (Choco-solver default vs Z3)", z3, chocoDefault);
+        assertEquals(label + " (Choco-solver basic-opt vs Z3)", z3, chocoNoOpt);
     }
 
     private static int countConstraintsNamed(Model model, String name) {

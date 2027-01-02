@@ -23,7 +23,7 @@ public class ExtremeSemanticsTest {
         assertEquals(source, List.of(), ast.diagnostics());
         var scope = ScopeFile.parse(input.scopes().orElseThrow().scopeFile(), "model.cfr-scope")
                 .applyTo(Scope.defaultScope(3).intLow(-8).intHigh(8).toScope(), ast.model());
-        assertEquals("Choco: " + source, expected, ClaferCompiler.compile(ast.model(), scope).find());
+        assertEquals("Choco-solver: " + source, expected, ClaferCompiler.compile(ast.model(), scope).find());
         try (var z3 = new Z3Backend(input)) {
             assertEquals("Z3: " + source, expected, z3.nextInstance() != null);
         }
@@ -148,7 +148,7 @@ public class ExtremeSemanticsTest {
                     "[ sum (" + op + " x.dref) = 0 ]\n",
                     "[ let m = " + op + " x.dref in sum m = 0 ]\n")) {
                 String source = decl + expr;
-                assertEquals("Choco: " + source, 2, countChoco(source));
+                assertEquals("Choco-solver: " + source, 2, countChoco(source));
                 assertEquals("Z3: " + source, 2, countZ3(source));
                 assertEquals("Alloy: " + source, 2, countAlloy(source));
             }
@@ -156,7 +156,7 @@ public class ExtremeSemanticsTest {
                     "[ product (" + op + " x.dref) = 1 ]\n",
                     "[ let m = " + op + " x.dref in product m = 1 ]\n")) {
                 String source = decl + expr;
-                assertEquals("Choco: " + source, 2, countChoco(source));
+                assertEquals("Choco-solver: " + source, 2, countChoco(source));
                 assertEquals("Z3: " + source, 2, countZ3(source));
                 assertEquals("Alloy: " + source, 2, countAlloy(source));
             }
@@ -166,11 +166,11 @@ public class ExtremeSemanticsTest {
             sat(nonEmpty + "[ sum (" + op + " x.dref) = " + expected + " ]\n", true);
             sat(nonEmpty + "[ product (" + op + " x.dref) = " + expected + " ]\n", true);
         }
-        // Decimal sum of empty/present extreme agrees between Choco and Z3 (`product` is integer-only).
+        // Decimal sum of empty/present extreme agrees between Choco-solver and Z3 (`product` is integer-only).
         String decDecl = "d -> decimal ?\n[ d.dref in (0.0, 1.0, 2.5) ]\n";
         for (String op : List.of("min", "max")) {
             String sumModel = decDecl + "[ sum (" + op + " d.dref) = 0.0 ]\n";
-            assertEquals("Choco decimal sum: " + sumModel, 2, countChoco(sumModel));
+            assertEquals("Choco-solver decimal sum: " + sumModel, 2, countChoco(sumModel));
             assertEquals("Z3 decimal sum: " + sumModel, 2, countZ3(sumModel));
         }
     }

@@ -12,7 +12,7 @@ import static org.junit.Assert.*;
 import org.junit.Test;
 
 /**
- * Unit tests for {@link IrBinPacking}, its FBBT deducer, and Choco lowering.
+ * Unit tests for {@link IrBinPacking}, its FBBT deducer, and Choco-solver lowering.
  */
 public class IrBinPackingTest {
 

@@ -288,7 +288,7 @@ public class ScopeBuilder implements Scopable {
 
     /**
      * Set the lowest (inclusive) decimal used for solving. Without it, the
-     * lowest decimal that fits Choco's integers at the decimal scale.
+     * lowest decimal that fits Choco-solver's integers at the decimal scale.
      *
      * @param decimalLow the lowest decimal
      * @return this builder
@@ -300,7 +300,7 @@ public class ScopeBuilder implements Scopable {
 
     /**
      * Set the highest (inclusive) decimal used for solving. Without it, the
-     * highest decimal that fits Choco's integers at the decimal scale.
+     * highest decimal that fits Choco-solver's integers at the decimal scale.
      *
      * @param decimalHigh the highest decimal
      * @return this builder

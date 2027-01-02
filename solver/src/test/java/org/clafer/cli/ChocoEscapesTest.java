@@ -107,7 +107,7 @@ public class ChocoEscapesTest {
             fail("Expected a script syntax error");
         } catch (ChocoEscapes.Failure e) {
             assertTrue(e.getMessage(), e.getMessage().contains(":3:"));
-            assertTrue(e.getMessage(), e.getMessage().contains("Choco escape"));
+            assertTrue(e.getMessage(), e.getMessage().contains("Choco-solver escape"));
         }
         try {
             read("A\n[choco|var broken = 1 +|]\n[choco||]\n");

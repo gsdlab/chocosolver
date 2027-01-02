@@ -123,6 +123,6 @@ public class UnionReferenceCoercionTest {
         var choco = ClaferCompiler.compile(ast.model(), scope);
         int count = 0;
         while (choco.find()) assertTrue(source, ++count <= expected);
-        assertEquals("Choco: " + source, expected, count);
+        assertEquals("Choco-solver: " + source, expected, count);
     }
 }

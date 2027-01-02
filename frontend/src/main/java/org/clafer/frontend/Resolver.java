@@ -5756,6 +5756,6 @@ final class Resolver {
             };
             return new Ir.Pattern(span, k, s, args);
         }
-        throw new Abort(span, "Choco: Unknown op: " + op);
+        throw new Abort(span, "Choco-solver: Unknown op: " + op);
     }
 }

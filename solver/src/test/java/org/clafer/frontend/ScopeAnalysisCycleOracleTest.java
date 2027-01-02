@@ -32,7 +32,7 @@ import static org.junit.Assert.assertTrue;
 /**
  * Completeness oracle for #347: recursive reference to {@code P} under a subclafer of {@code P}
  * nested in {@code P} compiles with scope analysis enabled and preserves all distinct valid
- * structural witnesses (including self-references and reference cycles) on both Choco and Z3.
+ * structural witnesses (including self-references and reference cycles) on both Choco-solver and Z3.
  */
 public class ScopeAnalysisCycleOracleTest {
 
@@ -243,7 +243,7 @@ public class ScopeAnalysisCycleOracleTest {
         Set<ChainSignature> signatures = new HashSet<>();
         while (choco.find()) {
             ChainSignature sig = chocoSignature(choco.instance());
-            assertTrue("Duplicate Choco witness: " + sig, signatures.add(sig));
+            assertTrue("Duplicate Choco-solver witness: " + sig, signatures.add(sig));
         }
         return signatures;
     }

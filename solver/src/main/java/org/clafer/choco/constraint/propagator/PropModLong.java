@@ -10,7 +10,7 @@ import org.chocosolver.util.ESat;
 /**
  * Overflow-safe truncating integer remainder propagator {@code dividend % divisor = remainder}
  * (with {@code divisor != 0}) using 64-bit arithmetic in both bound propagation and
- * entailment checking. Avoids Choco 6.0.2's {@code PropModXY}/{@code PropModXYZ} 32-bit
+ * entailment checking. Avoids Choco-solver 6.0.2's {@code PropModXY}/{@code PropModXYZ} 32-bit
  * overflow on {@code Math.abs(Integer.MIN_VALUE)} and {@code 2 * maxAbsY}.
  */
 public class PropModLong extends Propagator<IntVar> {

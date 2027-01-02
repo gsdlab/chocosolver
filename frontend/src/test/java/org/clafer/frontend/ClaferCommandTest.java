@@ -381,7 +381,7 @@ public class ClaferCommandTest {
                 new PrintStream(bytes, true, StandardCharsets.UTF_8), folder.getRoot() + "/missing")
                 .run(List.of("-m", "choco", m));
         assertEquals(1, code);
-        assertTrue(bytes.toString(), bytes.toString().contains("Choco JavaScript export (-m choco) has been retired"));
+        assertTrue(bytes.toString(), bytes.toString().contains("Choco-solver JavaScript export (-m choco) has been retired"));
     }
 
     @Test

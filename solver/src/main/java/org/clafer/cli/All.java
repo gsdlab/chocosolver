@@ -42,7 +42,7 @@ final class All {
             + " exist. Use the command `saveScopes` to create one.";
 
     /**
-     * The instances of a static model, which Choco finds.
+     * The instances of a static model, which Choco-solver finds.
      */
     static void runStatic(File inputFile, JavascriptFile javascriptFile, OptionSet options) throws Exception {
         int global = (int) options.valueOf("all");

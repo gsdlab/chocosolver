@@ -1,19 +1,19 @@
 /**
  * This package provides the IR used as in intermediate language during
  * compilation.
- * <p>AST &rarr; <b>IR</b> &rarr; Choco</p>
+ * <p>AST &rarr; <b>IR</b> &rarr; Choco-solver</p>
  * <p>
- * It resembles the Choco API except for two facts.
+ * It resembles the Choco-solver API except for two facts.
  * </p>
  * <ol>
- * <li> Boolean expressions in the IR unify Choco Constraints, BoolVars, and
- * LogOps. The IR will try to optimally compile to whichever Choco construct is
+ * <li> Boolean expressions in the IR unify Choco-solver Constraints, BoolVars, and
+ * LogOps. The IR will try to optimally compile to whichever Choco-solver construct is
  * most efficient.
  * </li>
- * <li> Expressions can be nested. In Choco, expressions cannot be nested. This
+ * <li> Expressions can be nested. In Choco-solver, expressions cannot be nested. This
  * simplifies compiling the AST since expressions are Clafer are nested. Having
  * expressions nested makes optimization easier, before it is flattened into
- * Choco.
+ * Choco-solver.
  * </li>
  * </ol>
  * <p>

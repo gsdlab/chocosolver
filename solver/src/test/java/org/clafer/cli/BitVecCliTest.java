@@ -70,7 +70,7 @@ public class BitVecCliTest {
     public void chocoAndAlloyReportCleanUnsupportedDiagnostics() throws Exception {
         Path bv = model("x -> bv32\n[ x = 0x1234 ]\n");
         run("--backend", "choco", "--file", bv.toString()).failure()
-                .contains("Chocosolver does not solve bv32")
+                .contains("Choco-solver does not solve bv32")
                 .contains("For models with bitvector values, use --backend z3.");
 
         run("--backend", "alloy", "--file", bv.toString()).failure()

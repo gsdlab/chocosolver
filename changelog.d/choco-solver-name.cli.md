@@ -1,0 +1,1 @@
+Messages, help and documentation call the solver by its project name, [Choco-solver](https://choco-solver.org/), instead of "Choco" or "Chocosolver". The values `--backend choco` and `-m choco`, the escapes `[choco| ... |]`, and the REPL prompt `Choco> ` are unchanged.

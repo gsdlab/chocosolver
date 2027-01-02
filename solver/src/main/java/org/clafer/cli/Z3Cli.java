@@ -39,7 +39,7 @@ final class Z3Cli {
 
     /**
      * The scopes and the integer bound that the commands of a REPL session set ({@code S}, {@code I},
-     * {@code s}, {@code i}, {@code maxint}), as the Choco and Alloy REPLs have them: the model is
+     * {@code s}, {@code i}, {@code maxint}), as the Choco-solver and Alloy REPLs have them: the model is
      * read again with them, over the options and the .cfr-scope file.
      */
     static final class ReplScopes {
@@ -86,7 +86,7 @@ final class Z3Cli {
             if (paths.isEmpty()) paths(input.model(), List.of(), paths);
             if (scopeFile != null) for (var entry : scopeFile.claferScopes()) {
                 String name = entry.getKey();
-                // the root, which the Alloy REPL saves as root and the Choco REPL with an empty name, has scope 1
+                // the root, which the Alloy REPL saves as root and the Choco-solver REPL with an empty name, has scope 1
                 if (name.isEmpty() || name.equals("root")) continue;
                 List<String> matched = ScopeFile.claferNamed(paths, name);
                 if (matched.isEmpty()) throw new IllegalArgumentException(scopePath + ": the model has no clafer " + name);
@@ -107,7 +107,7 @@ final class Z3Cli {
         OptionalLong max = options.has("maxint") ? OptionalLong.of((Integer) options.valueOf("maxint"))
                 : range != null ? OptionalLong.of(range[1]) : source.maxInt();
         if (chocoRange) {
-            // Keep Choco's effective reference domain, including its inferred lower
+            // Keep Choco-solver's effective reference domain, including its inferred lower
             // endpoint for --maxint. Recompute on reload instead of freezing old scopes.
             boolean hasRange = !Utils.isExplicitModel(file, options) || range != null;
             var effective = Utils.resolveIntegerBounds(hasRange ? range == null ? initial.intLow() : range[0] : -128,
@@ -118,7 +118,7 @@ final class Z3Cli {
             max = OptionalLong.of(effective.high());
         }
         if (overrides.maxInt != null) {
-            // as the Choco REPL's maxint: the integers from -(maxint + 1) to maxint
+            // as the Choco-solver REPL's maxint: the integers from -(maxint + 1) to maxint
             min = OptionalLong.of(-(overrides.maxInt + 1L));
             max = OptionalLong.of(overrides.maxInt);
         }
@@ -152,7 +152,7 @@ final class Z3Cli {
             ModelFiles files = files(file, options);
             if (ChocoEscapes.hasEscapes(files)) return false;
             // Most static models have neither type. Avoid another full frontend/AST
-            // pass just to keep their existing Choco selection. Imports are included.
+            // pass just to keep their existing Choco-solver selection. Imports are included.
             if (!java.util.regex.Pattern.compile("\\b(?:real|double)\\b|[0-9][eE][+-]?[0-9]").matcher(files.text()).find()) return false;
             ToIr.Result input = read(file, options, files);
             if (input.model().options().traceLength().isPresent()) return false;
@@ -189,7 +189,7 @@ final class Z3Cli {
     }
 
     private static int run(File file, OptionSet options, PrintStream out, boolean chocoRange) throws Exception {
-        if (options.has("search")) throw new IllegalArgumentException("--search configures Choco; it is not supported by Z3");
+        if (options.has("search")) throw new IllegalArgumentException("--search configures Choco-solver; it is not supported by Z3");
         if (options.has("tl") && (Integer) options.valueOf("tl") < 1)
             throw new IllegalArgumentException("Trace length must be positive");
         int timeout = options.has("timeout") ? (Integer) options.valueOf("timeout") : 0;
@@ -222,7 +222,7 @@ final class Z3Cli {
                 options.has("json") || options.has("useuids"), options.has("addtypes") && !options.has("json"), improvements,
                 options.has("tl") ? (Integer) options.valueOf("tl") : 0, policy,
                 options.has("z3-encoding-timeout") ? (Integer) options.valueOf("z3-encoding-timeout") : 0,
-                // Choco's text for --moo, which the web tools (ClaferMooVisualizer) parse; --useuids,
+                // Choco-solver's text for --moo, which the web tools (ClaferMooVisualizer) parse; --useuids,
                 // --addtypes and --json keep claferIG's names
                 options.has("moo") && !options.has("useuids") && !options.has("addtypes") && !options.has("json"))
                 .withKInductionDepth(kInductionDepth);

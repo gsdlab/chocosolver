@@ -1,14 +1,14 @@
 # clafer-z3
 
 The static and bounded temporal Z3 backend. It depends on `clafer-frontend`
-and `tools.aqua:z3-turnkey`, with no dependency on Choco or the Alloy solver.
+and `tools.aqua:z3-turnkey`, with no dependency on Choco-solver or the Alloy solver.
 TurnKey supplies the native libraries; no system Z3 installation is required.
 
 Select it with `clafersg --backend z3 --file model.cfr`. Static instances, temporal
 traces, Pareto optimization, `--all`, `--repl`, and assertion validation
 (`-v`) use Z3. The default, `--backend auto`, selects Z3 for static models with `real`
 or `double`, for static or temporal models with fixed-width bitvectors (`bv<N>`),
-Choco for other static models and Alloy for other temporal models. Temporal objectives require an explicit policy:
+Choco-solver for other static models and Alloy for other temporal models. Temporal objectives require an explicit policy:
 `--z3-temporal-objectives initial` or `--z3-temporal-objectives worst`.
 Existing calls without a policy continue rejecting temporal objectives.
 
@@ -51,15 +51,15 @@ honored individually. CLI loading also honors integer ranges explicitly supplied
 by a `.cfr-scope` file, with individual CLI endpoints taking precedence. Setting
 only `--maxint` does not invent a lower bound, and vice versa.
 
-Use the same explicit lower and upper integer bounds when comparing Choco and
-Z3 results, including Pareto fronts. A value outside Choco's default range can
+Use the same explicit lower and upper integer bounds when comparing Choco-solver and
+Z3 results, including Pareto fronts. A value outside Choco-solver's default range can
 be feasible with Z3's unbounded defaults; that difference alone does not indicate
 a missing solution. See the [integer-bound comparison](../docs/language-and-backends.md#integer-bounds-and-overflow) in
 the language and backend semantics guide.
 
-Automatic retry after a Choco addition-range error deliberately preserves the
-integer reference domain of the original Choco request. In that case, both
-endpoints are carried over, including Choco's inferred lower endpoint for
+Automatic retry after a Choco-solver addition-range error deliberately preserves the
+integer reference domain of the original Choco-solver request. In that case, both
+endpoints are carried over, including Choco-solver's inferred lower endpoint for
 `--maxint`. Reloading an interactive model rereads its companion scope file.
 Explicit `--backend z3` retains the endpoint policy above.
 
@@ -93,8 +93,8 @@ clafersg --backend z3 --file model.cfr -v
 
 The shared Java frontend reads rich and explicit `.cfr` models, including imports
 and their access restrictions. `--explicit` or the model's `//# OPTIONS --explicit`
-directive selects the existing explicit parser. JavaScript input, Choco escapes,
-`--haskell-frontend`, and Choco's `--search` strategies are not Z3 inputs.
+directive selects the existing explicit parser. JavaScript input, Choco-solver escapes,
+`--haskell-frontend`, and Choco-solver's `--search` strategies are not Z3 inputs.
 `--json` implies UID names and retains the existing JSON schema. `--dot`,
 `--useuids`, `--addtypes`, `--output`, `--noprint`, `--time` and `--dataFile` work in
 batch mode. As in the existing CLI, `--json` takes precedence over `--noprint`.
@@ -147,7 +147,7 @@ the file's `decimalDigits`, then the model's inferred scale. Excess precision in
 a decimal literal is an error, not a rounding operation.
 
 Only declaration scopes, integer endpoints and decimal precision are imported
-from scope files. Choco-specific `mul`, `decimal`, `chars` and `stringLength`
+from scope files. Choco-solver-specific `mul`, `decimal`, `chars` and `stringLength`
 ranges do not bound Z3 arithmetic or strings. Integer endpoints retain the
 existing CLI's signed 32-bit argument syntax; the Java API accepts arbitrary
 `BigInteger` bounds and unbounded references can exceed 32 bits in either API.
@@ -527,7 +527,7 @@ The verifier follows the soundness contract formalized in
   - By default, `clafersg -v` and `clafersg --z3-check-feasibility` exit with
     `0` regardless of the verification verdict (and `1` on CLI, compilation, or
     solver errors). Pass `--exit-code` for script/CI status codes:
-    - With `-v` (supported on Choco, Alloy, and Z3): `0` when all assertions
+    - With `-v` (supported on Choco-solver, Alloy, and Z3): `0` when all assertions
       hold or are proved (including `VACUOUS` proofs and `PROVED` assertions
       where model trace existence was not established, or when no assertions
       exist), `2` when any assertion fails or is undefined (including
@@ -734,7 +734,7 @@ even if the body never uses it. The body retains the original attachment and
 source sign.
 
 All Java source paths now retain bindings by default, including the language
-server, Choco, Alloy, and automatic backend selection. Choco evaluates static
+server, Choco-solver, Alloy, and automatic backend selection. Choco-solver evaluates static
 bindings in their lexical environment. Alloy freezes values with finite tuples
 of atom variables, with padding for empty sets; the encoding is regenerated when
 solver scopes change. This implements the [capture decision](https://github.com/gsdlab/clafer/issues/132).
@@ -750,9 +750,9 @@ Scope hints expand bindings only in the same-state syntactic forms understood by
 the scope analyzer; they do not evaluate temporal captures by substitution.
 
 Existing primitive restrictions still apply: Alloy uses bounded integers and
-literal string IDs; Choco retains its scalar string operations and extraction
+literal string IDs; Choco-solver retains its scalar string operations and extraction
 rules. Z3 distinguishes undefined assertions from false assertions, whereas
-Choco and Alloy report either as a failed assertion. The shared integer fragment
+Choco-solver and Alloy report either as a failed assertion. The shared integer fragment
 requires defined RHS values even for unused bindings and under Boolean operators.
 
 The Lean behavioral qualification does not cover decimal, real, binary64 or
@@ -776,7 +776,7 @@ values outside the target domain, while widening double to real still demands a
 finite value. Reflexive closure requires a finite object universe; an unbounded
 primitive universe is explicitly rejected.
 
-`connected` preserves the explicit Choco IR contract: every selected node must
+`connected` preserves the explicit Choco-solver IR contract: every selected node must
 reach every selected node in the supplied relation. Directed mode requires
 nonempty paths; undirected mode permits identity paths, and callers supply a
 symmetric relation. Paths may use nodes outside the selected set.
@@ -805,13 +805,13 @@ next checkpoint. The benchmark runner separately limits the whole JVM process.
 Run the Maven reactor tests with the sibling Clafer checkout available. The
 focused tests cover arithmetic, strict domains, initializer guards, inheritance,
 refinement, bags, relational operations, closure, enumeration and shared output.
-`Z3StaticConformanceTest` lives in the solver's tests; the Z3 module has no Choco
+`Z3StaticConformanceTest` lives in the solver's tests; the Z3 module has no Choco-solver
 dependency. It discovers the positive corpus,
 compares feasibility on the shared static fragment with matching integer/scoping
-bounds, and asks Choco to validate each decoded Z3 witness up to atom renaming.
+bounds, and asks Choco-solver to validate each decoded Z3 witness up to atom renaming.
 Synthetic reference selectors pin the entire tree, values and aliases without
 expanding a Cartesian product of existential binders. Temporal models and
-Choco-unsupported primitive types are classified separately. Objectives are
+Choco-solver-unsupported primitive types are classified separately. Objectives are
 removed only for this feasibility check (including `decimals.cfr`); no optimality
 claim is made. Dedicated Z3 regressions also exercise `reals.cfr` and strings.
 Timeouts and solver errors fail the comparison instead of counting as agreement.
@@ -854,8 +854,8 @@ finite string domain or a guarantee of efficient enumeration for every string mo
 
 
 The CLI automatically selects Z3 for static real/double models and for static or
-temporal bitvector (`bv<N>`) models that Choco and Alloy cannot encode.
-Explicit Choco and Alloy selection still reports the capability error. Z3 integer, real, decimal
+temporal bitvector (`bv<N>`) models that Choco-solver and Alloy cannot encode.
+Explicit Choco-solver and Alloy selection still reports the capability error. Z3 integer, real, decimal
 and string semantics do not acquire implicit finite bounds. Potentially very large or
 infinite primitive enumeration defaults to 100 outputs unless `-n N` or
 `--z3-enumerate-all` is supplied. The check is conservative: constraints can make such a

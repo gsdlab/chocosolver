@@ -76,7 +76,7 @@ public class JavascriptShell {
     }
 
     /**
-     * Returns information about the final Choco CSP.
+     * Returns information about the final Choco-solver CSP.
      *
      * @return information for debugging
      */
@@ -85,7 +85,7 @@ public class JavascriptShell {
     }
 
     /**
-     * Returns information about the final Choco CSP.
+     * Returns information about the final Choco-solver CSP.
      *
      * @param initial debug initial state or current state
      * @return information for debugging

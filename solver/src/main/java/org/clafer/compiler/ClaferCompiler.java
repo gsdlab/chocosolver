@@ -62,7 +62,7 @@ import org.clafer.objective.Objective;
 import org.clafer.scope.Scopable;
 
 /**
- * Compiles from AST -> Choco
+ * Compiles from AST -> Choco-solver
  *
  * @author jimmy
  */
@@ -367,7 +367,7 @@ public class ClaferCompiler {
         if (strats.length > 0) {
             solver.setSearch(strats);
         } else {
-            // Give the solver a dummy strategy for trivial problems so the underlying Choco
+            // Give the solver a dummy strategy for trivial problems so the underlying Choco-solver
             // framework does not warn of no search strategy.
             // TODO
 //            solver.set(ISF.lexico_LB(solver.ZERO()));
@@ -429,7 +429,7 @@ public class ClaferCompiler {
     }
 
     /**
-     * Choco's failureRateBased search (FRBA), with deterministic tie-breaking:
+     * Choco-solver's failureRateBased search (FRBA), with deterministic tie-breaking:
      * before the first contradiction ({@code failCount == 0}, when all variables
      * share the same initial FRBA numerator), prefer non-Boolean {@link IntVar}s
      * over {@link BoolVar}s (a non-Boolean variable reduced to domain size 2

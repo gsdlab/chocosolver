@@ -1,5 +1,5 @@
 /**
- * This package provides Clafer specific Choco propagators required for
+ * This package provides Clafer specific Choco-solver propagators required for
  * efficient solving. Most propagators assume that the set envelope and kernel
  * are sorted.
  *

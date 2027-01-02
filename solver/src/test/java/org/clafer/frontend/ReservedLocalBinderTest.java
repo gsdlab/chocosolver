@@ -27,7 +27,7 @@ import static org.junit.Assert.*;
  * End-to-end regression tests for #344: reserved local binders ({@code clafer},
  * {@code children}, etc.) are rejected with source-positioned frontend diagnostics
  * instead of silently resolving to built-in constructs, while ordinary-name controls
- * produce the expected witnesses and assertion counterexamples across Choco, Z3, and Alloy.
+ * produce the expected witnesses and assertion counterexamples across Choco-solver, Z3, and Alloy.
  */
 public class ReservedLocalBinderTest {
 
@@ -82,7 +82,7 @@ public class ReservedLocalBinderTest {
         var hardIr = ToIr.toIr(controlHard);
         assertEquals(List.of(), hardIr.messages());
 
-        // Choco
+        // Choco-solver
         var ast = ToAst.toAst(hardIr.model());
         assertEquals(List.of(), ast.diagnostics());
         ClaferSolver choco = ClaferCompiler.compile(ast.model(), Scope.defaultScope(1).toScope(), ClaferOption.Default);
@@ -131,13 +131,13 @@ public class ReservedLocalBinderTest {
         var assertIr = ToIr.toIr(controlAssert);
         assertEquals(List.of(), assertIr.messages());
 
-        // Choco assertion check
+        // Choco-solver assertion check
         var assertAst = ToAst.toAst(assertIr.model());
         assertEquals(List.of(), assertAst.diagnostics());
         assertEquals(1, assertAst.assertions().length);
         var asserter = ClaferCompiler.compile(assertAst.model(), Scope.defaultScope(1).toScope(),
                 assertAst.assertions(), ClaferOption.Default);
-        assertTrue("Expected Choco counterexample", asserter.find());
+        assertTrue("Expected Choco-solver counterexample", asserter.find());
         assertFalse("Expected counterexample without c", chocoHasC(asserter.instance()));
 
         // Z3 assertion check

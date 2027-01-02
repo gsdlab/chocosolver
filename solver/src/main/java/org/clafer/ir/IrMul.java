@@ -14,7 +14,7 @@ public class IrMul extends IrAbstractInt {
     /**
      * Multiplication is internally represented as a binary operation unlike
      * addition and subtraction. The reason is that this makes optimizing for
-     * Choco easier.
+     * Choco-solver easier.
      */
     private final IrIntExpr multiplicand, multiplier;
     /**

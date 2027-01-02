@@ -18,7 +18,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 /**
- * End-to-end 3-backend (Choco, Z3, Alloy) verification of indexed finite
+ * End-to-end 3-backend (Choco-solver, Z3, Alloy) verification of indexed finite
  * sequences ({@code T[N]}, {@code T[R][C]}), static {@code for}/{@code if},
  * slices, and parameterized abstract clafers ({@code abstract Word<N>},
  * {@code abstract Grid<R, C, T>}) on representative models from the
@@ -56,7 +56,7 @@ public class IndexedSequencesBackendTest {
      * static {@code for} loops, and 2D box slices — matching the exact static
      * structure of {@code sudoku/grid.cfr} in ~14 lines instead of 47.
      * Also checks flat {@code cell[9][9] : Digit} with slices on Z3.
-     * Verifies the unique solution on both Choco and Z3.
+     * Verifies the unique solution on both Choco-solver and Z3.
      */
     @Test(timeout = 60000)
     public void sudoku9x9UniqueSolutionOnChocoAndZ3() throws Exception {
@@ -107,10 +107,10 @@ public class IndexedSequencesBackendTest {
         }
         long t1 = System.nanoTime();
         ClaferSolver choco = chocoSolver(ir);
-        assertTrue("Choco should find Sudoku solution", choco.find());
-        assertFalse("Inkala Sudoku solution must be unique on Choco", choco.find());
+        assertTrue("Choco-solver should find Sudoku solution", choco.find());
+        assertFalse("Inkala Sudoku solution must be unique on Choco-solver", choco.find());
         long t2 = System.nanoTime();
-        System.out.printf("Sudoku 9x9 Row+c[9]: Z3=%.3fs, Choco=%.3fs%n", (t1 - t0) / 1e9, (t2 - t1) / 1e9);
+        System.out.printf("Sudoku 9x9 Row+c[9]: Z3=%.3fs, Choco-solver=%.3fs%n", (t1 - t0) / 1e9, (t2 - t1) / 1e9);
 
         // Flat 2D cell[9][9] : Digit with 2D slices on Z3.
         String flat2d = """
@@ -162,7 +162,7 @@ public class IndexedSequencesBackendTest {
     /**
      * 4x4 Domino Tiling (SSBE 22.7.2) expressed as a generic {@code DominoGrid<R, C>}
      * abstraction using 2D indexed {@code MatchedNode}s and clamped neighborhood slices.
-     * Verifies exact 36 tilings across Choco, Z3, and Alloy.
+     * Verifies exact 36 tilings across Choco-solver, Z3, and Alloy.
      */
     @Test(timeout = 60000)
     public void dominoTiling4x4HasExact36SolutionsAcrossAllThreeBackends() throws Exception {
@@ -182,7 +182,7 @@ public class IndexedSequencesBackendTest {
                 board : DominoGrid<4, 4>
                 """;
         ToIr.Result ir = compile(source);
-        assertEquals("Choco 4x4 domino count", 36, countChoco(ir, 40));
+        assertEquals("Choco-solver 4x4 domino count", 36, countChoco(ir, 40));
         assertEquals("Z3 4x4 domino count", 36, countZ3(ir, 40));
         assertEquals("Alloy 4x4 domino count", 36, countAlloy(ir, 40));
     }
@@ -190,7 +190,7 @@ public class IndexedSequencesBackendTest {
     /**
      * Generic {@code Word<N>} and {@code RippleAdder<N>} instantiated at N=4.
      * Proves arithmetic equivalence {@code a + b = sum + 16 * carryOut} across
-     * all 256 input combinations via assertions on Choco, Z3, and Alloy.
+     * all 256 input combinations via assertions on Choco-solver, Z3, and Alloy.
      */
     @Test(timeout = 60000)
     public void genericRippleAdder4MatchesIntegerAdditionAcrossAllThreeBackends() throws Exception {
@@ -232,14 +232,14 @@ public class IndexedSequencesBackendTest {
                 assert [ aVal + bVal = sVal ]
                 """;
         ToIr.Result ir = compile(source);
-        // Choco: check assertion holds (no counterexample)
+        // Choco-solver: check assertion holds (no counterexample)
         var built = ToAst.toAst(ir.model());
         assertEquals(List.of(), built.diagnostics());
         Scope scope = ScopeFile.parse(ir.scopes().orElseThrow().scopeFile(), "adder.cfr-scope")
                 .applyTo(Scope.defaultScope(1).toScope(), built.model());
         assertEquals(1, built.assertions().length);
         var assertionSolver = ClaferCompiler.compile(built.model(), scope, built.assertions()[0]);
-        assertFalse("Choco found counterexample to RippleAdder<4> equivalence", assertionSolver.find());
+        assertFalse("Choco-solver found counterexample to RippleAdder<4> equivalence", assertionSolver.find());
         // Z3: check assertion holds
         try (Z3Backend z3 = new Z3Backend(ir)) {
             var checks = z3.checkAssertions();
@@ -261,7 +261,7 @@ public class IndexedSequencesBackendTest {
     /**
      * Parameterized Social Golfer ({@code Group<S>}, {@code Week<G, S>}) using
      * parameterized cardinalities ({@code members -> Golfer S}), slices, and nested
-     * {@code for} loops. Verifies 3 groups of 2 players for 3 weeks on Choco and Z3.
+     * {@code for} loops. Verifies 3 groups of 2 players for 3 weeks on Choco-solver and Z3.
      */
     @Test(timeout = 60000)
     public void parameterizedSocialGolferSolvesOnChocoAndZ3() throws Exception {
@@ -298,7 +298,7 @@ public class IndexedSequencesBackendTest {
                                 [ #(w[a].g[i].members.dref ** w[b].g[j].members.dref) <= 1 ]
                 """;
         ToIr.Result ir = compile(source);
-        assertTrue("Choco should solve Social Golfer 3-2-3", chocoSolver(ir).find());
+        assertTrue("Choco-solver should solve Social Golfer 3-2-3", chocoSolver(ir).find());
         try (Z3Backend z3 = new Z3Backend(ir)) {
             assertNotNull("Z3 should solve Social Golfer 3-2-3", z3.nextInstance());
         }
@@ -307,7 +307,7 @@ public class IndexedSequencesBackendTest {
     /**
      * 2D Game of Life still-life ({@code StillLife<R, C>}) using clamped 2D slices
      * and set difference {@code -- c[r][col]} to count live 8-neighbors.
-     * Verifies non-empty still life on Choco, Z3, and Alloy.
+     * Verifies non-empty still life on Choco-solver, Z3, and Alloy.
      */
     @Test(timeout = 60000)
     public void gameOfLifeStillLife4x4SolvesAcrossAllThreeBackends() throws Exception {
@@ -324,7 +324,7 @@ public class IndexedSequencesBackendTest {
                 life : StillLife<4, 4>
                 """;
         ToIr.Result ir = compile(source);
-        assertTrue("Choco should find 4x4 still life", chocoSolver(ir).find());
+        assertTrue("Choco-solver should find 4x4 still life", chocoSolver(ir).find());
         try (Z3Backend z3 = new Z3Backend(ir)) {
             assertNotNull("Z3 should find 4x4 still life", z3.nextInstance());
         }
@@ -369,7 +369,7 @@ public class IndexedSequencesBackendTest {
 
     /**
      * Parameterized optimization model ({@code Buffer<N>}) using {@code sum} over
-     * indexed sequences and {@code << minimize ... >>} on Choco and Z3.
+     * indexed sequences and {@code << minimize ... >>} on Choco-solver and Z3.
      */
     @Test(timeout = 60000)
     public void parameterizedBufferOptimizationWorksOnChocoAndZ3() throws Exception {
@@ -391,7 +391,7 @@ public class IndexedSequencesBackendTest {
         Scope scope = ScopeFile.parse(ir.scopes().orElseThrow().scopeFile(), "buf.cfr-scope")
                 .applyTo(Scope.defaultScope(1).toScope(), built.model());
         ClaferOptimizer choco = ClaferCompiler.compile(built.model(), scope, built.objectives()[0]);
-        assertTrue("Choco should find optimum", choco.find());
+        assertTrue("Choco-solver should find optimum", choco.find());
         assertEquals(10, choco.optimalValues()[0]);
 
         try (Z3Backend z3 = new Z3Backend(ir)) {
@@ -402,14 +402,14 @@ public class IndexedSequencesBackendTest {
     }
 
     /**
-     * B1 end-to-end verification across Choco, Z3, and Alloy:
+     * B1 end-to-end verification across Choco-solver, Z3, and Alloy:
      * zero-length {@code Buffer<0>} sum/product identities, prefix sums/products,
      * empty-slice {@code .dref} all-different comparisons, strict D3 {@code min}/{@code max}
      * empty-set semantics, and typed empty-slice reference targets (optional SAT vs mandatory UNSAT).
      */
     @Test(timeout = 60000)
     public void b1EmptySlicesAggregatesDrefAndRefTargetsAcrossBackends() throws Exception {
-        // 1. Buffer<0> sum = 0 and product = 1 on Choco and Z3
+        // 1. Buffer<0> sum = 0 and product = 1 on Choco-solver and Z3
         String buf0 = """
                 //# OPTIONS --minint=0 --maxint=10
                 abstract Buffer<N>
@@ -420,14 +420,14 @@ public class IndexedSequencesBackendTest {
                 assert [ buf.total = 0 && buf.prod = 1 ]
                 """;
         ToIr.Result buf0Ir = compile(buf0);
-        assertTrue("Choco Buffer<0> should be SAT", chocoSolver(buf0Ir).find());
+        assertTrue("Choco-solver Buffer<0> should be SAT", chocoSolver(buf0Ir).find());
         assertAssertionHoldsChoco(buf0Ir);
         try (Z3Backend z3 = new Z3Backend(buf0Ir)) {
             assertNotNull("Z3 Buffer<0> should be SAT", z3.nextInstance());
             assertEquals(Z3Backend.AssertionStatus.HOLDS, z3.checkAssertions().get(0).status());
         }
 
-        // 2. Prefix sums on Choco, Z3, and Alloy
+        // 2. Prefix sums on Choco-solver, Z3, and Alloy
         String prefixSum = """
                 //# OPTIONS --minint=0 --maxint=20
                 a[3] -> integer
@@ -444,7 +444,7 @@ public class IndexedSequencesBackendTest {
         }
         assertAssertionHoldsAlloy(prefixIr, 6);
 
-        // 3. Empty-slice .dref all-different over {1,2,3} yields exact 3! = 6 permutations across Choco, Z3, Alloy
+        // 3. Empty-slice .dref all-different over {1,2,3} yields exact 3! = 6 permutations across Choco-solver, Z3, Alloy
         String drefAllDiff = """
                 //# OPTIONS --minint=1 --maxint=3
                 a[3] -> integer
@@ -453,7 +453,7 @@ public class IndexedSequencesBackendTest {
                     [ !(a[i].dref in a[0..i-1].dref) ]
                 """;
         ToIr.Result drefIr = compile(drefAllDiff);
-        assertEquals("Choco permutations", 6, countChoco(drefIr, 10));
+        assertEquals("Choco-solver permutations", 6, countChoco(drefIr, 10));
         assertEquals("Z3 permutations", 6, countZ3(drefIr, 10));
         assertEquals("Alloy permutations", 6, countAlloy(drefIr, 10));
 
@@ -477,7 +477,7 @@ public class IndexedSequencesBackendTest {
                 assert [ no g.p ]
                 """;
         ToIr.Result optRefIr = compile(optEmptyRef);
-        assertTrue("Choco optional empty ref target must be SAT", chocoSolver(optRefIr).find());
+        assertTrue("Choco-solver optional empty ref target must be SAT", chocoSolver(optRefIr).find());
         assertAssertionHoldsChoco(optRefIr);
         try (Z3Backend z3 = new Z3Backend(optRefIr)) {
             assertNotNull("Z3 optional empty ref target must be SAT", z3.nextInstance());
@@ -494,7 +494,7 @@ public class IndexedSequencesBackendTest {
                 g : Graph<0>
                 """;
         ToIr.Result mandRefIr = compile(mandEmptyRef);
-        assertEquals("Choco mandatory empty ref target must be UNSAT", 0, countChocoOrInsufficient(mandRefIr, 5));
+        assertEquals("Choco-solver mandatory empty ref target must be UNSAT", 0, countChocoOrInsufficient(mandRefIr, 5));
         try (Z3Backend z3 = new Z3Backend(mandRefIr)) {
             assertNull("Z3 mandatory empty ref target must be UNSAT", z3.nextInstance());
         }
@@ -507,7 +507,7 @@ public class IndexedSequencesBackendTest {
                 p -> n[0..-1]
                 """;
         ToIr.Result mandSliceIr = compile(mandEmptySliceRef);
-        assertFalse("Choco mandatory p -> n[0..-1] must be UNSAT", chocoSolver(mandSliceIr).find());
+        assertFalse("Choco-solver mandatory p -> n[0..-1] must be UNSAT", chocoSolver(mandSliceIr).find());
         try (Z3Backend z3 = new Z3Backend(mandSliceIr)) {
             assertNull("Z3 mandatory p -> n[0..-1] must be UNSAT", z3.nextInstance());
         }
@@ -520,7 +520,7 @@ public class IndexedSequencesBackendTest {
                 assert [ no p ]
                 """;
         ToIr.Result optSliceIr = compile(optEmptySliceRef);
-        assertTrue("Choco optional p -> n[0..-1] ? must be SAT", chocoSolver(optSliceIr).find());
+        assertTrue("Choco-solver optional p -> n[0..-1] ? must be SAT", chocoSolver(optSliceIr).find());
         assertAssertionHoldsChoco(optSliceIr);
         try (Z3Backend z3 = new Z3Backend(optSliceIr)) {
             assertNotNull("Z3 optional p -> n[0..-1] ? must be SAT", z3.nextInstance());
@@ -531,7 +531,7 @@ public class IndexedSequencesBackendTest {
     }
 
     /**
-     * B2 end-to-end verification across Choco, Z3, and Alloy:
+     * B2 end-to-end verification across Choco-solver, Z3, and Alloy:
      * {@code OptArr<0>} must be SAT (no {@code Word_0} emitted) and
      * conditional recursive {@code Tree<2>} terminates cleanly and solves.
      */
@@ -545,7 +545,7 @@ public class IndexedSequencesBackendTest {
                 a : OptArr<0>
                 """;
         ToIr.Result optIr = compile(optArr);
-        assertTrue("Choco OptArr<0> must be SAT", chocoSolver(optIr).find());
+        assertTrue("Choco-solver OptArr<0> must be SAT", chocoSolver(optIr).find());
         try (Z3Backend z3 = new Z3Backend(optIr)) {
             assertNotNull("Z3 OptArr<0> must be SAT", z3.nextInstance());
         }
@@ -560,7 +560,7 @@ public class IndexedSequencesBackendTest {
                 assert [ t.val = 2 && t.child[0].val = 1 && t.child[1].child[0].val = 0 ]
                 """;
         ToIr.Result treeIr = compile(tree);
-        assertTrue("Choco Tree<2> must be SAT", chocoSolver(treeIr).find());
+        assertTrue("Choco-solver Tree<2> must be SAT", chocoSolver(treeIr).find());
         assertAssertionHoldsChoco(treeIr);
         try (Z3Backend z3 = new Z3Backend(treeIr)) {
             assertNotNull("Z3 Tree<2> must be SAT", z3.nextInstance());
@@ -570,7 +570,7 @@ public class IndexedSequencesBackendTest {
     }
 
     /**
-     * B8 end-to-end verification on Choco and Z3:
+     * B8 end-to-end verification on Choco-solver and Z3:
      * overlapping slice union {@code sum (a[0..1] ++ a[1..2])} retains both occurrences of {@code a_1},
      * whereas explicit {@code sum (a[0] ++ a[0])} retains Clafer's union-operand sum semantics.
      */
@@ -594,14 +594,14 @@ public class IndexedSequencesBackendTest {
     }
 
     /**
-     * End-to-end verification across Choco, Z3, and Alloy for variables bound
+     * End-to-end verification across Choco-solver, Z3, and Alloy for variables bound
      * to empty slices in quantifiers (including {@code disj}) and {@code let}
      * expressions, as well as zero-length arrays inside parameterized abstracts.
      */
     @Test(timeout = 60000)
     public void boundVariablesOverEmptySlicesSolveConsistentlyAcrossAllBackends() throws Exception {
         // 1. Pairwise distinct values over {0, 1} for 3 slots: UNSAT (with empty a[0..-1] at i = 0).
-        // Z3 supports unions of distinct sibling references directly; Choco and Alloy require a shared super-ref.
+        // Z3 supports unions of distinct sibling references directly; Choco-solver and Alloy require a shared super-ref.
         String unsatPairwise = """
                 //# OPTIONS --minint=0 --maxint=5
                 a[3] -> integer
@@ -621,7 +621,7 @@ public class IndexedSequencesBackendTest {
                     [ all x : a[0..i-1] | x.dref != a[i].dref ]
                 """;
         ToIr.Result unsatSuperIr = compile(unsatPairwiseSuper);
-        assertEquals("Choco should be UNSAT", 0, countChoco(unsatSuperIr, 5));
+        assertEquals("Choco-solver should be UNSAT", 0, countChoco(unsatSuperIr, 5));
         assertEquals("Z3 should be UNSAT", 0, countZ3(unsatSuperIr, 5));
         assertEquals("Alloy should be UNSAT", 0, countAlloy(unsatSuperIr, 5));
 
@@ -645,7 +645,7 @@ public class IndexedSequencesBackendTest {
                     [ all x : a[0..i-1] | x.dref != a[i].dref ]
                 """;
         ToIr.Result satSuperIr = compile(satPairwiseSuper);
-        assertEquals("Choco should find 6 permutations", 6, countChoco(satSuperIr, 10));
+        assertEquals("Choco-solver should find 6 permutations", 6, countChoco(satSuperIr, 10));
         assertEquals("Z3 should find 6 permutations", 6, countZ3(satSuperIr, 10));
         assertEquals("Alloy should find 6 permutations", 6, countAlloy(satSuperIr, 10));
 
@@ -680,7 +680,7 @@ public class IndexedSequencesBackendTest {
                 assert [ all x : a[1..0] | x >= 0 && x + 1 > 0 ]
                 """;
         ToIr.Result combinedIr = compile(combined);
-        assertEquals("Choco combined empty-slice model should have 1 instance", 1, countChoco(combinedIr, 5));
+        assertEquals("Choco-solver combined empty-slice model should have 1 instance", 1, countChoco(combinedIr, 5));
         assertAssertionHoldsChoco(combinedIr);
         try (Z3Backend z3 = new Z3Backend(combinedIr)) {
             assertNotNull("Z3 combined empty-slice model must be SAT", z3.nextInstance());
@@ -699,7 +699,7 @@ public class IndexedSequencesBackendTest {
                 w : Wd<0>
                 """;
         ToIr.Result wd0Ir = compile(standaloneWd0);
-        assertEquals("Choco standalone Wd<0> should have 1 instance", 1, countChoco(wd0Ir, 5));
+        assertEquals("Choco-solver standalone Wd<0> should have 1 instance", 1, countChoco(wd0Ir, 5));
         assertEquals("Z3 standalone Wd<0> should have 1 instance", 1, countZ3(wd0Ir, 5));
         assertEquals("Alloy standalone Wd<0> should have 1 instance", 1, countAlloy(wd0Ir, 5));
 
@@ -739,7 +739,7 @@ public class IndexedSequencesBackendTest {
                     [ let x = a[0..i-1] in (some x => (all y : x | y.dref != a[i].dref)) ]
                 """;
         ToIr.Result letToQuantIr = compile(letToQuant);
-        assertEquals("Choco let-to-quant should find 6 permutations", 6, countChoco(letToQuantIr, 10));
+        assertEquals("Choco-solver let-to-quant should find 6 permutations", 6, countChoco(letToQuantIr, 10));
         assertEquals("Z3 let-to-quant should find 6 permutations", 6, countZ3(letToQuantIr, 10));
         assertEquals("Alloy let-to-quant should find 6 permutations", 6, countAlloy(letToQuantIr, 10));
     }
@@ -809,7 +809,7 @@ public class IndexedSequencesBackendTest {
                 .applyTo(Scope.defaultScope(1).toScope(), built.model());
         assertTrue(built.assertions().length > 0);
         for (var assertion : built.assertions()) {
-            assertFalse("Choco found counterexample to assertion",
+            assertFalse("Choco-solver found counterexample to assertion",
                     ClaferCompiler.compile(built.model(), scope, assertion).find());
         }
     }

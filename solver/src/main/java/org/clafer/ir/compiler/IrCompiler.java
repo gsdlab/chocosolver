@@ -126,7 +126,7 @@ import org.clafer.ir.analysis.deduction.Coalesce;
 import org.clafer.ir.analysis.deduction.FBBT;
 
 /**
- * Compile from IR to Choco.
+ * Compile from IR to Choco-solver.
  *
  * @author jimmy
  */
@@ -224,14 +224,14 @@ public class IrCompiler {
     private IntVar intVar(String name, Domain domain) {
         int lb = domain.getLowBound();
         int ub = domain.getHighBound();
-        // Choco rejects endpoints at MIN_VALUE / MAX_VALUE and wraps getDomainSize()
+        // Choco-solver rejects endpoints at MIN_VALUE / MAX_VALUE and wraps getDomainSize()
         // when ub - lb + 1 exceeds Integer.MAX_VALUE.
         if (lb <= Integer.MIN_VALUE || ub >= Integer.MAX_VALUE) {
             throw new IntegerRangeException("integer variable " + name, lb, ub);
         }
         if ((long) ub - (long) lb >= Integer.MAX_VALUE) {
-            throw new IntegerRangeException("Choco integer variable " + name + " has bounds ["
-                    + lb + ", " + ub + "] whose span exceeds Choco's representable integer range width. "
+            throw new IntegerRangeException("Choco-solver integer variable " + name + " has bounds ["
+                    + lb + ", " + ub + "] whose span exceeds Choco-solver's representable integer range width. "
                     + "Use smaller integer bounds/constants or --backend z3.");
         }
         if (domain.isConstant()) {
@@ -257,20 +257,20 @@ public class IrCompiler {
     }
 
     /**
-     * Intervals with more values are bounded domains in Choco.
+     * Intervals with more values are bounded domains in Choco-solver.
      */
     private static final int LargeDomain = 1 << 16;
     /**
-     * Maximum envelope size for Choco's enumerated SetVar representation.
+     * Maximum envelope size for Choco-solver's enumerated SetVar representation.
      * Larger envelopes would exhaust heap memory or overflow Trove's hash table.
      */
     private static final int MaxSetEnvelope = 1 << 24;
 
     private static void checkSetEnvelope(String name, Domain env) {
         if (env.sizeLong() > MaxSetEnvelope) {
-            throw new IntegerRangeException("Choco set envelope " + name + " has " + env.sizeLong()
+            throw new IntegerRangeException("Choco-solver set envelope " + name + " has " + env.sizeLong()
                     + " elements (bounds [" + env.getLowBound() + ", " + env.getHighBound()
-                    + "]), exceeding Choco's representable set size " + MaxSetEnvelope
+                    + "]), exceeding Choco-solver's representable set size " + MaxSetEnvelope
                     + ". Use smaller integer bounds/constants or --backend z3.");
         }
     }
@@ -550,7 +550,7 @@ public class IrCompiler {
             return compileArithm(a, Arithm.ADD, not.getExpr(), op, 1);
         }
         // A strict comparison can shift a representable bound to MIN_VALUE.
-        // Keep that bound as a long scalar rather than an invalid Choco IntVar.
+        // Keep that bound as a long scalar rather than an invalid Choco-solver IntVar.
         if (b.isConstant() && !fitsStrictInt(b.getLowBound())) {
             return compileArithm(a, op, (long) b.getLowBound());
         }
@@ -563,7 +563,7 @@ public class IrCompiler {
                         && !a.getDomain().intersects(b.getDomain())) {
                     // Keep partial operands defined, but do not compile an expression
                     // into an impossible result variable (e.g. a tiny quotient into
-                    // an extreme constant, which can overflow Choco's division views).
+                    // an extreme constant, which can overflow Choco-solver's division views).
                     return _arithm(compile(a), "=", compile(b));
                 }
                 if (b instanceof IrVar) {
@@ -2270,7 +2270,7 @@ public class IrCompiler {
         if (hasDuplicateBaseVar(vars)) {
             return false;
         }
-        // Choco's 32-bit arithm/sum/scalar propagators shift rhs by +/- 1 for strict/opposite
+        // Choco-solver's 32-bit arithm/sum/scalar propagators shift rhs by +/- 1 for strict/opposite
         // comparisons, subtract individual terms from rhs, and divide with +/- (|c|-1).
         // Reject views, instantiated vars, and duplicates here so _scalarLong normalizes them
         // in exact 64-bit arithmetic before deciding between 32-bit scalar and PropScalarWithLong.
@@ -2353,7 +2353,7 @@ public class IrCompiler {
 
     private Constraint _scalarLong(IntVar[] rawVars, long[] rawCoeffs, String op, long rawRhs) {
         // Normalize into distinct non-instantiated underlying IntVars in exact 64-bit arithmetic
-        // before deciding whether Choco's 32-bit sum/scalar propagators are overflow-free.
+        // before deciding whether Choco-solver's 32-bit sum/scalar propagators are overflow-free.
         Map<Integer, IntVar> varById = new LinkedHashMap<>();
         Map<Integer, Long> coeffById = new LinkedHashMap<>();
         long rhs = rawRhs;

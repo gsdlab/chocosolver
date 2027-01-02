@@ -13,9 +13,9 @@ import org.clafer.ir.IrStringVar;
 import org.clafer.ir.analysis.deduction.Coalesce;
 
 /**
- * Maps IR non-constant variables to their translated Choco variables. IR
+ * Maps IR non-constant variables to their translated Choco-solver variables. IR
  * variables can be optimized away. The get&lt;Type&gt;Var methods will return
- * either the constant it optimized to or the Choco variable. The
+ * either the constant it optimized to or the Choco-solver variable. The
  * get&lt;Type&gt;Value will return the value, regardless of the optimizations.
  * The get&lt;Type&gt;Value methods are undefined if the solver has not found a
  * solution yet.

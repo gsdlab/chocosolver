@@ -39,7 +39,7 @@ public class JsonTypeAnnotationsCliTest {
     }
 
     @Test public void jsonTracesKeepReferenceTargetsResolvableInEachState() throws Exception {
-        assumeFalse("Choco handles static models", backend.equals("choco"));
+        assumeFalse("Choco-solver handles static models", backend.equals("choco"));
         Run run = run(MODEL + "flag ?\n[ initially flag ]\n[ flag <=> X (no flag) ]\n",
                 "--json", "--addtypes", "--tl", "2");
         try (Context context = Context.enter()) {

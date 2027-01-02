@@ -27,7 +27,7 @@ import org.junit.Test;
 import static org.clafer.ast.Asts.*;
 import static org.junit.Assert.*;
 
-/** Regressions for Choco reference-target symmetry breaking (#379). */
+/** Regressions for Choco-solver reference-target symmetry breaking (#379). */
 public class ReferenceSymmetryTest {
 
     private static final List<ClaferOption> MODES = List.of(

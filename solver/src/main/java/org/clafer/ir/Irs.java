@@ -365,7 +365,7 @@ public class Irs {
 
     public static IrIntExpr requireExactIntDomain(IrIntExpr expr, String context) {
         if (!expr.hasExactIntDomain()) {
-            throw new IntegerRangeException("Choco " + context + " requires bounds ["
+            throw new IntegerRangeException("Choco-solver " + context + " requires bounds ["
                     + expr.getLowBoundBig() + ", " + expr.getHighBoundBig()
                     + "] outside the representable integer range [" + Integer.MIN_VALUE
                     + ", " + (Integer.MAX_VALUE - 1)
@@ -828,7 +828,7 @@ public class Irs {
             if (!left.hasExactIntDomain() && !right.hasExactIntDomain()) {
                 BigInteger lo = left.getLowBoundBig().min(right.getLowBoundBig());
                 BigInteger hi = left.getHighBoundBig().max(right.getHighBoundBig());
-                throw new IntegerRangeException("Choco integer comparison requires bounds ["
+                throw new IntegerRangeException("Choco-solver integer comparison requires bounds ["
                         + lo + ", " + hi + "] outside the representable integer range ["
                         + Integer.MIN_VALUE + ", " + (Integer.MAX_VALUE - 1)
                         + "]. Use smaller integer bounds/constants or --backend z3.");
@@ -1906,7 +1906,7 @@ public class Irs {
 
     /**
      * The largest magnitude of the result of a decimal multiplication or
-     * division. Choco rejects domains wider than {@code Integer.MAX_VALUE}.
+     * division. Choco-solver rejects domains wider than {@code Integer.MAX_VALUE}.
      */
     private static final long DecimalArithmBound = Integer.MAX_VALUE / 2 - 1;
 
@@ -1984,7 +1984,7 @@ public class Irs {
         // The result is not limited to the range of decimals: an operand can be
         // the uninitialized reference of a Clafer that does not exist, e.g. in
         // [ all i : Item | i.dref * 1.5 <= 30 ], and the product must not fail
-        // then. Saturated so that Choco accepts the domain.
+        // then. Saturated so that Choco-solver accepts the domain.
         low = Math.max(low, -DecimalArithmBound);
         high = Math.min(high, DecimalArithmBound);
         return new IrDecimalArithm(op, left, right, one, decimalRange, boundDomain((int) low, (int) high));

@@ -12,7 +12,7 @@ import static org.clafer.frontend.Ir.*;
  * {@code let} is:
  * {@code let old_sum = sum v.dref in let old = v.dref in X (old_sum = 2)}.
  * <p>
- * This is for numbers whose sums can be split and are exact, those of Choco and
+ * This is for numbers whose sums can be split and are exact, those of Choco-solver and
  * Alloy. Z3 captures the occurrences instead, since a sum of doubles is rounded
  * in the order of all of them.
  */

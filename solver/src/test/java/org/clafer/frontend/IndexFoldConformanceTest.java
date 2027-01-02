@@ -21,7 +21,7 @@ public class IndexFoldConformanceTest {
         var choco = ClaferCompiler.compile(ast.model(), scope);
         int n = 0;
         while (choco.find() && n <= expected) n++;
-        assertEquals("Choco: " + source, expected, n);
+        assertEquals("Choco-solver: " + source, expected, n);
         try (var z3 = new Z3Backend(input)) {
             n = 0;
             while (z3.nextInstance() != null && n <= expected) n++;

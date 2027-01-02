@@ -23,7 +23,7 @@ DEFAULT_REPO_URL = 'https://github.com/gsdlab/clafer-java'
 CATEGORIES = (
     ('z3', 'The Z3 backend'),
     ('alloy', 'The Alloy backend'),
-    ('choco', 'The Choco backend'),
+    ('choco', 'The Choco-solver backend'),
     ('frontend', 'The language and frontend'),
     ('lsp', 'The language server'),
     ('cli', 'clafersg and CLI'),

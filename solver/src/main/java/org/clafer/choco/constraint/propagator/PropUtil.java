@@ -15,7 +15,7 @@ import org.chocosolver.util.objects.setDataStructures.ISet;
 import org.chocosolver.util.objects.setDataStructures.ISetIterator;
 
 /**
- * Various static utility functions for writing Choco propagators.
+ * Various static utility functions for writing Choco-solver propagators.
  *
  * @author jimmy
  */

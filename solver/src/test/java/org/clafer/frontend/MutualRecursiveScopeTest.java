@@ -127,7 +127,7 @@ public class MutualRecursiveScopeTest {
             actual.add(canonical.apply(Arrays.stream(choco.instance().getTopClafers())
                     .map(MutualRecursiveScopeTest::node).toList()));
         }
-        assertEquals("Choco\n" + source, expected, actual);
+        assertEquals("Choco-solver\n" + source, expected, actual);
         actual.clear();
         try (var z3 = new Z3Backend(input)) {
             for (var shown = z3.next(QUIET); shown != null; shown = z3.next(QUIET)) {

@@ -12,7 +12,7 @@ import org.clafer.ig.Repl;
 import org.clafer.z3.Z3Backend;
 
 /**
- * The Z3 REPL with the scope commands of the Choco and Alloy REPLs, which the web tools send
+ * The Z3 REPL with the scope commands of the Choco-solver and Alloy REPLs, which the web tools send
  * whichever backend {@code --backend auto} chooses: {@code S}/{@code SetGlobalScope},
  * {@code I}/{@code IncGlobalScope}, {@code s}/{@code setScope}, {@code i}/{@code incScope},
  * {@code m}/{@code maxInt}/{@code maxint} and {@code v}/{@code saveScopes}. A change reads the

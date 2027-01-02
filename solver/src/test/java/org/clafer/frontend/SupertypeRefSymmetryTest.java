@@ -62,8 +62,8 @@ public class SupertypeRefSymmetryTest {
         int z3Count = countZ3(source);
         assertEquals("Z3 count for:\n" + source, expectedCount, z3Count);
         int chocoFull = countChoco(source, null, ClaferOption.Default);
-        assertEquals("Choco full symmetry count for:\n" + source, expectedCount, chocoFull);
-        assertTrue("Choco basic symmetry should find at least all canonical instances for:\n" + source,
+        assertEquals("Choco-solver full symmetry count for:\n" + source, expectedCount, chocoFull);
+        assertTrue("Choco-solver basic symmetry should find at least all canonical instances for:\n" + source,
                 countChoco(source, null, ClaferOption.Default.basicSymmetryBreaking()) >= expectedCount);
     }
 
@@ -110,8 +110,8 @@ public class SupertypeRefSymmetryTest {
             rawCount++;
             orbits.add(canonicalOrbitAB(solver.instance()));
         }
-        assertEquals("Choco must cover all 38 isomorphism classes (no missing 2-cycles)", 38, orbits.size());
-        assertTrue("Choco should not drop instances", rawCount >= 38);
+        assertEquals("Choco-solver must cover all 38 isomorphism classes (no missing 2-cycles)", 38, orbits.size());
+        assertTrue("Choco-solver should not drop instances", rawCount >= 38);
     }
 
     /** Canonical signature up to permuting A instances and permuting B instances. */
