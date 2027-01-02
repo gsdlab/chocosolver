@@ -64,7 +64,7 @@ colons in `allocation` and `pt` are migrated to arrows.
 The temporal examples come from the sibling compiler's
 [positive corpus](https://github.com/gsdlab/clafer/tree/6ca00eae77186514f344f2317b45441d37b5b069/test/positive):
 the traffic-light cycle and history scenarios, and the distributed TLS handshake.
-ClaferIG's [model tests](https://github.com/gsdlab/claferIG/blob/master/test/model-tests.hs)
+ClaferIG's [model tests](https://github.com/gsdlab/claferIG/blob/main/test/model-tests.hs)
 also use the compiler's positive corpus. The live model-wiki endpoint was not
 accessible during source selection; the versioned web-tool and compiler copies
 give reproducible inputs.

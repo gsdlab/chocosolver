@@ -436,9 +436,8 @@ def default_base_ref(root):
         '@{upstream}',
         'upstream/HEAD',
         'origin/HEAD',
-        'upstream/master',
-        'origin/master',
-        'master',
+        'upstream/main',
+        'origin/main',
         'main',
     ):
         probe = git(root, 'rev-parse', '--verify', '--quiet', candidate, check=False)
@@ -528,7 +527,7 @@ def check_pr(root, base=None, head=None, base_ref=None, head_ref=None, labels=()
     is_release_pr = (
         release
         or bool(normalized_labels & RELEASE_LABELS)
-        or (base_ref == 'master' and bool(head_ref) and head_ref.startswith('release-'))
+        or (base_ref == 'main' and bool(head_ref) and head_ref.startswith('release-'))
     )
     skip_changelog = bool(normalized_labels & SKIP_LABELS)
 
@@ -739,7 +738,7 @@ def build_parser():
     check_parser = subparsers.add_parser('check', help='Verify PR changelog rules against a base ref.')
     check_parser.add_argument('--base', help='Base git ref/commit to diff against.')
     check_parser.add_argument('--head', help='Head git ref/commit (omit locally to include working tree).')
-    check_parser.add_argument('--base-ref', help='Target branch name (e.g. master, release-0-6-2).')
+    check_parser.add_argument('--base-ref', help='Target branch name (e.g. main, release-0-6-2).')
     check_parser.add_argument('--head-ref', help='Source branch name (e.g. release-0-6-2).')
     check_parser.add_argument('--label', action='append', default=[], help='PR label (repeatable).')
     check_parser.add_argument('--release', action='store_true', help='Treat this PR as a release PR.')
