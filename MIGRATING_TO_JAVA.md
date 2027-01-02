@@ -67,7 +67,7 @@ and Alloy for other temporal models.
 These backends need not enumerate the same solutions in the same order, and
 their arithmetic domains differ. Preserve the model's scopes and explicit
 integer bounds when checking a migrated workflow. See the
-[Z3 guide](z3/README.md) for numeric semantics, optimization guarantees and
+[Z3 guide](docs/z3.md) for numeric semantics, optimization guarantees and
 inconclusive results. A timeout is not evidence that a model is unsatisfiable.
 
 ## Validation and diagnostics

@@ -184,4 +184,4 @@ public static void main(String[] args) {
 ```
 
 For programmatic access to the Z3 backend (`Z3Backend` / `Z3Options`), see the
-[Z3 backend guide](../z3/README.md).
+[Z3 backend guide](z3.md).

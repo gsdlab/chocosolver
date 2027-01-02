@@ -36,7 +36,6 @@ STATIC_DOCS = (
     ('release/THIRD_PARTY.md', 'THIRD_PARTY.md'),
     ('release/ECORE-LICENSE', 'ECORE-LICENSE'),
     ('MIGRATING_TO_JAVA.md', 'MIGRATING_TO_JAVA.md'),
-    ('z3/README.md', 'z3/README.md'),
     ('lsp/README.md', 'lsp/README.md'),
     ('frontend/CLI_COMPATIBILITY.md', 'frontend/CLI_COMPATIBILITY.md'),
     ('frontend/INDEXED_SEQUENCES.md', 'frontend/INDEXED_SEQUENCES.md'),
