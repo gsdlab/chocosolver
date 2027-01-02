@@ -11,7 +11,7 @@ import org.clafer.frontend.SourceSpan;
 import org.clafer.frontend.TokenKind;
 import org.mozilla.javascript.RhinoException;
 
-/** The legacy Choco escape contract: append all bodies, in import/source order, after model construction. */
+/** The legacy Choco-solver escape contract: append all bodies, in import/source order, after model construction. */
 final class ChocoEscapes {
     private ChocoEscapes() {}
 
@@ -40,14 +40,14 @@ final class ChocoEscapes {
         }
         if (blocks.isEmpty()) return seed;
         try {
-            return Javascript.extendModel("<Choco escapes>", script.toString(), seed);
+            return Javascript.extendModel("<Choco-solver escapes>", script.toString(), seed);
         } catch (RhinoException e) {
-            if (e.lineNumber() <= 0 || !"<Choco escapes>".equals(e.sourceName())) {
-                throw new Failure("Choco escape: " + e.details());
+            if (e.lineNumber() <= 0 || !"<Choco-solver escapes>".equals(e.sourceName())) {
+                throw new Failure("Choco-solver escape: " + e.details());
             }
             int start = offset(script.toString(), e.lineNumber(), e.columnNumber());
             if (e.columnNumber() > 0) {
-                throw new Failure(position(files, blockAt(blocks, start), start) + ": Choco escape: " + e.details());
+                throw new Failure(position(files, blockAt(blocks, start), start) + ": Choco-solver escape: " + e.details());
             }
             // Rhino runtime errors often have only a line. Several source blocks
             // can share that line because the legacy contract inserts no separators.
@@ -61,9 +61,9 @@ final class ChocoEscapes {
             if (locations.isEmpty()) locations.add(position(files, blockAt(blocks, start), start));
             String location = locations.size() == 1 ? locations.getFirst()
                     : "shared script line " + e.lineNumber() + " (source fragments: " + String.join(", ", locations) + ")";
-            throw new Failure(location + ": Choco escape: " + e.details());
+            throw new Failure(location + ": Choco-solver escape: " + e.details());
         } catch (IOException | RuntimeException e) {
-            throw new Failure("Choco escape: " + e.getMessage());
+            throw new Failure("Choco-solver escape: " + e.getMessage());
         }
     }
 

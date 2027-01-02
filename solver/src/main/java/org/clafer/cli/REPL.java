@@ -35,7 +35,7 @@ import org.clafer.objective.Objective;
 import org.clafer.scope.Scope;
 
 /**
- * clafersg's REPL for a static model: the Choco backend of the one solution
+ * clafersg's REPL for a static model: the Choco-solver backend of the one solution
  * loop ({@link Repl}), with clafersg's commands and messages, and the
  * instances as chocosolver prints them.
  */
@@ -65,7 +65,7 @@ public class REPL {
     }
 
     /**
-     * The Choco backend.
+     * The Choco-solver backend.
      */
     static final class ChocoBackend implements Backend {
 

@@ -203,7 +203,7 @@ public final class ToAst {
             default -> null;
         };
         if (what != null) {
-            temporal.add(new Diagnostic(node.span(), "Chocosolver does not solve temporal models: " + what
+            temporal.add(new Diagnostic(node.span(), "Choco-solver does not solve temporal models: " + what
                     + "; Alloy solves them (claferIG)"));
         }
         for (Node child : Core.children(node)) {
@@ -351,7 +351,7 @@ public final class ToAst {
             AstClafer target = clafers.get(targetName.text());
             if (target == null) {
                 diagnostics.add(new Diagnostic(targetName.span(), isUnsolvedPrimitive(targetName.text())
-                        ? "Chocosolver does not solve " + targetName.text()
+                        ? "Choco-solver does not solve " + targetName.text()
                         : "No clafer named " + targetName.text()));
             } else if (ref.isSet()) {
                 clafer.refToUnique(target);
@@ -499,8 +499,8 @@ public final class ToAst {
                 yield Asts.constant((int) e.value());
             }
             case Ir.DecimalLit e -> new AstDecimalConstant(new BigDecimal(e.text()));
-            case Ir.DoubleLit e -> throw error(e, "Chocosolver does not solve double");
-            case Ir.BitVecLit e -> throw error(e, "Chocosolver does not solve " + BitVec.typeName(e.width()));
+            case Ir.DoubleLit e -> throw error(e, "Choco-solver does not solve double");
+            case Ir.BitVecLit e -> throw error(e, "Choco-solver does not solve " + BitVec.typeName(e.width()));
             // The IR retains source syntax; the solver operates on character values.
             case Ir.StringLit e -> new AstStringConstant(org.clafer.frontend.Lexer.unescape(e.text()));
             case Ir.NoClafer e -> noClafer(null);
@@ -544,7 +544,7 @@ public final class ToAst {
                     case NO -> Asts.none(set);
                     case LONE -> Asts.lone(set);
                     case ONE -> Asts.one(set);
-                    case ALL -> throw error(e, "Chocosolver has no 'all' without variables");
+                    case ALL -> throw error(e, "Choco-solver has no 'all' without variables");
                 };
             }
             case Ir.Call e -> {
@@ -556,7 +556,7 @@ public final class ToAst {
                     finally { locals.pop(); }
                 }
                 if (BitVec.isIrCall(e.function())) {
-                    throw error(e, "Chocosolver does not solve bitvector operation " + e.function());
+                    throw error(e, "Choco-solver does not solve bitvector operation " + e.function());
                 }
                 AstSetExpr first = set(e, convert(e.args().get(0), false));
                 AstSetExpr second = set(e, convert(e.args().get(1), false));
@@ -600,10 +600,10 @@ public final class ToAst {
                         .toArray(int[][]::new);
                 yield new AstConstant(type, rows);
             }
-            case Ir.Temporal e -> throw error(e, "Chocosolver does not solve temporal models");
-            case Ir.Anchor e -> throw error(e, "Chocosolver does not solve temporal models");
-            case Ir.Pattern e -> throw error(e, "Chocosolver does not solve temporal models");
-            case Ir.Transition e -> throw error(e, "Chocosolver does not solve temporal models");
+            case Ir.Temporal e -> throw error(e, "Choco-solver does not solve temporal models");
+            case Ir.Anchor e -> throw error(e, "Choco-solver does not solve temporal models");
+            case Ir.Pattern e -> throw error(e, "Choco-solver does not solve temporal models");
+            case Ir.Transition e -> throw error(e, "Choco-solver does not solve temporal models");
         };
     }
 
@@ -730,7 +730,7 @@ public final class ToAst {
         AstClafer clafer = clafers.get(name);
         if (clafer == null) {
             throw new BuildError(span, Unsolved.contains(name)
-                    ? "Chocosolver does not solve " + name
+                    ? "Choco-solver does not solve " + name
                     : "No clafer named " + name);
         }
         return clafer;

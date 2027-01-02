@@ -84,7 +84,7 @@ public class StaticAlloyBackendTest {
 
     @Test(timeout = 60000) public void staticEncodingPreservesSymmetryBreaking() throws Exception {
         // Parent-partitioned atom binding eliminates duplicate shared-abstract permutations,
-        // matching Choco and Z3's exact non-isomorphic instance counts (1, 1, 2).
+        // matching Choco-solver and Z3's exact non-isomorphic instance counts (1, 1, 2).
         for (var model : java.util.Map.of("telematics.cfr", 1, "Telematics_PLA.cfr", 1,
                 "ClaferToolsDemo_Variant_Derivation.cfr", 2).entrySet()) {
             String source = Files.readString(Path.of(System.getProperty("clafer.dir"),

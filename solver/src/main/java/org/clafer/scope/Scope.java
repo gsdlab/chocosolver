@@ -78,7 +78,7 @@ public class Scope implements Scopable {
      */
     public static final int MaxDecimalScale = 9;
     /**
-     * The largest magnitude of a scaled decimal: one below Choco's bound for
+     * The largest magnitude of a scaled decimal: one below Choco-solver's bound for
      * integer variables ({@code IntVar.MAX_INT_BOUND = Integer.MAX_VALUE / 100}),
      * which leaves a value for the uninitialized reference.
      */
@@ -359,7 +359,7 @@ public class Scope implements Scopable {
      * @param rounding how to round digits beyond the decimal scale
      * @return the scaled decimal
      * @throws IllegalArgumentException if the scaled decimal is out of the
-     * range Choco supports
+     * range Choco-solver supports
      * @throws ArithmeticException if rounding is
      * {@link RoundingMode#UNNECESSARY} and the decimal has more fractional
      * digits than the decimal scale

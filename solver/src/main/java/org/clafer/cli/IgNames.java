@@ -24,7 +24,7 @@ import org.clafer.instance.InstanceClafer;
 import org.clafer.instance.InstanceModel;
 import org.clafer.javascript.JavascriptFile;
 
-/** Adapts Choco instances and declaration metadata to the shared presentation names. */
+/** Adapts Choco-solver instances and declaration metadata to the shared presentation names. */
 final class IgNames {
 
     private final Sugarer.Naming naming;
@@ -37,7 +37,7 @@ final class IgNames {
 
     /**
      * The names of the model's instances, with the clafers as the IR has
-     * them when the Java frontend reads the model, otherwise as the Choco
+     * them when the Java frontend reads the model, otherwise as the Choco-solver
      * model has them.
      */
     static IgNames of(File file, JavascriptFile javascriptFile, OptionSet options) {

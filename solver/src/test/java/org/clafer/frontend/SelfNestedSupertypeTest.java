@@ -27,7 +27,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 /**
- * Regression tests for #322: Choco must not report false UNSAT when a subclafer
+ * Regression tests for #322: Choco-solver must not report false UNSAT when a subclafer
  * extends the abstract clafer it is nested in (or in mutually recursive hierarchies).
  */
 public class SelfNestedSupertypeTest {
@@ -115,7 +115,7 @@ public class SelfNestedSupertypeTest {
     }
 
     /**
-     * Enumerates all Choco instances and returns the sorted list of {@code D}-chain depths
+     * Enumerates all Choco-solver instances and returns the sorted list of {@code D}-chain depths
      * under each top-level {@code B} (preserving duplicate instances if any were produced).
      */
     private static List<List<Integer>> chocoChainShapes(String source, Map<String, Integer> scopes,

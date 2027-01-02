@@ -25,13 +25,13 @@ import org.junit.runners.Parameterized.Parameters;
  * ({@link Frontend#readWithJava}), on Clafer's test models (in a Clafer
  * checkout next to chocosolver or at {@code -Dclafer.dir}):
  * <ul>
- * <li>each positive model with a Choco output ({@code test/regression/P.js.reg})
+ * <li>each positive model with a Choco-solver output ({@code test/regression/P.js.reg})
  * solves, with the scopes of its explicit model's scope file, as that output
  * does with its own scopes: the same first instances (optimal instances,
  * counterexamples) in the same order, or both the same error;</li>
  * <li>each other positive model is temporal or has {@code real} or
  * {@code double}, which the Java frontend rejects with a diagnostic, as the
- * compiler gives no Choco output for it;</li>
+ * compiler gives no Choco-solver output for it;</li>
  * <li>each negative model is rejected.</li>
  * </ul>
  * The {@code [choco| |]} escapes run against the Java model after construction.
@@ -78,7 +78,7 @@ public class CfrConformanceTest {
             String source = Files.readString(model.toPath());
             boolean noChocoOutput = !jsFile().isFile();
             assertTrue(name + ": " + e.getMessage(), noChocoOutput && (e.getMessage().contains(
-                    "Chocosolver does not solve temporal models") || source.matches("(?s).*\\b(real|double)\\b.*")));
+                    "Choco-solver does not solve temporal models") || source.matches("(?s).*\\b(real|double)\\b.*")));
             return;
         }
         if (negative) {
@@ -87,12 +87,12 @@ public class CfrConformanceTest {
         assumeTrue(jsFile().isFile());
         // Read the generated JavaScript unchanged, as ordinary CLI input is read.
         JavascriptFile js = Javascript.readModel(jsFile());
-        // the scope that chocosolver solves the Choco output with: without intRange, -128..127
+        // the scope that chocosolver solves the Choco-solver output with: without intRange, -128..127
         Scope jsScope = js.hasIntRange() ? js.getScope()
                 : js.getScope().toBuilder().intLow(-128).intHigh(127).toScope();
         Scope scope = ScopeFile.parse(ScopeFile.print(js.getModel(), jsScope), "model.cfr-scope")
                 .applyTo(jsScope, read.getModel());
-        // the scopes of the explicit model are those of the Choco output
+        // the scopes of the explicit model are those of the Choco-solver output
         assertEquals(ScopeFile.print(read.getModel(), scope), ScopeFile.print(read.getModel(), read.getScope()));
         List<String> expected = ExplicitCoreTest.solve(js.getModel(), jsScope, js.getObjectives(),
                 js.getAssertions(), js.getOption());

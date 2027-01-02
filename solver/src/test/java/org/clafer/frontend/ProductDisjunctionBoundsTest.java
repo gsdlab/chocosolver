@@ -34,7 +34,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 /**
- * Regression tests for #316: Choco product terms inside disjunctions, negations,
+ * Regression tests for #316: Choco-solver product terms inside disjunctions, negations,
  * implications, and inequalities must not unconditionally restrict operands to
  * the integer scope or silently drop out-of-range products.
  */
@@ -443,7 +443,7 @@ public class ProductDisjunctionBoundsTest {
 
     @Test(timeout = 60000)
     public void int32WraparoundAt65536IsNeverFalselyAccepted() throws Exception {
-        // 65536 * 65536 = 4294967296 wraps to 0 in 32-bit int; Choco's built-in
+        // 65536 * 65536 = 4294967296 wraps to 0 in 32-bit int; Choco-solver's built-in
         // PropTimesNaiveWithLong.isEntailed() has a 32-bit imul bug and would accept z = 0.
         String nonConstBinary = """
                 x -> integer
@@ -488,7 +488,7 @@ public class ProductDisjunctionBoundsTest {
 
     @Test(timeout = 60000)
     public void unmaterializableWideProductsThrowRangeErrorInsteadOfFalseUnsat() throws Exception {
-        // Compound expression x * x + 1 at +/-1e8 cannot be represented in Choco's 32-bit
+        // Compound expression x * x + 1 at +/-1e8 cannot be represented in Choco-solver's 32-bit
         // IntVar; must throw IntegerRangeException (allowing --backend auto to fall back to Z3).
         String addOnWideProduct = """
                 x -> integer

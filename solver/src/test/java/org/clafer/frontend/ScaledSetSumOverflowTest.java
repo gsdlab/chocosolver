@@ -24,7 +24,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 /**
- * Regression tests for #286: Choco integer overflow in scaled set sums, wide
+ * Regression tests for #286: Choco-solver integer overflow in scaled set sums, wide
  * domain sizes, and GlobalCardAnalyzer integer scope bounds.
  */
 public class ScaledSetSumOverflowTest {
@@ -154,7 +154,7 @@ public class ScaledSetSumOverflowTest {
                 () -> compileChoco(scaled, -400_000_000, 400_000_000, ClaferOption.Default));
 
         // Even without scaling, Item 3 at +/-4e8 has set-sum bounds [-1.2e9, 1.2e9] whose
-        // width (2.4e9) exceeds Choco's IntVar range limit; must fail with IntegerRangeException.
+        // width (2.4e9) exceeds Choco-solver's IntVar range limit; must fail with IntegerRangeException.
         String unscaled = """
                 Item 3
                   w -> integer
@@ -206,7 +206,7 @@ public class ScaledSetSumOverflowTest {
 
     @Test(timeout = 60000)
     public void representableWideScaledSetSumsSolveSoundly() throws Exception {
-        // Item 2 at +/-3e8: Item.w in [-6e8, 6e8] fits in Choco IntVar; 3 * Item.w in [-1.8e9, 1.8e9]
+        // Item 2 at +/-3e8: Item.w in [-6e8, 6e8] fits in Choco-solver IntVar; 3 * Item.w in [-1.8e9, 1.8e9]
         // fits in Domain but exceeds 32-bit IntAffineView/PropScalar range width (3.6e9).
         String twoItems = """
                 Item 2
@@ -305,8 +305,8 @@ public class ScaledSetSumOverflowTest {
 
     @Test(timeout = 60000)
     public void nonLinearUseOfTooWideScaledExprThrowsRangeError() throws Exception {
-        // (3 * Item.w) / 2 requires materializing 3 * Item.w as a Choco IntVar/view,
-        // whose range width 3.6e9 exceeds Choco's 32-bit IntAffineView limit.
+        // (3 * Item.w) / 2 requires materializing 3 * Item.w as a Choco-solver IntVar/view,
+        // whose range width 3.6e9 exceeds Choco-solver's 32-bit IntAffineView limit.
         String nonLinear = """
                 Item 2
                   w -> integer
@@ -331,7 +331,7 @@ public class ScaledSetSumOverflowTest {
         assertTrue("Expected SAT for Item 3 at +/-1e6", mediumSolver.find());
 
         // Blocking #2 from PR #291 review: normal-range scaled linear comparisons must fall through
-        // to the standard Choco lowering instead of eagerly calling compileLinearCompare.
+        // to the standard Choco-solver lowering instead of eagerly calling compileLinearCompare.
         String normalScaled = """
                 Item 1
                   w -> integer

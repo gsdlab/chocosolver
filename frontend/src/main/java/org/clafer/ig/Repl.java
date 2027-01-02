@@ -14,7 +14,7 @@ import org.clafer.ig.ClaferModel.Clafer;
 /**
  * The one loop of the solutions, whatever the backend: claferIG's
  * {@code CommandLine.hs}, with clafersg's commands. A solution is an instance
- * (Choco) or a trace (Alloy). The loop keeps the solutions shown, the most
+ * (Choco-solver) or a trace (Alloy). The loop keeps the solutions shown, the most
  * recent first, and their views: the full view or the diff view
  * ({@code d}), the saved files ({@code e}), the Graphviz graph
  * ({@code dot}) and the clafers found ({@code f}); the backend solves and

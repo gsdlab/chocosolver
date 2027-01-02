@@ -1,7 +1,7 @@
 # Clafer Java tools
 
 This bundle contains `claferc` (compiler), `clafersg` (solution generator with
-Choco, Alloy and Z3, the last two for static and temporal models), and `clafer-ls` (language server). It also includes
+Choco-solver, Alloy and Z3, the last two for static and temporal models), and `clafer-ls` (language server). It also includes
 the Alloy 6.2 validator and Ecore-to-Clafer converter. It contains no Haskell
 compiler or toolchain, and does not install a command named `clafer`.
 
@@ -81,7 +81,7 @@ can supply these files with `--dependencies-dir DIRECTORY`. Maven packages must
 already exist and match the current project version. The assembler includes only
 explicitly selected files, never the source checkout or the Haskell reference
 used by tests. Packaged Markdown guides (`README.md`, `clafersg-README.md`,
-`CHANGES.md`, `THIRD_PARTY.md`, `MIGRATING_TO_JAVA.md`, `z3/README.md`,
+`CHANGES.md`, `THIRD_PARTY.md`, `MIGRATING_TO_JAVA.md`,
 `lsp/README.md`, `docs/*.md`, and the user-facing `frontend/` specs) have their
 relative links updated for the bundle layout, with links to repository-only
 files rewritten to GitHub URLs at `--doc-ref` (defaulting to the Maven version
@@ -90,6 +90,11 @@ also bundles the file or folder SOURCE as DEST, a relative path in the bundle,
 e.g., `--add lib=libraries/` for native libraries; it may not replace a bundled
 file, and the manifest lists it. `make release` runs the assembler on an
 existing Maven build.
+
+The Z3 user guide is `docs/z3.md`; the developer encoding and conformance notes
+in `z3/README.md` stay online, with packaged links pinned to the release revision.
+For the website's next release entry, use `docs/z3.md` as the source of its `z3`
+manual. Existing versioned manuals retain their original pinned sources.
 
 Archives and their `.sha256` files are written under `target/release` (replacing
 earlier ones), alongside the `bundle` directory used by Docker. Each archive includes a manifest of its

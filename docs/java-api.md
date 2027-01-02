@@ -74,7 +74,7 @@ public static void main(String[] args) {
 }
 ```
 
-With full symmetry breaking (the default), Choco returns one representative of
+With full symmetry breaking (the default), Choco-solver returns one representative of
 each complete typed containment/reference graph when static reference ordering
 cannot eliminate every target-ID isomorphism, including cyclic references and
 multi-source references targeting interchangeable objects. This also applies to
@@ -184,4 +184,4 @@ public static void main(String[] args) {
 ```
 
 For programmatic access to the Z3 backend (`Z3Backend` / `Z3Options`), see the
-[Z3 backend guide](../z3/README.md).
+[Z3 backend guide](z3.md).

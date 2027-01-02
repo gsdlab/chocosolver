@@ -2,7 +2,7 @@
 <html lang="en">
 <head><title>org.clafer</title></head>
 <body>
-<p>The Java API of the Java tools of <a href="http://clafer.org">Clafer</a> 0.7.0:
+<p>The Java API of the Java tools of <a href="http://clafer.org">Clafer</a> 0.7.1:
 <a href="https://github.com/gsdlab/clafer-java">clafersg</a>, the Clafer solution generator (formerly chocosolver),
 <code>claferc</code>, the Clafer compiler in Java, and <code>clafer-ls</code>, the Clafer language server.</p>
 
@@ -28,7 +28,7 @@ reals, binary64 doubles and native strings, and Pareto optimization over integer
 <li><code>clafersg --backend alloy</code> also solves static models; <code>--alloy-solution</code> imports saved Alloy
 instances and traces.</li>
 </ul>
-<p>The Haskell <code>clafer</code> and <code>claferIG</code> 0.7.0 are still released, and <code>clafer</code> keeps
+<p>The Haskell <code>clafer</code> and <code>claferIG</code> 0.7.1 are still released, and <code>clafer</code> keeps
 <code>-m choco</code>. See the
 <a href="https://github.com/gsdlab/clafer-java/blob/master/MIGRATING_TO_JAVA.md">migration guide</a>.</p>
 
@@ -38,7 +38,7 @@ instances and traces.</li>
 <caption>Maven modules</caption>
 <tr><th>Artifact</th><th>Module</th><th>Contents</th></tr>
 <tr><td><code>org.clafer:clafersg</code></td><td><code>solver/</code></td>
-<td>the solver: the AST, the IR, the Choco compiler and the CLI</td></tr>
+<td>the solver: the AST, the IR, the Choco-solver compiler and the CLI</td></tr>
 <tr><td><code>org.clafer:clafer-frontend</code></td><td><code>frontend/</code></td>
 <td>the Java frontend: the parser of <code>.cfr</code> models, the explicit IR, and <code>claferc</code></td></tr>
 <tr><td><code>org.clafer:clafer-alloy</code></td><td><code>alloy/</code></td>
@@ -52,11 +52,11 @@ instances and traces.</li>
 &lt;dependency&gt;
     &lt;groupId&gt;org.clafer&lt;/groupId&gt;
     &lt;artifactId&gt;clafersg&lt;/artifactId&gt;
-    &lt;version&gt;0.7.0&lt;/version&gt;
+    &lt;version&gt;0.7.1&lt;/version&gt;
 &lt;/dependency&gt;
 </pre>
 
-<p><strong>Clafer Tools 0.7.0</strong></p>
+<p><strong>Clafer Tools 0.7.1</strong></p>
 <p>The binaries are on <a href="https://wiselab.uwaterloo.ca/clafer-tools-binary-distributions">Clafer Tools - Binary
 Distributions</a>. See the <a href="https://github.com/gsdlab/clafer-java/blob/master/README.md">README</a> and the
 <a href="https://github.com/gsdlab/clafer-java/blob/master/CHANGES.md">change log</a>.</p>

@@ -1,5 +1,5 @@
 #!/bin/sh
-# clafersg: the Clafer generator, instance generation and optimization with Choco, and the traces of a
+# clafersg: the Clafer generator, instance generation and optimization with Choco-solver, and the traces of a
 # temporal model with Alloy (clafersg.jar, next to this script, which works through symlinks).
 dir="$(dirname "$(readlink -f "$0")")"
 # Alloy's MiniSat prover and MiniSat built with optimization for this OS and CPU, each if it is

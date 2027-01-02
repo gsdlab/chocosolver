@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.function.UnaryOperator;
 
 /**
- * A solver of a model behind the solution loop ({@link Repl}): Choco for a
+ * A solver of a model behind the solution loop ({@link Repl}): Choco-solver for a
  * static model, whose solutions are instances, and Alloy for a temporal
  * model, whose solutions are traces. The loop keeps the solutions shown and
  * their views; the backend solves, and handles its own commands with its own

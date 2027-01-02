@@ -24,7 +24,7 @@ public class StringLiteralCliTest {
     private void assertValue(String backend, String source, String valueJson) throws Exception {
         Path dir = temporary.getRoot().toPath();
         Path model = Files.writeString(dir.resolve("model.cfr"), source);
-        // Choco's default alphabet is printable ASCII; admit newline for this test.
+        // Choco-solver's default alphabet is printable ASCII; admit newline for this test.
         Files.writeString(dir.resolve("model.cfr-scope"), "[{\"chars\":[1,255]}]");
         Path json = dir.resolve("instance.json"), log = dir.resolve("log.txt");
         var command = List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),

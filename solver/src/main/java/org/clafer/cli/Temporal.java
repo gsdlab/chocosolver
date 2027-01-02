@@ -46,7 +46,7 @@ final class Temporal {
 
     /**
      * The model, if it is a temporal {@code .cfr} model that the Java
-     * frontend reads: a model with errors or Choco escapes goes the static
+     * frontend reads: a model with errors or Choco-solver escapes goes the static
      * way, which reports them.
      */
     static Optional<ToIr.Result> read(File file, OptionSet options) {

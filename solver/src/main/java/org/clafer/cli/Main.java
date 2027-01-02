@@ -33,7 +33,7 @@ public class Main
                         "Import a saved Alloy XML solution using --file model.cfr, without solving.")
                     .withRequiredArg().ofType(File.class).describedAs("Alloy XML file");
                 accepts( "addtypes", "Add the super clafer of each clafer to the prettified output (the default output always has them)." );
-                accepts("backend", "Solver: auto (Choco for static, Z3 for real/double/bitvector, Alloy for temporal), choco, alloy, or z3.")
+                accepts("backend", "Solver: auto (Choco-solver for static, Z3 for real/double/bitvector, Alloy for temporal), choco, alloy, or z3.")
                     .withRequiredArg().defaultsTo("auto").describedAs("auto|choco|alloy|z3");
                 accepts( "dataFile", "Text file to store time (in seconds) to find each instance.").withRequiredArg()
                         .ofType( File.class ).describedAs("text file");
@@ -120,7 +120,7 @@ public class Main
         } catch (AstException | AnalysisException e) {
             String message = e.getMessage();
             System.err.println("clafersg: " + (message == null || message.isBlank()
-                    ? "Choco could not compile this model." : message));
+                    ? "Choco-solver could not compile this model." : message));
             System.exit(1);
         }
     }
@@ -270,7 +270,7 @@ public class Main
             return;
         }
         if (backend.equals("choco") && temporal.isPresent()) {
-            usageError("Choco does not solve temporal models; use --backend auto or alloy, or --backend z3");
+            usageError("Choco-solver does not solve temporal models; use --backend auto or alloy, or --backend z3");
             return;
         }
 
@@ -278,7 +278,7 @@ public class Main
         if (autoAlloy)
             System.out.println("Solving with Alloy (the model is temporal)...");
         else if (backend.equals("auto"))
-            System.out.println("Solving with Choco (the static model has no real or double values)...");
+            System.out.println("Solving with Choco-solver (the static model has no real or double values)...");
 
         String fileName = inputFile.toString();
         // a .cfr file that is not an explicit model is compiled first, by the Java frontend

@@ -64,16 +64,16 @@ public class Z3StaticConformanceTest {
         if (!choco.diagnostics().isEmpty()) assertTrue(choco.diagnostics().toString(),
                 choco.diagnostics().stream().allMatch(d -> d.message().contains("does not solve real")
                         || d.message().contains("does not solve double")));
-        assumeTrue("Choco does not implement real/double", choco.diagnostics().isEmpty());
+        assumeTrue("Choco-solver does not implement real/double", choco.diagnostics().isEmpty());
         var scopes = read.scopes().orElseThrow();
         var scope = ScopeFile.parse(scopes.scopeFile(), "conformance.cfr-scope").applyTo(Scope.builder().toScope(), choco.model());
-        trace("Choco feasibility");
+        trace("Choco-solver feasibility");
         boolean expected;
         try {
             var search = ClaferCompiler.compile(choco.model(), scope);
             search.limitTime(10000);
             expected = search.find();
-            assertFalse("Choco comparison was inconclusive", search.getInternalSolver().isStopCriterionMet());
+            assertFalse("Choco-solver comparison was inconclusive", search.getInternalSolver().isStopCriterionMet());
         } catch (InsufficientScopeException e) {
             expected = false;
         } catch (AstException e) {
@@ -94,7 +94,7 @@ public class Z3StaticConformanceTest {
                 var candidateScope = ScopeFile.parse(scopes.scopeFile(), "candidate.cfr-scope")
                         .applyTo(Scope.builder().toScope(), candidate.model());
                 boolean valid = validWitness(candidate.model(), candidateScope);
-                assertTrue("Decoded Z3 witness violates Choco constraints: " + solution, valid);
+                assertTrue("Decoded Z3 witness violates Choco-solver constraints: " + solution, valid);
             }
         }
     }

@@ -32,7 +32,7 @@ import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.*;
 
 /**
- * Regression tests for #346: Choco must honor explicit {@code --minint}/{@code --maxint}
+ * Regression tests for #346: Choco-solver must honor explicit {@code --minint}/{@code --maxint}
  * bounds (and explicit {@link Scope} endpoints) even when {@code PartialIntAnalyzer}
  * narrows a reference variable's domain from a direct constant equality or disjunction,
  * while preserving unspecified default endpoints and optional-clafer empty instances.
@@ -289,7 +289,7 @@ public class ExplicitIntRangeTest {
         assertTrue(cliMax.isIntHighExplicit());
         assertEquals(List.of(), collectSolutions(ClaferCompiler.compile(jf.getModel(), cliMax, ClaferOption.Default)));
 
-        // An explicit .cfr-scope file with {"int": [0, 7]} enforces both endpoints on Choco (matching Z3Cli).
+        // An explicit .cfr-scope file with {"int": [0, 7]} enforces both endpoints on Choco-solver (matching Z3Cli).
         File scopeFile = folder.newFile("explicit" + System.nanoTime() + ".cfr-scope");
         Files.writeString(scopeFile.toPath(), "[{\"int\": [0, 7]}]\n");
         assertEquals(List.of(), solveCliChoco("x -> integer\n[ x = 100 ]\n", "--scope-file", scopeFile.getPath()));

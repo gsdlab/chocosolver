@@ -53,7 +53,7 @@ public class AutoIntegerRangeTest {
         assertFalse(choco.err(), choco.err().contains("Falling back"));
         var search = run(model(22), "", "--search", "PreferSmallerInstances");
         assertEquals(search.toString(), 1, search.code());
-        assertTrue(search.err(), search.err().contains("--search configures Choco"));
+        assertTrue(search.err(), search.err().contains("--search configures Choco-solver"));
         assertFalse(search.out(), search.out().contains("Generated"));
     }
 
@@ -61,7 +61,7 @@ public class AutoIntegerRangeTest {
         var optimal = run(model(22) + "<< maximize x >>\n", "", "--moo");
         assertEquals(optimal.toString(), 0, optimal.code());
         assertTrue(optimal.out(), optimal.out().contains("Generated 1 Pareto-optimal instance(s)"));
-        // --moo prints Choco's text whichever backend optimizes
+        // --moo prints Choco-solver's text whichever backend optimizes
         assertTrue(optimal.out(), optimal.out().contains("x -> int = 2 \n"));
         var assertions = run(model(22) + "assert [ x = 1 ]\nassert [ x >= 1 ]\n", "", "-v");
         assertEquals(assertions.toString(), 0, assertions.code());

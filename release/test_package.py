@@ -171,7 +171,7 @@ class PackageFailures(unittest.TestCase):
         (root / 'release').mkdir()
         (root / 'release/dependencies.json').write_text('{}')
         for doc in ('LICENSE', 'CHANGES.md', 'README.md', 'release/README.md', 'release/THIRD_PARTY.md',
-                    'release/ECORE-LICENSE', 'MIGRATING_TO_JAVA.md', 'z3/README.md', 'lsp/README.md',
+                    'release/ECORE-LICENSE', 'MIGRATING_TO_JAVA.md', 'docs/z3.md', 'lsp/README.md',
                     'solver/src/main/resources/META-INF/licenses/dk.brics.automaton-LICENSE.txt',
                     'frontend/CLI_COMPATIBILITY.md', 'frontend/INDEXED_SEQUENCES.md',
                     'frontend/TEMPORAL_SEMANTICS.md', 'docs/cli.md', 'docs/language-and-backends.md'):
@@ -217,7 +217,7 @@ class PackageFailures(unittest.TestCase):
                              sorted(p.name for p in output.iterdir() if p.is_file()))
             added = {'lib/linux-x86_64/libminisatprover.so', 'lib/windows-x86_64/minisatprover.dll', 'doc/notes.txt'}
             bundled_docs = {
-                'README.md', 'clafersg-README.md', 'MIGRATING_TO_JAVA.md', 'z3/README.md',
+                'README.md', 'clafersg-README.md', 'MIGRATING_TO_JAVA.md', 'docs/z3.md',
                 'lsp/README.md', 'docs/cli.md', 'docs/language-and-backends.md',
                 'frontend/CLI_COMPATIBILITY.md', 'frontend/INDEXED_SEQUENCES.md',
                 'frontend/TEMPORAL_SEMANTICS.md',
@@ -228,7 +228,7 @@ class PackageFailures(unittest.TestCase):
                 names = archive.getnames()
                 self.assertEqual(0o644, archive.getmember('clafer-tools-1.2.3/lib/linux-x86_64/libminisatprover.so').mode)
                 self.assertEqual(0o644, archive.getmember('clafer-tools-1.2.3/docs/cli.md').mode)
-                self.assertEqual(0o644, archive.getmember('clafer-tools-1.2.3/z3/README.md').mode)
+                self.assertEqual(0o644, archive.getmember('clafer-tools-1.2.3/docs/z3.md').mode)
                 self.assertEqual(0o644, archive.getmember('clafer-tools-1.2.3/MIGRATING_TO_JAVA.md').mode)
                 self.assertEqual(0o644, archive.getmember('clafer-tools-1.2.3/frontend/INDEXED_SEQUENCES.md').mode)
                 self.assertEqual(0o644, archive.getmember('clafer-tools-1.2.3/lsp/README.md').mode)
@@ -248,7 +248,7 @@ class PackageFailures(unittest.TestCase):
 
     def test_added_files_cannot_replace_bundled_files(self):
         for destination in ('clafersg.jar', 'manifest.json', 'clafersg/extra', 'docs/cli.md',
-                            'lsp/README.md', 'z3/README.md', 'MIGRATING_TO_JAVA.md',
+                            'lsp/README.md', 'docs/z3.md', 'MIGRATING_TO_JAVA.md',
                             'frontend/INDEXED_SEQUENCES.md'):
             with self.subTest(destination=destination), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
@@ -281,7 +281,7 @@ class DocumentationPackaging(unittest.TestCase):
                 encoding='utf-8',
             )
             (root / 'MIGRATING_TO_JAVA.md').write_text(
-                '# Migration\n\n## Steps\n\nSee [release](release/README.md#integration) and [Z3](z3/README.md).\n',
+                '# Migration\n\n## Steps\n\nSee [release](release/README.md#integration) and [Z3](docs/z3.md).\n',
                 encoding='utf-8',
             )
             (root / 'README.md').write_text(
@@ -300,7 +300,7 @@ class DocumentationPackaging(unittest.TestCase):
                 encoding='utf-8',
             )
             (root / 'docs/cli.md').write_text(
-                '# CLI\n\n## Usage\n\nSee [main](../README.md#root) and [Z3](../z3/README.md).\n',
+                '# CLI\n\n## Usage\n\nSee [main](../README.md#root) and [Z3](z3.md).\n',
                 encoding='utf-8',
             )
             (root / 'CHANGES.md').write_text(
@@ -319,7 +319,7 @@ class DocumentationPackaging(unittest.TestCase):
 
             migrating = (bundle / 'MIGRATING_TO_JAVA.md').read_text(encoding='utf-8')
             self.assertIn('[release](README.md#integration)', migrating)
-            self.assertIn('[Z3](z3/README.md)', migrating)
+            self.assertIn('[Z3](docs/z3.md)', migrating)
 
             root_readme = (bundle / 'clafersg-README.md').read_text(encoding='utf-8')
             self.assertIn('[release](README.md)', root_readme)
@@ -355,7 +355,7 @@ class DocumentationPackaging(unittest.TestCase):
     def test_broken_local_and_cross_file_anchors_fail_assembly(self):
         for label, content in (
             ('same-file', '# CLI\n\nSee [missing](#no-such-heading).\n'),
-            ('cross-file', '# CLI\n\nSee [missing](../z3/README.md#no-such-heading).\n'),
+            ('cross-file', '# CLI\n\nSee [missing](z3.md#no-such-heading).\n'),
             ('current-changes', '# chocosolver version 1.2.3, Unreleased\n\n* [bad](docs/cli.md#missing)\n'),
         ):
             with self.subTest(label=label), tempfile.TemporaryDirectory() as temporary:
@@ -393,7 +393,7 @@ class DocumentationPackaging(unittest.TestCase):
 
             for expected in (
                 'README.md', 'clafersg-README.md', 'CHANGES.md', 'LICENSE', 'ECORE-LICENSE', 'AUTOMATON-LICENSE',
-                'THIRD_PARTY.md', 'MIGRATING_TO_JAVA.md', 'z3/README.md', 'lsp/README.md',
+                'THIRD_PARTY.md', 'MIGRATING_TO_JAVA.md', 'docs/z3.md', 'lsp/README.md',
                 'frontend/CLI_COMPATIBILITY.md', 'frontend/INDEXED_SEQUENCES.md',
                 'frontend/TEMPORAL_SEMANTICS.md', 'docs/cli.md', 'docs/java-api.md',
                 'docs/language-and-backends.md', 'docs/web-backends.md',
@@ -401,18 +401,25 @@ class DocumentationPackaging(unittest.TestCase):
                 self.assertTrue((staging / expected).is_file(), f'Missing packaged doc: {expected}')
 
             clafersg_readme = (staging / 'clafersg-README.md').read_text(encoding='utf-8')
-            self.assertIn('(z3/README.md)', clafersg_readme)
+            self.assertIn('(docs/z3.md)', clafersg_readme)
             self.assertIn('(MIGRATING_TO_JAVA.md)', clafersg_readme)
             self.assertIn('(frontend/INDEXED_SEQUENCES.md)', clafersg_readme)
             self.assertIn('(README.md)', clafersg_readme)
             self.assertNotIn('(release/README.md)', clafersg_readme)
             self.assertIn(f'({REPO_URL}/blob/{version}/examples/migration/README.md)', clafersg_readme)
 
-            z3_readme = (staging / 'z3/README.md').read_text(encoding='utf-8')
+            z3_guide = (staging / 'docs/z3.md').read_text(encoding='utf-8')
             self.assertIn(
                 f'({REPO_URL}/blob/{version}/frontend/src/main/java/org/clafer/alloy/AlloyInput.java)',
-                z3_readme,
+                z3_guide,
             )
+
+            self.assertFalse((staging / 'z3/README.md').exists())
+            self.assertIn(
+                f'({REPO_URL}/blob/{version}/z3/README.md#temporal-verification-algorithms)',
+                z3_guide,
+            )
+            self.assertIn('(cli.md)', z3_guide)
 
             migrating = (staging / 'MIGRATING_TO_JAVA.md').read_text(encoding='utf-8')
             self.assertIn('(README.md#integration-with-the-projects-that-use-the-tools)', migrating)

@@ -39,7 +39,7 @@ public class JavascriptFile {
         this.hasChocoEscapes = hasChocoEscapes;
     }
 
-    /** Whether native Choco escapes changed this model, so another backend cannot silently replace it. */
+    /** Whether native Choco-solver escapes changed this model, so another backend cannot silently replace it. */
     public boolean hasChocoEscapes() { return hasChocoEscapes; }
 
     public AstModel getModel() {

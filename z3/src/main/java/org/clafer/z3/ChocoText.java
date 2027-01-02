@@ -9,8 +9,8 @@ import org.clafer.ig.ClaferModel.*;
 import org.clafer.ig.JsonGenerator;
 
 /**
- * The text of a Z3 instance as Choco prints it ({@code Utils.printClafer}), for {@code --moo}, whose
- * readers (ClaferMooVisualizer) parse Choco's text: each instance is named by the UID of its clafer and,
+ * The text of a Z3 instance as Choco-solver prints it ({@code Utils.printClafer}), for {@code --moo}, whose
+ * readers (ClaferMooVisualizer) parse Choco-solver's text: each instance is named by the UID of its clafer and,
  * after the first one, by {@code $n}, its number among the instances of that clafer from 0; it has
  * {@code : Super} when its clafer has a super clafer, and {@code -> type = value} when it has a value,
  * e.g. {@code Bike__weight -> real = 11.0}. The type is {@code int}, {@code decimal}, {@code real},
@@ -71,7 +71,7 @@ final class ChocoText {
             case StringValue s -> "string";
             case BitVecValue bv -> BitVec.typeName(bv.width());
             case AliasValue a -> {
-                // the clafer's own reference or the one it inherits, as Choco's getInheritedRef
+                // the clafer's own reference or the one it inherits, as Choco-solver's getInheritedRef
                 for (String uid = c.uid(); uid != null; ) {
                     JsonGenerator.Info info = infos.get(uid);
                     if (info == null) break;

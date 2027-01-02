@@ -2,7 +2,7 @@
 
 The Clafer web tools pass `.cfr` source directly to `clafersg` (no `-m choco`
 export required; see [MIGRATING_TO_JAVA.md](../MIGRATING_TO_JAVA.md) and the
-[Choco export consumer audit](../frontend/CHOCO_EXPORT_AUDIT.md)).
+[Choco-solver export consumer audit](../frontend/CHOCO_EXPORT_AUDIT.md)).
 
 Backend settings live in `<host-tool-path>/Server/Backends/backends.json`.
 
@@ -15,8 +15,8 @@ Example configuration for [ClaferIDE](https://github.com/gsdlab/ClaferIDE):
     "backends": [
         {
             "id": "chocoIG",
-            "label": "Choco-based (IG + MOO)",
-            "tooltip": "An instance generator and multi-objective optimizer based on Choco 6 solver library",
+            "label": "Choco-solver-based (IG + MOO)",
+            "tooltip": "An instance generator and multi-objective optimizer based on the Choco-solver 6 library",
             "accepted_format": "clafer_source",
             "tool": "java",
             "tool_args": ["-jar", "/home/<user>/bin/clafersg.jar", "--file=$filepath$", "--repl", "--prettify"],
@@ -51,8 +51,8 @@ Example configuration for [ClaferMooVisualizer](https://github.com/gsdlab/Clafer
     "backends": [
         {
             "id": "choco_moo",
-            "label": "Choco-based (MOO with magnifier)",
-            "tooltip": "A multi-objective optimizer based on Choco 6 solver library",
+            "label": "Choco-solver-based (MOO with magnifier)",
+            "tooltip": "A multi-objective optimizer based on the Choco-solver 6 library",
             "accepted_format": "clafer_source",
             "tool": "java",
             "tool_args": ["-jar", "/home/<user>/bin/clafersg.jar", "--file=$filepath$", "--moo"],
@@ -75,8 +75,8 @@ Example configuration for [ClaferConfigurator](https://github.com/gsdlab/ClaferC
     "backends": [
         {
             "id": "chocoIG",
-            "label": "Choco-based (IG + MOO)",
-            "tooltip": "An instance generator based on Choco 6 solver library",
+            "label": "Choco-solver-based (IG + MOO)",
+            "tooltip": "An instance generator based on the Choco-solver 6 library",
             "accepted_format": "clafer_source",
             "tool": "java",
             "tool_args": ["-jar", "/home/<user>/bin/clafersg.jar", "--file=$filepath$", "--repl"],

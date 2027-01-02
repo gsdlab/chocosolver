@@ -97,7 +97,7 @@ public class CombinedOutputsTest {
         String input = "//# OPTIONS -m choco\nA\n";
         Run run = run(input, stub.toString(), "-s");
         assertEquals(run.out(), 1, run.code());
-        assertTrue(run.out(), run.out().contains("Choco JavaScript export (-m choco) has been retired"));
+        assertTrue(run.out(), run.out().contains("Choco-solver JavaScript export (-m choco) has been retired"));
         assertFalse(run.out().contains(input));
     }
     @Test public void stdinCoreProvenanceWorksAndMetadataRequiresAnInputFile() {

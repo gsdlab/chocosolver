@@ -110,7 +110,7 @@ complete fronts or absence of performance regressions on those workloads.
 
 ## SAT/SMT by Example checks
 
-A targeted Choco run of the
+A targeted Choco-solver run of the
 [SAT/SMT by Example harness](https://github.com/kbak/ClaferCaseStudies/tree/26632a912d3035be320cacde24647df2123fec67/PlainClafer/SatSmtByExample)
 passes on both dependency versions. The selection covers subset sums, Sudoku,
 menu ordering, workshop production, queens, assignment, vessel dimensions,

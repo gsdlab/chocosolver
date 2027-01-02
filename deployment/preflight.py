@@ -188,7 +188,7 @@ class Audit:
                 retired = bool(mode)
             if retired:
                 self.add('blocker', 'retired-output', source, f'{location}[{i}]', 'The compiler arguments request a retired output mode.',
-                         'Remove Choco JavaScript export and solve .cfr directly with clafersg; replace AlloyLtl with alloy. Preserve existing .js input files.')
+                         'Remove Choco-solver JavaScript export and solve .cfr directly with clafersg; replace AlloyLtl with alloy. Preserve existing .js input files.')
             if arg.split('=', 1)[0] == '--haskell-frontend':
                 self.add('blocker', 'retired-frontend', source, f'{location}[{i}]', 'The solver arguments explicitly select Haskell.', 'Remove --haskell-frontend and use the native Java frontend.')
 
@@ -247,7 +247,7 @@ class Audit:
                     self.add('blocker', 'legacy-compiler', source, location + '.tool', 'This backend selects the Haskell compiler.',
                              'After installing the migrated consumer, select the reviewed Java tool.')
                 if entry.get('accepted_format') == 'choco':
-                    self.add('blocker', 'export-consumer', source, location + '.accepted_format', 'This backend consumes generated Choco JavaScript.',
+                    self.add('blocker', 'export-consumer', source, location + '.accepted_format', 'This backend consumes generated Choco-solver JavaScript.',
                              'Install the reviewed source-input consumer migration before removing the exporter.')
                 if 'tool_args' in entry:
                     self.arguments(entry['tool_args'], source, location + '.tool_args')

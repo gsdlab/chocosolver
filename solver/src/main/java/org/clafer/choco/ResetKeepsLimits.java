@@ -8,13 +8,13 @@ import org.chocosolver.util.criteria.Criterion;
 
 /**
  * Stop criteria, for example a time limit, that survive {@link #reset(Solver)}.
- * Choco's reset removes them, but the solvers in Clafer reset the search to
- * find further solutions under the same limits. Choco's solver is final, so
+ * Choco-solver's reset removes them, but the solvers in Clafer reset the search to
+ * find further solutions under the same limits. Choco-solver's solver is final, so
  * the limits are kept in a hook of its model and the solvers in Clafer reset
  * through {@link #reset(Solver)} instead of {@link Solver#reset()}.
  *
  * A time limit is a deadline: it counts from the call to
- * {@link #limitTime(Solver, long)}, not from the last reset, because Choco
+ * {@link #limitTime(Solver, long)}, not from the last reset, because Choco-solver
  * restarts its clock on reset.
  *
  * @author Michał Antkiewicz

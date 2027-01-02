@@ -24,7 +24,7 @@ import static org.junit.Assert.*;
  * Regression tests for #323: a quantified, let-bound, or comprehension local with
  * the same name as a child clafer must not capture the child relation on the
  * right-hand side of a join or inside relational operators (closure/inverse/rclosure)
- * in Z3, Alloy, or Choco.
+ * in Z3, Alloy, or Choco-solver.
  */
 public class LocalJoinShadowingTest {
 
@@ -420,13 +420,13 @@ public class LocalJoinShadowingTest {
         for (String[] pair : pairs) {
             String shadowed = pair[0];
             String renamed = pair[1];
-            assertEquals("Choco mismatch:\n" + shadowed, countChoco(renamed), countChoco(shadowed));
+            assertEquals("Choco-solver mismatch:\n" + shadowed, countChoco(renamed), countChoco(shadowed));
             assertEquals("Z3 mismatch:\n" + shadowed, countZ3(renamed), countZ3(shadowed));
             assertEquals("Alloy mismatch:\n" + shadowed, countAlloy(renamed), countAlloy(shadowed));
         }
 
         // Plain-set <: / :> outside relational context must still swap locals in Z3 symmetry check
-        // (Choco rejects unary <: / :>, so verify Z3 and Alloy).
+        // (Choco-solver rejects unary <: / :>, so verify Z3 and Alloy).
         String[][] plainSetPairs = {
             {
                 """

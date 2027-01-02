@@ -94,9 +94,9 @@ import org.clafer.choco.constraint.propagator.PropUtil;
 import org.clafer.common.Util;
 
 /**
- * Custom Choco constraints. Designed for Clafer. Note that these constraints
+ * Custom Choco-solver constraints. Designed for Clafer. Note that these constraints
  * requires that the envelope and kernel to be in sorted order from lowest to
- * highest, which is not explicitly enforced by Choco.
+ * highest, which is not explicitly enforced by Choco-solver.
  *
  * @author jimmy
  */
@@ -606,7 +606,7 @@ public class Constraints {
      * already enforced elsewhere.
      * </p>
      * <p>
-     * More * efficient than the standard operation in the Choco library when
+     * More * efficient than the standard operation in the Choco-solver library when
      * the cardinality is bounded to be relatively small.
      * </p>
      * <p>
@@ -622,7 +622,7 @@ public class Constraints {
      * be 2. In general, the cardinality is bounded by the scope of Age,
      * although often times the analysis will find a tighter bound. Once the
      * first integer x is selected for the set, the second integer 1000 - x is
-     * already determined due to cardinality = 2. Since the Choco library's
+     * already determined due to cardinality = 2. Since the Choco-solver library's
      * setSum constraint is not given the cardinality, it cannot make this
      * deduction.
      * </p>

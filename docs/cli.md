@@ -9,7 +9,7 @@ temporal Clafer models (`.cfr`), explicit models, and legacy JavaScript models
 `clafersg` operates in one of five modes:
 
 * **Batch instance generation (default)** — enumerates solutions up to `-n` (selected when none of `-v`, `--z3-check-feasibility`, and `--repl` are given and the model does not contain optimization objectives).
-* **Multi-objective optimization (`--moo`)** — computes Pareto-optimal solutions (both Choco and static Z3 optimize automatically whenever a model has objectives; `--moo` selects MOO output formatting, and temporal Z3 objectives require `--z3-temporal-objectives`).
+* **Multi-objective optimization (`--moo`)** — computes Pareto-optimal solutions (both Choco-solver and static Z3 optimize automatically whenever a model has objectives; `--moo` selects MOO output formatting, and temporal Z3 objectives require `--z3-temporal-objectives`).
 * **Validation (`-v`)** — checks all assertions in the model. Add `--exit-code` to return `0` if all assertions hold/are proved, `2` if any fails or is undefined, `3` if inconclusive (e.g., k-induction), and `1` on errors.
 * **Unbounded Z3 temporal feasibility (`--z3-check-feasibility [MAX_K]`)** — checks whether an infinite temporal trace exists up to depth `MAX_K` (default `20`; requires `--backend z3`) without checking assertions. Add `--exit-code` to return `0` for `HAS_RUN`, `2` for `NO_RUN`, `3` for `UNKNOWN`, and `1` on errors.
 * **Interactive REPL (`--repl`)** — steps through instances or traces interactively, adjusts scopes, checks assertions, runs k-induction / feasibility checks, and computes unsat cores.
@@ -44,7 +44,7 @@ Run `clafersg --help` for full option descriptions and defaults.
 | `--decimal-digits <N>` | Override the model's decimal scale (fractional digits) |
 | `-b`, `--bitwidth <N>` | Initial Alloy integer bitwidth (`4..30`, default `4`) |
 | `--tl <N>` | Maximum trace length for Alloy or Z3 temporal models (default: model value or `10`) |
-| `--search <strategy>` | Choco search strategy: `PreferSmallerInstances`, `PreferLargerInstances`, or `Random` |
+| `--search <strategy>` | Choco-solver search strategy: `PreferSmallerInstances`, `PreferLargerInstances`, or `Random` |
 
 ### Z3-specific options
 
@@ -81,13 +81,13 @@ Run `clafersg --help` for full option descriptions and defaults.
 `clafersg` integrates three solvers in the same JVM:
 
 * **`auto` (default):**
-  * **Choco** for static models without `real`, `double`, or `bv<N>`.
+  * **Choco-solver** for static models without `real`, `double`, or `bv<N>`.
   * **Z3** for static models using `real` or `double`, and for static or temporal models using fixed-width bitvectors (`bv<N>`).
   * **Alloy** for other temporal models.
-  * When `auto` picks a backend, it announces its choice (an explicit `--backend` is not announced). If Choco rejects a Java-loaded `.cfr` model because an addition exceeds Choco's 32-bit range, `auto` retries with Z3 (announcing the switch on stderr) while preserving Choco's effective integer reference bounds (including the lower bound inferred from `--maxint`). This retry supports objectives, assertions, saved instances, and REPL startup; an active REPL keeps its backend. Explicit `--backend choco`, `.js` input, and models with Choco escapes keep the range error, and Choco-only `--search` options are rejected if a switch to Z3 is required.
+  * When `auto` picks a backend, it announces its choice (an explicit `--backend` is not announced). If Choco-solver rejects a Java-loaded `.cfr` model because an addition exceeds Choco-solver's 32-bit range, `auto` retries with Z3 (announcing the switch on stderr) while preserving Choco-solver's effective integer reference bounds (including the lower bound inferred from `--maxint`). This retry supports objectives, assertions, saved instances, and REPL startup; an active REPL keeps its backend. Explicit `--backend choco`, `.js` input, and models with Choco-solver escapes keep the range error, and Choco-solver-only `--search` options are rejected if a switch to Z3 is required.
 * **`choco`:** Static models only. Prints a hint to use Z3 if a static model fails solely due to unsupported `real`/`double`/`bv<N>` types.
-* **`alloy`:** Static and temporal rich `.cfr` models (including assertions, `--all`, JSON/DOT, and REPL) via Alloy 6.2.0. Uses bounded signed bitwidth arithmetic and does not optimize objectives or execute Choco escapes. Passing `-b`/`--bitwidth` does not switch a static model away from its default backend; pass `--backend alloy` explicitly.
-* **`z3`:** Static and temporal models with unbounded integers, exact reals, binary64 doubles, native strings, fixed-width bitvectors (`bv<N>`), Pareto optimization, unbounded temporal feasibility, and unbounded k-induction. Temporal objectives require `--z3-temporal-objectives initial` or `--z3-temporal-objectives worst`. See the [Z3 backend guide](../z3/README.md) for full details.
+* **`alloy`:** Static and temporal rich `.cfr` models (including assertions, `--all`, JSON/DOT, and REPL) via Alloy 6.2.0. Uses bounded signed bitwidth arithmetic and does not optimize objectives or execute Choco-solver escapes. Passing `-b`/`--bitwidth` does not switch a static model away from its default backend; pass `--backend alloy` explicitly.
+* **`z3`:** Static and temporal models with unbounded integers, exact reals, binary64 doubles, native strings, fixed-width bitvectors (`bv<N>`), Pareto optimization, unbounded temporal feasibility, and unbounded k-induction. Temporal objectives require `--z3-temporal-objectives initial` or `--z3-temporal-objectives worst`. See the [Z3 backend guide](z3.md) for full details.
 
 Temporal models accept `--scope`, `--maxint`, and `--minint` just like static
 ones. `--useuids`, `--json`, `--all`, `--savedir`, and `--dot` work for both
@@ -101,9 +101,9 @@ clafersg --backend z3 --file model.cfr --repl
 clafersg --backend z3 --file model.cfr -v
 ```
 
-> **Comparing backends:** Choco defaults to `-128..127` for integer references, whereas explicit `--backend z3` leaves omitted endpoints unbounded. Pass explicit `--minint` and `--maxint` bounds when comparing results or Pareto fronts across backends. See [Language & Backend Semantics](language-and-backends.md#integer-bounds-and-overflow) and the [backend benchmark suite](../solver/src/test/benchmark/backends/README.md).
+> **Comparing backends:** Choco-solver defaults to `-128..127` for integer references, whereas explicit `--backend z3` leaves omitted endpoints unbounded. Pass explicit `--minint` and `--maxint` bounds when comparing results or Pareto fronts across backends. See [Language & Backend Semantics](language-and-backends.md#integer-bounds-and-overflow) and the [backend benchmark suite](../solver/src/test/benchmark/backends/README.md).
 
-Choco resolves integer bounds from `//# OPTIONS`, then the `.cfr-scope` file, then the command line, before checking whether the range is empty. A CLI bound replaces only that endpoint; an explicit opposite endpoint from the source or scope file is preserved. When the lower endpoint is implicit, `--maxint N` uses `-(N + 1)` as its lower default. For example, source `--minint=200` can be completed by CLI `--maxint 300`; without a compatible upper bound, Choco asks for one instead of printing a stack trace.
+Choco-solver resolves integer bounds from `//# OPTIONS`, then the `.cfr-scope` file, then the command line, before checking whether the range is empty. A CLI bound replaces only that endpoint; an explicit opposite endpoint from the source or scope file is preserved. When the lower endpoint is implicit, `--maxint N` uses `-(N + 1)` as its lower default. For example, source `--minint=200` can be completed by CLI `--maxint 300`; without a compatible upper bound, Choco-solver asks for one instead of printing a stack trace.
 
 ## Instance Names and JSON Compatibility
 
@@ -135,7 +135,7 @@ alongside the existing `ident`, `super`, `reference`, `cardMin`, `cardMax`,
 Object-reference `value` equals the target node's `uid`. Consumers must use
 `declarationUid` for feature/objective/type lookup rather than stripping `$n`
 from instance names. Format 2 emits decimal values uniformly as JSON numbers
-across Choco and Z3 (for example `"value":2.5`; format 1 emitted Choco decimals
+across Choco-solver and Z3 (for example `"value":2.5`; format 1 emitted Choco-solver decimals
 as strings); integer, string, double, real (`{"type":"real","exact":...}`), and
 bitvector (`{"type":"bv",...}`) JSON representations are unchanged.
 Use `--moo --json` for machine consumption and new variant uploads. The coordinated
@@ -151,13 +151,13 @@ formal proof of the Java serializer or change solver semantics.
 ## Compilation, Imports, and Explicit Models
 
 * **Direct `.cfr` compilation:** `.cfr` inputs are compiled in-process by the Java frontend without generating an intermediate `.js` file. Diagnostics report source positions (`model.cfr:3:6: ...`) and are final — `clafersg` never falls back to Haskell (`--haskell-frontend` returns a migration error; see [MIGRATING_TO_JAVA.md](../MIGRATING_TO_JAVA.md)). Existing `.js` files still run via `--file model.js`.
-* **Source compiler flags:** `-i`, `-l`, `-c`, `-f`, and `--ss` apply across Choco, Alloy, and Z3 (including REPL reloads and instance metadata). They require rich `.cfr` input and cannot be combined with `.js` files or `--explicit`. See [frontend/CLI_COMPATIBILITY.md](../frontend/CLI_COMPATIBILITY.md) for compiler flag details.
+* **Source compiler flags:** `-i`, `-l`, `-c`, `-f`, and `--ss` apply across Choco-solver, Alloy, and Z3 (including REPL reloads and instance metadata). They require rich `.cfr` input and cannot be combined with `.js` files or `--explicit`. See [frontend/CLI_COMPATIBILITY.md](../frontend/CLI_COMPATIBILITY.md) for compiler flag details.
 * **Multi-file models:** Models can import other files via `//# OPTIONS --import ...` or `--import <file|URL>` on the command line (see [Models in several files](https://github.com/gsdlab/clafer#models-in-several-files)). Compiler errors identify the originating file.
 * **Explicit models:** Static rich explicit (`claferc -m clafer --meta-data model.cfr`, which writes `model.des.cfr` and `model.des.cfr-scope`) and core explicit (`claferc -m clafer --core --meta-data model.cfr`) models are read directly without running the full resolver (`ToCore` lowers rich explicit models to core). In an explicit model, nothing is left implicit: every name is a UID, every cardinality and group cardinality, `this`, `parent`, and `dref` are written out, and nesting uses braces. Line 1 carries `//# OPTIONS --explicit` (which for the Clafer compiler means `-f -k -l --ss=none`, allowing any filename; pass `--explicit` for files without that line). `clafersg` yields the same instances for the explicit model and its scope file as for `model.cfr`, and reports errors in an edited explicit model at its own source positions (e.g., `model.des.cfr:3:5: ...`). See [Clafer's rich and core explicit models](https://github.com/gsdlab/clafer/blob/master/doc/rich-and-core-explicit.md).
 
 ## Scopes and `.cfr-scope` Files
 
-The compiler infers a scope for each clafer from its multiplicities. On Choco and Z3, `--scope N` only supplies a fallback default for declarations without an inferred or explicit scope — it does **not** override compiler-inferred scopes (for example, `A 3` still has scope 3 under `--scope 2`). To override a specific clafer's scope, use a `.cfr-scope` file or the REPL's `s <UID> <N>` command.
+The compiler infers a scope for each clafer from its multiplicities. On Choco-solver and Z3, `--scope N` only supplies a fallback default for declarations without an inferred or explicit scope — it does **not** override compiler-inferred scopes (for example, `A 3` still has scope 3 under `--scope 2`). To override a specific clafer's scope, use a `.cfr-scope` file or the REPL's `s <UID> <N>` command.
 
 Place `<model>.cfr-scope` beside the model (or pass `--scope-file <file>`):
 
@@ -173,10 +173,10 @@ Place `<model>.cfr-scope` beside the model (or pass `--scope-file <file>`):
 * `clafersg` prints `Using the scopes from <file>` when applying a scope file; referencing an unknown clafer name is an error.
 * Reducing scopes can speed up solving, but too-small scopes exclude valid instances — verify results against the inferred scopes when completeness matters.
 
-## Choco Escapes
+## Choco-solver Escapes
 
-Certain low-level solver API features (such as direct Choco-specific constraints)
-can be embedded in Choco escape blocks:
+Certain low-level solver API features (such as direct Choco-solver-specific constraints)
+can be embedded in Choco-solver escape blocks:
 
 ```clafer
 [choco|

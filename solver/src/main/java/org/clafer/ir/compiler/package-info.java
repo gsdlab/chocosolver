@@ -1,5 +1,5 @@
 /**
- * This package provides a compiler to translate IR to Choco.
+ * This package provides a compiler to translate IR to Choco-solver.
  * 
  * @author jimmy
  */

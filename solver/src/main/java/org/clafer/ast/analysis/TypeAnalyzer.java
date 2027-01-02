@@ -133,9 +133,9 @@ import org.clafer.scope.Scope;
  * that evaluates to {C0, D0}. Unfortunately, C0 is stored as 0 for the type C
  * and D0 is also stored as 0 for the type D. The way the solver does it is to
  * upcast both C0 and D0 to the type B, where C0 = B0 and D0 = B1 so the set
- * {C0, D0} can be stored as {B0, B1}, ie. {0, 1} in Choco.
+ * {C0, D0} can be stored as {B0, B1}, ie. {0, 1} in Choco-solver.
  * {@link Type#getCommonSupertype()} of each expression is the type used for
- * representing the set in Choco.
+ * representing the set in Choco-solver.
  * </p>
  * <p>
  * Even though the expressions are stored as the common supertype, it is

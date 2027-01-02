@@ -139,7 +139,7 @@ public final class AlloyBackend implements Backend {
             if (token.kind() == org.clafer.frontend.TokenKind.ESCAPE && token.text().startsWith("[choco|")) {
                 var position = nextIr.files().position(token.span().line());
                 throw new IllegalArgumentException(position.path() + ":" + position.line() + ":"
-                        + token.span().column() + ": the Alloy backend cannot execute Choco escapes; use --backend choco");
+                        + token.span().column() + ": the Alloy backend cannot execute Choco-solver escapes; use --backend choco");
             }
         }
         int nextMaxTraceLength = nextIr.model().options().traceLength().orElse(10);
@@ -1049,7 +1049,7 @@ public final class AlloyBackend implements Backend {
             }
             case "U", "minUnsat", "p", "prettify", "x", "maximize", "z", "minimize", "t", "stats",
                     "O", "Options", "g", "strategy", "o", "optimizations", "B", "symmetryBreaking" ->
-                io.out().println("The command '" + name + "' is for static models, which Choco solves.");
+                io.out().println("The command '" + name + "' is for static models, which Choco-solver solves.");
             default -> {
                 return false;
             }

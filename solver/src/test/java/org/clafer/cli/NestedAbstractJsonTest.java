@@ -14,7 +14,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.*;
 
-/** Regressions for Choco JSON and instance naming with nested abstract clafers (#381). */
+/** Regressions for Choco-solver JSON and instance naming with nested abstract clafers (#381). */
 public class NestedAbstractJsonTest {
 
     @Rule
@@ -141,7 +141,7 @@ public class NestedAbstractJsonTest {
             List<String> chocoJson = jsonLines(runChoco(model, "--json", "-n", "5"));
             List<String> z3Json = jsonLines(runZ3(model, "--json", "-n", "5"));
             assertFalse("Expected at least one JSON instance for:\n" + src, chocoJson.isEmpty());
-            assertEquals("Choco vs Z3 JSON mismatch for:\n" + src, z3Json, chocoJson);
+            assertEquals("Choco-solver vs Z3 JSON mismatch for:\n" + src, z3Json, chocoJson);
 
             String text = runChoco(model, "-n", "1");
             assertFalse("Unexpected k$1 for:\n" + src + "\n" + text, text.contains("k$1"));

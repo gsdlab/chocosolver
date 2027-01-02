@@ -6,7 +6,7 @@
     <parent>
         <groupId>org.clafer</groupId>
         <artifactId>org.clafer</artifactId>
-        <version>0.7.0</version>
+        <version>0.7.1</version>
     </parent>
 
     <artifactId>clafersg</artifactId>
@@ -14,7 +14,7 @@
 
     <name>clafersg</name>
     <url>http://github.com/gsdlab/clafer-java</url>
-    <description>A backend for Clafer based on the Choco 6 constraint programming library.</description>
+    <description>A backend for Clafer based on the Choco-solver 6 constraint programming library.</description>
 
     <properties>
         <!-- the build date that the version option of clafersg prints, in UTC: the day of the build, or the

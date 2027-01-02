@@ -24,9 +24,9 @@ public interface ClaferSearch extends InstanceIterator {
     }
 
     /**
-     * Returns the internal Choco solver. For debugging purposes only.
+     * Returns the internal Choco-solver. For debugging purposes only.
      *
-     * @return the internal Choco solver
+     * @return the internal Choco-solver
      */
     public Solver getInternalSolver();
 }

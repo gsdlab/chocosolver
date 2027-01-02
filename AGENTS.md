@@ -5,7 +5,7 @@ This repository (`gsdlab/clafer-java`) is a Java 21 Maven multi-module project:
 - `frontend/` — Clafer parser, resolver, scope analyzer, and `claferc` CLI (`org.clafer:clafer-frontend`)
 - `alloy/` — Alloy 6 / Kodkod backend (`org.clafer:clafer-alloy`)
 - `z3/` — Z3 backend for static, optimization, and temporal/k-induction solving (`org.clafer:clafer-z3`)
-- `solver/` — Choco backend and `clafersg` CLI/REPL (`org.clafer:clafersg`)
+- `solver/` — Choco-solver backend and `clafersg` CLI/REPL (`org.clafer:clafersg`)
 - `lsp/` — Clafer language server `clafer-ls` (`org.clafer:clafer-language-server`)
 - `release/` and `ci/` — zero-dependency Python 3.12 packaging, changelog, and verification scripts
 
@@ -23,7 +23,7 @@ changelog.d/<slug>.<category>.md
 - **`<category>`** (must be one of):
   - `z3` — The Z3 backend
   - `alloy` — The Alloy backend
-  - `choco` — The Choco backend
+  - `choco` — The Choco-solver backend
   - `frontend` — The language and frontend (`claferc`, parser, resolver, types, scopes)
   - `lsp` — The language server (`clafer-ls`)
   - `cli` — Shared `clafersg` CLI/REPL, JSON/DOT output, `--backend auto`
@@ -101,7 +101,9 @@ git range-diff <old-base>..<approved-sha> <new-base>..HEAD -- ':!CHANGES.md' ':!
 ## Documentation
 
 - Keep `README.md` as a concise landing page (overview, installation, quick start, and documentation index). Do **not** append per-PR feature descriptions, full `--help` dumps, or CI details directly to `README.md`.
-- Put user-facing documentation in the appropriate guide under `docs/` (`docs/cli.md`, `docs/java-api.md`, `docs/language-and-backends.md`, `docs/web-backends.md`) or the relevant module doc (`z3/README.md`, `lsp/README.md`, `frontend/*.md`, `release/README.md`), and add a link to `README.md`'s documentation table if you create a new guide.
+- Put user-facing documentation in the appropriate guide under `docs/` (`docs/cli.md`, `docs/java-api.md`, `docs/language-and-backends.md`, `docs/web-backends.md`, `docs/z3.md`) or the relevant module doc (`lsp/README.md`, `frontend/*.md`, `release/README.md`), and add a link to `README.md`'s documentation table if you create a new guide.
+
+- Keep Z3 encoding algorithms and conformance-test details in `z3/README.md`; keep user-visible semantics, proof qualifications, CLI/API behavior, and limits in the packaged `docs/z3.md` guide.
 
 ## Build and Verification
 

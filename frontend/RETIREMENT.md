@@ -9,7 +9,7 @@ status alone establishes independence from Haskell.
 
 The gate covers combined compiler modes, rich/core JSON and explicit validation,
 metadata and imported source mappings, stdin, layout, parse/resolution errors,
-HTML error output, wiki fragments, Choco/Z3 static solving and Alloy/Z3 temporal
+HTML error output, wiki fragments, Choco-solver/Z3 static solving and Alloy/Z3 temporal
 solving. SAT witnesses and an UNSAT result are checked. Unix launchers are tested
 from an installed-style directory containing spaces; Windows checks the packaged
 JAR entry points, with packaged Windows launchers checked by the release archive checks.
@@ -18,7 +18,7 @@ The real ClaferWiki adapter is tested against the packaged Java compiler in
 claferwiki's own CI and in the integration CI of the `clafer-tools` repository,
 not here.
 
-The cutover also checks retired Choco/AlloyLtl exports and explicit Haskell
+The cutover also checks retired Choco-solver/AlloyLtl exports and explicit Haskell
 selection: they must fail without a compiler attempt, new outputs, or changes to
 existing artifacts. Existing JavaScript input must still solve successfully.
 

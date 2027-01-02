@@ -2,15 +2,15 @@
 
 # clafer-java
 
-##### v0.7.0
+##### v0.7.1
 
 The Java implementation of [Clafer](http://clafer.org): a compiler (`claferc`),
-a solution generator and multi-objective optimizer (`clafersg`) with Choco 6.0.5,
+a solution generator and multi-objective optimizer (`clafersg`) with Choco-solver 6.0.5,
 Alloy 6.2.0, and Z3 backends, and a Language Server Protocol server (`clafer-ls`).
 The project can be used from the command line or programmatically through the
 Java API.
 
-API Javadoc for Clafer 0.7.0, `org.clafer` (`clafersg`, `claferc`, and `clafer-ls`) is
+API Javadoc for Clafer 0.7.1, `org.clafer` (`clafersg`, `claferc`, and `clafer-ls`) is
 published at [gsdlab.github.io/clafer-java](https://gsdlab.github.io/clafer-java/).
 
 > **Naming note:** `choco-solver` (with a hyphen) refers to the
@@ -24,7 +24,7 @@ published at [gsdlab.github.io/clafer-java](https://gsdlab.github.io/clafer-java
 | Tool | Module | Artifact | Purpose |
 | --- | --- | --- | --- |
 | `claferc` | `frontend/` | `org.clafer:clafer-frontend` | Compiles `.cfr` models to explicit Clafer, Alloy 6, typed JSON, HTML, and DOT/CVL diagrams |
-| `clafersg` | `solver/` | `org.clafer:clafersg` | Solves static and temporal `.cfr` (and legacy `.js`) models via Choco, Alloy, or Z3; batch, REPL, validation, feasibility, and Pareto MOO |
+| `clafersg` | `solver/` | `org.clafer:clafersg` | Solves static and temporal `.cfr` (and legacy `.js`) models via Choco-solver, Alloy, or Z3; batch, REPL, validation, feasibility, and Pareto MOO |
 | `clafer-ls` | `lsp/` | `org.clafer:clafer-language-server` | LSP language server for `.cfr` editors (diagnostics, outline, definition, references, hover, completion, rename) |
 | — | `alloy/` | `org.clafer:clafer-alloy` | Alloy 6.2 / Kodkod backend for static and temporal solving |
 | — | `z3/` | `org.clafer:clafer-z3` | Z3 backend with bundled native libraries for static/temporal solving, Pareto MOO, unbounded feasibility, and k-induction |
@@ -39,7 +39,7 @@ Migrating from legacy Haskell workflows? Start with the
 ### Prerequisites
 
 * **Java 21+** (64-bit, e.g., [Adoptium Temurin](https://adoptium.net/)).
-* **Maven** (only when building from source; resolves Choco, Alloy, and Z3 dependencies automatically).
+* **Maven** (only when building from source; resolves Choco-solver, Alloy, and Z3 dependencies automatically).
 * **Graphviz** (optional; required only to render DOT graphs to images or embed diagrams with `claferc --add-graph`).
 
 ### Binary distributions & release archives
@@ -61,9 +61,9 @@ mvn install -DskipTests
 
 This builds the executable JARs:
 
-* `frontend/target/clafer-frontend-0.7.0-jar-with-dependencies.jar`
-* `solver/target/clafersg-0.7.0-jar-with-dependencies.jar`
-* `lsp/target/clafer-language-server-0.7.0-jar-with-dependencies.jar`
+* `frontend/target/clafer-frontend-0.7.1-jar-with-dependencies.jar`
+* `solver/target/clafersg-0.7.1-jar-with-dependencies.jar`
+* `lsp/target/clafer-language-server-0.7.1-jar-with-dependencies.jar`
 
 To install `claferc`, `clafersg`, `clafer-ls`, their launcher scripts, and the
 guides under `docs/` into a target directory:
@@ -80,7 +80,7 @@ To use the solver programmatically in a Maven project:
 <dependency>
     <groupId>org.clafer</groupId>
     <artifactId>clafersg</artifactId>
-    <version>0.7.0</version>
+    <version>0.7.1</version>
 </dependency>
 ```
 
@@ -112,10 +112,10 @@ Run `clafersg --help` or `claferc --help` for the complete option list.
 
 | Guide | Topics covered |
 | --- | --- |
-| [CLI & REPL Guide](docs/cli.md) | `clafersg` modes, option reference, `--backend` selection, [instance names & JSON format 2](docs/cli.md#instance-names-and-json-compatibility), scopes & `.cfr-scope`, explicit models, Choco escapes, Alloy XML import, and REPL commands |
+| [CLI & REPL Guide](docs/cli.md) | `clafersg` modes, option reference, `--backend` selection, [instance names & JSON format 2](docs/cli.md#instance-names-and-json-compatibility), scopes & `.cfr-scope`, explicit models, Choco-solver escapes, Alloy XML import, and REPL commands |
 | [Java & JavaScript API](docs/java-api.md) | Building `AstModel`s in Java, solving, optimization, min-unsat, unsat-core, and the JavaScript API |
-| [Language & Backend Semantics](docs/language-and-backends.md) | Relational `inverse`/`closure`/`rclosure`, filtered aggregates (`sum`/`product`/`count`), [static index folds](docs/static-index-folds.md), union/arithmetic precedence, strings & encodings, decimals, `let` value capture, [temporal grid identity scopes](docs/temporal-grid-identities.md), and Choco/Alloy/Z3 differences |
-| [Z3 Backend Guide](z3/README.md) | Static/temporal Z3 solving, fixed-width bitvectors (`bv<N>`), Pareto optimization, unbounded feasibility, k-induction, strict definedness, and limits |
+| [Language & Backend Semantics](docs/language-and-backends.md) | Relational `inverse`/`closure`/`rclosure`, filtered aggregates (`sum`/`product`/`count`), [static index folds](docs/static-index-folds.md), union/arithmetic precedence, strings & encodings, decimals, `let` value capture, [temporal grid identity scopes](docs/temporal-grid-identities.md), and Choco-solver/Alloy/Z3 differences |
+| [Z3 Backend Guide](docs/z3.md) | Static/temporal Z3 solving, fixed-width bitvectors (`bv<N>`), Pareto optimization, unbounded feasibility, k-induction, strict definedness, and limits |
 | [Language Server (`clafer-ls`)](lsp/README.md) | LSP capabilities, editor wiring, and build artifacts |
 | [Migration Guide](MIGRATING_TO_JAVA.md) & [Examples](examples/migration/README.md) | Switching from Haskell `clafer` to `claferc`/`clafersg`, editor/web settings, and retired commands |
 | [Web Tool Backend Configuration](docs/web-backends.md) | `backends.json` templates for ClaferIDE, ClaferMooVisualizer, and ClaferConfigurator |
@@ -137,10 +137,12 @@ Run `clafersg --help` or `claferc --help` for the complete option list.
 
 ## Contributors
 
-* [Jimmy Liang](http://gsd.uwaterloo.ca/jliang), Ph.D. Candidate — main developer.
-* [Michal Antkiewicz](https://uwaterloo.ca/wise-lab/profiles/michal-antkiewicz), Research Engineer — release management, development, testing.
-* [Alexandr Murashkin](http://gsd.uwaterloo.ca/amurashk) — CLI, stress testing.
-* [Jordan Ross](http://gsd.uwaterloo.ca/j25ross) — stress testing.
+* [Jimmy Liang](https://gsd.uwaterloo.ca/jliang.html) — original main developer, Choco backend.
+* [Kacper Bąk](https://kacper.me/) — main developer of the Java frontend (`claferc`) and the Z3 backend; Alloy and Choco backends, `clafersg`, language server.
+* [Michał Antkiewicz](https://uwaterloo.ca/waterloo-intelligent-systems-engineering-lab/profiles/michal-antkiewicz), Research Engineer — release management, development, testing.
+* [Alexandr Murashkin](https://gsd.uwaterloo.ca/amurashk.html) — CLI, stress testing.
+* [Ed Zulkoski](https://gsd.uwaterloo.ca/ezulkosk.html) — connectivity constraints.
+* [Jordan Ross](https://gsd.uwaterloo.ca/j25ross.html) — stress testing.
 
 ## Need Help?
 

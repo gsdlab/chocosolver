@@ -81,7 +81,7 @@ public class WsapConformanceTest {
                     .map(WsapConformanceTest::raw).toList()), optimum.free()));
         }
         assertEquals(optimum.allocations(), actual);
-        // Choco currently retains renamed service instances. Do not require that
+        // Choco-solver currently retains renamed service instances. Do not require that
         // duplication: improving its symmetry breaking must keep passing here.
         try (var z3 = new Z3Backend(input)) {
             actual.clear();
