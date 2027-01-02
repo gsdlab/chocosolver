@@ -2,7 +2,7 @@
 
 # clafer-java
 
-##### v0.7.0
+##### v0.7.1
 
 The Java implementation of [Clafer](http://clafer.org): a compiler (`claferc`),
 a solution generator and multi-objective optimizer (`clafersg`) with Choco-solver 6.0.2,
@@ -10,7 +10,7 @@ Alloy 6.2.0, and Z3 backends, and a Language Server Protocol server (`clafer-ls`
 The project can be used from the command line or programmatically through the
 Java API.
 
-API Javadoc for Clafer 0.7.0, `org.clafer` (`clafersg`, `claferc`, and `clafer-ls`) is
+API Javadoc for Clafer 0.7.1, `org.clafer` (`clafersg`, `claferc`, and `clafer-ls`) is
 published at [gsdlab.github.io/clafer-java](https://gsdlab.github.io/clafer-java/).
 
 > **Naming note:** `choco-solver` (with a hyphen) refers to the
@@ -61,9 +61,9 @@ mvn install -DskipTests
 
 This builds the executable JARs:
 
-* `frontend/target/clafer-frontend-0.7.0-jar-with-dependencies.jar`
-* `solver/target/clafersg-0.7.0-jar-with-dependencies.jar`
-* `lsp/target/clafer-language-server-0.7.0-jar-with-dependencies.jar`
+* `frontend/target/clafer-frontend-0.7.1-jar-with-dependencies.jar`
+* `solver/target/clafersg-0.7.1-jar-with-dependencies.jar`
+* `lsp/target/clafer-language-server-0.7.1-jar-with-dependencies.jar`
 
 To install `claferc`, `clafersg`, `clafer-ls`, their launcher scripts, and the
 guides under `docs/` into a target directory:
@@ -80,7 +80,7 @@ To use the solver programmatically in a Maven project:
 <dependency>
     <groupId>org.clafer</groupId>
     <artifactId>clafersg</artifactId>
-    <version>0.7.0</version>
+    <version>0.7.1</version>
 </dependency>
 ```
 

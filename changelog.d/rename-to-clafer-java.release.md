@@ -1,1 +1,0 @@
-The repository is now `gsdlab/clafer-java` (formerly `gsdlab/chocosolver`). GitHub redirects the old repository links, but not the API Javadoc, which is now at [gsdlab.github.io/clafer-java](https://gsdlab.github.io/clafer-java/). Maven coordinates, packages, and launchers keep their names.
