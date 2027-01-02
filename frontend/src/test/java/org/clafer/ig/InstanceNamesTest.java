@@ -143,7 +143,7 @@ public class InstanceNamesTest {
                 named.topLevel().stream().map(Clafer::name).toList());
     }
 
-    @Test public void repeatedNamingAcrossManyDeclarationsAndInstancesStaysFast() {
+    @Test public void repeatedNamingAcrossManyDeclarationsReusesQualificationComputations() {
         int declCount = 300;
         var decls = new InstanceNames.Declaration[declCount];
         var rawTop = new Clafer[declCount];
@@ -153,14 +153,26 @@ public class InstanceNamesTest {
         }
         var names = naming(decls);
         var raw = model(rawTop);
-        long startNanos = System.nanoTime();
-        for (int i = 0; i < 3000; i++) {
+        assertEquals(0, names.schema().qualifyComputations());
+        Sugarer.sugarInstance(names, raw);
+        assertEquals("one static computation per declaration shape", declCount, names.schema().qualifyComputations());
+        Sugarer.sugarStates(names, List.of(raw));
+        assertEquals("one additional computation per temporal shape", 2 * declCount, names.schema().qualifyComputations());
+
+        // Repeated solutions create fresh naming maps but must reuse the schema's cached work.
+        // Count computations rather than elapsed time: test JVMs may compete for the same CPUs.
+        for (int i = 0; i < 10; i++) {
             var named = Sugarer.sugarInstance(names, raw);
+            var temporal = Sugarer.sugarStates(names, List.of(raw)).getFirst();
             assertEquals(declCount, named.topLevel().size());
+            assertEquals(declCount, temporal.topLevel().size());
+            for (int j = 0; j < declCount; j++) {
+                assertEquals("f" + j, named.topLevel().get(j).name());
+                assertEquals("f" + j + "$1", temporal.topLevel().get(j).name());
+            }
         }
-        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
-        assertTrue("Expected cached Schema.qualify across 3000 x 300 nodes to finish quickly (< 3000 ms), took "
-                + elapsedMs + " ms", elapsedMs < 3000);
+        assertEquals("warm static and temporal naming must not recompute qualification",
+                2 * declCount, names.schema().qualifyComputations());
     }
 
 }

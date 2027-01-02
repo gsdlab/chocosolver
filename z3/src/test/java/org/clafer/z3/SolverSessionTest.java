@@ -132,11 +132,11 @@ public class SolverSessionTest {
                 // Second clause sharing the same guard exercises guard-closure memoization.
                 track(session, ctx.mkImplies(p, x), "definedness of constraint extra " + i);
             }
-            long startNanos = System.nanoTime();
             assertFalse(session.hasNonTrivialDefinedness());
-            long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
-            assertTrue("Expected linear precheck for " + count + " guarded groups (< 1000 ms), took " + elapsedMs + " ms",
-                    elapsedMs < 1000);
+            var stats = session.lastDefinednessStats();
+            assertEquals("clauses sharing a guard reuse its closure", count, stats.guardComputations());
+            assertTrue("each independent group should require only bounded AST work: " + stats,
+                    stats.visitedNodes() > 0 && stats.visitedNodes() <= 20 * count);
         }
     }
 
@@ -203,18 +203,18 @@ public class SolverSessionTest {
             // 1. Shallow fast path proves unconditional obligations without descending into `=>`.
             track(session, ctx.mkAnd(root, ctx.mkNot(ctx.mkEq(ctx.mkInt(5), ctx.mkInt(0)))),
                     "definedness of constraint shallow");
-            long t0 = System.nanoTime();
             assertFalse(session.hasNonTrivialDefinedness());
-            long fastMs = (System.nanoTime() - t0) / 1_000_000L;
-            assertTrue("Expected fast-path precheck (< 1000 ms), took " + fastMs + " ms", fastMs < 1000);
+            assertEquals("the shallow fast path must not build a Horn closure", 0,
+                    session.lastDefinednessStats().visitedNodes());
 
             // 2. Adding a guarded obligation triggers HornClosure, which defers all 4,000
             // untriggered consequents lazily instead of traversing their nested trees.
             track(session, ctx.mkImplies(guard, derived), "definedness of constraint guarded");
-            long t1 = System.nanoTime();
             assertFalse(session.hasNonTrivialDefinedness());
-            long lazyMs = (System.nanoTime() - t1) / 1_000_000L;
-            assertTrue("Expected lazy HornClosure precheck (< 1000 ms), took " + lazyMs + " ms", lazyMs < 1000);
+            var stats = session.lastDefinednessStats();
+            assertEquals("only the active guard needs a scoped closure", 1, stats.guardComputations());
+            assertTrue("inactive rules should visit only their implication and guard: " + stats,
+                    stats.visitedNodes() >= 2 * 4000 && stats.visitedNodes() <= 2 * 4000 + 20);
         }
     }
 

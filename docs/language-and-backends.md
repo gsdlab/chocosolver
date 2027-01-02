@@ -8,7 +8,7 @@ For related specifications, see also:
 * [Indexed finite sequences and parameterized abstractions](../frontend/INDEXED_SEQUENCES.md)
 * [Compile-time index folds](static-index-folds.md)
 * [Temporal grids and identity scopes](temporal-grid-identities.md)
-* [Z3 backend guide](../z3/README.md) (reals, doubles, fixed-width bitvectors `bv<N>`, Pareto MOO, temporal traces, unbounded feasibility, k-induction)
+* [Z3 backend guide](z3.md) (reals, doubles, fixed-width bitvectors `bv<N>`, Pareto MOO, temporal traces, unbounded feasibility, k-induction)
 * [Independent temporal-semantics checks](../frontend/TEMPORAL_SEMANTICS.md)
 
 ## Relational Inverse and Transitive Closure
@@ -167,4 +167,4 @@ semantics for `let` bindings:
 ### Z3 enumeration limits and inconclusive results
 
 * When primitive domains may be very large or infinite, Z3 batch enumeration without `-n` stops after at most 100 instances and prints a notice (also applies to saved instances and ties at Pareto points; the REPL stays incremental). Pass `-n N` for a custom limit or `--z3-enumerate-all` for exhaustive enumeration (which may not terminate).
-* With static Z3 models, objectives automatically enable certified Pareto optimization (only solutions proven undominated are emitted). Open or unbounded real objectives, timeouts (`--timeout`), or hitting `--z3-improvement-limit` can report **inconclusive**, which never implies unsatisfiability or that an assertion holds. See the [Z3 backend guide](../z3/README.md) for full details.
+* With static Z3 models, objectives automatically enable certified Pareto optimization (only solutions proven undominated are emitted). Open or unbounded real objectives, timeouts (`--timeout`), or hitting `--z3-improvement-limit` can report **inconclusive**, which never implies unsatisfiability or that an assertion holds. See the [Z3 backend guide](z3.md) for full details.

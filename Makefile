@@ -18,11 +18,11 @@ clean:
 	mvn clean
 
 install:
-	mkdir -p "$(to)" "$(to)/docs" "$(to)/lsp" "$(to)/z3" "$(to)/frontend"
+	mkdir -p "$(to)" "$(to)/docs" "$(to)/lsp" "$(to)/frontend"
 	cp -f README.md "$(to)/clafersg-README.md"
 	cp -f MIGRATING_TO_JAVA.md "$(to)/MIGRATING_TO_JAVA.md"
 	cp -f docs/*.md "$(to)/docs/"
-	cp -f z3/README.md "$(to)/z3/README.md"
+	rm -f "$(to)/z3/README.md"
 	cp -f lsp/README.md "$(to)/lsp/README.md"
 	cp -f frontend/CLI_COMPATIBILITY.md frontend/INDEXED_SEQUENCES.md frontend/TEMPORAL_SEMANTICS.md "$(to)/frontend/"
 	cp -f solver/target/clafersg-0.7.1-jar-with-dependencies.jar "$(to)/clafersg.jar"
@@ -36,6 +36,7 @@ snapshotInstall:
 	mkdir -p "$(to)" "$(to)/docs"
 	cp -f README.md "$(to)/clafersg-README.md"
 	cp -f docs/*.md "$(to)/docs/"
+	rm -f "$(to)/z3/README.md"
 	cp -f solver/target/clafersg-0.7.1-SNAPSHOT-jar-with-dependencies.jar "$(to)/clafersg.jar"
 
 # Assemble an already-built Maven release; no Haskell compiler is packaged.

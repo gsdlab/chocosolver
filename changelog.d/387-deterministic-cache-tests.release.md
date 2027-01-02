@@ -1,0 +1,1 @@
+Replace machine-dependent timing limits in instance-naming and Z3 definedness regression tests with deterministic work-count checks, avoiding false failures when many test JVMs run concurrently (fixes #387).

@@ -115,7 +115,7 @@ Run `clafersg --help` or `claferc --help` for the complete option list.
 | [CLI & REPL Guide](docs/cli.md) | `clafersg` modes, option reference, `--backend` selection, [instance names & JSON format 2](docs/cli.md#instance-names-and-json-compatibility), scopes & `.cfr-scope`, explicit models, Choco-solver escapes, Alloy XML import, and REPL commands |
 | [Java & JavaScript API](docs/java-api.md) | Building `AstModel`s in Java, solving, optimization, min-unsat, unsat-core, and the JavaScript API |
 | [Language & Backend Semantics](docs/language-and-backends.md) | Relational `inverse`/`closure`/`rclosure`, filtered aggregates (`sum`/`product`/`count`), [static index folds](docs/static-index-folds.md), union/arithmetic precedence, strings & encodings, decimals, `let` value capture, [temporal grid identity scopes](docs/temporal-grid-identities.md), and Choco-solver/Alloy/Z3 differences |
-| [Z3 Backend Guide](z3/README.md) | Static/temporal Z3 solving, fixed-width bitvectors (`bv<N>`), Pareto optimization, unbounded feasibility, k-induction, strict definedness, and limits |
+| [Z3 Backend Guide](docs/z3.md) | Static/temporal Z3 solving, fixed-width bitvectors (`bv<N>`), Pareto optimization, unbounded feasibility, k-induction, strict definedness, and limits |
 | [Language Server (`clafer-ls`)](lsp/README.md) | LSP capabilities, editor wiring, and build artifacts |
 | [Migration Guide](MIGRATING_TO_JAVA.md) & [Examples](examples/migration/README.md) | Switching from Haskell `clafer` to `claferc`/`clafersg`, editor/web settings, and retired commands |
 | [Web Tool Backend Configuration](docs/web-backends.md) | `backends.json` templates for ClaferIDE, ClaferMooVisualizer, and ClaferConfigurator |
@@ -137,10 +137,12 @@ Run `clafersg --help` or `claferc --help` for the complete option list.
 
 ## Contributors
 
-* [Jimmy Liang](http://gsd.uwaterloo.ca/jliang), Ph.D. Candidate — main developer.
-* [Michal Antkiewicz](https://uwaterloo.ca/wise-lab/profiles/michal-antkiewicz), Research Engineer — release management, development, testing.
-* [Alexandr Murashkin](http://gsd.uwaterloo.ca/amurashk) — CLI, stress testing.
-* [Jordan Ross](http://gsd.uwaterloo.ca/j25ross) — stress testing.
+* [Jimmy Liang](https://gsd.uwaterloo.ca/jliang.html) — original main developer, Choco backend.
+* [Kacper Bąk](https://kacper.me/) — main developer of the Java frontend (`claferc`) and the Z3 backend; Alloy and Choco backends, `clafersg`, language server.
+* [Michał Antkiewicz](https://uwaterloo.ca/waterloo-intelligent-systems-engineering-lab/profiles/michal-antkiewicz), Research Engineer — release management, development, testing.
+* [Alexandr Murashkin](https://gsd.uwaterloo.ca/amurashk.html) — CLI, stress testing.
+* [Ed Zulkoski](https://gsd.uwaterloo.ca/ezulkosk.html) — connectivity constraints.
+* [Jordan Ross](https://gsd.uwaterloo.ca/j25ross.html) — stress testing.
 
 ## Need Help?
 

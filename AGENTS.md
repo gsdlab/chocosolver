@@ -101,7 +101,9 @@ git range-diff <old-base>..<approved-sha> <new-base>..HEAD -- ':!CHANGES.md' ':!
 ## Documentation
 
 - Keep `README.md` as a concise landing page (overview, installation, quick start, and documentation index). Do **not** append per-PR feature descriptions, full `--help` dumps, or CI details directly to `README.md`.
-- Put user-facing documentation in the appropriate guide under `docs/` (`docs/cli.md`, `docs/java-api.md`, `docs/language-and-backends.md`, `docs/web-backends.md`) or the relevant module doc (`z3/README.md`, `lsp/README.md`, `frontend/*.md`, `release/README.md`), and add a link to `README.md`'s documentation table if you create a new guide.
+- Put user-facing documentation in the appropriate guide under `docs/` (`docs/cli.md`, `docs/java-api.md`, `docs/language-and-backends.md`, `docs/web-backends.md`, `docs/z3.md`) or the relevant module doc (`lsp/README.md`, `frontend/*.md`, `release/README.md`), and add a link to `README.md`'s documentation table if you create a new guide.
+
+- Keep Z3 encoding algorithms and conformance-test details in `z3/README.md`; keep user-visible semantics, proof qualifications, CLI/API behavior, and limits in the packaged `docs/z3.md` guide.
 
 ## Build and Verification
 
