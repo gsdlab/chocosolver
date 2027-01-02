@@ -1,1 +1,1 @@
-Replace the remaining definedness integration-test timing limit with deterministic checks of AST work and guard-cache reuse, preserving its unsatisfiability and diagnostics coverage (fixes #398).
+Replace the remaining definedness integration-test timing limit with deterministic checks of AST work and guard-cache reuse, preserving its unsatisfiability and diagnostics coverage (fixes #398). Remove redundant grouping from the contextual-resolution scaling fixture to reduce parser stack usage without changing its nesting depths or expression structure.

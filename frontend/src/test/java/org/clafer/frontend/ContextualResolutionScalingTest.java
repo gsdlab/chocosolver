@@ -45,8 +45,10 @@ public class ContextualResolutionScalingTest {
         String expression = "1";
         for (int i = 0; i < depth; i++) {
             String variable = captured ? "v" + i : "x";
-            expression = "((if " + variable + " = " + expression + " then "
-                    + (typed ? "bv8(1)" : "1") + " else " + (typed ? "bv8(2)" : "2") + ") ^ 1)";
+            // Only the conditional needs grouping: redundant parentheses around the xor
+            // add parser stack frames at every level without changing the resolver's tree.
+            expression = "(if " + variable + " = " + expression + " then "
+                    + (typed ? "bv8(1)" : "1") + " else " + (typed ? "bv8(2)" : "2") + ") ^ 1";
             if (captured) expression = "(let " + variable + " = x in " + expression + ")";
         }
         return "x -> bv8\n[ x = " + expression + " ]\n";
