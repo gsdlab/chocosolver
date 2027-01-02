@@ -10,7 +10,7 @@ import org.chocosolver.util.ESat;
 /**
  * Overflow-safe truncating integer division propagator {@code dividend / divisor = quotient}
  * (with {@code divisor != 0}) using 64-bit arithmetic in both bound propagation and
- * entailment checking. Avoids Choco-solver 6.0.2's {@code PropDivXYZ} 32-bit overflow near
+ * entailment checking. Avoids {@code PropDivXYZ}'s boundary loss (still present in Choco-solver 6.0.5) near
  * {@link Integer#MIN_VALUE} that drops valid lowest dividends such as
  * {@code -2147483647 / 2 = -1073741823}.
  */

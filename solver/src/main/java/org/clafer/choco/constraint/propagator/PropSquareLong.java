@@ -9,9 +9,10 @@ import org.chocosolver.util.ESat;
 
 /**
  * Overflow-safe square propagator {@code product = root * root} using 64-bit
- * arithmetic. Unlike Choco-solver's built-in {@code PropPowEven}, this handles wide
- * root domains ({@code |root| >= 46341}) without 32-bit overflow while still
- * pruning {@code root} immediately to {@code [-floorSqrt(product.UB), floorSqrt(product.UB)]}.
+ * arithmetic, including entailment checks on wide root domains
+ * ({@code |root| >= 46341}). Prunes {@code root} immediately to
+ * {@code [-floorSqrt(product.UB), floorSqrt(product.UB)]} and works with
+ * Clafer's exact square-comparison opposite when reified.
  */
 public class PropSquareLong extends Propagator<IntVar> {
 
