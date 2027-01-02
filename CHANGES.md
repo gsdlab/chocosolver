@@ -12,6 +12,10 @@ Before a release, run: python3 release/changelog.py build --date "<Month Day, Ye
 
 ## Release, packaging, and tests
 
+* Split the Z3 documentation into a packaged user guide covering CLI/API usage, model semantics, verification outcomes and limits, and repository-only encoding and conformance notes. Preserve links from the former guide sections and point the documentation index to the new guide (fixes [#375](https://github.com/gsdlab/clafer-java/issues/375)). Reinstalling with `make install` or `make snapshotInstall` removes the obsolete installed Z3 README after copying the new guide ([#394](https://github.com/gsdlab/clafer-java/pull/394)).
+* Replace machine-dependent timing limits in instance-naming and Z3 definedness regression tests with deterministic work-count checks, avoiding false failures when many test JVMs run concurrently ([#392](https://github.com/gsdlab/clafer-java/pull/392), fixes [#387](https://github.com/gsdlab/clafer-java/issues/387)).
+* README.md: link the contributors to their pages at the GSD Lab ([#399](https://github.com/gsdlab/clafer-java/pull/399)).
+* README: update the list of contributors and their links ([#391](https://github.com/gsdlab/clafer-java/pull/391)).
 * The repository is now `gsdlab/clafer-java` (formerly `gsdlab/chocosolver`). GitHub redirects the old repository links, but not the API Javadoc, which is now at [gsdlab.github.io/clafer-java](https://gsdlab.github.io/clafer-java/). Maven coordinates, packages, and launchers keep their names ([#390](https://github.com/gsdlab/clafer-java/pull/390)).
 
 # chocosolver version 0.7.0, Dec 31, 2026
