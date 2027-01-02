@@ -183,5 +183,17 @@ public static void main(String[] args) {
 }
 ```
 
+`filteredSum(local, domain, filter, body)` and `filteredProduct(local, domain, filter, body)`
+construct integer folds over distinct domain instances. Create a fresh `local("x")` for
+each aggregate, pass it as the first argument, and use that same object in that aggregate's
+filter and body. Do not reuse a local object across aggregates or quantifier bindings,
+even if its printed name is unchanged: type analysis stores one type per local object,
+so rebinding it over a different type can produce incorrect results or a compilation crash.
+For example, two aggregates may each call `local("x")`, but must keep the resulting objects separate.
+Each selected instance contributes
+once, even when several instances have the same body value. An empty selection yields zero
+for a sum and one for a product. These are AST constructors: callers generating models must
+also encode any language-level definedness conditions, such as nonzero evaluated divisors.
+
 For programmatic access to the Z3 backend (`Z3Backend` / `Z3Options`), see the
 [Z3 backend guide](z3.md).

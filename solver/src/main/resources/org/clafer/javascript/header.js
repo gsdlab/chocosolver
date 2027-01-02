@@ -62,6 +62,13 @@ function and(a1, a2) {
 }
 var sum = Asts.sum;
 var product = Asts.product;
+// Fold once per domain instance; unselected instances contribute 0 (sum) or 1 (product).
+function filteredSum(local, domain, filter, body) {
+    return new Packages.org.clafer.ast.AstFilteredAggregate(false, local, domain, filter, body);
+}
+function filteredProduct(local, domain, filter, body) {
+    return new Packages.org.clafer.ast.AstFilteredAggregate(true, local, domain, filter, body);
+}
 function ifOnlyIf(i1, i2) {
     return Asts.ifOnlyIf([i1, i2]);
 }
