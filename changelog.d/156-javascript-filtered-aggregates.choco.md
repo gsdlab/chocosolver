@@ -1,0 +1,1 @@
+The JavaScript model API exposes `filteredSum(local, domain, filter, body)` and `filteredProduct(local, domain, filter, body)`. They fold once per selected domain instance, preserving repeated body values, with zero for an empty sum and one for an empty product. This supports the Haskell compiler's filtered integer aggregates (gsdlab/clafer#156).

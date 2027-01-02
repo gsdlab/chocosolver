@@ -10,6 +10,7 @@ import org.clafer.javascript.Javascript;
 import org.clafer.javascript.JavascriptFile;
 import org.clafer.objective.Objective;
 import org.clafer.scope.Scope;
+import org.clafer.compiler.ClaferCompiler;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -20,6 +21,22 @@ import org.junit.Test;
  * @author jimmy
  */
 public class JavascriptTest {
+
+    @Test
+    public void filteredAggregatesPreserveMultiplicityAndNeutralValues() throws IOException {
+        JavascriptFile file = Javascript.readModel("""
+                defaultScope(3);
+                intRange(-10, 20);
+                var A = Clafer('A').withCard(3, 3).refTo(Int);
+                A.addConstraint(equal(joinRef($this()), constant(2)));
+                var x = local('x');
+                Constraint(equal(filteredSum(x, global(A), some(x), joinRef(x)), constant(6)));
+                Constraint(equal(filteredProduct(x, global(A), some(x), joinRef(x)), constant(8)));
+                Constraint(equal(filteredSum(x, global(A), none(x), joinRef(x)), constant(0)));
+                Constraint(equal(filteredProduct(x, global(A), none(x), joinRef(x)), constant(1)));
+                """);
+        assertTrue(ClaferCompiler.compile(file.getModel(), file.getScope()).find());
+    }
 
     @Test
     public void testReadModel() throws IOException {

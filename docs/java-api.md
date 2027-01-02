@@ -183,5 +183,12 @@ public static void main(String[] args) {
 }
 ```
 
+`filteredSum(local, domain, filter, body)` and `filteredProduct(local, domain, filter, body)`
+construct integer folds over distinct domain instances. Pass a `local("x")` as the first
+argument and use that same local in the filter and body. Each selected instance contributes
+once, even when several instances have the same body value. An empty selection yields zero
+for a sum and one for a product. These are AST constructors: callers generating models must
+also encode any language-level definedness conditions, such as nonzero evaluated divisors.
+
 For programmatic access to the Z3 backend (`Z3Backend` / `Z3Options`), see the
 [Z3 backend guide](z3.md).
