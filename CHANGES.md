@@ -4,6 +4,16 @@ changelog.d/ instead (see changelog.d/README.md) to avoid merge conflicts.
 Before a release, run: python3 release/changelog.py build --date "<Month Day, Year>"
 -->
 
+# chocosolver version 0.7.1, Unreleased
+
+## clafersg and CLI
+
+* Messages, help and documentation call the solver by its project name, [Choco-solver](https://choco-solver.org/), instead of "Choco" or "Chocosolver". The values `--backend choco` and `-m choco`, the escapes `[choco| ... |]`, and the REPL prompt `Choco> ` are unchanged ([#393](https://github.com/gsdlab/clafer-java/pull/393)).
+
+## Release, packaging, and tests
+
+* The repository is now `gsdlab/clafer-java` (formerly `gsdlab/chocosolver`). GitHub redirects the old repository links, but not the API Javadoc, which is now at [gsdlab.github.io/clafer-java](https://gsdlab.github.io/clafer-java/). Maven coordinates, packages, and launchers keep their names ([#390](https://github.com/gsdlab/clafer-java/pull/390)).
+
 # chocosolver version 0.7.0, Dec 31, 2026
 
 A substantial evaluation using Clafer encodings of Dennis Yurichev's
